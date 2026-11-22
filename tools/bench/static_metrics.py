@@ -63,9 +63,6 @@ def stats(xs: list[float]) -> dict:
             "mean": statistics.fmean(xs)}
 
 
-# --------------------------------------------------------------------------- startup
-
-
 def startup(_: argparse.Namespace) -> None:
     tmp = Path(tempfile.mkdtemp())
     gobin = tmp / "od"
@@ -105,9 +102,6 @@ def startup(_: argparse.Namespace) -> None:
         "import_top_level_packages_cumulative_us": [{"module": n, "us": u} for u, n in sorted(rows, reverse=True)[:10]],
         "notes": "hyperfine: --warmup 3 --runs 30 -N. importtime: uv run python -X importtime, 5 runs, cumulative microseconds.",
     })
-
-
-# --------------------------------------------------------------------------- footprint
 
 
 def parse_tree(text: str) -> list[tuple[int, str]]:
@@ -165,8 +159,6 @@ def footprint(a: argparse.Namespace) -> None:
         "notes": "direct = deps of py-opendisplay[cli]; total = unique packages below it, without py-opendisplay.",
     })
 
-
-# --------------------------------------------------------------------------- portability
 
 PLATFORMS = {
     "linux_x86_64_glibc": r"manylinux(1|2010|2014|_\d+_\d+)_x86_64",
@@ -266,9 +258,6 @@ def portability(a: argparse.Namespace) -> None:
         "notes": "freebsd: PyPI accepts no freebsd wheels, so a FreeBSD install builds every compiled package from sdist. "
                  "bleak ships Linux (BlueZ), macOS and Windows backends only, so FreeBSD has no BLE backend at all.",
     })
-
-
-# --------------------------------------------------------------------------- size
 
 
 def scc(path: Path, extra: list[str] | None = None) -> list[dict]:

@@ -37,9 +37,6 @@ def ms(ns: int) -> float:
     return round(ns / 1e6, 3)
 
 
-# --------------------------------------------------------------------------- prepare
-
-
 @dataclass(frozen=True)
 class Case:
     name: str
@@ -145,9 +142,6 @@ def cmd_prepare(args: argparse.Namespace) -> None:
         print(f"{name}: median {sorted(times)[len(times) // 2]} ms", file=sys.stderr)
 
 
-# --------------------------------------------------------------------------- pyperf
-
-
 def cmd_pyperf(argv: list[str]) -> None:
     import pyperf
 
@@ -166,9 +160,6 @@ def cmd_pyperf(argv: list[str]) -> None:
 
         f = Path(out)
         f.write_text(f.read_text().replace(str(Path.home()), "~").replace(socket.gethostname(), "host"))
-
-
-# --------------------------------------------------------------------------- device
 
 
 def read_key(mac: str) -> bytes:
@@ -422,9 +413,6 @@ def cmd_device(args: argparse.Namespace) -> None:
         print(json.dumps({"impl": "python", "kind": "device", "run": args.run, "error": str(exc)}), flush=True)
         sys.exit(1)
     print(json.dumps(out), flush=True)
-
-
-# --------------------------------------------------------------------------- main
 
 
 def main() -> None:

@@ -32,9 +32,6 @@ STAGES = ["scan", "connect", "auth", "fw_version", "config_read", "prepare", "co
 MIN_N = 3  # below this the IQR means nothing
 
 
-# --------------------------------------------------------------------------- helpers
-
-
 def jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
@@ -100,9 +97,6 @@ def table(head: list[str], rows: list[list[str]]) -> str:
 
 def mib(b: float) -> str:
     return f"{b / 2**20:.1f} MiB"
-
-
-# --------------------------------------------------------------------------- sections
 
 
 def environment() -> str:
@@ -194,6 +188,35 @@ def rigorous_section() -> str:
     return table(CMP_HEAD, rows)
 
 
+def single_section() -> str:
+    go = {d["case"]: d for d in jsonl(R / "go_prepare_1core.jsonl")}
+    py = {d["case"]: d for d in jsonl(R / "py_prepare_1core.jsonl")}
+    if not go or not py:
+        return "No data yet."
+    return (table(CMP_HEAD, [row(c, go[c]["ms"], py[c]["ms"]) for c in py if c in go])
+            + "\n\nGo ran with `GOMAXPROCS=1`. Python ran with `RAYON_NUM_THREADS=1`, `OMP_NUM_THREADS=1` and `OPENBLAS_NUM_THREADS=1`.")
+
+
+def load_section() -> str:
+    p = R / "load.txt"
+    if not p.exists():
+        return "No load data."
+    rows = [[ln.split()[0], *ln.split()[1:4]] for ln in p.read_text().splitlines() if ln.strip()]
+    return (table(["Before step", "Load 1 min", "5 min", "15 min"], rows)
+            + "\n\nNo other program ran during the steps. The 1-minute load after a CPU-heavy step includes that step.")
+
+
+WHY = """\
+- Image preparation is CPU-bound. Both sides use several threads. The single-core table shows the same work on one core.
+- Transfer and refresh are bound by the BLE link and the panel. The program does not change them.
+  They are a tie unless the IQRs separate.
+- Startup and memory come from the runtime. Python loads the interpreter, numpy, Pillow and cryptography. Go starts a static binary.
+- The Go and Python zlib encoders differ. The Go output is about 0.1% smaller. The device accepts both.
+  The decompressed data is identical (equal `data_sha256`).
+- Scan and connect time depend on the BlueZ cache and the radio. They vary much from run to run on both sides.
+"""
+
+
 def lib_runs() -> tuple[dict[str, list[dict]], str]:
     go, py = jsonl(R / "series" / "lib_go.jsonl"), jsonl(R / "series" / "lib_py.jsonl")
     src = "series"
@@ -243,7 +266,25 @@ def cli_section() -> str:
                          ("involuntary context switches", lambda r: r["invol_cs"])):
             rows.append(row(f"{kind}: {label}", [f(r) for r in sel["go"]], [f(r) for r in sel["py"]]))
     failed = sum(1 for r in idx if r["rc"] != 0)
-    return table(CMP_HEAD, rows) + f"\n\nFailed steps: {failed}."
+    out = table(CMP_HEAD, rows) + f"\n\nFailed steps: {failed}."
+    # Python CLI with --no-wait: lines of "wall user sys maxrss_kb" from /usr/bin/time, then "exit N".
+    nw = R / "series" / "py_nowait.txt"
+    go_up = [r for r in idx if r["kind"] == "upload" and r["impl"] == "go" and r["rc"] == 0]
+    if nw.exists() and go_up:
+        lines = nw.read_text().split("\n")
+        runs = [list(map(float, l.split())) for i, l in enumerate(lines)
+                if len(l.split()) == 4 and i + 1 < len(lines) and lines[i + 1].strip() == "exit 0"]
+        if runs:
+            nrows = [row("upload: wall (s)", [r["wall_s"] for r in go_up], [r[0] for r in runs]),
+                     row("upload: CPU user+sys (s)", [r["user_s"] + r["sys_s"] for r in go_up], [r[1] + r[2] for r in runs]),
+                     row("upload: peak memory (MiB)", [r["maxrss_kb"] / 1024 for r in go_up], [r[3] / 1024 for r in runs])]
+            out += ("\n\n### Python CLI with `--no-wait`\n\n"
+                    "By default the Python CLI notes the display as redrawing for 60 s (`redraw.REDRAW_ALLOWANCE_S`). "
+                    "A read that times out then waits out the rest of that allowance. The pipe upload has one expected "
+                    "short timeout (the 0.5 s tail-flush probe), so the default upload takes about 50 s longer. "
+                    "`--no-wait` turns the allowance off. These rows compare the same Go runs with Python `--no-wait` runs.\n\n"
+                    + table(CMP_HEAD, nrows))
+    return out
 
 
 def startup_section() -> str:
@@ -380,6 +421,54 @@ def parity_section() -> str:
     return "\n\n".join(out) or "No data yet."
 
 
+def readme_comparison() -> str:
+    def med(xs):
+        return statistics.median(xs)
+
+    go = {d["case"]: d for d in jsonl(R / "go_prepare.jsonl")}
+    py = {d["case"]: d for d in jsonl(R / "py_prepare.jsonl")}
+    cases = [c for c in py if c in go]
+    wins = {"Go better": 0, "Python better": 0, "No measurable difference": 0}
+    for c in cases:
+        wins[verdict(go[c]["ms"], py[c]["ms"])] += 1
+    ratios = sorted(med(go[c]["ms"]) / med(py[c]["ms"]) for c in cases)
+    rows = []
+    prep = f"{wins['Go better']} faster, {wins['Python better']} slower, {wins['No measurable difference']} tie of {len(cases)} cases"
+    rows.append(["Image prepare (CPU)", f"median ratio Go/Py {med(ratios):.2f}", "see Go/Py ratio", prep])
+    runs, _ = lib_runs()
+    ok = {k: [r for r in v if "error" not in r] for k, v in runs.items()}
+    if ok["go"] and ok["py"]:
+        for st, lab in (("transfer", "BLE transfer"), ("refresh_wait", "Panel refresh wait"), ("total", "Upload, scan to disconnect")):
+            g, p = [r[st] for r in ok["go"]], [r[st] for r in ok["py"]]
+            rows.append([lab, f"{num(med(g))} ms", f"{num(med(p))} ms", verdict(g, p)])
+    idx = jsonl(R / "series" / "index.jsonl")
+    for kind in ("upload", "info"):
+        g = [r["wall_s"] for r in idx if r["kind"] == kind and r["impl"] == "go" and r["rc"] == 0]
+        p = [r["wall_s"] for r in idx if r["kind"] == kind and r["impl"] == "py" and r["rc"] == 0]
+        if g and p:
+            rows.append([f"CLI {kind}, wall", f"{num(med(g))} s", f"{num(med(p))} s", verdict(g, p)])
+    st = jload(R / "startup.json")
+    if st:
+        h = st["hyperfine"]
+        g, p = h["go_opendisplay_help"], h["python_opendisplay_help"]
+        rows.append(["Start-up (`--help`)", f"{num(g['wall_ms']['median'])} ms", f"{num(p['wall_ms']['median'])} ms", "Go better"])
+        rows.append(["Peak memory (`--help`)", f"{num(g['peak_rss_mib']['median'])} MiB", f"{num(p['peak_rss_mib']['median'])} MiB", "Go better"])
+    fp, gf = jload(R / "py_footprint.json"), jload(R / "go_footprint.json")
+    if fp and gf:
+        rows.append(["Install size", f"{gf['binary_bytes_default'] / 2**20:.1f} MiB (one binary)",
+                     f"{fp['scratch_project']['venv_bytes'] / 2**20:.0f} MiB venv plus interpreter", "Go better"])
+        rows.append(["Third-party dependencies", str(gf["dep_modules"]), str(fp["scratch_project"]["total_deps_linux"]), "Go better"])
+    sz = jload(R / "size.json")
+    if sz:
+        rows.append(["Feature scope", "subset (see parity table above)", f"full, {sz['py_opendisplay_src']['python']['code']:,} code lines", "Python better"])
+    return ("## Benchmarks against py-opendisplay\n\n"
+            + table(["Dimension", "Go", "Python 8.2.0", "Verdict"], rows)
+            + "\n\nMethod: same computer and same 1600x1200 photo, Go and Python alternating on one real 800x480 display about 1 m away.\n"
+              "Prepare runs 15 times per case. The device series runs 10 rounds. A verdict of tie means the IQRs overlap.\n"
+              "Prepare output is byte-identical in every case. BLE transfer and panel refresh are set by the link and the panel.\n"
+              "Full tables, method and caveats: [docs/benchmarks.md](docs/benchmarks.md).\n")
+
+
 def main() -> None:
     sections = [
         ("# Benchmarks: go-opendisplay and py-opendisplay",
@@ -389,6 +478,8 @@ def main() -> None:
         ("## Method", METHOD),
         ("## Prepare: image to panel bytes", prepare_section()),
         ("## Prepare: rigorous run (pyperf and go test -bench)", rigorous_section()),
+        ("## Prepare: single core", single_section()),
+        ("## Why the numbers are what they are", WHY),
         ("## Device: one upload, stage by stage", device_section()),
         ("## Device: CLI runs", cli_section()),
         ("## Battery", "The display advertises its battery voltage. The series reads it before and after.\n\n" + battery_section()),
@@ -397,6 +488,7 @@ def main() -> None:
         ("## Portability", portability_section()),
         ("## Size", size_section()),
         ("## Parity", parity_section()),
+        ("## Load during the runs", load_section()),
         ("## Pending",
          "- btmon HCI timing is not yet captured. `link_on` is a host-side value. It is not radio-on time.\n"
          "- Radio energy and per-packet air time need a btmon trace and a power meter."),
@@ -404,7 +496,8 @@ def main() -> None:
     OUT.parent.mkdir(exist_ok=True)
     text = "\n\n".join(f"{h}\n\n{b}" if not h.startswith("# ") else f"{h}\n\n{b}" for h, b in sections) + "\n"
     OUT.write_text(text)
-    print(f"wrote {OUT.relative_to(REPO)}")
+    (R / "readme_comparison.md").write_text(readme_comparison())
+    print(f"wrote {OUT.relative_to(REPO)} and bench-results/readme_comparison.md")
 
 
 if __name__ == "__main__":

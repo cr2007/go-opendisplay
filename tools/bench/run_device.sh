@@ -68,6 +68,7 @@ battery() {
   echo >>"$OUT/battery_$1.txt"
 }
 
+# The Python CLI takes the key only as --key, so ps and /proc/<pid>/cmdline show it during these steps.
 run_kind() {  # ROUND KIND IMPL
   case "$2/$3" in
     lib/go) step "$1" lib go 1 "$SCRATCH/odbench" device --run "$1" --image "$IMG" ;;
