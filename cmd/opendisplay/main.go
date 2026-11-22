@@ -2,349 +2,392 @@
 package main
 
 import (
+	"cmp"
 	"context"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
-	"github.com/cr2007/go-opendisplay/advert"
 	"github.com/cr2007/go-opendisplay/config"
-	"github.com/cr2007/go-opendisplay/dither"
-	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
-const usage = `opendisplay: talk to OpenDisplay e-paper displays over BLE
+// command is one subcommand. flags defines its flags on fs and returns the
+// function that runs it with the positional arguments.
+type command struct {
+	name     string
+	args     string // the usage line after the name
+	nargs    int    // number of positional arguments
+	summary  string
+	details  string // more help text, or ""
+	examples []string
+	flags    func(fs *flag.FlagSet) func(ctx context.Context, args []string) error
+}
 
-Usage:
-  opendisplay scan [-t 10s]
-  opendisplay info    -d DEVICE
-  opendisplay reboot  -d DEVICE
-  opendisplay sleep   -d DEVICE [-s SECONDS]
-  opendisplay raw     -d DEVICE -cmd HEX [-wait 5s]
-  opendisplay upload  -d DEVICE [options] IMAGE (PNG, JPEG or GIF)
-      -fit contain|cover|stretch|crop  -rotate 0|90|180|270
-      -dither burkes|floyd_steinberg|atkinson|stucki|sierra|sierra_lite|
-              jarvis_judice_ninke|ordered|none|dizzy
-      -refresh full|fast  -tone 0..1  -gamut 0..1  -ideal  -no-compress
-  opendisplay export-config -d DEVICE FILE.json
-  opendisplay write-config  -d DEVICE FILE.json
+var commands = []*command{scanCmd, infoCmd, uploadCmd, buzzCmd, exportCmd, writeCmd, rebootCmd, sleepCmd, rawCmd}
 
-DEVICE is a MAC address (AA:BB:CC:DD:EE:FF) or an advertised name.
-The encryption key is read from --key-file, $OPENDISPLAY_KEY_FILE, or
-~/.config/go-opendisplay/keys/<MAC without colons>.key (32 hex characters).
+// Results go to stdout and status goes to stderr. Tests replace them.
+var stdout, stderr io.Writer = os.Stdout, os.Stderr
+
+const mainHelp = `
+The display: -d ADDRESS or NAME, else $OPENDISPLAY_DEVICE, else the only
+display in range.
+The key: -key-file FILE, else $OPENDISPLAY_KEY_FILE, else
+~/.config/go-opendisplay/keys/AABBCCDDEEFF.key (the MAC without colons).
+The file holds 32 hex characters. A display without encryption needs no key.
+Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted.
+
+Run "opendisplay help COMMAND" to see the flags and examples of a command.
 `
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	cmd, args := os.Args[1], os.Args[2:]
-	var err error
-	switch cmd {
-	case "scan":
-		err = runScan(ctx, args)
-	case "info", "reboot", "sleep", "raw", "export-config", "write-config", "upload":
-		err = runDevice(ctx, cmd, args)
-	case "-h", "--help", "help":
-		fmt.Print(usage)
-	default:
-		err = fmt.Errorf("unknown command %q", cmd)
+	context.AfterFunc(ctx, stop) // a second Ctrl-C kills the process
+	os.Exit(run(ctx, os.Args[1:]))
+}
+
+// run runs a command line and returns the exit code.
+func run(ctx context.Context, args []string) int {
+	err := dispatch(ctx, args)
+	st.stage("")
+	switch {
+	case err == nil:
+		return 0
+	case ctx.Err() != nil:
+		fmt.Fprintln(stderr, "interrupted")
+		return 130
 	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+	fmt.Fprintln(stderr, "error:", strings.ReplaceAll(err.Error(), "opendisplay: ", ""))
+	if h := hint(err); h != "" {
+		fmt.Fprintln(stderr, "hint:", h)
+	}
+	if _, ok := errors.AsType[*usageError](err); ok {
+		return 2
+	}
+	return 1
+}
+
+func isHelp(s string) bool { return s == "help" || s == "-h" || s == "-help" || s == "--help" }
+
+func dispatch(ctx context.Context, args []string) error {
+	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
+		fmt.Fprint(stdout, "opendisplay controls OpenDisplay e-paper displays over Bluetooth LE.\n\n"+
+			"Usage:\n  opendisplay COMMAND [flags] [arguments]\n\nCommands:\n")
+		for _, c := range commands {
+			fmt.Fprintf(stdout, "  %-14s %s\n", c.name, c.summary)
+		}
+		fmt.Fprint(stdout, mainHelp)
+		return nil
+	}
+	name, rest := args[0], args[1:]
+	if isHelp(name) {
+		name, rest = args[1], []string{"-h"}
+	}
+	i := slices.IndexFunc(commands, func(c *command) bool { return c.name == name })
+	if i < 0 {
+		h := `run "opendisplay help" to list the commands`
+		if s := suggest(name); s != "" {
+			h = "did you mean " + s + "?"
+		}
+		return &usageError{fmt.Sprintf("unknown command %q", name), h}
+	}
+	c := commands[i]
+	body, err := c.parse(rest)
+	if body != nil {
+		err = body(ctx)
+	}
+	if ue, ok := errors.AsType[*usageError](err); ok && ue.hint == "" {
+		ue.hint = `run "opendisplay help ` + c.name + `"`
+	}
+	return err
+}
+
+// parse parses the flags of c. It returns nil, nil after it prints the help.
+func (c *command) parse(args []string) (func(context.Context) error, error) {
+	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	body := c.flags(fs)
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintf(stdout, "Usage: opendisplay %s %s\n\n%s\n", c.name, c.args, c.summary)
+		if c.details != "" {
+			fmt.Fprintf(stdout, "\n%s\n", c.details)
+		}
+		fmt.Fprintln(stdout, "\nFlags:")
+		fs.SetOutput(stdout)
+		fs.PrintDefaults()
+		fmt.Fprintln(stdout, "\nExamples:")
+		for _, e := range c.examples {
+			fmt.Fprintln(stdout, "  "+e)
+		}
+		return nil, nil
+	} else if err != nil {
+		return nil, &usageError{msg: err.Error()}
+	}
+	if n := fs.NArg(); n != c.nargs {
+		e := &usageError{msg: fmt.Sprintf("%s takes %d argument, got %d", c.name, c.nargs, n)}
+		if c.nargs == 0 {
+			e.msg = fmt.Sprintf("%s takes no arguments, got %d", c.name, n)
+		}
+		if n > c.nargs && strings.HasPrefix(fs.Arg(c.nargs), "-") {
+			e.hint = "put the flags before the other arguments"
+		}
+		return nil, e
+	}
+	return func(ctx context.Context) error { return body(ctx, fs.Args()) }, nil
+}
+
+// suggest returns the one command within edit distance 2 of name, or "".
+func suggest(name string) string {
+	best, bestD, n := "", 3, 0
+	for _, c := range commands {
+		switch d := distance(name, c.name); {
+		case d < bestD:
+			best, bestD, n = c.name, d, 1
+		case d == bestD:
+			n++
+		}
+	}
+	if n != 1 {
+		return ""
+	}
+	return best
+}
+
+// distance is the Levenshtein distance of a and b.
+func distance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+// usageError is a mistake on the command line. It exits with code 2.
+type usageError struct{ msg, hint string }
+
+func (e *usageError) Error() string { return e.msg }
+
+func usagef(format string, a ...any) error { return &usageError{msg: fmt.Sprintf(format, a...)} }
+
+var errNotFound = errors.New("display not found")
+
+// chosen is the address of the display in use, for the key file hint.
+var chosen string
+
+// hint returns one line of advice for a known cause of err, or "".
+func hint(err error) string {
+	if ue, ok := errors.AsType[*usageError](err); ok {
+		return ue.hint
+	}
+	ae, isAuth := errors.AsType[*protocol.AuthError](err)
+	switch {
+	case errors.Is(err, opendisplay.ErrAuthRequired):
+		mac := "MAC"
+		if chosen != "" {
+			mac = strings.ToUpper(strings.ReplaceAll(chosen, ":", ""))
+		}
+		return "this display needs its key. Put 32 hex characters in ~/.config/go-opendisplay/keys/" + mac + ".key, or pass -key-file"
+	case isAuth && ae.Status == protocol.AuthWrongKey, errors.Is(err, opendisplay.ErrIntegrity):
+		return "the key file does not hold the key of this display"
+	case errors.Is(err, errNotFound):
+		return `run "opendisplay scan" to list the displays in range`
+	case errors.Is(err, opendisplay.ErrTimeout):
+		return "move closer, or the display may be asleep (press its button)"
+	case errors.Is(err, opendisplay.ErrPanelBusy):
+		return "the panel is busy with a refresh. Wait some seconds, then try again"
+	case errors.Is(err, opendisplay.ErrNeedsMigration):
+		return "this display needs a firmware 3.0 config migration. This tool cannot do it yet"
+	}
+	return ""
+}
+
+// status is the one status line on stderr. It shows only on a terminal.
+type status struct {
+	tty  bool
+	text string
+}
+
+// isTerminal reports a character device that is not the null device.
+// shortcut: other character devices (a serial port) still count; use an ioctl check if that matters.
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err != nil || !os.SameFile(fi, null)
+}
+
+var st = &status{tty: isTerminal(os.Stderr)}
+
+// stage replaces the status line with text. An empty text clears it.
+func (s *status) stage(text string) {
+	if s.tty && text != s.text {
+		fmt.Fprint(stderr, statusLine(text, len(s.text)))
+		s.text = text
 	}
 }
 
-func runScan(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("scan", flag.ExitOnError)
-	dur := fs.Duration("t", 10*time.Second, "scan time")
-	_ = fs.Parse(args)
-	ctx, cancel := context.WithTimeout(ctx, *dur)
+// println prints a line above the status line.
+func (s *status) println(line string) {
+	cur := s.text
+	s.stage("")
+	fmt.Fprintln(stderr, line)
+	s.stage(cur)
+}
+
+// statusLine returns the bytes that replace a status line of prev bytes with text.
+func statusLine(text string, prev int) string {
+	pad := strings.Repeat(" ", max(0, prev-len(text)))
+	if text == "" {
+		return "\r" + pad + "\r"
+	}
+	return "\r" + text + pad
+}
+
+// devFlags are the flags that choose a display and its key.
+type devFlags struct{ target, keyFile string }
+
+func deviceFlags(fs *flag.FlagSet) *devFlags {
+	d := &devFlags{}
+	fs.StringVar(&d.target, "d", "", "display `ADDRESS` or name (default $OPENDISPLAY_DEVICE, else the only display in range)")
+	fs.StringVar(&d.target, "device", "", "same as -d `ADDRESS`")
+	fs.StringVar(&d.keyFile, "key-file", "", "key `FILE` (default $OPENDISPLAY_KEY_FILE, else ~/.config/go-opendisplay/keys/MAC.key)")
+	return d
+}
+
+// find scans for the display that the flags name, or for the only one in range.
+func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
+	target := cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
+	wait := 20 * time.Second
+	if target == "" {
+		wait = 5 * time.Second
+	}
+	sctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
+	st.stage("Scanning")
 	seen := map[string]ble.Found{}
-	err := ble.Scan(ctx, func(f ble.Found) {
-		if _, ok := seen[f.Address]; !ok {
-			fmt.Fprintf(os.Stderr, "found %s %s\n", f.Name, f.Address)
-		}
+	err := ble.Scan(sctx, func(f ble.Found) {
 		seen[f.Address] = f
+		if target != "" && matches(f, target) {
+			cancel()
+		}
 	})
+	if err = cmp.Or(ctx.Err(), err); err != nil {
+		return ble.Found{}, err
+	}
+	f, err := pickDevice(target, slices.Collect(maps.Values(seen)))
 	if err != nil {
-		return err
+		return f, err
 	}
-	keys := make([]string, 0, len(seen))
-	for k := range seen {
-		keys = append(keys, k)
+	chosen = f.Address
+	if target == "" {
+		st.println(fmt.Sprintf("Using %s (%s), the only display in range", f.Name, f.Address))
 	}
-	sort.Strings(keys)
-	fmt.Printf("%-10s %-17s %5s  %s\n", "NAME", "ADDRESS", "RSSI", "STATUS")
-	for _, k := range keys {
-		f := seen[k]
-		status := "-"
-		if a, err := advert.Parse(f.MSD); err == nil {
-			status = summarize(a)
-		}
-		fmt.Printf("%-10s %-17s %5d  %s\n", f.Name, f.Address, f.RSSI, status)
-	}
-	return nil
+	return f, nil
 }
 
-func summarize(a advert.Advertisement) string {
-	var parts []string
-	if a.BatteryMV > 0 {
-		parts = append(parts, fmt.Sprintf("%d mV", a.BatteryMV))
-	}
-	parts = append(parts, fmt.Sprintf("%.1f C", a.TemperatureC))
-	return strings.Join(parts, ", ")
+// byRSSI sorts the strongest display first.
+func byRSSI(a, b ble.Found) int {
+	return cmp.Or(cmp.Compare(b.RSSI, a.RSSI), cmp.Compare(a.Address, b.Address))
 }
 
-func runDevice(ctx context.Context, cmd string, args []string) error {
-	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	target := fs.String("d", "", "device MAC or name")
-	fs.StringVar(target, "device", "", "device MAC or name (same as -d)")
-	keyFile := fs.String("key-file", os.Getenv("OPENDISPLAY_KEY_FILE"), "file with the 32-hex-char key")
-	secs := fs.Int("s", 0, "sleep: one-shot wake timer in seconds")
-	rawCmd := fs.String("cmd", "", "raw: frame as hex, opcode first")
-	wait := fs.Duration("wait", 5*time.Second, "raw: reply timeout, 0 for none")
-	fitName := fs.String("fit", "contain", "upload: fit mode")
-	rotate := fs.Int("rotate", 0, "upload: clockwise source rotation")
-	ditherName := fs.String("dither", "burkes", "upload: dither mode")
-	refresh := fs.String("refresh", "full", "upload: full or fast")
-	tone := fs.Float64("tone", 0, "upload: black point lift 0..1")
-	gamut := fs.Float64("gamut", 0, "upload: gamut compression 0..1")
-	ideal := fs.Bool("ideal", false, "upload: use idealised palettes")
-	noCompress := fs.Bool("no-compress", false, "upload: send raw panel bytes")
-	_ = fs.Parse(args)
-	if *target == "" {
-		return errors.New("-d DEVICE is required")
+func matches(f ble.Found, target string) bool {
+	return strings.EqualFold(f.Address, target) || f.Name == target
+}
+
+// pickDevice chooses a display from a scan. With a target it takes the match;
+// without one it takes the only display, and several are a usage error.
+func pickDevice(target string, seen []ble.Found) (ble.Found, error) {
+	if target != "" {
+		if i := slices.IndexFunc(seen, func(f ble.Found) bool { return matches(f, target) }); i >= 0 {
+			return seen[i], nil
+		}
+		return ble.Found{}, fmt.Errorf("%w: %s did not answer", errNotFound, target)
 	}
-	file := fs.Arg(0)
-	if (cmd == "export-config" || cmd == "write-config" || cmd == "upload") && file == "" {
-		return fmt.Errorf("%s needs a FILE.json argument", cmd)
+	switch len(seen) {
+	case 0:
+		return ble.Found{}, fmt.Errorf("%w: no display answered in 5 s", errNotFound)
+	case 1:
+		return seen[0], nil
 	}
-	var newCfg []byte
-	var src image.Image
-	var popts opendisplay.PrepareOptions
-	if cmd == "upload" { // decode and check options before connecting
-		var err error
-		if src, err = decodeImage(file); err != nil {
-			return err
-		}
-		fit, ok := map[string]imaging.FitMode{"contain": imaging.FitContain, "cover": imaging.FitCover, "stretch": imaging.FitStretch, "crop": imaging.FitCrop}[*fitName]
-		if !ok {
-			return fmt.Errorf("unknown fit mode %q", *fitName)
-		}
-		if *rotate%90 != 0 {
-			return fmt.Errorf("rotate must be a multiple of 90")
-		}
-		popts = opendisplay.PrepareOptions{Fit: fit, Rotate: ((*rotate % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: *ideal}
-		if popts.Dither.Mode, err = dither.ParseMode(*ditherName); err != nil {
-			return err
-		}
-		popts.Dither.Tone, popts.Dither.Gamut = *tone, *gamut
-		if *refresh != "full" && *refresh != "fast" {
-			return fmt.Errorf("refresh must be full or fast")
-		}
+	slices.SortFunc(seen, byRSSI)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d displays are in range:", len(seen))
+	for _, f := range seen {
+		fmt.Fprintf(&b, "\n  %-12s %s  %d dBm", f.Name, f.Address, f.RSSI)
 	}
-	if cmd == "write-config" { // validate before connecting
-		var err error
-		if newCfg, err = readConfigFile(file); err != nil {
-			return err
-		}
-	}
-	findCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	found, err := ble.Find(findCtx, *target)
+	return ble.Found{}, &usageError{b.String(), "pass -d ADDRESS, or set OPENDISPLAY_DEVICE"}
+}
+
+// open connects to f and authenticates when a key exists. Ctrl-C closes the
+// link, so a command that waits on the display returns at once.
+func (d *devFlags) open(ctx context.Context, f ble.Found) (*opendisplay.Device, error) {
+	key, err := opendisplay.LoadKey(cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE")), f.Address)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	key, err := opendisplay.LoadKey(*keyFile, found.Address)
+	st.stage("Connecting")
+	conn, err := ble.Connect(f)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	conn, err := ble.Connect(found)
-	if err != nil {
-		return err
+	context.AfterFunc(ctx, func() { _ = conn.Close() })
+	if key != nil {
+		st.stage("Authenticating")
 	}
 	dev, err := opendisplay.Open(conn, key)
 	if err != nil {
-		conn.Close()
-		return err
-	}
-	defer dev.Close()
-
-	switch cmd {
-	case "info":
-		return info(dev, found)
-	case "reboot":
-		return dev.Reboot()
-	case "sleep":
-		return dev.DeepSleep(*secs)
-	case "upload":
-		return upload(dev, src, popts, *refresh == "fast", !*noCompress)
-	case "export-config":
-		raw, err := dev.ReadConfig()
-		if err != nil {
-			return err
-		}
-		c, err := config.Parse(raw, true)
-		if err != nil {
-			return err
-		}
-		js, err := config.ExportJSON(c)
-		if err != nil {
-			return err
-		}
-		if err := writePrivate(file, js); err != nil {
-			return err
-		}
-		fmt.Printf("exported config to %s\n", file)
-	case "write-config":
-		if err := dev.WriteConfig(newCfg); err != nil {
-			return err
-		}
-		fmt.Println("config written; reboot the device to apply it")
-	case "raw":
-		frame, err := hex.DecodeString(strings.ReplaceAll(*rawCmd, " ", ""))
-		if err != nil || len(frame) < 2 {
-			return fmt.Errorf("-cmd needs at least 2 hex bytes: %v", err)
-		}
-		resp, err := dev.Raw(frame, *wait)
-		if err != nil {
-			return err
-		}
-		fmt.Println(hex.EncodeToString(resp))
-	}
-	return nil
-}
-
-func info(dev *opendisplay.Device, f ble.Found) error {
-	v, err := dev.FirmwareVersion()
-	if err != nil {
-		return err
-	}
-	cfg, err := dev.ReadConfig()
-	if err != nil {
-		return err
-	}
-	fmt.Printf("%s (%s)\n  firmware   %d.%d.%d (%s)\n  encrypted  %v\n  config     %d bytes\n",
-		f.Name, f.Address, v.Major, v.Minor, v.Patch, v.SHA, dev.Encrypted(), len(cfg))
-	return nil
-}
-
-// maxImagePixels caps the decoded image: a small file can declare a huge size.
-const maxImagePixels = 64 << 20
-
-func decodeImage(file string) (image.Image, error) {
-	f, err := os.Open(file)
-	if err != nil {
+		_ = conn.Close()
 		return nil, err
 	}
-	defer f.Close()
-	cfg, _, err := image.DecodeConfig(f)
-	if err != nil {
-		return nil, fmt.Errorf("decode %s: %w", file, err)
-	}
-	if cfg.Width*cfg.Height > maxImagePixels {
-		return nil, fmt.Errorf("image %s is %dx%d, above the %d pixel limit", file, cfg.Width, cfg.Height, maxImagePixels)
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return nil, fmt.Errorf("decode %s: %w", file, err)
-	}
-	return img, nil
+	return dev, nil
 }
 
-// readConfigFile imports, checks and serializes a config JSON file.
-func readConfigFile(file string) ([]byte, error) {
-	js, err := os.ReadFile(file)
+// connect finds and opens the display that the flags name.
+func (d *devFlags) connect(ctx context.Context) (*opendisplay.Device, ble.Found, error) {
+	f, err := d.find(ctx)
 	if err != nil {
-		return nil, err
+		return nil, f, err
 	}
-	c, err := config.ImportJSON(js)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.Validate(); err != nil {
-		return nil, err
-	}
-	// ImportJSON turns a bad hex key into zeros, as Python does. Refuse that here.
-	if s := c.Security; s != nil && s.EncryptionEnabled != 0 && s.EncryptionKey == (config.EncryptionKey{}) {
-		return nil, errors.New("config enables encryption with an all-zero key; check encryption_key")
-	}
-	return config.Serialize(c)
+	dev, err := d.open(ctx, f)
+	return dev, f, err
 }
 
-// writePrivate writes a file that holds the encryption key with mode 0600.
-// os.WriteFile keeps the mode of an existing file, so chmod it first.
-func writePrivate(file string, b []byte) error {
-	if fi, err := os.Stat(file); err == nil && fi.Mode().IsRegular() {
-		if err := os.Chmod(file, 0o600); err != nil {
-			return err
-		}
-	}
-	return os.WriteFile(file, b, 0o600)
-}
-
-func upload(dev *opendisplay.Device, src image.Image, o opendisplay.PrepareOptions, fast, compress bool) error {
+// readConfig reads and parses the device config, and applies its session timeout.
+func readConfig(dev *opendisplay.Device) (*config.Config, error) {
+	st.stage("Reading config")
 	raw, err := dev.ReadConfig()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	c, err := config.Parse(raw, true)
+	c, err := config.Parse(raw, false)
 	if err != nil {
-		return err
-	}
-	caps, err := c.Capabilities()
-	if err != nil {
-		return err
+		return nil, err
 	}
 	if c.Security != nil {
 		dev.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
 	}
-	start := time.Now()
-	data, _, err := opendisplay.Prepare(src, opendisplay.TargetFor(caps), o)
-	if err != nil {
-		return err
-	}
-	f := opendisplay.Frame{Data: data}
-	if fast {
-		f.Refresh = protocol.RefreshFast
-	}
-	disp := c.Displays[0]
-	if compress && (disp.SupportsZip() || disp.SupportsStreamingDecompression()) {
-		f.Compressed = imaging.Compress(data)
-	}
-	prepared := time.Since(start)
-	err = dev.Send(f, opendisplay.UploadOptions{
-		Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
-		Progress: func(sent, total int) { fmt.Fprintf(os.Stderr, "\rsending %3d%%", sent*100/max(total, 1)) },
-	})
-	fmt.Fprintln(os.Stderr)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("prepared in %s, sent and refreshed in %s (%d bytes, %d compressed)\n",
-		prepared.Round(time.Millisecond), (time.Since(start) - prepared).Round(time.Millisecond), len(data), len(f.Compressed))
-	return nil
+	return c, nil
 }

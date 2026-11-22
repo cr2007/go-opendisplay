@@ -1,0 +1,210 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"fmt"
+	"image"
+	"image/draw"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
+	"io"
+	"os"
+	"time"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/dither"
+	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/protocol"
+)
+
+var uploadCmd = &command{
+	name: "upload", args: "[flags] IMAGE", nargs: 1,
+	summary: "Send an image to the display.",
+	details: "IMAGE is a PNG, JPEG or GIF file, or - for stdin.\nCtrl-C closes the link and stops the upload.",
+	examples: []string{
+		"opendisplay upload photo.jpg",
+		"opendisplay upload -d AA:BB:CC:DD:EE:FF -fit cover -dither floyd_steinberg photo.jpg",
+		"opendisplay upload -dry-run -preview preview.png photo.jpg",
+	},
+	flags: uploadFlags,
+}
+
+func uploadFlags(fs *flag.FlagSet) func(context.Context, []string) error {
+	d := deviceFlags(fs)
+	fitName := fs.String("fit", "contain", "fit `MODE`: contain, cover, stretch or crop")
+	rotate := fs.Int("rotate", 0, "rotate the image clockwise by `DEGREES`: 0, 90, 180 or 270")
+	ditherName := fs.String("dither", "burkes", "dither `MODE`: burkes, floyd_steinberg, atkinson, stucki, sierra,\nsierra_lite, jarvis_judice_ninke, ordered, none or dizzy")
+	refresh := fs.String("refresh", "full", "refresh `MODE`: full or fast")
+	tone := fs.Float64("tone", 0, "lift the black point by `AMOUNT`, 0 to 1")
+	gamut := fs.Float64("gamut", 0, "compress the gamut by `AMOUNT`, 0 to 1")
+	ideal := fs.Bool("ideal", false, "use the ideal palettes, not the measured ones")
+	noCompress := fs.Bool("no-compress", false, "send raw panel bytes")
+	preview := fs.String("preview", "", "write the dithered image to `FILE.png`")
+	dryRun := fs.Bool("dry-run", false, "connect, read the config and prepare, but send nothing")
+	return func(ctx context.Context, args []string) error {
+		start := time.Now()
+		fit, ok := map[string]imaging.FitMode{"contain": imaging.FitContain, "cover": imaging.FitCover, "stretch": imaging.FitStretch, "crop": imaging.FitCrop}[*fitName]
+		if !ok {
+			return usagef("unknown -fit mode %q", *fitName)
+		}
+		if *rotate%90 != 0 {
+			return usagef("-rotate must be a multiple of 90")
+		}
+		o := opendisplay.PrepareOptions{Fit: fit, Rotate: ((*rotate % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: *ideal}
+		var err error
+		if o.Dither.Mode, err = dither.ParseMode(*ditherName); err != nil {
+			return usagef("%v", err)
+		}
+		o.Dither.Tone, o.Dither.Gamut = *tone, *gamut
+		if *refresh != "full" && *refresh != "fast" {
+			return usagef("-refresh must be full or fast")
+		}
+		src, err := decodeImage(args[0])
+		if err != nil {
+			return err
+		}
+		dev, _, err := d.connect(ctx)
+		if err != nil {
+			return err
+		}
+		defer dev.Close()
+		c, err := readConfig(dev)
+		if err != nil {
+			return err
+		}
+		caps, err := c.Capabilities()
+		if err != nil {
+			return err
+		}
+		connected := time.Now()
+		st.stage("Preparing")
+		target := opendisplay.TargetFor(caps)
+		data, idx, err := opendisplay.Prepare(src, target, o)
+		if err != nil {
+			return err
+		}
+		f := opendisplay.Frame{Data: data}
+		if *refresh == "fast" {
+			f.Refresh = protocol.RefreshFast
+		}
+		disp := c.Displays[0]
+		if !*noCompress && (disp.SupportsZip() || disp.SupportsStreamingDecompression()) {
+			f.Compressed = imaging.Compress(data)
+		}
+		if *preview != "" {
+			if err := writePreview(*preview, idx, (target.Rotation+o.Rotate)%360); err != nil {
+				return err
+			}
+		}
+		prepared := time.Now()
+		if *dryRun {
+			st.stage("")
+			size := kb(len(data))
+			if f.Compressed != nil {
+				size += ", " + kb(len(f.Compressed)) + " compressed"
+			}
+			fmt.Fprintf(stderr, "Dry run: frame %s, prepare %s. Nothing sent.\n", size, secs(prepared.Sub(connected)))
+			return nil
+		}
+		var sent time.Time
+		err = dev.Send(f, opendisplay.UploadOptions{
+			Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
+			Progress: func(n, total int) {
+				st.stage(sendingText(n, total))
+				if n >= total && sent.IsZero() {
+					sent = time.Now()
+					st.stage("Refreshing panel")
+				}
+			},
+		})
+		if err != nil {
+			return err
+		}
+		end := time.Now()
+		if sent.IsZero() {
+			sent = end
+		}
+		st.stage("")
+		fmt.Fprintln(stderr, doneText(end.Sub(start), connected.Sub(start), prepared.Sub(connected), sent.Sub(prepared), end.Sub(sent)))
+		return nil
+	}
+}
+
+func kb(n int) string { return fmt.Sprintf("%.1f kB", float64(n)/1000) }
+
+func secs(d time.Duration) string {
+	if d < time.Second {
+		return fmt.Sprintf("%d ms", d.Milliseconds())
+	}
+	return fmt.Sprintf("%.1f s", d.Seconds())
+}
+
+func sendingText(sent, total int) string {
+	return fmt.Sprintf("Sending %d%% (%.1f of %s)", sent*100/max(total, 1), float64(sent)/1000, kb(total))
+}
+
+func doneText(total, connect, prepare, send, refresh time.Duration) string {
+	return fmt.Sprintf("Done in %s (connect %s, prepare %s, send %s, refresh %s)", secs(total), secs(connect), secs(prepare), secs(send), secs(refresh))
+}
+
+// writePreview writes the dithered image in the palette preview colors,
+// rotated back by rot degrees to the source orientation.
+func writePreview(file string, idx *image.Paletted, rot int) error {
+	rgba := image.NewRGBA(idx.Bounds())
+	draw.Draw(rgba, rgba.Bounds(), idx, idx.Bounds().Min, draw.Src)
+	img, err := imaging.Rotate(rgba, imaging.Rotation((360-rot)%360))
+	if err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		return err
+	}
+	return os.WriteFile(file, b.Bytes(), 0o644)
+}
+
+// Input caps: a small file can declare a huge image, and stdin has no size.
+const (
+	maxImagePixels = 64 << 20
+	maxImageBytes  = 256 << 20
+)
+
+// decodeImage decodes a PNG, JPEG or GIF file, or stdin for "-".
+func decodeImage(file string) (image.Image, error) {
+	var r io.ReadSeeker
+	if file == "-" {
+		b, err := io.ReadAll(io.LimitReader(os.Stdin, maxImageBytes+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > maxImageBytes {
+			return nil, fmt.Errorf("stdin holds more than the %d MiB limit", maxImageBytes>>20)
+		}
+		r, file = bytes.NewReader(b), "stdin"
+	} else {
+		f, err := os.Open(file)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		r = f
+	}
+	cfg, _, err := image.DecodeConfig(r)
+	if err != nil {
+		return nil, fmt.Errorf("decode %s: %w", file, err)
+	}
+	if cfg.Width*cfg.Height > maxImagePixels {
+		return nil, fmt.Errorf("image %s is %dx%d, above the %d pixel limit", file, cfg.Width, cfg.Height, maxImagePixels)
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	img, _, err := image.Decode(r)
+	if err != nil {
+		return nil, fmt.Errorf("decode %s: %w", file, err)
+	}
+	return img, nil
+}

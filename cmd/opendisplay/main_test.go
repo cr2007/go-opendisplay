@@ -1,11 +1,249 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/payload"
+	"github.com/cr2007/go-opendisplay/transport/ble"
 )
+
+// runCLI runs the CLI with captured output. It never reaches BLE for the
+// arguments the tests pass: they fail or print help first.
+func runCLI(t *testing.T, args ...string) (code int, out, errOut string) {
+	t.Helper()
+	var o, e bytes.Buffer
+	stdout, stderr, st.tty = &o, &e, false
+	t.Cleanup(func() { stdout, stderr = os.Stdout, os.Stderr })
+	code = run(context.Background(), args)
+	return code, o.String(), e.String()
+}
+
+func isASCII(s string) bool {
+	for _, r := range s {
+		if r > 0x7e || (r < 0x20 && r != '\n' && r != '\t') {
+			return false
+		}
+	}
+	return true
+}
+
+// splitArgs splits an example command line. It knows double quotes only.
+func splitArgs(s string) []string {
+	var out []string
+	var cur strings.Builder
+	quoted, inArg := false, false
+	for _, r := range s {
+		switch {
+		case r == '"':
+			quoted, inArg = !quoted, true
+		case r == ' ' && !quoted:
+			if inArg {
+				out, inArg = append(out, cur.String()), false
+				cur.Reset()
+			}
+		default:
+			cur.WriteRune(r)
+			inArg = true
+		}
+	}
+	if inArg {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+func TestMainHelp(t *testing.T) {
+	for _, args := range [][]string{nil, {"help"}, {"-h"}, {"--help"}} {
+		code, out, _ := runCLI(t, args...)
+		if code != 0 {
+			t.Fatalf("%q: exit %d, want 0", args, code)
+		}
+		for _, c := range commands {
+			if !strings.Contains(out, c.name) || !strings.Contains(out, c.summary) {
+				t.Errorf("%q: help does not list %s", args, c.name)
+			}
+		}
+		if !isASCII(out) {
+			t.Errorf("%q: help has non-ASCII text", args)
+		}
+	}
+}
+
+func TestHelpEveryCommand(t *testing.T) {
+	for _, c := range commands {
+		code, out, _ := runCLI(t, "help", c.name)
+		if code != 0 {
+			t.Fatalf("help %s: exit %d", c.name, code)
+		}
+		for _, want := range []string{"Usage: opendisplay " + c.name, c.summary, "Flags:", "Examples:"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("help %s: no %q in\n%s", c.name, want, out)
+			}
+		}
+		if n := len(c.examples); n < 2 || n > 3 {
+			t.Errorf("%s has %d examples, want 2 or 3", c.name, n)
+		}
+		if !isASCII(out) {
+			t.Errorf("help %s has non-ASCII text", c.name)
+		}
+		if _, _, dash := runCLI(t, c.name, "-h"); dash != "" {
+			t.Errorf("%s -h wrote to stderr: %s", c.name, dash)
+		}
+		if code, same, _ := runCLI(t, c.name, "-h"); code != 0 || same != out {
+			t.Errorf("%s -h differs from help %s", c.name, c.name)
+		}
+		for _, ex := range c.examples {
+			args := splitArgs(ex)
+			if len(args) < 2 || args[0] != "opendisplay" || args[1] != c.name {
+				t.Errorf("example %q does not start with opendisplay %s", ex, c.name)
+				continue
+			}
+			if run, err := c.parse(args[2:]); err != nil || run == nil {
+				t.Errorf("example %q does not parse: %v", ex, err)
+			}
+		}
+	}
+}
+
+func TestSuggest(t *testing.T) {
+	for in, want := range map[string]string{
+		"uplod": "upload", "scna": "scan", "buz": "buzz", "inf": "info",
+		"reboto": "reboot", "write-conifg": "write-config", "xyz": "", "": "",
+	} {
+		if got := suggest(in); got != want {
+			t.Errorf("suggest(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestUnknownCommand(t *testing.T) {
+	code, _, errOut := runCLI(t, "uplod")
+	if code != 2 || !strings.Contains(errOut, "did you mean upload?") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if code, _, errOut = runCLI(t, "help", "scna"); code != 2 || !strings.Contains(errOut, "did you mean scan?") {
+		t.Fatalf("help scna: exit %d, stderr %q", code, errOut)
+	}
+	if code, _, errOut = runCLI(t, "zzzzzz"); code != 2 || strings.Contains(errOut, "did you mean") {
+		t.Fatalf("zzzzzz: exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestUsageErrorsExit2(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"scan", "-x"}, "flag provided but not defined"},
+		{[]string{"upload"}, "takes 1 argument"},
+		{[]string{"upload", "a.png", "-d", "AA:BB:CC:DD:EE:FF"}, "put the flags before"},
+		{[]string{"upload", "-fit", "zoom", "a.png"}, "fit"},
+		{[]string{"info", "extra"}, "takes no arguments"},
+		{[]string{"raw"}, "-cmd"},
+		{[]string{"sleep", "-s", "70000"}, "65535"},
+	} {
+		code, _, errOut := runCLI(t, tc.args...)
+		if code != 2 || !strings.Contains(errOut, tc.want) || !strings.Contains(errOut, "hint:") {
+			t.Errorf("%q: exit %d, stderr %q", tc.args, code, errOut)
+		}
+	}
+}
+
+func TestPickDevice(t *testing.T) {
+	a := ble.Found{Name: "OD111111", Address: "AA:BB:CC:DD:EE:01", RSSI: -80}
+	b := ble.Found{Name: "OD222222", Address: "AA:BB:CC:DD:EE:02", RSSI: -50}
+	if f, err := pickDevice("aa:bb:cc:dd:ee:02", []ble.Found{a, b}); err != nil || f.Name != b.Name {
+		t.Errorf("by address: %v, %v", f, err)
+	}
+	if f, err := pickDevice("OD111111", []ble.Found{a, b}); err != nil || f.Address != a.Address {
+		t.Errorf("by name: %v, %v", f, err)
+	}
+	if _, err := pickDevice("OD333333", []ble.Found{a, b}); !errors.Is(err, errNotFound) {
+		t.Errorf("missing target: %v", err)
+	}
+	if _, err := pickDevice("", nil); !errors.Is(err, errNotFound) {
+		t.Errorf("no display: %v", err)
+	}
+	if f, err := pickDevice("", []ble.Found{a}); err != nil || f.Address != a.Address {
+		t.Errorf("only display: %v, %v", f, err)
+	}
+	_, err := pickDevice("", []ble.Found{a, b})
+	var ue *usageError
+	if !errors.As(err, &ue) || !strings.Contains(ue.hint, "-d") {
+		t.Fatalf("several displays: %v", err)
+	}
+	if i, j := strings.Index(err.Error(), b.Name), strings.Index(err.Error(), a.Name); i < 0 || j < i ||
+		!strings.Contains(err.Error(), "-50") {
+		t.Errorf("several displays are not listed by RSSI: %v", err)
+	}
+}
+
+func TestStatusLine(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		prev int
+		want string
+	}{
+		{"Scanning", 0, "\rScanning"},
+		{"Connecting", 8, "\rConnecting"},
+		{"Sending", 10, "\rSending   "},
+		{"", 7, "\r       \r"},
+	} {
+		if got := statusLine(tc.text, tc.prev); got != tc.want {
+			t.Errorf("statusLine(%q, %d) = %q, want %q", tc.text, tc.prev, got, tc.want)
+		}
+	}
+	if got := sendingText(21600, 48000); got != "Sending 45% (21.6 of 48.0 kB)" {
+		t.Errorf("sendingText = %q", got)
+	}
+	if got := sendingText(0, 0); got != "Sending 0% (0.0 of 0.0 kB)" {
+		t.Errorf("sendingText(0, 0) = %q", got)
+	}
+	ms := time.Millisecond
+	if got := doneText(12400*ms, 4000*ms, 49*ms, 4100*ms, 4200*ms); got != "Done in 12.4 s (connect 4.0 s, prepare 49 ms, send 4.1 s, refresh 4.2 s)" {
+		t.Errorf("doneText = %q", got)
+	}
+}
+
+func TestInfoJSONHidesSecrets(t *testing.T) {
+	raw, err := os.ReadFile("../../config/testdata/full.input.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Parse(raw, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := ble.Found{Name: "OD123456", Address: "AA:BB:CC:DD:EE:FF"}
+	in := buildInfo(f, payload.FirmwareVersion{Major: 2, Minor: 27, Patch: 1, SHA: "abc"}, true, c)
+	js, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text bytes.Buffer
+	printInfo(&text, in)
+	for _, out := range []string{string(js), text.String()} {
+		for _, secret := range []string{"000102030405060708090a0b0c0d0e0f", "hunter22", "TestNet"} {
+			if strings.Contains(out, secret) {
+				t.Errorf("info output holds %q:\n%s", secret, out)
+			}
+		}
+	}
+	for _, want := range []string{"Device", "Display", "Power", "Hardware", "Buzzers"} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("info text has no %q:\n%s", want, text.String())
+		}
+	}
+}
 
 func TestWritePrivateTightensExistingFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "config.json")
@@ -61,5 +299,16 @@ func TestDecodeImageRejectsHugeSize(t *testing.T) {
 	}
 	if _, err := decodeImage(file); err == nil || !strings.Contains(err.Error(), "limit") {
 		t.Fatalf("got %v, want the pixel limit error", err)
+	}
+}
+
+func TestDevNullIsNotATerminal(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Fatal("the null device counts as a terminal")
 	}
 }
