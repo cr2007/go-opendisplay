@@ -12,11 +12,17 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
+	"getsteep.dev/steep"
+
 	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/advert"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -31,27 +37,53 @@ func hwKey(t *testing.T, mac string) []byte {
 	return k
 }
 
-func hwOpen(t *testing.T) (*opendisplay.Device, *config.Config) {
+func hwTarget(t *testing.T) string {
 	target := os.Getenv("OPENDISPLAY_DEVICE")
 	if target == "" {
 		t.Skip("set OPENDISPLAY_DEVICE")
 	}
+	return target
+}
+
+// hwDial finds, connects and authenticates. Cleanup closes the link. It
+// tries 3 times, because BlueZ scans and service discovery fail at times.
+func hwDial(t *testing.T) (*opendisplay.Device, *ble.Conn) {
+	target := hwTarget(t)
+	var err error
+	for try := 1; try <= 3; try++ {
+		var d *opendisplay.Device
+		var conn *ble.Conn
+		if d, conn, err = dialOnce(t, target); err == nil {
+			t.Cleanup(func() { d.Close() })
+			return d, conn
+		}
+		t.Logf("dial %d: %v", try, err)
+	}
+	t.Fatal(err)
+	return nil, nil
+}
+
+func dialOnce(t *testing.T, target string) (*opendisplay.Device, *ble.Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	f, err := ble.Find(ctx, target)
 	if err != nil {
-		t.Fatal(err)
+		return nil, nil, err
 	}
 	conn, err := ble.Connect(f)
 	if err != nil {
-		t.Fatal(err)
+		return nil, nil, err
 	}
 	d, err := opendisplay.Open(conn, hwKey(t, f.Address))
 	if err != nil {
 		conn.Close()
-		t.Fatal(err)
+		return nil, nil, err
 	}
-	t.Cleanup(func() { d.Close() })
+	return d, conn, nil
+}
+
+func hwOpen(t *testing.T) (*opendisplay.Device, *config.Config) {
+	d, _ := hwDial(t)
 	raw, err := d.ReadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -65,14 +97,7 @@ func hwOpen(t *testing.T) (*opendisplay.Device, *config.Config) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c2, err := config.Parse(back, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	j1, _ := config.ExportJSON(c)
-	j2, _ := config.ExportJSON(c2)
-	stamp := regexp.MustCompile(`"exported_at": "[^"]*"`)
-	if !bytes.Equal(stamp.ReplaceAll(j1, nil), stamp.ReplaceAll(j2, nil)) {
+	if !sameConfig(t, raw, back) {
 		t.Fatalf("config changed in a parse/serialize round trip (%d raw bytes, %d serialized)", len(raw), len(back))
 	}
 	return d, c
@@ -115,4 +140,232 @@ func TestHardwareUploadPipeCompressed(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("uploaded %d bytes (%d compressed) and refreshed in %s", len(data), len(imaging.Compress(data)), time.Since(start).Round(time.Millisecond))
+}
+
+// cli builds the opendisplay command into a temp dir.
+func cli(t *testing.T) string {
+	bin := filepath.Join(t.TempDir(), "opendisplay")
+	if out, err := exec.Command("go", "build", "-o", bin, "./cmd/opendisplay").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+// advertAfter scans until the display advertises, up to t0+limit, and ok
+// says if an advert matches. It returns the time since t0, or false if none
+// came. Close the link first: tinygo on Linux does not report a drop by the
+// peer (gap_linux.go:534 is the only disconnect report for a central), and a
+// scan reports a connected device at once.
+func advertAfter(t *testing.T, t0 time.Time, limit time.Duration, ok func(ble.Found) bool) (time.Duration, bool) {
+	target := hwTarget(t)
+	ctx, cancel := context.WithDeadline(context.Background(), t0.Add(limit))
+	defer cancel()
+	var at time.Duration
+	err := ble.Scan(ctx, func(f ble.Found) {
+		if at == 0 && (strings.EqualFold(f.Address, target) || f.Name == target) && ok(f) {
+			at = time.Since(t0)
+			cancel()
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at, at != 0
+}
+
+// Ctrl-C during the send must exit 130 and print "interrupted". The next
+// upload must succeed, so the firmware recovers from the dropped link.
+func TestHardwareUploadInterrupt(t *testing.T) {
+	target, bin := hwTarget(t), cli(t)
+	upload := func() *steep.Harness {
+		return steep.NewExecHarness(t, exec.Command(bin, "upload", "-d", target, "testdata/bench/photo.png"), steep.WithTimeout(3*time.Minute))
+	}
+	h := upload()
+	h.Wait("Sending").KeyCtrlC()
+	t0 := time.Now()
+	if s := h.ExitStatus(); s != 130 {
+		t.Fatalf("exit status %d, want 130\n%s", s, h.View())
+	}
+	h.Assert("interrupted").AssertNot("Done in")
+	t.Logf("exited %s after Ctrl-C", time.Since(t0).Round(time.Millisecond))
+
+	h = upload()
+	if s := h.ExitStatus(); s != 0 {
+		t.Fatalf("upload after the interrupt: exit status %d\n%s", s, h.View())
+	}
+	h.Assert("Done in")
+	t.Logf("second upload: %s", strings.TrimSpace(h.View()))
+}
+
+// The firmware saves the bytes as they are, reloads them and clears the
+// session (communication.cpp:555-603, 204-213; config_parser.cpp:151-200).
+// So identical bytes give the same config, and the next command must
+// authenticate again.
+func TestHardwareWriteConfig(t *testing.T) {
+	target := hwTarget(t)
+	d, _ := hwDial(t)
+	raw, err := d.ReadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.WriteConfig(raw); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	readBack := func() []byte {
+		d, _ := hwDial(t)
+		defer d.Close()
+		b, err := d.ReadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if got := readBack(); !bytes.Equal(got, raw) {
+		t.Fatalf("config changed after a write of identical bytes (%d bytes, now %d)", len(raw), len(got))
+	}
+
+	// The CLI reads the JSON from a pipe, so the key never reaches the disk.
+	c, err := config.Parse(raw, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := config.ExportJSON(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := cli(t)
+	writeConfig := func(args ...string) *steep.Harness {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { w.Write(js); w.Close() }()
+		cmd := exec.Command(bin, append(append([]string{"write-config", "-d", target}, args...), "/dev/fd/3")...)
+		cmd.ExtraFiles = []*os.File{r}
+		h := steep.NewExecHarness(t, cmd, steep.WithTimeout(time.Minute))
+		r.Close()
+		return h
+	}
+	t.Log("identical bytes: ok")
+	h := writeConfig()
+	h.Wait("[y/N]").Type("n").Key("enter")
+	if s := h.ExitStatus(); s != 1 {
+		t.Fatalf("answer n: exit status %d, want 1\n%s", s, h.View())
+	}
+	h.Assert("not confirmed, nothing written")
+	t.Log("prompt, answer n: ok")
+
+	// -y writes what readConfigFile makes of the JSON: the same packets, but
+	// Serialize zeroes the length field and sorts the packets. The firmware
+	// skips bytes 0-1 and takes packets in any order (config_parser.cpp:367-376),
+	// so require the same parsed config, then put back the exact device bytes.
+	imp, err := config.ImportJSON(js)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := config.Serialize(imp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameConfig(t, raw, back) {
+		t.Fatal("the JSON round trip changes the config, so -y is not tested")
+	}
+	h = writeConfig("-y")
+	if s := h.ExitStatus(); s != 0 {
+		t.Fatalf("-y: exit status %d\n%s", s, h.View())
+	}
+	h.AssertNot("[y/N]").Assert("Config written")
+	t.Log("-y: written without a prompt")
+	if got := readBack(); !bytes.Equal(got, back) {
+		t.Fatalf("write-config -y stored %d bytes, want the %d bytes it sent", len(got), len(back))
+	}
+	d, _ = hwDial(t)
+	if err := d.WriteConfig(raw); err != nil {
+		t.Fatalf("restore the device bytes: %v", err)
+	}
+	d.Close()
+	if got := readBack(); !bytes.Equal(got, raw) {
+		t.Fatalf("restore: config is %d bytes, want the original %d", len(got), len(raw))
+	}
+}
+
+// sameConfig reports whether two raw configs parse to the same JSON.
+func sameConfig(t *testing.T, a, b []byte) bool {
+	stamp := regexp.MustCompile(`"exported_at": "[^"]*"`)
+	var js [2][]byte
+	for i, raw := range [][]byte{a, b} {
+		c, err := config.Parse(raw, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if js[i], err = config.ExportJSON(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bytes.Equal(stamp.ReplaceAll(js[0], nil), stamp.ReplaceAll(js[1], nil))
+}
+
+// Reboot resets the device (communication.cpp:835-838). A reset sets the
+// advertised reboot flag (main.cpp:264), and a connect clears it
+// (main.cpp:614), so an advert with the flag comes from after the reset.
+func TestHardwareReboot(t *testing.T) {
+	d, _ := hwDial(t)
+	t0 := time.Now()
+	if err := d.Reboot(); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	t.Logf("link closed %s after Reboot", time.Since(t0).Round(time.Millisecond))
+	at, ok := advertAfter(t, t0, time.Minute, func(f ble.Found) bool {
+		a, err := advert.Parse(f.MSD)
+		return err == nil && a.RebootFlag
+	})
+	if !ok {
+		t.Fatal("no advert with the reboot flag within 60 s of Reboot")
+	}
+	t.Logf("advertises again, with the reboot flag, %s after Reboot", at.Round(time.Millisecond))
+}
+
+// DeepSleep(60): the firmware floor for a host override is 60 s
+// (device_control.cpp:1005-1009). It refuses when power_mode is not battery
+// or deep_sleep_time_seconds is 0 (device_control.cpp:1010-1021). It stops
+// advertising and sleeps for the override (main.cpp:1243-1250).
+func TestHardwareDeepSleep(t *testing.T) {
+	d, _ := hwDial(t)
+	raw, err := d.ReadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Parse(raw, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Power
+	t0 := time.Now()
+	err = d.DeepSleep(60)
+	if p.PowerMode != 1 || p.DeepSleepTimeSeconds == 0 {
+		want := "deep sleep is disabled in the config"
+		if p.PowerMode != 1 {
+			want = "device is mains powered and refuses to sleep"
+		}
+		if err == nil || err.Error() != want {
+			t.Fatalf("DeepSleep: err %v, want %q", err, want)
+		}
+		t.Logf("refused (power_mode %d, deep_sleep_time_seconds %d): %v", p.PowerMode, p.DeepSleepTimeSeconds, err)
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	t.Logf("link closed %s after DeepSleep(60)", time.Since(t0).Round(time.Millisecond))
+	at, ok := advertAfter(t, t0, 120*time.Second, func(ble.Found) bool { return true })
+	if !ok {
+		t.Fatal("the display did not advertise within 120 s")
+	}
+	if at < 55*time.Second {
+		t.Fatalf("the display advertised %s after DeepSleep(60), want at least 55 s", at.Round(time.Millisecond))
+	}
+	t.Logf("silent, then advertises again %s after DeepSleep(60)", at.Round(time.Millisecond))
 }
