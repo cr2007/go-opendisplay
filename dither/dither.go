@@ -8,6 +8,8 @@ import (
 	"image"
 	"image/color"
 	"math"
+
+	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
 // Mode is a dithering algorithm. The zero value is Burkes, the default.
@@ -124,8 +126,16 @@ func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
 func toRGB(img image.Image) []byte {
 	b := img.Bounds()
 	pix := make([]byte, 0, b.Dx()*b.Dy()*3)
+	rgba, _ := img.(*image.RGBA)
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
+			// Fast path: an opaque RGBA pixel converts to itself, and At would allocate.
+			if rgba != nil {
+				if p := rgba.Pix[rgba.PixOffset(x, y):][:4]; p[3] == 0xff {
+					pix = append(pix, p[0], p[1], p[2])
+					continue
+				}
+			}
 			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
 			if c.A == 0xff {
 				pix = append(pix, c.R, c.G, c.B)
@@ -203,21 +213,28 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 			pal[i] = linearRGB(c)
 		}
 		lin := make([][3]float64, w*h)
-		for i := range lin {
-			lin[i] = linearRGB([3]uint8{pix[3*i], pix[3*i+1], pix[3*i+2]})
-		}
-		applyExposure(lin, o.Exposure)
-		adjustSaturation(lin, o.Saturation)
-		applyShadowsHighlights(lin, o.Shadows, o.Highlights)
-		compressDynamicRange(lin, pal, math.Min(o.Tone, 1))
-		if anchors != nil {
-			anchorMap(lin, anchors)
-		}
-		gamutCompress(lin, pal, math.Min(o.Gamut, 1))
-		pix = make([]byte, 3*w*h)
-		for i, c := range lin {
-			pix[3*i], pix[3*i+1], pix[3*i+2] = linearToByte(c[0]), linearToByte(c[1]), linearToByte(c[2])
-		}
+		out := make([]byte, 3*w*h)
+		// Every step maps each pixel on its own, so chunks of pixels run in parallel.
+		par.For(w*h, func(lo, hi int) {
+			lin := lin[lo:hi]
+			for i := range lin {
+				j := 3 * (lo + i)
+				lin[i] = linearRGB([3]uint8{pix[j], pix[j+1], pix[j+2]})
+			}
+			applyExposure(lin, o.Exposure)
+			adjustSaturation(lin, o.Saturation)
+			applyShadowsHighlights(lin, o.Shadows, o.Highlights)
+			compressDynamicRange(lin, pal, math.Min(o.Tone, 1))
+			if anchors != nil {
+				anchorMap(lin, anchors)
+			}
+			gamutCompress(lin, pal, math.Min(o.Gamut, 1))
+			for i, c := range lin {
+				j := 3 * (lo + i)
+				out[j], out[j+1], out[j+2] = linearToByte(c[0]), linearToByte(c[1]), linearToByte(c[2])
+			}
+		})
+		pix = out
 	}
 	idx := dispatch(pix, w, h, p.srgb, snap, o)
 	if o.DBS != nil {
@@ -313,14 +330,36 @@ var kernels = map[Mode][]kernelTap{
 		{0, 2, 5.0 / 48}, {1, 2, 3.0 / 48}, {2, 2, 1.0 / 48}},
 }
 
+// matchCache remembers the nearest palette index of recently matched sRGB bytes. The
+// match is a pure function of the three rounded bytes, so a hit returns the exact result
+// and skips three cube roots. It is direct-mapped: a new key replaces the old one.
+type matchCache struct {
+	keys [1 << matchCacheBits]uint32 // rgb24 | 1<<24, or 0 when empty
+	vals [1 << matchCacheBits]uint8
+}
+
+const matchCacheBits = 14
+
+func (m *matchCache) nearest(rgb [3]uint8, plab []oklab) int {
+	key := uint32(rgb[0])<<16 | uint32(rgb[1])<<8 | uint32(rgb[2]) | 1<<24
+	slot := key * 0x9E3779B1 >> (32 - matchCacheBits)
+	if m.keys[slot] == key {
+		return int(m.vals[slot])
+	}
+	best := nearest(rgbToOklab(linearRGB(rgb)), plab)
+	m.keys[slot], m.vals[slot] = key, uint8(best)
+	return best
+}
+
 // quantize matches one working-buffer pixel and returns its index and its error in sRGB.
-func quantize(buf []float64, plab []oklab, pal [][3]uint8) (int, [3]float64) {
-	var s, lin [3]float64
+func quantize(buf []float64, plab []oklab, pal [][3]uint8, mc *matchCache) (int, [3]float64) {
+	var s [3]float64
+	var rgb [3]uint8
 	for k := range s {
 		s[k] = clamp(buf[k], 0, 255)
-		lin[k] = srgbLUT[uint8(math.Round(s[k]))]
+		rgb[k] = uint8(math.Round(s[k]))
 	}
-	best := nearest(rgbToOklab(lin), plab)
+	best := mc.nearest(rgb, plab)
 	c := pal[best]
 	return best, [3]float64{s[0] - float64(c[0]), s[1] - float64(c[1]), s[2] - float64(c[2])}
 }
@@ -336,6 +375,7 @@ func workBuffer(pix []byte) []float64 {
 func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
 	plab := paletteLab(pal)
 	buf := workBuffer(pix)
+	mc := new(matchCache)
 	out := make([]uint8, w*h)
 	for y := range h {
 		reverse := serpentine && y%2 == 1
@@ -349,7 +389,7 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 				out[i] = uint8(snap[i] - 1)
 				continue
 			}
-			best, e := quantize(buf[3*i:3*i+3], plab, pal)
+			best, e := quantize(buf[3*i:3*i+3], plab, pal, mc)
 			out[i] = uint8(best)
 			for _, t := range kernel {
 				dx := t.dx
@@ -383,6 +423,7 @@ var dizzyNeighbours = [8]kernelTap{
 func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 	plab := paletteLab(pal)
 	buf := workBuffer(pix)
+	mc := new(matchCache)
 	n := w * h
 	out := make([]uint8, n)
 	done := make([]bool, n)
@@ -406,7 +447,7 @@ func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 		if i >= n || done[i] {
 			continue
 		}
-		best, e := quantize(buf[3*i:3*i+3], plab, pal)
+		best, e := quantize(buf[3*i:3*i+3], plab, pal, mc)
 		out[i], done[i] = uint8(best), true
 		x, y := i%w, i/w
 		inside := func(t kernelTap) (int, bool) {
