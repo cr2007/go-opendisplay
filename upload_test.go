@@ -1,0 +1,206 @@
+package opendisplay
+
+import (
+	"bytes"
+	"testing"
+
+	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/protocol"
+)
+
+// panel returns a deterministic 800x480 1bpp frame with long runs and noise.
+func panel() []byte {
+	b := make([]byte, 800*480/8)
+	for i := range b {
+		if (i/100)%3 == 0 {
+			b[i] = byte(i * 37)
+		} else {
+			b[i] = 0xFF
+		}
+	}
+	return b
+}
+
+func openFake(t *testing.T, fw *fakeFW) *Device {
+	t.Helper()
+	d, err := Open(fw, fw.key)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	return d
+}
+
+func checkImage(t *testing.T, fw *fakeFW, want []byte) {
+	t.Helper()
+	if !bytes.Equal(fw.image, want) {
+		t.Fatalf("device holds %d bytes, want %d identical bytes", len(fw.image), len(want))
+	}
+}
+
+func TestDirectWriteUncompressed(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data, Refresh: protocol.RefreshFast}, UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+	if fw.compressed || fw.refresh != protocol.RefreshFast {
+		t.Fatalf("compressed=%v refresh=%d", fw.compressed, fw.refresh)
+	}
+}
+
+func TestDirectWriteCompressed(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data, Compressed: imaging.Compress(data)}, UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+	if !fw.compressed {
+		t.Fatal("upload was not compressed")
+	}
+}
+
+func TestDirectWriteFallsBackWhenCompressionRefused(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.refuseCompressed = true
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data, Compressed: imaging.Compress(data)}, UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+}
+
+func TestDirectWriteSendsEtag(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	etag := uint32(0xCAFEBABE)
+	if err := d.Send(Frame{Data: panel(), Etag: &etag}, UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(fw.etag, []byte{0xCA, 0xFE, 0xBA, 0xBE}) {
+		t.Fatalf("etag % x", fw.etag)
+	}
+}
+
+func TestPipeUncompressedAutoCompletes(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe = true
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data}, UploadOptions{Pipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+	if fw.refresh != -1 {
+		t.Fatalf("client sent END after auto-complete (refresh=%d)", fw.refresh)
+	}
+}
+
+func TestPipeCompressedExplicitEnd(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe = true
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data, Compressed: imaging.Compress(data), Refresh: protocol.RefreshFast}, UploadOptions{Pipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+	if !fw.compressed || fw.refresh != protocol.RefreshFast {
+		t.Fatalf("compressed=%v refresh=%d", fw.compressed, fw.refresh)
+	}
+}
+
+func TestPipeSelectiveRepeatRecoversLostFrames(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe = true
+	fw.drop = func(idx, attempt int) bool { return attempt == 1 && (idx == 3 || idx == 10 || idx == 40) }
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data}, UploadOptions{Pipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+}
+
+func TestPipeRewindsWithoutSelectiveRepeat(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe, fw.selective = true, false
+	fw.drop = func(idx, attempt int) bool { return attempt == 1 && idx == 5 }
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data}, UploadOptions{Pipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+}
+
+func TestPipeCompressionRefusedRetriesRaw(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe, fw.refuseCompressed = true, true
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data, Compressed: imaging.Compress(data)}, UploadOptions{Pipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+	if fw.pipeStarts != 2 {
+		t.Fatalf("pipe START sent %d times, want 2", fw.pipeStarts)
+	}
+}
+
+func TestEncryptedPipeUpload(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe, fw.key = true, bytes.Repeat([]byte{7}, 16)
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data, Compressed: imaging.Compress(data)}, UploadOptions{Pipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+}
+
+func TestEncryptedDirectWrite(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{9}, 16)
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data}, UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+}
+
+func TestWrongKeyFailsAuthentication(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{1}, 16)
+	if _, err := Open(fw, bytes.Repeat([]byte{2}, 16)); err == nil {
+		t.Fatal("wrong key authenticated")
+	}
+}
+
+func TestNoKeyOnEncryptedDeviceReportsAuthRequired(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{1}, 16)
+	d, _ := Open(fw, nil)
+	if _, err := d.ReadConfig(); err != ErrAuthRequired {
+		t.Fatalf("got %v, want ErrAuthRequired", err)
+	}
+}
+
+// Regression: the 46-byte plaintext version reply looked sealed by length.
+func TestFirmwareVersionIsPlaintextInSession(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{3}, 16)
+	d := openFake(t, fw)
+	v, err := d.FirmwareVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Major != 2 || v.Minor != 27 || v.Patch != 1 {
+		t.Fatalf("version %+v", v)
+	}
+}
