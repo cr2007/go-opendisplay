@@ -1,0 +1,63 @@
+package opendisplay
+
+import (
+	"fmt"
+	"image"
+	"slices"
+
+	"github.com/cr2007/go-opendisplay/dither"
+	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/palettes"
+)
+
+// Target describes the panel an image is prepared for.
+type Target struct {
+	Width, Height int
+	ColorScheme   int     // firmware color_scheme value
+	Rotation      int     // display rotation in degrees (0, 90, 180, 270)
+	PanelIC       int     // panel_ic_type, or -1 when unknown
+	BWRYCodes     *[4]int // the config's BWRY code_map, or nil
+}
+
+// PrepareOptions controls fitting and dithering.
+type PrepareOptions struct {
+	Fit    imaging.FitMode
+	Rotate int // extra clockwise source rotation in degrees
+	Dither dither.Options
+	Ideal  bool // use idealised palettes instead of measured ones
+}
+
+// Prepare makes an image opaque and sRGB, rotates it by the display rotation
+// plus o.Rotate, fits it to the panel, dithers it and encodes the frame. It
+// returns the uncompressed frame and the dithered palette indexes.
+func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Paletted, error) {
+	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation((t.Rotation+o.Rotate)%360))
+	if err != nil {
+		return nil, nil, err
+	}
+	if rgba.Bounds().Dx() != t.Width || rgba.Bounds().Dy() != t.Height {
+		if rgba, err = imaging.Fit(rgba, t.Width, t.Height, o.Fit); err != nil {
+			return nil, nil, err
+		}
+	}
+	pal, err := palettes.ForDisplay(t.PanelIC, t.ColorScheme, !o.Ideal)
+	if err != nil {
+		return nil, nil, err
+	}
+	idx, err := dither.Dither(rgba, pal, o.Dither)
+	if err != nil {
+		return nil, nil, err
+	}
+	bwry := palettes.BWRYCodes(t.PanelIC)
+	if t.BWRYCodes != nil {
+		if s := slices.Sorted(slices.Values(t.BWRYCodes[:])); !slices.Equal(s, []int{0, 1, 2, 3}) {
+			return nil, nil, fmt.Errorf("device code_map %v is not a permutation of 0..3", *t.BWRYCodes)
+		}
+		bwry = *t.BWRYCodes
+	}
+	gray := palettes.Gray4Codes(t.PanelIC)
+	data, err := imaging.EncodeFrame(idx, imaging.ColorScheme(t.ColorScheme), u8x4(bwry), *u8x4(gray))
+	return data, idx, err
+}
+
+func u8x4(v [4]int) *[4]uint8 { return &[4]uint8{uint8(v[0]), uint8(v[1]), uint8(v[2]), uint8(v[3])} }

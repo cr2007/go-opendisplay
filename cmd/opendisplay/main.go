@@ -7,6 +7,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,6 +21,9 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/advert"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/dither"
+	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/protocol"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
@@ -28,6 +35,11 @@ Usage:
   opendisplay reboot  -d DEVICE
   opendisplay sleep   -d DEVICE [-s SECONDS]
   opendisplay raw     -d DEVICE -cmd HEX [-wait 5s]
+  opendisplay upload  -d DEVICE [options] IMAGE (PNG, JPEG or GIF)
+      -fit contain|cover|stretch|crop  -rotate 0|90|180|270
+      -dither burkes|floyd_steinberg|atkinson|stucki|sierra|sierra_lite|
+              jarvis_judice_ninke|ordered|none|dizzy
+      -refresh full|fast  -tone 0..1  -gamut 0..1  -ideal  -no-compress
   opendisplay export-config -d DEVICE FILE.json
   opendisplay write-config  -d DEVICE FILE.json
 
@@ -48,7 +60,7 @@ func main() {
 	switch cmd {
 	case "scan":
 		err = runScan(ctx, args)
-	case "info", "reboot", "sleep", "raw", "export-config", "write-config":
+	case "info", "reboot", "sleep", "raw", "export-config", "write-config", "upload":
 		err = runDevice(ctx, cmd, args)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
@@ -111,15 +123,51 @@ func runDevice(ctx context.Context, cmd string, args []string) error {
 	secs := fs.Int("s", 0, "sleep: one-shot wake timer in seconds")
 	rawCmd := fs.String("cmd", "", "raw: frame as hex, opcode first")
 	wait := fs.Duration("wait", 5*time.Second, "raw: reply timeout, 0 for none")
+	fitName := fs.String("fit", "contain", "upload: fit mode")
+	rotate := fs.Int("rotate", 0, "upload: clockwise source rotation")
+	ditherName := fs.String("dither", "burkes", "upload: dither mode")
+	refresh := fs.String("refresh", "full", "upload: full or fast")
+	tone := fs.Float64("tone", 0, "upload: black point lift 0..1")
+	gamut := fs.Float64("gamut", 0, "upload: gamut compression 0..1")
+	ideal := fs.Bool("ideal", false, "upload: use idealised palettes")
+	noCompress := fs.Bool("no-compress", false, "upload: send raw panel bytes")
 	_ = fs.Parse(args)
 	if *target == "" {
 		return errors.New("-d DEVICE is required")
 	}
 	file := fs.Arg(0)
-	if (cmd == "export-config" || cmd == "write-config") && file == "" {
+	if (cmd == "export-config" || cmd == "write-config" || cmd == "upload") && file == "" {
 		return fmt.Errorf("%s needs a FILE.json argument", cmd)
 	}
 	var newCfg []byte
+	var src image.Image
+	var popts opendisplay.PrepareOptions
+	if cmd == "upload" { // decode and check options before connecting
+		f, err := os.Open(file)
+		if err != nil {
+			return err
+		}
+		src, _, err = image.Decode(f)
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("decode %s: %w", file, err)
+		}
+		fit, ok := map[string]imaging.FitMode{"contain": imaging.FitContain, "cover": imaging.FitCover, "stretch": imaging.FitStretch, "crop": imaging.FitCrop}[*fitName]
+		if !ok {
+			return fmt.Errorf("unknown fit mode %q", *fitName)
+		}
+		if *rotate%90 != 0 {
+			return fmt.Errorf("rotate must be a multiple of 90")
+		}
+		popts = opendisplay.PrepareOptions{Fit: fit, Rotate: ((*rotate % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: *ideal}
+		if popts.Dither.Mode, err = dither.ParseMode(*ditherName); err != nil {
+			return err
+		}
+		popts.Dither.Tone, popts.Dither.Gamut = *tone, *gamut
+		if *refresh != "full" && *refresh != "fast" {
+			return fmt.Errorf("refresh must be full or fast")
+		}
+	}
 	if cmd == "write-config" { // validate before connecting
 		js, err := os.ReadFile(file)
 		if err != nil {
@@ -164,6 +212,8 @@ func runDevice(ctx context.Context, cmd string, args []string) error {
 		return dev.Reboot()
 	case "sleep":
 		return dev.DeepSleep(*secs)
+	case "upload":
+		return upload(dev, src, popts, *refresh == "fast", !*noCompress)
 	case "export-config":
 		raw, err := dev.ReadConfig()
 		if err != nil {
@@ -237,4 +287,50 @@ func loadKey(path, mac string) ([]byte, error) {
 		return nil, fmt.Errorf("key file %s must hold 32 hex characters", path)
 	}
 	return key, nil
+}
+
+func upload(dev *opendisplay.Device, src image.Image, o opendisplay.PrepareOptions, fast, compress bool) error {
+	raw, err := dev.ReadConfig()
+	if err != nil {
+		return err
+	}
+	c, err := config.Parse(raw, true)
+	if err != nil {
+		return err
+	}
+	caps, err := c.Capabilities()
+	if err != nil {
+		return err
+	}
+	t := opendisplay.Target{Width: int(caps.Width), Height: int(caps.Height), ColorScheme: int(caps.ColorScheme),
+		Rotation: caps.Rotation, PanelIC: int(caps.PanelICType)}
+	if caps.BWRYCodes != nil {
+		codes := [4]int{int(caps.BWRYCodes[0]), int(caps.BWRYCodes[1]), int(caps.BWRYCodes[2]), int(caps.BWRYCodes[3])}
+		t.BWRYCodes = &codes
+	}
+	start := time.Now()
+	data, _, err := opendisplay.Prepare(src, t, o)
+	if err != nil {
+		return err
+	}
+	f := opendisplay.Frame{Data: data}
+	if fast {
+		f.Refresh = protocol.RefreshFast
+	}
+	disp := c.Displays[0]
+	if compress && (disp.SupportsZip() || disp.SupportsStreamingDecompression()) {
+		f.Compressed = imaging.Compress(data)
+	}
+	prepared := time.Since(start)
+	err = dev.Send(f, opendisplay.UploadOptions{
+		Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
+		Progress: func(sent, total int) { fmt.Fprintf(os.Stderr, "\rsending %3d%%", sent*100/max(total, 1)) },
+	})
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("prepared in %s, sent and refreshed in %s (%d bytes, %d compressed)\n",
+		prepared.Round(time.Millisecond), (time.Since(start) - prepared).Round(time.Millisecond), len(data), len(f.Compressed))
+	return nil
 }
