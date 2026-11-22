@@ -14,17 +14,31 @@ The binary has no runtime dependencies. On Linux it uses BlueZ over D-Bus.
 ## CLI
 
 ```sh
-opendisplay scan
-opendisplay info    -d AA:BB:CC:DD:EE:FF
-opendisplay upload  -d AA:BB:CC:DD:EE:FF -fit cover -dither floyd_steinberg photo.jpg
-opendisplay export-config -d AA:BB:CC:DD:EE:FF config.json
-opendisplay write-config  -d AA:BB:CC:DD:EE:FF config.json
-opendisplay reboot  -d AA:BB:CC:DD:EE:FF
-opendisplay sleep   -d AA:BB:CC:DD:EE:FF -s 600
-opendisplay raw     -d AA:BB:CC:DD:EE:FF -cmd 0043
+opendisplay scan                                  # list the displays in range
+opendisplay info                                  # device, display, power and hardware
+opendisplay upload -fit cover photo.jpg           # send an image
+opendisplay upload -dry-run -preview out.png photo.jpg
+opendisplay buzz                                  # one short beep, to find a display
+opendisplay buzz -melody "C6/8 E6/8 G6/8 R/16 C7/4"
+opendisplay export-config config.json
+opendisplay write-config config.json
+opendisplay reboot
+opendisplay sleep -s 600
+opendisplay raw -cmd 0043
 ```
 
-`-d` takes a MAC address or an advertised name.
+Run `opendisplay help COMMAND` to see the flags and examples of a command.
+
+The display is `-d ADDRESS` (or an advertised name), else `$OPENDISPLAY_DEVICE`, else the only
+display that answers a 5 s scan. When several displays answer, the CLI lists them and asks for `-d`.
+
+Results go to stdout and status goes to stderr. On a terminal, one status line shows the stage
+and the upload progress. Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
+Ctrl-C during an upload closes the link.
+
+`scan -json` and `info -json` print JSON. `info -json` never holds the key or the Wi-Fi password.
+`upload` reads stdin for the IMAGE `-`. `write-config` asks before it writes; when stdin is not
+a terminal, pass `-y`.
 
 ### Encryption key (firmware 2.x)
 
@@ -76,6 +90,32 @@ _ = dev.Send(opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)},
 - A fake 2.x firmware in the tests: auth, AES-CCM frames, direct write, and the pipe with
   SACKs, gap ACKs, reordering, lost frames and auto-complete.
 - Hardware e2e: `OPENDISPLAY_DEVICE=<mac> go test -tags hardware -run Hardware -v .`
+
+## Go and Python compared
+
+Measured on one computer against one 800x480 mono display at about 1 m, Go and Python alternating.
+Every verdict comes from medians with IQRs. A tie means the IQRs overlap. Output bytes are identical in all cases.
+Full tables, method and caveats: [docs/benchmarks.md](docs/benchmarks.md).
+
+| Dimension | Go | Python 8.2.0 | Verdict |
+|---|---|---|---|
+| Start-up, `--help` | 1.6 ms, 6.5 MiB | 435 ms, 73 MiB | Go |
+| CLI upload, wall time | 15.4 s | 16.0 s with `--no-wait`; 67.0 s by default | Tie (Go by default) |
+| CLI upload, CPU time | 0.20 s | 1.58 s | Go |
+| CLI upload, peak memory | 41 MiB | 97 MiB | Go |
+| CLI info, wall time | 9.4 s | 8.6 s | Tie |
+| CLI info, CPU and memory | 0.02 s, 9.7 MiB | 1.45 s, 75 MiB | Go |
+| BLE transfer and panel refresh | 4.2 s and 4.2 s | 4.4 s and 4.2 s | Tie (set by the link and the panel) |
+| Image prepare, 8 threads | faster in 6 of 12 cases | faster in 6 of 12 cases | Mixed |
+| Image prepare, 1 thread | slower in all 12 cases | faster, 1.2x to 2.8x | Python |
+| Install | one static binary, 4.7 MiB stripped | 97 MiB venv plus a Python 3.13 runtime | Go |
+| Third-party dependencies (Linux) | 2 | 17 | Go |
+| Platforms without a compiler | Linux amd64, arm64, armv7, 386, riscv64; Windows amd64, arm64 | no armv7 or Windows arm64 wheels | Go |
+| macOS | needs a cgo build on a Mac (not tested) | works | Python |
+| Feature scope | firmware 2.x subset (see the parity table) | full, including firmware 3.0, LAN and updates | Python |
+
+The default Python CLI upload is slow for one reason. It allows 60 s for a redraw, and that allowance
+also stretches a short 0.5 s wait during the pipe upload.
 
 ## Parity with py-opendisplay 8.2.0
 
