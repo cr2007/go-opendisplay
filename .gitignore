@@ -32,3 +32,10 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Project
+/opendisplay
+/dist/
+.venv/
+__pycache__/
+*.key

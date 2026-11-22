@@ -1,0 +1,11 @@
+[project]
+name = "oracle"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "epaper-dithering==7.0.1",
+    "py-opendisplay",
+]
+
+[tool.uv.sources]
+py-opendisplay = { git = "https://github.com/OpenDisplay/py-opendisplay", rev = "ba993f41c71646ad6bf968163372223a103b19fc" }
