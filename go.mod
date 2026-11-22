@@ -2,6 +2,8 @@ module github.com/cr2007/go-opendisplay
 
 go 1.27.4
 
+require tinygo.org/x/bluetooth v0.17.0
+
 require (
 	github.com/go-ole/go-ole v1.2.6 // indirect
 	github.com/godbus/dbus/v5 v5.1.0 // indirect
@@ -14,6 +16,5 @@ require (
 	github.com/tinygo-org/pio v0.3.0 // indirect
 	golang.org/x/exp v0.0.0-20260727155853-b88d891fe743 // indirect
 	golang.org/x/sys v0.23.0 // indirect
-	tinygo.org/x/bluetooth v0.17.0 // indirect
 	tinygo.org/x/espradio v0.5.0 // indirect
 )
