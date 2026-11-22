@@ -1,0 +1,297 @@
+package config
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// MaxConfigSize is the largest config the firmware accepts, wrapper and CRC included.
+const MaxConfigSize = 4096
+
+// maxInstances is the limit for each repeatable packet type on serialize.
+const maxInstances = 4
+
+// Config is a whole device configuration.
+//
+// System, Manufacturer, and Power are required for a write. Nil optional
+// pointers mean the packet is absent. FindMyRaw, LengthPrefixed, and
+// UnparsedTail keep packets that this package does not model, so a
+// read-modify-write loses nothing.
+type Config struct {
+	System           *SystemConfig
+	Manufacturer     *ManufacturerData
+	Power            *PowerOption
+	Displays         []DisplayConfig
+	LEDs             []LedConfig
+	Sensors          []SensorData
+	DataBuses        []DataBus
+	BinaryInputs     []BinaryInputs
+	Wifi             *WifiConfig
+	Security         *SecurityConfig
+	TouchControllers []TouchController
+	Buzzers          []PassiveBuzzer
+	NFC              []NfcConfig
+	Flash            []FlashConfig
+	DataExtended     *DataExtended
+
+	// FindMyRaw holds every FindMy packet (0x2D) whole, header included, in order.
+	FindMyRaw []byte
+	// LengthPrefixed holds packets 0x80..0xFF verbatim, in device order.
+	LengthPrefixed []LengthPrefixedPacket
+	// UnparsedTail holds the bytes from the first unknown packet to the end.
+	UnparsedTail []byte
+	// Version is the version byte of the config wrapper.
+	Version uint8
+}
+
+// ErrParse is the base error for malformed config bytes.
+var ErrParse = errors.New("config parse error")
+
+func parseErr(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrParse, fmt.Sprintf(format, a...))
+}
+
+// Parse decodes a full CONFIG_READ response: [length:2][version:1][packets][crc:2].
+// The CRC is not checked, as in py-opendisplay. With requireDisplay false, a
+// config without a display packet parses with no displays.
+func Parse(raw []byte, requireDisplay bool) (*Config, error) {
+	if len(raw) < 5 {
+		return nil, parseErr("config data too short: %d bytes (need at least 5)", len(raw))
+	}
+	data := raw[3:]
+	if len(raw) > 5 {
+		data = raw[3 : len(raw)-2]
+	}
+	return ParseTLV(data, raw[2], requireDisplay)
+}
+
+type packetKey struct{ typ, num byte }
+
+// ParseTLV decodes the packet stream without the wrapper.
+func ParseTLV(data []byte, version uint8, requireDisplay bool) (*Config, error) {
+	if len(data) < 2 {
+		return nil, parseErr("TLV data too short: %d bytes (need at least 2)", len(data))
+	}
+	c := &Config{Version: version}
+	var order []packetKey
+	bodies := map[packetKey][]byte{}
+
+	// The loop ignores a single trailing byte, as the Python parser does.
+	off := 0
+	for off < len(data)-1 {
+		num, typ := data[off], data[off+1]
+		if typ >= LengthPrefixedMinType {
+			start := off + lpHeaderSize
+			if start > len(data) {
+				c.UnparsedTail = clone(data[off:])
+				break
+			}
+			end := start + int(binary.LittleEndian.Uint16(data[off+2:start]))
+			if end > len(data) {
+				c.UnparsedTail = clone(data[off:])
+				break
+			}
+			c.LengthPrefixed = append(c.LengthPrefixed, LengthPrefixedPacket{num, typ, clone(data[start:end])})
+			off = end
+			continue
+		}
+		off += 2
+		size, known := packetSizes[typ]
+		if !known {
+			c.UnparsedTail = clone(data[off-2:])
+			break
+		}
+		if off+size > len(data) {
+			remaining := len(data) - off
+			if typ != PacketWifi || remaining != wifiLegacySize {
+				return nil, parseErr("packet type 0x%02x truncated: need %d bytes, have %d", typ, size, remaining)
+			}
+			size = wifiLegacySize
+		}
+		body := data[off : off+size]
+		off += size
+		if typ == PacketFindMy {
+			c.FindMyRaw = append(append(c.FindMyRaw, num, typ), body...)
+			continue
+		}
+		k := packetKey{typ, num}
+		if _, seen := bodies[k]; !seen {
+			order = append(order, k)
+		}
+		bodies[k] = body
+	}
+
+	for _, k := range order {
+		c.addPacket(k.typ, bodies[k])
+	}
+
+	var missing []string
+	if c.System == nil {
+		missing = append(missing, "system")
+	}
+	if c.Manufacturer == nil {
+		missing = append(missing, "manufacturer")
+	}
+	if c.Power == nil {
+		missing = append(missing, "power")
+	}
+	if requireDisplay && len(c.Displays) == 0 {
+		missing = append(missing, "display")
+	}
+	if len(missing) > 0 {
+		return nil, parseErr("missing required packet(s): %s", strings.Join(missing, ", "))
+	}
+	return c, nil
+}
+
+func decodeAs[T any](b []byte) T {
+	var v T
+	decodePacket(b, &v)
+	return v
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func (c *Config) addPacket(typ byte, b []byte) {
+	switch typ {
+	case PacketSystem:
+		c.System = ptr(decodeAs[SystemConfig](b))
+	case PacketManufacturer:
+		c.Manufacturer = ptr(decodeAs[ManufacturerData](b))
+	case PacketPower:
+		c.Power = ptr(decodeAs[PowerOption](b))
+	case PacketDisplay:
+		c.Displays = append(c.Displays, decodeAs[DisplayConfig](b))
+	case PacketLED:
+		c.LEDs = append(c.LEDs, decodeAs[LedConfig](b))
+	case PacketSensor:
+		c.Sensors = append(c.Sensors, decodeAs[SensorData](b))
+	case PacketDataBus:
+		c.DataBuses = append(c.DataBuses, decodeAs[DataBus](b))
+	case PacketBinaryInput:
+		c.BinaryInputs = append(c.BinaryInputs, decodeAs[BinaryInputs](b))
+	case PacketWifi:
+		if len(b) == wifiLegacySize {
+			w := WifiConfig{EncryptionType: b[64], ServerPort: 2446}
+			copy(w.SSID[:], b[0:32])
+			copy(w.Password[:], b[32:64])
+			c.Wifi = &w
+		} else {
+			c.Wifi = ptr(decodeAs[WifiConfig](b))
+		}
+	case PacketSecurity:
+		c.Security = ptr(decodeAs[SecurityConfig](b))
+	case PacketTouch:
+		c.TouchControllers = append(c.TouchControllers, decodeAs[TouchController](b))
+	case PacketPassiveBuzzer:
+		c.Buzzers = append(c.Buzzers, decodeAs[PassiveBuzzer](b))
+	case PacketNFC:
+		c.NFC = append(c.NFC, decodeAs[NfcConfig](b))
+	case PacketFlash:
+		c.Flash = append(c.Flash, decodeAs[FlashConfig](b))
+	case PacketDataExtended:
+		c.DataExtended = ptr(decodeAs[DataExtended](b))
+	}
+}
+
+// Validate applies the checks that write_config does before a write.
+func (c *Config) Validate() error {
+	var missing []string
+	if c.System == nil {
+		missing = append(missing, "system")
+	}
+	if c.Manufacturer == nil {
+		missing = append(missing, "manufacturer")
+	}
+	if c.Power == nil {
+		missing = append(missing, "power")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("config missing required packets: %s", strings.Join(missing, ", "))
+	}
+	if len(c.Displays) == 0 {
+		return errors.New("config must have at least one display")
+	}
+	return nil
+}
+
+func appendRepeated[T any](out []byte, typ byte, items []T) []byte {
+	for i := range items {
+		if i >= maxInstances {
+			break
+		}
+		out = append(out, byte(i), typ)
+		out = append(out, encodePacket(&items[i])...)
+	}
+	return out
+}
+
+func appendSingle[T any](out []byte, typ byte, v *T) []byte {
+	if v == nil {
+		return out
+	}
+	return append(append(out, 0, typ), encodePacket(v)...)
+}
+
+// Serialize encodes c for WRITE_CONFIG: [0x0000][version][packets][crc:2 LE].
+// It keeps at most 4 instances of each repeatable type and renumbers them.
+// NFC goes after every other legacy packet, because firmware stops at 0x2A.
+func Serialize(c *Config) ([]byte, error) {
+	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
+		return nil, errors.New("config is missing required packets")
+	}
+	out := []byte{0, 0, c.Version}
+	out = appendSingle(out, PacketSystem, c.System)
+	out = appendSingle(out, PacketManufacturer, c.Manufacturer)
+	out = appendSingle(out, PacketPower, c.Power)
+	out = appendRepeated(out, PacketDisplay, c.Displays)
+	out = appendRepeated(out, PacketLED, c.LEDs)
+	out = appendRepeated(out, PacketSensor, c.Sensors)
+	out = appendRepeated(out, PacketDataBus, c.DataBuses)
+	out = appendRepeated(out, PacketBinaryInput, c.BinaryInputs)
+	out = appendSingle(out, PacketWifi, c.Wifi)
+	out = appendSingle(out, PacketSecurity, c.Security)
+	out = appendRepeated(out, PacketTouch, c.TouchControllers)
+	out = appendRepeated(out, PacketPassiveBuzzer, c.Buzzers)
+	out = appendRepeated(out, PacketFlash, c.Flash)
+	out = appendSingle(out, PacketDataExtended, c.DataExtended)
+	out = appendRepeated(out, PacketNFC, c.NFC)
+	out = append(out, c.FindMyRaw...)
+	for _, p := range c.LengthPrefixed {
+		out = append(out, p.Bytes()...)
+	}
+	out = append(out, c.UnparsedTail...)
+	if len(out)+2 > MaxConfigSize {
+		return nil, fmt.Errorf("config size %d bytes exceeds maximum %d bytes", len(out)+2, MaxConfigSize)
+	}
+	return binary.LittleEndian.AppendUint16(out, CRC16(out)), nil
+}
+
+// CRC16 is the config container CRC (CRC-16/CCITT-FALSE). The first two bytes
+// (the length field) count as zero.
+func CRC16(data []byte) uint16 {
+	crc := uint16(0xFFFF)
+	for i, b := range data {
+		if i < 2 {
+			b = 0
+		}
+		crc = crcByte(crc, b)
+	}
+	return crc
+}
+
+func crcByte(crc uint16, b byte) uint16 {
+	crc ^= uint16(b) << 8
+	for range 8 {
+		if crc&0x8000 != 0 {
+			crc = crc<<1 ^ 0x1021
+		} else {
+			crc <<= 1
+		}
+	}
+	return crc
+}
+
+func clone(b []byte) []byte { return append([]byte(nil), b...) }

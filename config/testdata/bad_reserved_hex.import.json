@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "minor_version": 4,
+  "packets": [
+    {
+      "id": "1",
+      "name": "system_config",
+      "fields": {
+        "ic_type": "2",
+        "communication_modes": "0x5"
+      }
+    },
+    {
+      "id": 2,
+      "fields": {
+        "manufacturer_id": 3,
+        "board_type": "0x2",
+        "simple_config_configured_at": "1700000000"
+      }
+    },
+    {
+      "id": "4",
+      "fields": {
+        "battery_capacity_mah": "0x4b0",
+        "reserved": "0xabc",
+        "power_mode": " 2 "
+      }
+    },
+    {
+      "id": "32",
+      "fields": {
+        "reserved": "0xqq"
+      }
+    }
+  ],
+  "length_prefixed_packets": [
+    {
+      "number": "0x7",
+      "id": 176,
+      "body": " 0X0001 "
+    }
+  ],
+  "unparsed_tail": "0XAABB",
+  "findmy_config_raw": "0x012d00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b7279"
+}

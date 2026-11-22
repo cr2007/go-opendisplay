@@ -1,0 +1,273 @@
+{
+  "version": 7,
+  "minor_version": 1,
+  "packets": [
+    {
+      "id": "1",
+      "name": "system_config",
+      "fields": {
+        "ic_type": "65535",
+        "communication_modes": "0xff",
+        "device_flags": "0xff",
+        "pwr_pin": "0xff",
+        "pwr_pin_2": "0x00",
+        "pwr_pin_3": "0xfe",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "2",
+      "name": "manufacturer_data",
+      "fields": {
+        "manufacturer_id": "65535",
+        "board_type": "255",
+        "board_revision": "0xff",
+        "simple_config_driver_index": "65535",
+        "simple_config_display_index": "65534",
+        "simple_config_power_index": "4660",
+        "simple_config_configured_at": "281474976710655",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "4",
+      "name": "power_option",
+      "fields": {
+        "power_mode": "255",
+        "battery_capacity_mah": "0xffffff",
+        "sleep_timeout_ms": "0xffff",
+        "tx_power": "0xff",
+        "sleep_flags": "0x0",
+        "battery_sense_pin": "0xff",
+        "battery_sense_enable_pin": "0xff",
+        "battery_sense_flags": "0x0",
+        "capacity_estimator": "1",
+        "voltage_scaling_factor": "0xffff",
+        "deep_sleep_current_ua": "0xffffffff",
+        "deep_sleep_time_seconds": "0x258",
+        "charge_enable_pin": "0xff",
+        "charge_state_pin": "0xff",
+        "charger_flags": "0x0",
+        "min_wake_time_seconds": "0xffff",
+        "screen_timeout_seconds": "0xa",
+        "reserved": "0x01020304"
+      }
+    },
+    {
+      "id": "32",
+      "name": "display",
+      "fields": {
+        "instance_number": "0xff",
+        "display_technology": "255",
+        "panel_ic_type": "65535",
+        "pixel_width": "0xffff",
+        "pixel_height": "0x1",
+        "active_width_mm": "0xa3",
+        "active_height_mm": "0x62",
+        "legacy_tagtype": "0xabcd",
+        "rotation": "7",
+        "reset_pin": "0x3",
+        "busy_pin": "0x4",
+        "dc_pin": "0x5",
+        "cs_pin": "0x06",
+        "data_pin": "0x7",
+        "partial_update_support": "1",
+        "color_scheme": "200",
+        "transmission_modes": "0xff",
+        "clk_pin": "0x8",
+        "reserved_pin_2": "0x1",
+        "reserved_pin_3": "0x2",
+        "reserved_pin_4": "0x3",
+        "reserved_pin_5": "0x4",
+        "reserved_pin_6": "0x5",
+        "reserved_pin_7": "0x6",
+        "reserved_pin_8": "0x7",
+        "full_update_mC": "0xffff",
+        "reserved": "0x101112131415161718191a1b1c"
+      }
+    },
+    {
+      "id": "33",
+      "name": "led",
+      "fields": {
+        "instance_number": "0x3",
+        "led_type": "255",
+        "led_1_r": "0x0",
+        "led_2_g": "0x0",
+        "led_3_b": "0x0",
+        "led_4": "0x0",
+        "led_flags": "0xff",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "35",
+      "name": "sensor",
+      "fields": {
+        "instance_number": "0x3",
+        "sensor_type": "65535",
+        "bus_id": "0xff",
+        "i2c_addr_7bit": "0xff",
+        "msd_data_start_byte": "0xff",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "36",
+      "name": "databus",
+      "fields": {
+        "instance_number": "0x3",
+        "bus_type": "255",
+        "pin_1": "0x1",
+        "pin_2": "0x2",
+        "pin_3": "0x3",
+        "pin_4": "0x4",
+        "pin_5": "0x5",
+        "pin_6": "0x6",
+        "pin_7": "0x7",
+        "bus_speed_hz": "0xffffffff",
+        "bus_flags": "0xff",
+        "pullups": "0xff",
+        "pulldowns": "0xff",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "37",
+      "name": "binary_input",
+      "fields": {
+        "instance_number": "0x3",
+        "input_type": "255",
+        "display_as": "255",
+        "reserved_pin_1": "0x1",
+        "reserved_pin_2": "0x1",
+        "reserved_pin_3": "0x1",
+        "reserved_pin_4": "0x1",
+        "reserved_pin_5": "0x1",
+        "reserved_pin_6": "0x1",
+        "reserved_pin_7": "0x1",
+        "reserved_pin_8": "0x1",
+        "input_flags": "0xff",
+        "invert": "0xff",
+        "pullups": "0xff",
+        "pulldowns": "0xff",
+        "button_data_byte_index": "0xff",
+        "power_off_flags": "0xff",
+        "power_off_hold_sec": "0xff",
+        "reserved": "0x555555555555555555555555"
+      }
+    },
+    {
+      "id": "38",
+      "name": "wifi_config",
+      "fields": {
+        "ssid": "caf\u00e9-\u2603-\ud83d\ude00",
+        "password": "pppppppppppppppppppppppppppppppp",
+        "encryption_type": "255",
+        "server_url": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+        "server_port": "0x1234",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "39",
+      "name": "security_config",
+      "fields": {
+        "encryption_enabled": "255",
+        "encryption_key": "ffffffffffffffffffffffffffffffff",
+        "session_timeout_seconds": "65535",
+        "flags": "0xff",
+        "reset_pin": "0xff",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "40",
+      "name": "touch_controller",
+      "fields": {
+        "instance_number": "0x3",
+        "touch_ic_type": "65535",
+        "bus_id": "0xff",
+        "i2c_addr_7bit": "0xff",
+        "int_pin": "0xff",
+        "rst_pin": "0xff",
+        "display_instance": "0xff",
+        "flags": "0xff",
+        "poll_interval_ms": "255",
+        "touch_data_start_byte": "255",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "41",
+      "name": "passive_buzzer",
+      "fields": {
+        "instance_number": "0x3",
+        "drive_pin": "0xff",
+        "enable_pin": "0xff",
+        "flags": "0xff",
+        "duty_percent": "255",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "42",
+      "name": "nfc_config",
+      "fields": {
+        "instance_number": "0x3",
+        "nfc_ic_type": "255",
+        "bus_instance": "0xff",
+        "flags": "0xff",
+        "field_detect_pin": "0xff",
+        "field_detect_mode": "255",
+        "field_detect_active": "255",
+        "field_detect_debounce_ms": "0xff",
+        "power_pin": "0xff",
+        "power_active": "255",
+        "power_on_delay_ms": "0xff",
+        "power_off_delay_ms": "0xff",
+        "adv_button_byte_index": "255",
+        "adv_button_button_id": "0xff",
+        "reserved_pin_1": "0xff",
+        "reserved_pin_2": "0xff",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "43",
+      "name": "flash_config",
+      "fields": {
+        "instance_number": "0x3",
+        "flash_ic_type": "255",
+        "bus_instance": "0xff",
+        "flags": "0xff",
+        "mosi_pin": "0xff",
+        "sck_pin": "0xff",
+        "cs_pin": "0xff",
+        "power_pin": "0xff",
+        "power_active": "255",
+        "power_on_delay_ms": "0xff",
+        "power_off_delay_ms": "0xff",
+        "mode": "0xff",
+        "reserved": "0x0"
+      }
+    },
+    {
+      "id": "44",
+      "name": "data_extended",
+      "fields": {
+        "manufacturer_name": "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM",
+        "model_name": "quote \" back \\ tab \t nl \n del \u007f",
+        "serial_number": "\u00fc\u00f1\u00ee",
+        "friendly_name": "\ufffd\ufffdabc",
+        "device_location": "",
+        "device_id": "x",
+        "custom_string_1": "<&>",
+        "custom_string_2": "\u0001\u001f",
+        "custom_string_3": ""
+      }
+    }
+  ],
+  "exported_at": "2026-01-01T00:00:00.000Z",
+  "exported_by": "py-opendisplay"
+}

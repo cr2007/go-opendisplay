@@ -1,0 +1,220 @@
+package config
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+type goldenCase struct {
+	Name           string `json:"name"`
+	Kind           string `json:"kind"`
+	RequireDisplay bool   `json:"require_display"`
+	ParseError     string `json:"parse_error"`
+	ImportError    string `json:"import_error"`
+}
+
+var exportedAt = regexp.MustCompile(`"exported_at": "[^"]*"`)
+
+func readGolden(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// checkErr compares a Go error with the Python message. Go errors start in lower case.
+func checkErr(t *testing.T, err error, want string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("got no error, want %q", want)
+	}
+	if !strings.HasSuffix(strings.ToLower(err.Error()), strings.ToLower(want)) {
+		t.Fatalf("got error %q, want %q", err, want)
+	}
+}
+
+func checkBytes(t *testing.T, what string, got []byte, err error, want []byte) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s differs:\n got %x\nwant %x", what, got, want)
+	}
+}
+
+func TestGolden(t *testing.T) {
+	var cases []goldenCase
+	if err := json.Unmarshal(readGolden(t, "cases.json"), &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 33 {
+		t.Fatalf("got %d golden cases, want 33", len(cases))
+	}
+	for _, gc := range cases {
+		t.Run(gc.Name, func(t *testing.T) {
+			if gc.Kind == "import" {
+				c, err := ImportJSON(readGolden(t, gc.Name+".import.json"))
+				if gc.ImportError != "" {
+					checkErr(t, err, gc.ImportError)
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := Serialize(c)
+				checkBytes(t, "import", got, err, readGolden(t, gc.Name+".import.bin"))
+				return
+			}
+
+			c, err := Parse(readGolden(t, gc.Name+".input.bin"), gc.RequireDisplay)
+			if gc.ParseError != "" {
+				checkErr(t, err, gc.ParseError)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Serialize(c)
+			checkBytes(t, "serialize", got, err, readGolden(t, gc.Name+".serialized.bin"))
+
+			wantJSON := readGolden(t, gc.Name+".export.json")
+			gotJSON, err := ExportJSON(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !exportedAt.Match(gotJSON) {
+				t.Fatal("export has no exported_at field")
+			}
+			fixed := exportedAt.ReplaceAll(gotJSON, []byte(`"exported_at": "2026-01-01T00:00:00.000Z"`))
+			if !bytes.Equal(fixed, wantJSON) {
+				t.Fatalf("export differs:\n got %s\nwant %s", fixed, wantJSON)
+			}
+
+			back, err := ImportJSON(wantJSON)
+			if gc.ImportError != "" {
+				checkErr(t, err, gc.ImportError)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err = Serialize(back)
+			checkBytes(t, "json round trip", got, err, readGolden(t, gc.Name+".json_roundtrip.bin"))
+		})
+	}
+}
+
+func TestValidate(t *testing.T) {
+	c, err := Parse(readGolden(t, "minimal.input.bin"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid config: %v", err)
+	}
+	noDisplay := *c
+	noDisplay.Displays = nil
+	if err := noDisplay.Validate(); err == nil || err.Error() != "config must have at least one display" {
+		t.Fatalf("no display: got %v", err)
+	}
+	empty := Config{Displays: c.Displays}
+	if err := empty.Validate(); err == nil || err.Error() != "config missing required packets: system, manufacturer, power" {
+		t.Fatalf("no packets: got %v", err)
+	}
+}
+
+func TestKeyRedacted(t *testing.T) {
+	c, err := Parse(readGolden(t, "full.input.bin"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := c.Security.EncryptionKey
+	if key != EncryptionKey([16]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}) {
+		t.Fatal("parse did not read the key")
+	}
+	keyHex := hex.EncodeToString(key[:])
+	for _, verb := range []string{"%v", "%+v", "%#v", "%x", "%X", "%s", "%d", "%q"} {
+		for _, v := range []any{key, *c.Security, c.Security, *c} {
+			out := fmt.Sprintf(verb, v)
+			if strings.Contains(strings.ToLower(out), keyHex) || strings.Contains(out, "0 1 2 3 4 5") ||
+				strings.Contains(out, "0x0, 0x1, 0x2") {
+				t.Fatalf("%s prints the key: %s", verb, out)
+			}
+		}
+	}
+}
+
+func TestCapabilities(t *testing.T) {
+	c, err := Parse(readGolden(t, "bwry_code_map.input.bin"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err := c.Capabilities()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Display 0 matches the second 0xB1 packet (instance 0).
+	if caps.Width != 800 || caps.Height != 480 || caps.ColorScheme != ColorBWRY || caps.PanelICType != 0x1D ||
+		caps.Rotation != 0 || caps.BWRYCodes == nil || *caps.BWRYCodes != [4]uint8{0, 1, 3, 2} {
+		t.Fatalf("got %+v codes %v", caps, caps.BWRYCodes)
+	}
+
+	c, err = Parse(readGolden(t, "full.input.bin"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err = c.Capabilities()
+	if err != nil || caps.Rotation != 90 || caps.BWRYCodes != nil || caps.ColorScheme.String() != "BWRY" {
+		t.Fatalf("got %+v, %v", caps, err)
+	}
+	d := c.Displays[0] // transmission_modes 0x13, partial_update_support 1
+	if !d.SupportsStreamingDecompression() || !d.SupportsZip() || !d.SupportsPipeWrite() || d.PartialUpdate() != PartialRegion {
+		t.Fatalf("display flags: %+v", d)
+	}
+
+	c, _ = Parse(readGolden(t, "edge_values.input.bin"), true)
+	if _, err := c.Capabilities(); err == nil || err.Error() != "invalid color scheme value: 200" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestNames(t *testing.T) {
+	m := ManufacturerData{ManufacturerID: 1, BoardType: 6}
+	if n, _ := m.ManufacturerName(); n != "Seeed Studio" {
+		t.Fatal(n)
+	}
+	if n, _ := m.BoardTypeName(); n != "EE05" {
+		t.Fatal(n)
+	}
+	if _, ok := BoardTypeName(3, 7); ok {
+		t.Fatal("Solum board 7 must be unknown")
+	}
+	if ColorScheme(9).String() != "ColorScheme(9)" {
+		t.Fatal(ColorScheme(9).String())
+	}
+}
+
+func TestCString(t *testing.T) {
+	for in, want := range map[string]string{
+		"\xe2\x98":      "�",   // truncated sequence is one subpart
+		"\xed\xa0\x80":  "���", // encoded surrogate
+		"\xf0\x9f\x98x": "�x",
+		"a\xffb\x00c":   "a�b",
+		"\xef\xbf\xbd":  "�",
+		"\xc0\xaf":      "��",
+	} {
+		if got := cString([]byte(in)); got != want {
+			t.Errorf("cString(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

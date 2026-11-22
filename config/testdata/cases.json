@@ -1,0 +1,172 @@
+[
+  {
+    "name": "minimal",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "full",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "edge_values",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "version_zero",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "five_displays_truncated",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "four_sensors",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "drive_packets",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "findmy",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "findmy_twice",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "unknown_tail",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "everything_kept",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "bwry_code_map",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "bg22_fixture",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "legacy_wifi_65",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "out_of_order",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "duplicate_key",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "trailing_byte",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "truncated_lp",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "lp_header_cut",
+    "kind": "bytes",
+    "require_display": true
+  },
+  {
+    "name": "no_display_allowed",
+    "kind": "bytes",
+    "require_display": false,
+    "import_error": "Missing required packet(s): display"
+  },
+  {
+    "name": "no_display_rejected",
+    "kind": "bytes",
+    "require_display": true,
+    "parse_error": "Missing required packet(s): display"
+  },
+  {
+    "name": "missing_power",
+    "kind": "bytes",
+    "require_display": true,
+    "parse_error": "Missing required packet(s): power"
+  },
+  {
+    "name": "truncated_display",
+    "kind": "bytes",
+    "require_display": true,
+    "parse_error": "Packet type 0x20 truncated: need 46 bytes, have 18"
+  },
+  {
+    "name": "too_short",
+    "kind": "bytes",
+    "require_display": true,
+    "parse_error": "Config data too short: 4 bytes (need at least 5)"
+  },
+  {
+    "name": "tlv_too_short",
+    "kind": "bytes",
+    "require_display": true,
+    "parse_error": "TLV data too short: 1 bytes (need at least 2)"
+  },
+  {
+    "name": "builder_lenient",
+    "kind": "import"
+  },
+  {
+    "name": "missing_display",
+    "kind": "import",
+    "import_error": "Missing required packet(s): power, display"
+  },
+  {
+    "name": "empty",
+    "kind": "import",
+    "import_error": "Missing required packet(s): system, manufacturer, power, display"
+  },
+  {
+    "name": "bad_findmy",
+    "kind": "import",
+    "import_error": "findmy_config_raw must be whole 130-byte FindMy packets ([number][0x2d][128 bytes])"
+  },
+  {
+    "name": "bad_tail",
+    "kind": "import",
+    "import_error": "unparsed_tail is not a hex string: '0xzz'"
+  },
+  {
+    "name": "bad_lp_range",
+    "kind": "import",
+    "import_error": "length_prefixed_packets entry is out of range: id 16, number 1"
+  },
+  {
+    "name": "bad_lp_missing",
+    "kind": "import",
+    "import_error": "length_prefixed_packets entry is malformed: {'number': 1, 'id': '176'}"
+  },
+  {
+    "name": "bad_reserved_hex",
+    "kind": "import",
+    "import_error": "non-hexadecimal number found in fromhex() arg at position 0"
+  }
+]
