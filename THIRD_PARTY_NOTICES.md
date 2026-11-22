@@ -1,0 +1,15 @@
+# Third-party notices
+
+go-opendisplay is a Go port. Parts of it are derived from these works.
+
+| Work | Used for | License |
+|------|----------|---------|
+| [OpenDisplay/py-opendisplay](https://github.com/OpenDisplay/py-opendisplay) | Protocol client, config format, image pipeline, palettes (`palettes/files`) | MIT, Copyright (c) 2025 OpenDisplay.org |
+| [OpenDisplay/epaper-dithering](https://github.com/OpenDisplay/epaper-dithering) 7.0.1 | `dither` package | MIT, Copyright (c) 2026 OpenDisplay.org |
+| [OpenDisplay/opendisplay-protocol](https://github.com/OpenDisplay/opendisplay-protocol) | Wire constants in `protocol` (facts, not code) | No license file in the repository |
+| [Pillow](https://github.com/python-pillow/Pillow) 13.0.0, `Resample.c`, `ImageOps` | Lanczos resize and fit geometry in `imaging` | MIT-CMU (HPND) |
+| [CORE-MATH](https://core-math.gitlabpages.inria.fr/) `cbrt`, via Rust `compiler-builtins` | `dither/cbrt.go` | MIT, Copyright (c) 2021-2022 Alexei Sibidanov |
+| [ARM optimized-routines](https://github.com/ARM-software/optimized-routines) `pow`, `exp` and tables | `dither/libm.go`, `dither/libm_tables.go` | MIT OR Apache-2.0 WITH LLVM-exception |
+
+The `dither` package reproduces glibc's choice of these routines (FMA build) so that its
+output matches the Python oracle bit for bit. No glibc source text is included.

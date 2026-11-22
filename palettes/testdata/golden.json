@@ -1,0 +1,3501 @@
+{
+ "panels_4gray": [
+  8,
+  21,
+  22,
+  24,
+  40,
+  47,
+  49,
+  60,
+  67,
+  68,
+  70,
+  72,
+  76
+ ],
+ "gray4_codes": [
+  {
+   "panel": null,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 0,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 1,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 8,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 21,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 22,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 24,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 29,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 30,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 40,
+   "codes": [
+    3,
+    2,
+    1,
+    0
+   ]
+  },
+  {
+   "panel": 47,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 49,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 60,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 67,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 68,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 70,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 72,
+   "codes": [
+    3,
+    2,
+    1,
+    0
+   ]
+  },
+  {
+   "panel": 76,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 35,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 55,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 66,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 36,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 54,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 65,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "panel": 65535,
+   "codes": [
+    3,
+    1,
+    2,
+    0
+   ]
+  }
+ ],
+ "bwry_codes": [
+  {
+   "panel": null,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 0,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 1,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 8,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 21,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 22,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 24,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 29,
+   "codes": [
+    0,
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "panel": 30,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 40,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 47,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 49,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 60,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 67,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 68,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 70,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 72,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 76,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 35,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 55,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 66,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 36,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 54,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 65,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "panel": 65535,
+   "codes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  }
+ ],
+ "lookups": [
+  {
+   "panel": null,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": null,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": null,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": null,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": null,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": null,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": null,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": null,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": null,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": null,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": null,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": null,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": null,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": null,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": null,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": null,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": null,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": null,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": null,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": null,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 0,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 0,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 0,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 1,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 1,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 1,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 8,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 8,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 8,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 21,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 21,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 21,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 22,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 22,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 22,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 24,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 24,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 24,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 29,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 29,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 29,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 30,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 30,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 30,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 40,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 40,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 40,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 47,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 47,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 47,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 49,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 49,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 49,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 60,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 60,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 60,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 67,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 67,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 67,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 68,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 68,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 68,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 70,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 70,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 70,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 72,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 72,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 72,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 76,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 76,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 76,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 35,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "spectra6_7in3_v2.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 35,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 35,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 55,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ep397yr_bwry.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 55,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 66,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "spectra6_7in3_v2.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 66,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 36,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 36,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 36,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 54,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 54,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 54,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 65,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 65,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 65,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  },
+  {
+   "panel": 65535,
+   "scheme": 0,
+   "use_measured": true,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 0,
+   "use_measured": false,
+   "file": "ideal_mono.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 1,
+   "use_measured": true,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 1,
+   "use_measured": false,
+   "file": "ideal_bwr.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 2,
+   "use_measured": true,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 2,
+   "use_measured": false,
+   "file": "ideal_bwy.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 3,
+   "use_measured": true,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 3,
+   "use_measured": false,
+   "file": "ideal_bwry.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 4,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 4,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 5,
+   "use_measured": true,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 5,
+   "use_measured": false,
+   "file": "ideal_grayscale_4.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 6,
+   "use_measured": true,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 6,
+   "use_measured": false,
+   "file": "ideal_grayscale_16.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 7,
+   "use_measured": true,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 7,
+   "use_measured": false,
+   "file": "ideal_seven_color.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 8,
+   "use_measured": true,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 8,
+   "use_measured": false,
+   "file": "ideal_bwgbry.json"
+  },
+  {
+   "panel": 65535,
+   "scheme": 9,
+   "use_measured": true,
+   "error": true
+  },
+  {
+   "panel": 65535,
+   "scheme": 9,
+   "use_measured": false,
+   "error": true
+  }
+ ],
+ "ideal_files": {
+  "0": "ideal_mono.json",
+  "1": "ideal_bwr.json",
+  "2": "ideal_bwy.json",
+  "3": "ideal_bwry.json",
+  "4": "ideal_bwgbry.json",
+  "8": "ideal_bwgbry.json",
+  "7": "ideal_seven_color.json",
+  "5": "ideal_grayscale_4.json",
+  "6": "ideal_grayscale_16.json"
+ },
+ "measured_files": [
+  {
+   "panel": 35,
+   "scheme": 4,
+   "file": "spectra6_7in3_v2.json"
+  },
+  {
+   "panel": 66,
+   "scheme": 8,
+   "file": "spectra6_7in3_v2.json"
+  },
+  {
+   "panel": 55,
+   "scheme": 3,
+   "file": "ep397yr_bwry.json"
+  }
+ ]
+}
