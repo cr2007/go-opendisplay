@@ -134,6 +134,46 @@ also stretches a short 0.5 s wait during the pipe upload.
 | Firmware updates (SMP, Silabs OTA) | Not yet |
 | NFC endpoint | Not yet |
 
+## Roadmap
+
+These features are planned and not yet built.
+
+**Connection**
+- [ ] Detect a disconnect that the display starts. On Linux, tinygo bluetooth reports only disconnects that this program starts.
+- [ ] Reconnect on its own after a dropped link.
+
+**CLI**
+- [ ] `opendisplay shell`: an interactive prompt that connects once and runs commands on the same link.
+- [ ] `opendisplay serve`: a background process that holds the link, so other CLI calls reuse it through a Unix socket.
+- [ ] Several actions in one run, for example an upload and then a beep.
+
+**Preview TUI**
+- [ ] A terminal UI that shows the dithered result before it is sent.
+- [ ] Side-by-side comparison of dither modes.
+- [ ] Live controls for fit, rotate, tone, gamut, exposure, saturation and the palette (measured or ideal).
+- [ ] Send the chosen result to the display from the TUI.
+
+**Buzzer and audio**
+- [ ] MIDI file to buzzer patterns.
+- [ ] WAV and MP3 to buzzer patterns, as a separate module, after research on decoders and pitch tracking.
+
+**Protocol and firmware**
+- [ ] Partial-update upload flow. The helpers exist in `imaging`.
+- [ ] LAN transport (TCP and TLS-PSK).
+- [ ] Firmware 3.0: SEC2 claim and sessions, drive modes, migration and setup.
+- [ ] Firmware updates (SMP and Silabs OTA).
+- [ ] NFC endpoint.
+- [ ] ICC profile conversion of source images.
+
+**Build and test**
+- [ ] GitHub Actions: Linux amd64 and arm64, cross builds for armv7, 386 and riscv64, Windows, and macOS with cgo.
+- [ ] TinyGo feasibility: which packages build, memory limits, and BLE central support per chip.
+- [ ] Radio timing in the benchmarks from a btmon HCI trace.
+- [ ] Deep sleep timing on a display whose config allows sleep.
+
+**Upstream**
+- [ ] Client and firmware use the same nonce layout in both directions under one key (Firmware issue #169). A fix needs a direction bit in the firmware.
+
 ## License
 
 MIT. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
