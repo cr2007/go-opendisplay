@@ -58,6 +58,7 @@ func Scan(ctx context.Context, fn func(Found)) error {
 	}()
 	err := adapter.Scan(func(_ *bluetooth.Adapter, r bluetooth.ScanResult) {
 		if ctx.Err() != nil {
+			_ = adapter.StopScan() // the ctx may end before Scan starts
 			return
 		}
 		if msd, ok := isOpenDisplay(r); ok {
@@ -95,6 +96,7 @@ type Conn struct {
 	dev   bluetooth.Device
 	char  bluetooth.DeviceCharacteristic
 	notes chan []byte
+	addr  string
 
 	mu     sync.Mutex
 	closed bool
@@ -115,17 +117,40 @@ func Connect(f Found) (*Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
-	c := &Conn{dev: dev, notes: make(chan []byte, 1024)}
+	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String()}
 	if err := c.setup(); err != nil {
 		_ = dev.Disconnect()
 		return nil, err
 	}
-	adapter.SetConnectionStateHandler(func(d bluetooth.Device, s bluetooth.ConnectionState) {
-		if !s.Connected && d.Address.String() == f.addr.String() {
-			c.shut()
-		}
-	})
+	track(c)
 	return c, nil
+}
+
+// The adapter holds one connection handler, so one handler serves every Conn.
+var (
+	connsMu     sync.Mutex
+	conns       = map[string]*Conn{}
+	handlerOnce sync.Once
+)
+
+func track(c *Conn) {
+	handlerOnce.Do(func() {
+		adapter.SetConnectionStateHandler(func(d bluetooth.Device, s bluetooth.ConnectionState) {
+			if s.Connected {
+				return
+			}
+			connsMu.Lock()
+			c, ok := conns[d.Address.String()]
+			delete(conns, d.Address.String())
+			connsMu.Unlock()
+			if ok {
+				c.shut()
+			}
+		})
+	})
+	connsMu.Lock()
+	conns[c.addr] = c
+	connsMu.Unlock()
 }
 
 func (c *Conn) setup() error {
@@ -141,8 +166,12 @@ func (c *Conn) setup() error {
 	return c.char.EnableNotifications(func(b []byte) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if !c.closed {
-			c.notes <- append([]byte(nil), b...) // the buffer is reused by the stack
+		if c.closed {
+			return
+		}
+		select {
+		case c.notes <- append([]byte(nil), b...): // the stack reuses b
+		default: // the reader is stuck; never block the BLE stack while holding c.mu
 		}
 	})
 }
@@ -173,6 +202,11 @@ func (c *Conn) Close() error {
 		return nil
 	}
 	_ = c.char.EnableNotifications(nil)
+	connsMu.Lock()
+	if conns[c.addr] == c {
+		delete(conns, c.addr)
+	}
+	connsMu.Unlock()
 	err := c.dev.Disconnect()
 	c.shut()
 	return err
