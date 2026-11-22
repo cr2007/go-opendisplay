@@ -11,11 +11,8 @@ package opendisplay_test
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"os"
-	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 	"time"
 
@@ -27,21 +24,9 @@ import (
 )
 
 func hwKey(t *testing.T, mac string) []byte {
-	path := os.Getenv("OPENDISPLAY_KEY_FILE")
-	if path == "" {
-		home, _ := os.UserHomeDir()
-		path = filepath.Join(home, ".config", "go-opendisplay", "keys", strings.ReplaceAll(strings.ToUpper(mac), ":", "")+".key")
-	}
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
+	k, err := opendisplay.LoadKey(os.Getenv("OPENDISPLAY_KEY_FILE"), mac)
 	if err != nil {
 		t.Fatal(err)
-	}
-	k, err := hex.DecodeString(strings.TrimSpace(string(b)))
-	if err != nil || len(k) != 16 {
-		t.Fatal("key file must hold 32 hex characters")
 	}
 	return k
 }

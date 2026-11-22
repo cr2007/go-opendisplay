@@ -11,9 +11,9 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -143,14 +143,9 @@ func runDevice(ctx context.Context, cmd string, args []string) error {
 	var src image.Image
 	var popts opendisplay.PrepareOptions
 	if cmd == "upload" { // decode and check options before connecting
-		f, err := os.Open(file)
-		if err != nil {
+		var err error
+		if src, err = decodeImage(file); err != nil {
 			return err
-		}
-		src, _, err = image.Decode(f)
-		f.Close()
-		if err != nil {
-			return fmt.Errorf("decode %s: %w", file, err)
 		}
 		fit, ok := map[string]imaging.FitMode{"contain": imaging.FitContain, "cover": imaging.FitCover, "stretch": imaging.FitStretch, "crop": imaging.FitCrop}[*fitName]
 		if !ok {
@@ -169,18 +164,8 @@ func runDevice(ctx context.Context, cmd string, args []string) error {
 		}
 	}
 	if cmd == "write-config" { // validate before connecting
-		js, err := os.ReadFile(file)
-		if err != nil {
-			return err
-		}
-		c, err := config.ImportJSON(js)
-		if err != nil {
-			return err
-		}
-		if err := c.Validate(); err != nil {
-			return err
-		}
-		if newCfg, err = config.Serialize(c); err != nil {
+		var err error
+		if newCfg, err = readConfigFile(file); err != nil {
 			return err
 		}
 	}
@@ -190,7 +175,7 @@ func runDevice(ctx context.Context, cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
-	key, err := loadKey(*keyFile, found.Address)
+	key, err := opendisplay.LoadKey(*keyFile, found.Address)
 	if err != nil {
 		return err
 	}
@@ -227,8 +212,7 @@ func runDevice(ctx context.Context, cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
-		// 0600: the file holds the encryption key.
-		if err := os.WriteFile(file, js, 0o600); err != nil {
+		if err := writePrivate(file, js); err != nil {
 			return err
 		}
 		fmt.Printf("exported config to %s\n", file)
@@ -265,28 +249,61 @@ func info(dev *opendisplay.Device, f ble.Found) error {
 	return nil
 }
 
-// loadKey reads the device key. A missing default file means no key.
-func loadKey(path, mac string) ([]byte, error) {
-	explicit := path != ""
-	if !explicit {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, nil
-		}
-		path = filepath.Join(home, ".config", "go-opendisplay", "keys", strings.ToUpper(strings.ReplaceAll(mac, ":", ""))+".key")
-	}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) && !explicit {
-		return nil, nil
-	}
+// maxImagePixels caps the decoded image: a small file can declare a huge size.
+const maxImagePixels = 64 << 20
+
+func decodeImage(file string) (image.Image, error) {
+	f, err := os.Open(file)
 	if err != nil {
-		return nil, fmt.Errorf("read key file: %w", err)
+		return nil, err
 	}
-	key, err := hex.DecodeString(strings.TrimSpace(string(b)))
-	if err != nil || len(key) != 16 {
-		return nil, fmt.Errorf("key file %s must hold 32 hex characters", path)
+	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return nil, fmt.Errorf("decode %s: %w", file, err)
 	}
-	return key, nil
+	if cfg.Width*cfg.Height > maxImagePixels {
+		return nil, fmt.Errorf("image %s is %dx%d, above the %d pixel limit", file, cfg.Width, cfg.Height, maxImagePixels)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return nil, fmt.Errorf("decode %s: %w", file, err)
+	}
+	return img, nil
+}
+
+// readConfigFile imports, checks and serializes a config JSON file.
+func readConfigFile(file string) ([]byte, error) {
+	js, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	c, err := config.ImportJSON(js)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	// ImportJSON turns a bad hex key into zeros, as Python does. Refuse that here.
+	if s := c.Security; s != nil && s.EncryptionEnabled != 0 && s.EncryptionKey == (config.EncryptionKey{}) {
+		return nil, errors.New("config enables encryption with an all-zero key; check encryption_key")
+	}
+	return config.Serialize(c)
+}
+
+// writePrivate writes a file that holds the encryption key with mode 0600.
+// os.WriteFile keeps the mode of an existing file, so chmod it first.
+func writePrivate(file string, b []byte) error {
+	if fi, err := os.Stat(file); err == nil && fi.Mode().IsRegular() {
+		if err := os.Chmod(file, 0o600); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(file, b, 0o600)
 }
 
 func upload(dev *opendisplay.Device, src image.Image, o opendisplay.PrepareOptions, fast, compress bool) error {
@@ -302,14 +319,11 @@ func upload(dev *opendisplay.Device, src image.Image, o opendisplay.PrepareOptio
 	if err != nil {
 		return err
 	}
-	t := opendisplay.Target{Width: int(caps.Width), Height: int(caps.Height), ColorScheme: int(caps.ColorScheme),
-		Rotation: caps.Rotation, PanelIC: int(caps.PanelICType)}
-	if caps.BWRYCodes != nil {
-		codes := [4]int{int(caps.BWRYCodes[0]), int(caps.BWRYCodes[1]), int(caps.BWRYCodes[2]), int(caps.BWRYCodes[3])}
-		t.BWRYCodes = &codes
+	if c.Security != nil {
+		dev.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
 	}
 	start := time.Now()
-	data, _, err := opendisplay.Prepare(src, t, o)
+	data, _, err := opendisplay.Prepare(src, opendisplay.TargetFor(caps), o)
 	if err != nil {
 		return err
 	}

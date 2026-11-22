@@ -106,3 +106,10 @@ func TestPrepareGolden(t *testing.T) {
 		})
 	}
 }
+
+func TestPrepareRejectsHugePanel(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	if _, _, err := Prepare(src, Target{Width: 65535, Height: 65535}, PrepareOptions{}); err == nil {
+		t.Fatal("65535x65535 panel accepted")
+	}
+}

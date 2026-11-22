@@ -17,8 +17,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -212,7 +210,7 @@ func runDevice(args []string) error {
 		return err
 	}
 	tFound := time.Now()
-	key, err := loadKey(found.Address)
+	key, err := opendisplay.LoadKey(os.Getenv("OPENDISPLAY_KEY_FILE"), found.Address)
 	if err != nil {
 		return err
 	}
@@ -246,11 +244,7 @@ func runDevice(args []string) error {
 	if err != nil {
 		return err
 	}
-	t := opendisplay.Target{Width: int(caps.Width), Height: int(caps.Height), ColorScheme: int(caps.ColorScheme),
-		Rotation: caps.Rotation, PanelIC: int(caps.PanelICType)}
-	if c := caps.BWRYCodes; c != nil {
-		t.BWRYCodes = &[4]int{int(c[0]), int(c[1]), int(c[2]), int(c[3])}
-	}
+	t := opendisplay.TargetFor(caps)
 	opts := opendisplay.PrepareOptions{Fit: imaging.FitCover, Dither: dither.DefaultOptions()} // Burkes
 
 	tPrep := time.Now()
@@ -315,30 +309,4 @@ func runDevice(args []string) error {
 	r.Disconnect, r.Total, r.LinkOn = ms(tEnd.Sub(tDisc)), ms(tEnd.Sub(tScan)), ms(tEnd.Sub(tConn))
 	r.DataBytes, r.CompressedBytes, r.DataSHA256 = len(data), len(f.Compressed), sha(data)
 	return json.NewEncoder(os.Stdout).Encode(r)
-}
-
-// loadKey reads the key from $OPENDISPLAY_KEY_FILE or the default path. A
-// missing default file means an open device. Errors never name the file.
-func loadKey(mac string) ([]byte, error) {
-	path := os.Getenv("OPENDISPLAY_KEY_FILE")
-	explicit := path != ""
-	if !explicit {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
-		}
-		path = filepath.Join(home, ".config", "go-opendisplay", "keys", strings.ToUpper(strings.ReplaceAll(mac, ":", ""))+".key")
-	}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) && !explicit {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, errors.New("cannot read the key file")
-	}
-	key, err := hex.DecodeString(strings.TrimSpace(string(b)))
-	if err != nil || len(key) != 16 {
-		return nil, errors.New("the key file must hold 32 hex characters")
-	}
-	return key, nil
 }

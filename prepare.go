@@ -5,6 +5,7 @@ import (
 	"image"
 	"slices"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/palettes"
@@ -19,6 +20,20 @@ type Target struct {
 	BWRYCodes     *[4]int // the config's BWRY code_map, or nil
 }
 
+// TargetFor builds the Target of a display from its config capabilities.
+func TargetFor(caps config.Capabilities) Target {
+	t := Target{Width: int(caps.Width), Height: int(caps.Height), ColorScheme: int(caps.ColorScheme),
+		Rotation: caps.Rotation, PanelIC: int(caps.PanelICType)}
+	if c := caps.BWRYCodes; c != nil {
+		t.BWRYCodes = &[4]int{int(c[0]), int(c[1]), int(c[2]), int(c[3])}
+	}
+	return t
+}
+
+// MaxPanelPixels caps the panel size from the device config, so a bad config
+// cannot make Prepare allocate gigabytes.
+const MaxPanelPixels = 16 << 20
+
 // PrepareOptions controls fitting and dithering.
 type PrepareOptions struct {
 	Fit    imaging.FitMode
@@ -31,6 +46,9 @@ type PrepareOptions struct {
 // plus o.Rotate, fits it to the panel, dithers it and encodes the frame. It
 // returns the uncompressed frame and the dithered palette indexes.
 func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Paletted, error) {
+	if t.Width*t.Height > MaxPanelPixels {
+		return nil, nil, fmt.Errorf("panel %dx%d is above the %d pixel limit", t.Width, t.Height, MaxPanelPixels)
+	}
 	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation((t.Rotation+o.Rotate)%360))
 	if err != nil {
 		return nil, nil, err
