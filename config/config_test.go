@@ -154,6 +154,27 @@ func TestKeyRedacted(t *testing.T) {
 	}
 }
 
+func TestWifiPasswordRedacted(t *testing.T) {
+	c, err := Parse(readGolden(t, "full.input.bin"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pw = "hunter22"
+	if cString(c.Wifi.Password[:]) != pw {
+		t.Fatal("parse did not read the password")
+	}
+	pwHex := hex.EncodeToString([]byte(pw))
+	for _, verb := range []string{"%v", "%+v", "%#v", "%x", "%X", "%s", "%d", "%q"} {
+		for _, v := range []any{c.Wifi.Password, *c.Wifi, c.Wifi, *c} {
+			out := fmt.Sprintf(verb, v)
+			if strings.Contains(out, pw) || strings.Contains(strings.ToLower(out), pwHex) ||
+				strings.Contains(out, "104 117 110") || strings.Contains(out, "0x68, 0x75, 0x6e") {
+				t.Fatalf("%s prints the password: %s", verb, out)
+			}
+		}
+	}
+}
+
 func TestCapabilities(t *testing.T) {
 	c, err := Parse(readGolden(t, "bwry_code_map.input.bin"), true)
 	if err != nil {

@@ -184,11 +184,32 @@ type BinaryInputs struct {
 // ServerPort is big-endian on the wire.
 type WifiConfig struct {
 	SSID           [32]byte
-	Password       [32]byte
+	Password       WifiPassword
 	EncryptionType uint8
 	ServerURL      [64]byte
 	ServerPort     uint16
 	Reserved       [29]byte
+}
+
+// WifiPassword is the NUL-padded Wi-Fi password. All print verbs redact it.
+type WifiPassword [32]byte
+
+// Format writes a fixed placeholder so that fmt and log never show the password.
+func (WifiPassword) Format(f fmt.State, _ rune) { io.WriteString(f, "[redacted]") }
+
+type wifiView struct {
+	SSID           [32]byte
+	Password       string
+	EncryptionType uint8
+	ServerURL      [64]byte
+	ServerPort     uint16
+	Reserved       [29]byte
+}
+
+// Format prints w with the password redacted, for the same reason as SecurityConfig.Format.
+func (w WifiConfig) Format(f fmt.State, verb rune) {
+	v := wifiView{w.SSID, "[redacted]", w.EncryptionType, w.ServerURL, w.ServerPort, w.Reserved}
+	fmt.Fprintf(f, fmt.FormatString(f, verb), v)
 }
 
 // EncryptionKey is the 16-byte AES-128 master key. All print verbs redact it.
