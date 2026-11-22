@@ -2,10 +2,12 @@ package opendisplay
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"testing"
+	"time"
 )
 
 func unhex(t *testing.T, s string) []byte {
@@ -55,6 +57,34 @@ func TestSessionCryptoGolden(t *testing.T) {
 		back, err := sess.open(sealed)
 		if err != nil || !bytes.Equal(back, frame) {
 			t.Errorf("%d open: %v", i, err)
+		}
+	}
+}
+
+// Firmware seals each reply with the nonce session_id || counter, and the
+// counter starts at 0 per session and only grows (encryption.cpp:195-211,
+// 696, 810-814). The fake does the same, so Go must refuse a replayed reply,
+// an older reply, and a reply with a changed session id.
+func TestReplayedReplyRejected(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{3}, 16)
+	d := openFake(t, fw)
+	old := fw.sess.seal([]byte{0x00, 0x70})
+	cur := fw.sess.seal([]byte{0x00, 0x70})
+	if !bytes.Equal(cur[2:10], d.sess.id) || binary.BigEndian.Uint64(cur[10:18]) != binary.BigEndian.Uint64(old[10:18])+1 {
+		t.Fatalf("fake nonce layout: % x, want session id % x and a counter one above the last", cur[2:18], d.sess.id)
+	}
+	badID := fw.sess.seal([]byte{0x00, 0x70})
+	badID[2] ^= 1 // CCM uses nonce bytes 3..15, so only the id check sees this
+	next := fw.sess.seal([]byte{0x00, 0x70})
+	for _, c := range []struct {
+		name string
+		raw  []byte
+		ok   bool
+	}{{"fresh", cur, true}, {"replay", cur, false}, {"stale counter", old, false}, {"bad session id", badID, false}, {"next", next, true}} {
+		fw.notes <- c.raw
+		if _, err := d.read(time.Second); (err == nil) != c.ok {
+			t.Errorf("%s: err %v, want ok=%v", c.name, err, c.ok)
 		}
 	}
 }

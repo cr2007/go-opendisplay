@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/rand"
 	"crypto/subtle"
@@ -22,6 +23,10 @@ type session struct {
 	id      []byte
 	counter uint64
 	ccm     *aesmode.CCM
+	// The firmware counter only grows (encryption.cpp:207-211), so open
+	// refuses a reply counter at or below the last one: a replay.
+	lastIn  uint64
+	gotIn   bool
 	started time.Time
 }
 
@@ -79,12 +84,22 @@ func (s *session) seal(frame []byte) []byte {
 // short replies (direct-write ACKs, error frames) in plaintext.
 func (s *session) sealed(raw []byte) bool { return len(raw) >= protocol.EnvelopeOverhead }
 
-// open decrypts a sealed frame to [cmd:2][payload].
+// open decrypts a sealed frame to [cmd:2][payload]. The nonce raw[2:18] is
+// session_id:8 || counter:8 big-endian (encryption.cpp:195-205).
 func (s *session) open(raw []byte) ([]byte, error) {
-	pt, err := s.ccm.Open(raw[5:18], raw[18:], raw[:2]) // nonce is raw[2:18]; CCM uses its bytes 3..15
+	// CCM uses nonce bytes 3..15 only, so check the whole session id here.
+	if !bytes.Equal(raw[2:10], s.id) {
+		return nil, fmt.Errorf("decrypt response 0x%04x: wrong session id", protocol.Code(raw))
+	}
+	n := binary.BigEndian.Uint64(raw[10:18])
+	if s.gotIn && n <= s.lastIn {
+		return nil, fmt.Errorf("decrypt response 0x%04x: replayed or stale counter %d (last %d)", protocol.Code(raw), n, s.lastIn)
+	}
+	pt, err := s.ccm.Open(raw[5:18], raw[18:], raw[:2])
 	if err != nil {
 		return nil, fmt.Errorf("decrypt response 0x%04x: %w", protocol.Code(raw), err)
 	}
+	s.lastIn, s.gotIn = n, true // only after the tag checks, so a forgery cannot move it
 	if len(pt) == 0 || int(pt[0]) > len(pt)-1 {
 		return nil, errors.New("decrypt response: bad inner length")
 	}

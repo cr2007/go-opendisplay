@@ -60,6 +60,8 @@ func (f *fakeFW) Notifications() <-chan []byte { return f.notes }
 func (f *fakeFW) MaxFrame() int                { return protocol.DefaultMaxFrame }
 func (f *fakeFW) Close() error                 { return nil }
 
+// reply seals with the fake's own session, so the nonce is session_id ||
+// a reply counter from 0, as in firmware encryptResponse (encryption.cpp:810-814).
 func (f *fakeFW) reply(frame []byte) {
 	code := protocol.Code(frame)
 	if f.sess != nil && code != protocol.CmdFirmwareVersion && code != protocol.CmdAuthenticate {
