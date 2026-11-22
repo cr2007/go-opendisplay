@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
+	"errors"
 	"io"
 	"testing"
 
@@ -26,19 +27,24 @@ type fakeFW struct {
 	maxFrame         uint16
 	selective        bool
 	refuseCompressed bool
+	startNACK        []byte // reply to every direct write START, if set
+	authFails        int    // reject this many next handshakes (rate limited)
+	dropLink         bool   // the next write fails and the link closes
 	// drop reports whether to lose a pipe data frame (abs index, attempt n).
 	drop     func(idx, attempt int) bool
 	attempts map[int]int
 
 	// received state
-	compressed bool
-	total      int
-	raw        []byte // bytes as sent (zlib or panel bytes)
-	refresh    int    // last END refresh byte, -1 if auto-completed
-	etag       []byte
-	image      []byte // decoded panel bytes of the last finished transfer
-	writes     int
-	pipeStarts int
+	compressed   bool
+	total        int
+	raw          []byte // bytes as sent (zlib or panel bytes)
+	refresh      int    // last END refresh byte, -1 if auto-completed
+	etag         []byte
+	image        []byte // decoded panel bytes of the last finished transfer
+	writes       int
+	plain        int // plaintext commands seen while a key is set
+	pipeStarts   int
+	directStarts int
 
 	// pipe state
 	nEff, sinceACK, ooo, nextIdx, highest int
@@ -63,6 +69,11 @@ func (f *fakeFW) reply(frame []byte) {
 }
 
 func (f *fakeFW) Write(frame []byte, _ bool) error {
+	if f.dropLink {
+		f.dropLink = false
+		close(f.notes)
+		return errors.New("fake: link closed")
+	}
 	f.writes++
 	op := protocol.Code(frame)
 	if f.sess != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
@@ -73,6 +84,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		}
 		frame = pt
 	} else if f.key != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
+		f.plain++
 		f.notes <- []byte{0x00, byte(op), protocol.StatusAuthRequired}
 		return nil
 	}
@@ -84,6 +96,11 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	case protocol.CmdAuthenticate:
 		f.auth(p)
 	case protocol.CmdDirectWriteStart:
+		f.directStarts++
+		if f.startNACK != nil {
+			f.notes <- f.startNACK
+			return nil
+		}
 		f.raw, f.compressed = nil, len(p) > 0
 		if f.compressed {
 			if f.refuseCompressed {
@@ -113,6 +130,11 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 }
 
 func (f *fakeFW) auth(p []byte) {
+	if len(p) == 1 && f.authFails > 0 {
+		f.authFails--
+		f.reply([]byte{0x00, 0x50, protocol.AuthRateLimited})
+		return
+	}
 	if len(p) == 1 {
 		f.sn = bytes.Repeat([]byte{0x5A}, 16)
 		f.reply(append(append([]byte{0x00, 0x50, protocol.AuthOK}, f.sn...), 0, 0, 0, 1))

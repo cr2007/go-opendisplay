@@ -169,8 +169,6 @@ func IsCompressedFailure(frame []byte) bool {
 	return len(frame) == 2 && frame[0] == 0xFF && (frame[1] == 0xFF || frame[1] == byte(CmdDirectWriteStart))
 }
 
-// --- simple commands ---
-
 // DeepSleep builds 0x0053 with an optional one-shot wake timer (seconds > 0).
 func DeepSleep(seconds int) []byte {
 	if seconds <= 0 {
@@ -178,8 +176,6 @@ func DeepSleep(seconds int) []byte {
 	}
 	return Frame(CmdDeepSleep, be16(uint16(seconds)))
 }
-
-// --- authentication ---
 
 // AuthStep1 requests a server challenge.
 func AuthStep1() []byte { return Frame(CmdAuthenticate, []byte{0x00}) }
@@ -266,8 +262,6 @@ func ParseAuthSuccess(frame []byte) ([]byte, error) {
 	return frame[3:], nil
 }
 
-// --- config ---
-
 // ConfigWrite splits a serialized config into the 0x41 frame and 0x42 frames.
 // A chunked first frame must carry a full 200 data bytes.
 func ConfigWrite(data []byte) (first []byte, rest [][]byte) {
@@ -322,8 +316,6 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 // Bytes returns the reassembled config.
 func (r *ConfigReader) Bytes() []byte { return r.buf }
 
-// --- direct write (0x70..0x76) ---
-
 // DirectWriteStartCompressed builds [00 70][size:4 LE][first zlib bytes] and
 // returns the bytes that did not fit. maxStart counts the whole frame.
 func DirectWriteStartCompressed(uncompressedSize int, compressed []byte, maxStart int) (start, rest []byte) {
@@ -352,17 +344,6 @@ func PartialStart(oldEtag, newEtag uint32, flags byte, x, y, w, h uint16, stream
 	n := min(len(stream), max(0, maxStart-2-len(fixed)))
 	return Frame(CmdPartialWriteStart, fixed, stream[:n]), stream[n:]
 }
-
-// DriveWriteStart builds 0x0085 (firmware 3.0 drive modes). A nil size means
-// uncompressed.
-func DriveWriteStart(mode, refresh byte, uncompressedSize *uint32, first []byte) []byte {
-	if uncompressedSize == nil {
-		return Frame(CmdDriveWriteStart, []byte{mode, refresh, 0, 0, 0})
-	}
-	return Frame(CmdDriveWriteStart, []byte{mode, refresh, 0x01, 0, 0}, le32(*uncompressedSize), first)
-}
-
-// --- pipe (0x80..0x82) ---
 
 // PipePartial is the geometry appended to a partial 0x80 START.
 type PipePartial struct {
@@ -477,8 +458,6 @@ func AckedIndexes(highest byte, mask uint32, windowBase int, fn func(int)) {
 		}
 	}
 }
-
-// --- helpers ---
 
 func be16(v uint16) []byte { return binary.BigEndian.AppendUint16(nil, v) }
 func be32(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }

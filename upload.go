@@ -79,7 +79,8 @@ func (d *Device) awaitRefresh() error {
 	return fmt.Errorf("waiting for refresh: unexpected reply % x", resp)
 }
 
-// --- direct write (0x70..0x72) ---
+// errCompressionRefused is the {FF FF} or {FF 70} reply to a compressed START.
+var errCompressionRefused = errors.New("opendisplay: device refused compressed direct write")
 
 func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) {
 	start, rest := protocol.Frame(protocol.CmdDirectWriteStart), f.Data
@@ -97,6 +98,9 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 	if err := startRefusal(resp, protocol.CmdDirectWriteStart); err != nil {
 		return nil, err
 	}
+	if compressed && protocol.IsCompressedFailure(resp) {
+		return nil, errCompressionRefused
+	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteStart) {
 		return nil, fmt.Errorf("direct write START refused: % x", resp)
 	}
@@ -105,8 +109,7 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 
 func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) error {
 	rest, err := d.directStart(compressed, f)
-	if err != nil && compressed {
-		compressed = false // the device refused compression ({FF FF} or {FF 70}): send raw
+	if errors.Is(err, errCompressionRefused) {
 		rest, err = d.directStart(false, f)
 	}
 	if err != nil {
@@ -150,8 +153,8 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	return d.awaitRefresh()
 }
 
-// --- pipe (0x80..0x82): sliding window with selective repeat ---
-
+// pipeParams are the negotiated settings of the pipe (0x80..0x82), a sliding
+// window with selective repeat.
 type pipeParams struct {
 	window, ackEvery, frame int
 	selective               bool
@@ -289,7 +292,7 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 		pto = 0
 		hs, mask := protocol.ParsePipeACK(resp)
 		protocol.AckedIndexes(hs, mask, base, func(i int) {
-			if i < n {
+			if i < next { // a stale or forged ACK can name frames not yet sent
 				acked[i] = true
 				highest = max(highest, i)
 			}

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/internal/aesmode"
@@ -16,6 +17,7 @@ import (
 // session is a firmware 2.x session: AES-128-CCM frames under a key derived
 // by the 0x0050 challenge-response.
 type session struct {
+	mu      sync.Mutex // guards counter: a repeated CCM nonce breaks the cipher
 	key     []byte
 	id      []byte
 	counter uint64
@@ -64,8 +66,10 @@ func newSession(master, clientNonce, serverNonce, deviceID []byte) (*session, er
 // plaintext is [len:1][payload] and the AAD is the opcode.
 func (s *session) seal(frame []byte) []byte {
 	cmd, payload := frame[:2], frame[2:]
+	s.mu.Lock()
 	nonce := binary.BigEndian.AppendUint64(append([]byte(nil), s.id...), s.counter)
 	s.counter++
+	s.mu.Unlock()
 	pt := append([]byte{byte(len(payload))}, payload...)
 	out := append(append([]byte(nil), cmd...), nonce...)
 	return append(out, s.ccm.Seal(nonce[3:], pt, cmd)...)

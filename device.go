@@ -41,14 +41,13 @@ const (
 
 // Errors a caller may want to tell apart.
 var (
-	ErrTimeout          = errors.New("opendisplay: no response in time")
-	ErrDisconnected     = errors.New("opendisplay: link closed")
-	ErrAuthRequired     = errors.New("opendisplay: device requires an encryption key")
-	ErrIntegrity        = errors.New("opendisplay: device could not decrypt the command (not executed)")
-	ErrRefreshTimeout   = errors.New("opendisplay: display refresh timed out (0x74)")
-	ErrNeedsMigration   = errors.New("opendisplay: device needs a firmware 3.0 config migration")
-	ErrPanelBusy        = errors.New("opendisplay: panel is busy")
-	ErrSessionNoTimeout = errors.New("opendisplay: no session")
+	ErrTimeout        = errors.New("opendisplay: no response in time")
+	ErrDisconnected   = errors.New("opendisplay: link closed")
+	ErrAuthRequired   = errors.New("opendisplay: device requires an encryption key")
+	ErrIntegrity      = errors.New("opendisplay: device could not decrypt the command (not executed)")
+	ErrRefreshTimeout = errors.New("opendisplay: display refresh timed out (0x74)")
+	ErrNeedsMigration = errors.New("opendisplay: device needs a firmware 3.0 config migration")
+	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
 )
 
 // frameRW is the frame-level I/O that the handshake and uploads use.
@@ -58,7 +57,8 @@ type frameRW interface {
 	roundTrip(frame []byte, timeout time.Duration) ([]byte, error)
 }
 
-// Device is one connected display.
+// Device is one connected display. A Device is not safe for concurrent use:
+// commands share one reply channel.
 type Device struct {
 	t       Transport
 	sess    *session
@@ -92,8 +92,6 @@ func (d *Device) Encrypted() bool { return d.sess != nil }
 // lifetime (the security config's session_timeout_seconds).
 func (d *Device) SetSessionTimeout(t time.Duration) { d.timeout = t }
 
-// --- frame I/O ---
-
 func (d *Device) drain() {
 	for {
 		select {
@@ -108,7 +106,11 @@ func (d *Device) drain() {
 }
 
 func (d *Device) write(frame []byte, withResponse bool) error {
-	if d.sess != nil {
+	// AUTHENTICATE is always plaintext, also when a renew runs inside a session.
+	if d.sess != nil && protocol.Code(frame) != protocol.CmdAuthenticate {
+		if len(frame) < 2 || len(frame)-2 > 255 {
+			return fmt.Errorf("sealed frame needs a 2-byte opcode and at most 255 payload bytes, got %d bytes", len(frame))
+		}
 		frame = d.sess.seal(frame)
 	}
 	return d.t.Write(frame, withResponse)
@@ -155,10 +157,12 @@ func (d *Device) renew() error {
 	if d.sess == nil || d.timeout == 0 || time.Since(d.sess.started) < d.timeout*9/10 {
 		return nil
 	}
-	d.sess = nil
+	t := d.timeout
+	d.timeout = 0 // the roundTrips of the handshake must not start a second renew
+	defer func() { d.timeout = t }()
 	s, err := authenticate(d, d.key)
 	if err != nil {
-		return fmt.Errorf("re-authenticate: %w", err)
+		return fmt.Errorf("re-authenticate: %w", err) // keep the old session: never fall back to plaintext
 	}
 	d.sess = s
 	return nil
@@ -174,8 +178,6 @@ func (d *Device) expectACK(frame []byte, op uint16, timeout time.Duration) error
 	}
 	return nil
 }
-
-// --- commands ---
 
 // FirmwareVersion reads 0x0043. It works before authentication.
 func (d *Device) FirmwareVersion() (payload.FirmwareVersion, error) {
@@ -262,6 +264,9 @@ func (d *Device) Reboot() error { return d.fireAndForget(protocol.Frame(protocol
 // DeepSleep puts the device to sleep. seconds > 0 sets a one-shot wake timer.
 // A NACK means the device refused and is still awake.
 func (d *Device) DeepSleep(seconds int) error {
+	if seconds > 0xFFFF {
+		return fmt.Errorf("deep sleep: %d seconds is above the 65535 limit", seconds)
+	}
 	return d.fireAndForgetNACK(protocol.DeepSleep(seconds), protocol.CmdDeepSleep, map[byte]string{
 		0x00: "deep sleep is not supported on this target",
 		0x01: "deep sleep is disabled in the config",
@@ -278,7 +283,11 @@ func (d *Device) PowerOff() error {
 
 func (d *Device) fireAndForget(frame []byte) error {
 	d.drain()
-	if err := d.write(frame, false); err != nil && !errors.Is(err, ErrDisconnected) {
+	if err := d.write(frame, false); err != nil {
+		// A link that drops during the write (Reboot, PowerOff) is success.
+		if _, rerr := d.read(time.Second); errors.Is(rerr, ErrDisconnected) {
+			return nil
+		}
 		return err
 	}
 	return nil
