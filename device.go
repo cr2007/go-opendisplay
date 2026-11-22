@@ -122,7 +122,9 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 		if !ok {
 			return nil, ErrDisconnected
 		}
-		if d.sess != nil && d.sess.sealed(raw) {
+		// FIRMWARE_VERSION and AUTHENTICATE replies are always plaintext.
+		plain := protocol.Code(raw) == protocol.CmdFirmwareVersion || protocol.Code(raw) == protocol.CmdAuthenticate
+		if d.sess != nil && d.sess.sealed(raw) && !plain {
 			return d.sess.open(raw)
 		}
 		switch {

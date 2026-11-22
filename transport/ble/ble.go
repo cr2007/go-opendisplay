@@ -1,0 +1,194 @@
+// Package ble is the Bluetooth LE transport (BlueZ on Linux, CoreBluetooth on
+// macOS, WinRT on Windows) through tinygo.org/x/bluetooth.
+package ble
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"tinygo.org/x/bluetooth"
+
+	"github.com/cr2007/go-opendisplay/protocol"
+)
+
+var (
+	adapter    = bluetooth.DefaultAdapter
+	enableOnce sync.Once
+	enableErr  error
+	serviceID  = bluetooth.New16BitUUID(protocol.ManufacturerID) // 0x2446
+)
+
+func enable() error {
+	enableOnce.Do(func() { enableErr = adapter.Enable() })
+	return enableErr
+}
+
+// Found is one advertising OpenDisplay device.
+type Found struct {
+	Address string
+	Name    string
+	RSSI    int16
+	// MSD is the manufacturer data for company 0x2446, without the company ID.
+	MSD  []byte
+	addr bluetooth.Address
+}
+
+func isOpenDisplay(r bluetooth.ScanResult) ([]byte, bool) {
+	for _, m := range r.ManufacturerData() {
+		if m.CompanyID == protocol.ManufacturerID {
+			return m.Data, true
+		}
+	}
+	return nil, r.HasServiceUUID(serviceID)
+}
+
+// Scan reports OpenDisplay advertisements until ctx ends. fn runs for every
+// advertisement, so a device can appear more than once.
+func Scan(ctx context.Context, fn func(Found)) error {
+	if err := enable(); err != nil {
+		return fmt.Errorf("enable bluetooth adapter: %w", err)
+	}
+	go func() {
+		<-ctx.Done()
+		_ = adapter.StopScan()
+	}()
+	err := adapter.Scan(func(_ *bluetooth.Adapter, r bluetooth.ScanResult) {
+		if ctx.Err() != nil {
+			return
+		}
+		if msd, ok := isOpenDisplay(r); ok {
+			fn(Found{r.Address.String(), r.LocalName(), r.RSSI, append([]byte(nil), msd...), r.Address})
+		}
+	})
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// Find scans for a device by address (AA:BB:...) or advertised name.
+func Find(ctx context.Context, target string) (Found, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var hit *Found
+	err := Scan(ctx, func(f Found) {
+		if hit == nil && (strings.EqualFold(f.Address, target) || f.Name == target) {
+			hit = &f
+			cancel()
+		}
+	})
+	if hit != nil {
+		return *hit, nil
+	}
+	if err != nil {
+		return Found{}, err
+	}
+	return Found{}, fmt.Errorf("device %s not found during scan", target)
+}
+
+// Conn is a connected OpenDisplay GATT link. It implements opendisplay.Transport.
+type Conn struct {
+	dev   bluetooth.Device
+	char  bluetooth.DeviceCharacteristic
+	notes chan []byte
+
+	mu     sync.Mutex
+	closed bool
+}
+
+// Dial finds and connects to a device, then subscribes to notifications.
+func Dial(ctx context.Context, target string) (*Conn, error) {
+	f, err := Find(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	return Connect(f)
+}
+
+// Connect connects to a device found by Scan or Find.
+func Connect(f Found) (*Conn, error) {
+	dev, err := adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+	if err != nil {
+		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
+	}
+	c := &Conn{dev: dev, notes: make(chan []byte, 1024)}
+	if err := c.setup(); err != nil {
+		_ = dev.Disconnect()
+		return nil, err
+	}
+	adapter.SetConnectionStateHandler(func(d bluetooth.Device, s bluetooth.ConnectionState) {
+		if !s.Connected && d.Address.String() == f.addr.String() {
+			c.shut()
+		}
+	})
+	return c, nil
+}
+
+func (c *Conn) setup() error {
+	svcs, err := c.dev.DiscoverServices([]bluetooth.UUID{serviceID})
+	if err != nil || len(svcs) == 0 {
+		return fmt.Errorf("service %s not found: %v", protocol.ServiceUUID, err)
+	}
+	chars, err := svcs[0].DiscoverCharacteristics(nil)
+	if err != nil || len(chars) == 0 {
+		return fmt.Errorf("no characteristic in service %s: %v", protocol.ServiceUUID, err)
+	}
+	c.char = chars[0]
+	return c.char.EnableNotifications(func(b []byte) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if !c.closed {
+			c.notes <- append([]byte(nil), b...) // the buffer is reused by the stack
+		}
+	})
+}
+
+// Write sends one frame.
+func (c *Conn) Write(frame []byte, withResponse bool) error {
+	if c.isClosed() {
+		return errors.New("ble: link closed")
+	}
+	var err error
+	if withResponse {
+		_, err = c.char.Write(frame)
+	} else {
+		_, err = c.char.WriteWithoutResponse(frame)
+	}
+	return err
+}
+
+// Notifications delivers inbound frames; it is closed on disconnect.
+func (c *Conn) Notifications() <-chan []byte { return c.notes }
+
+// MaxFrame is the client frame ceiling (the HA native GATT write limit).
+func (c *Conn) MaxFrame() int { return protocol.DefaultMaxFrame }
+
+// Close stops notifications and disconnects.
+func (c *Conn) Close() error {
+	if c.isClosed() {
+		return nil
+	}
+	_ = c.char.EnableNotifications(nil)
+	err := c.dev.Disconnect()
+	c.shut()
+	return err
+}
+
+func (c *Conn) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+func (c *Conn) shut() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed {
+		c.closed = true
+		close(c.notes)
+	}
+}
