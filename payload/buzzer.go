@@ -1,0 +1,270 @@
+package payload
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+const (
+	anchorHz          = 13.75
+	durationUnitMS    = 5
+	stepsPerOctave    = 24
+	c0Index           = 6
+	maxMelodySteps    = 120
+	maxNoteDurationMS = 1275 // one duration byte: 255 x 5 ms
+)
+
+var noteSemitones = map[byte]int{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
+
+var (
+	noteRE     = regexp.MustCompile(`^([A-G])([#SB])?(-?[0-9]+)([+P])?$`)
+	relFracRE  = regexp.MustCompile(`^/([0-9]+)([.t]*)$`)
+	validFracs = map[int]bool{1: true, 2: true, 4: true, 8: true, 16: true, 32: true}
+)
+
+// HzToIndex converts Hz to the firmware quarter-tone index, the inverse of
+// Freq(idx) = 13.75 * 2^(idx/24). Zero or negative Hz gives 0 (silence).
+func HzToIndex(hz int) int {
+	if hz <= 0 {
+		return 0
+	}
+	idx := int(math.RoundToEven(stepsPerOctave * math.Log2(float64(hz)/anchorHz)))
+	return max(1, min(255, idx))
+}
+
+// MsToUnits converts milliseconds to 5 ms duration units, clamped to 1-255.
+func MsToUnits(ms int) int {
+	return max(1, min(255, int(math.RoundToEven(float64(ms)/durationUnitMS))))
+}
+
+// NoteToIndex converts a note name to its firmware quarter-tone index.
+//
+// Grammar, case-insensitive: letter (A-G), optional accidental (# or s for
+// sharp, b for flat), octave (-1 to 10), optional quarter-tone (+ or p).
+// R and REST give 0. Examples: A4 is 120, C#5 is 128, A4+ is 121.
+// Only ASCII digits are accepted.
+func NoteToIndex(name string) (int, error) {
+	text := strings.ToUpper(strings.TrimSpace(name))
+	if text == "R" || text == "REST" {
+		return 0, nil
+	}
+	m := noteRE.FindStringSubmatch(text)
+	if m == nil {
+		if text != "" && unicode.IsLetter(rune(text[0])) && !strings.ContainsRune("ABCDEFG", rune(text[0])) {
+			return 0, fmt.Errorf("payload: unknown note letter %q", text[:1])
+		}
+		return 0, fmt.Errorf("payload: invalid note name %q", name)
+	}
+	semi := noteSemitones[m[1][0]]
+	switch m[2] {
+	case "#", "S":
+		semi++
+	case "B":
+		semi--
+	}
+	octave, err := strconv.Atoi(m[3])
+	if err != nil || octave < -1 || octave > 10 {
+		return 0, fmt.Errorf("payload: octave %s out of range (-1..10)", m[3])
+	}
+	idx := c0Index + stepsPerOctave*octave + 2*semi
+	if m[4] != "" {
+		idx++
+	}
+	if idx < 1 || idx > 255 {
+		return 0, fmt.Errorf("payload: note %q maps to index %d, outside 1..255", name, idx)
+	}
+	return idx, nil
+}
+
+// BuzzerStep is one tone: frequency index 0 (silence) to 255, for a duration
+// in 5 ms units (1-255).
+type BuzzerStep struct {
+	FrequencyIndex uint8
+	DurationUnits  uint8
+}
+
+// BuzzerPattern is a sequence of steps.
+type BuzzerPattern struct {
+	Steps []BuzzerStep
+}
+
+// BuzzerActivateConfig is the payload of buzzer activate (0x0077).
+type BuzzerActivateConfig struct {
+	Patterns     []BuzzerPattern
+	OuterRepeats int // 1-255
+}
+
+// Bytes encodes c as [repeats][n_patterns] then [n_steps][freq][dur]... per pattern.
+func (c BuzzerActivateConfig) Bytes() ([]byte, error) {
+	if c.OuterRepeats < 0 || c.OuterRepeats > 255 {
+		return nil, fmt.Errorf("payload: outer repeats %d out of range (0..255)", c.OuterRepeats)
+	}
+	if len(c.Patterns) > 255 {
+		return nil, fmt.Errorf("payload: %d patterns, more than 255", len(c.Patterns))
+	}
+	b := []byte{byte(c.OuterRepeats), byte(len(c.Patterns))}
+	for _, p := range c.Patterns {
+		if len(p.Steps) > 255 {
+			return nil, fmt.Errorf("payload: %d steps in a pattern, more than 255", len(p.Steps))
+		}
+		b = append(b, byte(len(p.Steps)))
+		for _, s := range p.Steps {
+			b = append(b, s.FrequencyIndex, s.DurationUnits)
+		}
+	}
+	return b, nil
+}
+
+// BuzzerSingleTone builds a one-step config from Hz and milliseconds.
+// A repeat count below 1 becomes 1.
+func BuzzerSingleTone(hz, ms, repeats int) BuzzerActivateConfig {
+	step := BuzzerStep{uint8(HzToIndex(hz)), uint8(MsToUnits(ms))}
+	return BuzzerActivateConfig{Patterns: []BuzzerPattern{{Steps: []BuzzerStep{step}}}, OuterRepeats: max(1, repeats)}
+}
+
+// MelodyOptions controls BuzzerMelody. Start from DefaultMelodyOptions.
+type MelodyOptions struct {
+	Tempo         int // beats per minute, more than 0; only affects /frac durations
+	Repeats       int // whole-melody repeats, 1-255
+	DefaultMS     int // duration of a token with no marker, when DefaultLength is 0
+	DefaultLength int // note fraction for a token with no marker; 0 means not set
+}
+
+// DefaultMelodyOptions returns tempo 120, 1 repeat, 200 ms default duration.
+func DefaultMelodyOptions() MelodyOptions {
+	return MelodyOptions{Tempo: 120, Repeats: 1, DefaultMS: 200}
+}
+
+// BuzzerMelody builds a one-pattern config from compact melody notation.
+//
+// Tokens are separated by whitespace or commas. Each token is item[duration].
+// The item is a raw index (0-255), R or REST, or a note name (see
+// NoteToIndex). The duration is ":ms" or "/frac" with frac 1, 2, 4, 8, 16
+// or 32, plus an optional "." (dotted) or "t" (triplet). A "/frac" duration is
+// (4 * 60000 / tempo) / frac ms. A duration above 1275 ms is an error.
+func BuzzerMelody(notes string, o MelodyOptions) (BuzzerActivateConfig, error) {
+	if o.Tempo <= 0 {
+		return BuzzerActivateConfig{}, fmt.Errorf("payload: tempo must be positive, got %d", o.Tempo)
+	}
+	if o.Repeats < 1 || o.Repeats > 255 {
+		return BuzzerActivateConfig{}, fmt.Errorf("payload: repeats must be in 1..255, got %d", o.Repeats)
+	}
+	if o.DefaultLength != 0 && !validFracs[o.DefaultLength] {
+		return BuzzerActivateConfig{}, fmt.Errorf("payload: default length must be 1, 2, 4, 8, 16 or 32, got %d", o.DefaultLength)
+	}
+	if strings.Contains(notes, "|") {
+		return BuzzerActivateConfig{}, errors.New("payload: multi-pattern not supported in compact form")
+	}
+	tokens := strings.FieldsFunc(notes, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+	if len(tokens) == 0 {
+		return BuzzerActivateConfig{}, errors.New("payload: melody is empty")
+	}
+	if len(tokens) > maxMelodySteps {
+		return BuzzerActivateConfig{}, fmt.Errorf("payload: melody has %d steps, exceeding the %d-step limit", len(tokens), maxMelodySteps)
+	}
+	steps := make([]BuzzerStep, len(tokens))
+	for i, tok := range tokens {
+		s, err := parseToken(tok, o)
+		if err != nil {
+			return BuzzerActivateConfig{}, fmt.Errorf("payload: token %d %q: %w", i+1, tok, err)
+		}
+		steps[i] = s
+	}
+	return BuzzerActivateConfig{Patterns: []BuzzerPattern{{Steps: steps}}, OuterRepeats: o.Repeats}, nil
+}
+
+func isDigits(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
+func parseToken(tok string, o MelodyOptions) (BuzzerStep, error) {
+	item, marker := tok, ""
+	if i := strings.IndexAny(tok, ":/"); i >= 0 {
+		item, marker = tok[:i], tok[i:]
+	}
+	var index int
+	switch u := strings.ToUpper(item); {
+	case item == "":
+		return BuzzerStep{}, errors.New("missing note before duration")
+	case u == "R" || u == "REST":
+	case item[0] >= '0' && item[0] <= '9':
+		if !isDigits(item) {
+			return BuzzerStep{}, fmt.Errorf("invalid raw index %q", item)
+		}
+		n, err := strconv.Atoi(item)
+		if err != nil || n > 255 {
+			return BuzzerStep{}, fmt.Errorf("raw index %s out of range (0..255)", item)
+		}
+		index = n
+	default:
+		n, err := NoteToIndex(item)
+		if err != nil {
+			return BuzzerStep{}, err
+		}
+		index = n
+	}
+	ms, err := durationMS(marker, o)
+	if err != nil {
+		return BuzzerStep{}, err
+	}
+	return BuzzerStep{uint8(index), uint8(MsToUnits(int(math.RoundToEven(ms))))}, nil
+}
+
+func fractionMS(frac int, dotted, triplet bool, tempo int) float64 {
+	ms := (4 * 60000 / float64(tempo)) / float64(frac)
+	if dotted {
+		ms *= 1.5
+	}
+	if triplet {
+		ms *= 2.0 / 3.0
+	}
+	return ms
+}
+
+func durationMS(marker string, o MelodyOptions) (float64, error) {
+	var ms float64
+	switch {
+	case marker == "" && o.DefaultLength != 0:
+		ms = fractionMS(o.DefaultLength, false, false, o.Tempo)
+	case marker == "":
+		ms = float64(o.DefaultMS)
+	case marker[0] == ':':
+		if !isDigits(marker[1:]) {
+			return 0, fmt.Errorf("invalid duration %q", marker)
+		}
+		n, err := strconv.Atoi(marker[1:])
+		if err != nil {
+			n = math.MaxInt // too large: the range check below rejects it
+		}
+		if n < 1 {
+			return 0, fmt.Errorf("duration %q must be at least 1 ms", marker)
+		}
+		ms = float64(n)
+	default:
+		m := relFracRE.FindStringSubmatch(marker)
+		if m == nil {
+			return 0, fmt.Errorf("invalid duration %q", marker)
+		}
+		frac, err := strconv.Atoi(m[1])
+		if err != nil || !validFracs[frac] {
+			return 0, fmt.Errorf("invalid note fraction %s (allowed: 1, 2, 4, 8, 16, 32)", m[1])
+		}
+		dotted, triplet := strings.Contains(m[2], "."), strings.Contains(m[2], "t")
+		if dotted && triplet {
+			return 0, errors.New("dotted '.' and triplet 't' modifiers cannot be combined")
+		}
+		if len(m[2]) > 1 {
+			return 0, fmt.Errorf("invalid duration modifier %q", m[2])
+		}
+		ms = fractionMS(frac, dotted, triplet, o.Tempo)
+	}
+	if ms > maxNoteDurationMS {
+		return 0, fmt.Errorf("duration %.0f ms exceeds %d ms", ms, maxNoteDurationMS)
+	}
+	return ms, nil
+}
