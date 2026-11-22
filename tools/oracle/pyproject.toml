@@ -5,6 +5,7 @@ requires-python = ">=3.13"
 dependencies = [
     "epaper-dithering==7.0.1",
     "py-opendisplay",
+    "pyperf>=2.11.0",
 ]
 
 [tool.uv.sources]
