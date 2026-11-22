@@ -16,6 +16,7 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/advert"
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
@@ -27,6 +28,8 @@ Usage:
   opendisplay reboot  -d DEVICE
   opendisplay sleep   -d DEVICE [-s SECONDS]
   opendisplay raw     -d DEVICE -cmd HEX [-wait 5s]
+  opendisplay export-config -d DEVICE FILE.json
+  opendisplay write-config  -d DEVICE FILE.json
 
 DEVICE is a MAC address (AA:BB:CC:DD:EE:FF) or an advertised name.
 The encryption key is read from --key-file, $OPENDISPLAY_KEY_FILE, or
@@ -45,7 +48,7 @@ func main() {
 	switch cmd {
 	case "scan":
 		err = runScan(ctx, args)
-	case "info", "reboot", "sleep", "raw":
+	case "info", "reboot", "sleep", "raw", "export-config", "write-config":
 		err = runDevice(ctx, cmd, args)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
@@ -103,6 +106,7 @@ func summarize(a advert.Advertisement) string {
 func runDevice(ctx context.Context, cmd string, args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	target := fs.String("d", "", "device MAC or name")
+	fs.StringVar(target, "device", "", "device MAC or name (same as -d)")
 	keyFile := fs.String("key-file", os.Getenv("OPENDISPLAY_KEY_FILE"), "file with the 32-hex-char key")
 	secs := fs.Int("s", 0, "sleep: one-shot wake timer in seconds")
 	rawCmd := fs.String("cmd", "", "raw: frame as hex, opcode first")
@@ -110,6 +114,27 @@ func runDevice(ctx context.Context, cmd string, args []string) error {
 	_ = fs.Parse(args)
 	if *target == "" {
 		return errors.New("-d DEVICE is required")
+	}
+	file := fs.Arg(0)
+	if (cmd == "export-config" || cmd == "write-config") && file == "" {
+		return fmt.Errorf("%s needs a FILE.json argument", cmd)
+	}
+	var newCfg []byte
+	if cmd == "write-config" { // validate before connecting
+		js, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		c, err := config.ImportJSON(js)
+		if err != nil {
+			return err
+		}
+		if err := c.Validate(); err != nil {
+			return err
+		}
+		if newCfg, err = config.Serialize(c); err != nil {
+			return err
+		}
 	}
 	findCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -139,6 +164,29 @@ func runDevice(ctx context.Context, cmd string, args []string) error {
 		return dev.Reboot()
 	case "sleep":
 		return dev.DeepSleep(*secs)
+	case "export-config":
+		raw, err := dev.ReadConfig()
+		if err != nil {
+			return err
+		}
+		c, err := config.Parse(raw, true)
+		if err != nil {
+			return err
+		}
+		js, err := config.ExportJSON(c)
+		if err != nil {
+			return err
+		}
+		// 0600: the file holds the encryption key.
+		if err := os.WriteFile(file, js, 0o600); err != nil {
+			return err
+		}
+		fmt.Printf("exported config to %s\n", file)
+	case "write-config":
+		if err := dev.WriteConfig(newCfg); err != nil {
+			return err
+		}
+		fmt.Println("config written; reboot the device to apply it")
 	case "raw":
 		frame, err := hex.DecodeString(strings.ReplaceAll(*rawCmd, " ", ""))
 		if err != nil || len(frame) < 2 {
