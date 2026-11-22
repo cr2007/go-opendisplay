@@ -113,3 +113,60 @@ func TestPrepareRejectsHugePanel(t *testing.T) {
 		t.Fatal("65535x65535 panel accepted")
 	}
 }
+
+// Golden cases from py-opendisplay preview_image (tools/oracle/gen_preview.py).
+func TestPreviewGolden(t *testing.T) {
+	raw, err := os.ReadFile("testdata/preview/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g struct {
+		Cases []struct {
+			Name, Input     string
+			Width, Height   int
+			ColorScheme     string `json:"color_scheme"`
+			DisplayRotation int    `json:"display_rotation"`
+			Rotate          int
+			Preview         struct {
+				File          string
+				Width, Height int
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &g); err != nil {
+		t.Fatal(err)
+	}
+	var hdr struct {
+		Width, Height int
+		Mode          string
+	}
+	h, _ := os.ReadFile("testdata/prepare/inputs/text.json")
+	if err := json.Unmarshal(h, &hdr); err != nil {
+		t.Fatal(err)
+	}
+	src := loadSource(t, hdr.Width, hdr.Height, hdr.Mode, "inputs/text.raw")
+	for _, c := range g.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			target := Target{Width: c.Width, Height: c.Height, ColorScheme: schemeByName[c.ColorScheme], Rotation: c.DisplayRotation, PanelIC: -1}
+			_, idx, err := Prepare(src, target, PrepareOptions{Fit: imaging.FitContain, Rotate: c.Rotate, Dither: dither.DefaultOptions()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Preview(idx, target, c.Rotate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Bounds().Dx() != c.Preview.Width || got.Bounds().Dy() != c.Preview.Height {
+				t.Fatalf("size %v, want %dx%d", got.Bounds().Size(), c.Preview.Width, c.Preview.Height)
+			}
+			want, _ := os.ReadFile("testdata/preview/" + c.Preview.File)
+			rgb := make([]byte, 0, len(want))
+			for i := 0; i < len(got.Pix); i += 4 {
+				rgb = append(rgb, got.Pix[i:i+3]...)
+			}
+			if !bytes.Equal(rgb, want) {
+				t.Errorf("preview pixels differ")
+			}
+		})
+	}
+}

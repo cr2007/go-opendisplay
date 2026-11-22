@@ -3,6 +3,7 @@ package opendisplay
 import (
 	"fmt"
 	"image"
+	"image/draw"
 	"slices"
 
 	"github.com/cr2007/go-opendisplay/config"
@@ -79,3 +80,12 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 }
 
 func u8x4(v [4]int) *[4]uint8 { return &[4]uint8{uint8(v[0]), uint8(v[1]), uint8(v[2]), uint8(v[3])} }
+
+// Preview renders the dithered indexes from Prepare in the palette colors and
+// rotates them back to the source orientation. rotate is the extra source
+// rotation given to Prepare.
+func Preview(idx *image.Paletted, t Target, rotate int) (*image.RGBA, error) {
+	rgba := image.NewRGBA(idx.Bounds())
+	draw.Draw(rgba, rgba.Bounds(), idx, idx.Bounds().Min, draw.Src)
+	return imaging.Rotate(rgba, imaging.Rotation((360-(t.Rotation+rotate)%360)%360))
+}

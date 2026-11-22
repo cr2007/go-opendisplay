@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"image"
-	"image/draw"
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
@@ -95,7 +94,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string) error {
 			f.Compressed = imaging.Compress(data)
 		}
 		if *preview != "" {
-			if err := writePreview(*preview, idx, (target.Rotation+o.Rotate)%360); err != nil {
+			if err := writePreview(*preview, idx, target, o.Rotate); err != nil {
 				return err
 			}
 		}
@@ -151,11 +150,9 @@ func doneText(total, connect, prepare, send, refresh time.Duration) string {
 }
 
 // writePreview writes the dithered image in the palette preview colors,
-// rotated back by rot degrees to the source orientation.
-func writePreview(file string, idx *image.Paletted, rot int) error {
-	rgba := image.NewRGBA(idx.Bounds())
-	draw.Draw(rgba, rgba.Bounds(), idx, idx.Bounds().Min, draw.Src)
-	img, err := imaging.Rotate(rgba, imaging.Rotation((360-rot)%360))
+// rotated back to the source orientation.
+func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate int) error {
+	img, err := opendisplay.Preview(idx, t, rotate)
 	if err != nil {
 		return err
 	}
