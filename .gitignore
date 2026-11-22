@@ -39,3 +39,4 @@ go.work.sum
 .venv/
 __pycache__/
 *.key
+imaging/testdata/zlib/*.go.z

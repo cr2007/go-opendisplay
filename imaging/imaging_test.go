@@ -1,0 +1,514 @@
+package imaging
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// golden is the layout of testdata/cases.json. See testdata/README.md.
+type golden struct {
+	Fit []struct {
+		Name, Src           string
+		Rotation, Fit, W, H int
+	}
+	Encoders []struct {
+		Func       string
+		W, H       int
+		Indices    []byte
+		Out        []byte
+		Codes      []int
+		Bwgbry     bool
+		Half       bool
+		Scheme     int
+		EntryCodes []uint16 `json:"entry_codes"`
+		Passes     int
+	}
+	Partial []struct {
+		Kind                   string
+		W, H                   int
+		Indices, Old, New, Out []byte
+		Scheme                 int
+		Rect, Bbox, Aligned    []int
+	}
+	Zlib []struct {
+		Name       string
+		Size       int
+		PythonSize int `json:"python_size"`
+	}
+}
+
+func loadGolden(t *testing.T) *golden {
+	t.Helper()
+	data, err := os.ReadFile("testdata/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g golden
+	if err := json.Unmarshal(data, &g); err != nil {
+		t.Fatal(err)
+	}
+	return &g
+}
+
+func readPNG(t *testing.T, path string) image.Image {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+// diffRGB returns a message for the first pixel where got and want differ.
+func diffRGB(got *image.RGBA, want image.Image) string {
+	if got.Rect.Size() != want.Bounds().Size() {
+		return fmt.Sprintf("size %v, want %v", got.Rect.Size(), want.Bounds().Size())
+	}
+	n := 0
+	first := ""
+	wb := want.Bounds()
+	for y := 0; y < wb.Dy(); y++ {
+		for x := 0; x < wb.Dx(); x++ {
+			r, g, b, _ := want.At(wb.Min.X+x, wb.Min.Y+y).RGBA()
+			w := [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}
+			i := got.PixOffset(got.Rect.Min.X+x, got.Rect.Min.Y+y)
+			c := [3]uint8{got.Pix[i], got.Pix[i+1], got.Pix[i+2]}
+			if c != w {
+				if n == 0 {
+					first = fmt.Sprintf("pixel (%d,%d) = %v, want %v", x, y, c, w)
+				}
+				n++
+			}
+		}
+	}
+	if n > 0 {
+		return fmt.Sprintf("%d pixels differ; first: %s", n, first)
+	}
+	return ""
+}
+
+func paletted(w, h int, pix []byte) *image.Paletted {
+	p := image.NewPaletted(image.Rect(0, 0, w, h), nil)
+	copy(p.Pix, pix)
+	return p
+}
+
+func TestNormalize(t *testing.T) {
+	for _, name := range []string{"rgb61x37", "rgba29x45", "rgb7x5", "gray40x40", "rgb160x120"} {
+		got := Normalize(readPNG(t, filepath.Join("testdata/src", name+".png")))
+		if d := diffRGB(got, readPNG(t, filepath.Join("testdata/norm", name+".png"))); d != "" {
+			t.Errorf("%s: %s", name, d)
+		}
+	}
+}
+
+func TestFit(t *testing.T) {
+	g := loadGolden(t)
+	norm := map[string]*image.RGBA{}
+	pass := 0
+	for _, c := range g.Fit {
+		n, ok := norm[c.Src]
+		if !ok {
+			n = Normalize(readPNG(t, filepath.Join("testdata/src", c.Src+".png")))
+			norm[c.Src] = n
+		}
+		rot, err := Rotate(n, Rotation(c.Rotation))
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		got, err := Fit(rot, c.W, c.H, FitMode(c.Fit))
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if d := diffRGB(got, readPNG(t, filepath.Join("testdata/fit", c.Name+".png"))); d != "" {
+			t.Errorf("%s: %s", c.Name, d)
+			continue
+		}
+		pass++
+	}
+	t.Logf("fit: %d of %d cases pass", pass, len(g.Fit))
+}
+
+func TestFitErrors(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	if _, err := Fit(img, 0, 4, FitStretch); err == nil {
+		t.Error("Fit accepted width 0")
+	}
+	if _, err := Fit(img, 4, 4, FitMode(9)); err == nil {
+		t.Error("Fit accepted fit mode 9")
+	}
+	if _, err := Rotate(img, Rotation(45)); err == nil {
+		t.Error("Rotate accepted 45 degrees")
+	}
+}
+
+func TestEncoders(t *testing.T) {
+	g := loadGolden(t)
+	pass := 0
+	for i, c := range g.Encoders {
+		p := paletted(c.W, c.H, c.Indices)
+		var got []byte
+		var err error
+		switch c.Func {
+		case "1bpp":
+			got = Encode1bpp(p)
+		case "2bpp":
+			var codes *[4]uint8
+			if c.Codes != nil {
+				codes = &[4]uint8{uint8(c.Codes[0]), uint8(c.Codes[1]), uint8(c.Codes[2]), uint8(c.Codes[3])}
+			}
+			got = Encode2bpp(p, codes)
+		case "4bpp":
+			got = Encode4bpp(p, c.Bwgbry, c.Half)
+		case "bitplanes":
+			var a, b []byte
+			a, b, err = EncodeBitplanes(p, ColorScheme(c.Scheme))
+			got = append(a, b...)
+		case "gray4":
+			a, b := EncodeGray4Bitplanes(p, [4]uint8{uint8(c.Codes[0]), uint8(c.Codes[1]), uint8(c.Codes[2]), uint8(c.Codes[3])})
+			got = append(a, b...)
+		case "image":
+			got, err = EncodeImage(p, ColorScheme(c.Scheme))
+		case "multipass":
+			got, err = EncodeMultipass(p, c.EntryCodes, c.Passes)
+		default:
+			t.Fatalf("case %d: unknown func %q", i, c.Func)
+		}
+		if err != nil {
+			t.Errorf("case %d %s %dx%d: %v", i, c.Func, c.W, c.H, err)
+			continue
+		}
+		if !bytes.Equal(got, c.Out) {
+			t.Errorf("case %d %s %dx%d: got %x, want %x", i, c.Func, c.W, c.H, got, c.Out)
+			continue
+		}
+		pass++
+	}
+	t.Logf("encoders: %d of %d cases pass", pass, len(g.Encoders))
+}
+
+func TestEncoderErrors(t *testing.T) {
+	p := paletted(2, 1, []byte{0, 3})
+	if _, _, err := EncodeBitplanes(p, SchemeMono); err == nil {
+		t.Error("EncodeBitplanes accepted MONO")
+	}
+	for _, s := range []ColorScheme{SchemeBWR, SchemeBWY, SchemeGray4, ColorScheme(99)} {
+		if _, err := EncodeImage(p, s); err == nil {
+			t.Errorf("EncodeImage accepted scheme %d", s)
+		}
+	}
+	if _, err := EncodeMultipass(p, []uint16{0, 1, 2}, 1); err == nil {
+		t.Error("EncodeMultipass accepted an index outside the palette")
+	}
+	if _, err := EncodeMultipass(p, []uint16{0, 1, 2, 3}, MaxPasses+1); err == nil {
+		t.Error("EncodeMultipass accepted too many passes")
+	}
+}
+
+func TestPartial(t *testing.T) {
+	g := loadGolden(t)
+	pass := 0
+	for i, c := range g.Partial {
+		var got, want []int
+		var gotB, wantB []byte
+		switch c.Kind {
+		case "segment":
+			r := image.Rect(c.Rect[0], c.Rect[1], c.Rect[0]+c.Rect[2], c.Rect[1]+c.Rect[3])
+			b, err := EncodeSegmentWire(paletted(c.W, c.H, c.Indices), r, ColorScheme(c.Scheme))
+			if err != nil {
+				t.Errorf("case %d: %v", i, err)
+				continue
+			}
+			gotB, wantB = b, c.Out
+		case "bbox":
+			bbox, ok := BoundingRect(paletted(c.W, c.H, c.Old), paletted(c.W, c.H, c.New))
+			if ok {
+				got = []int{bbox.Min.X, bbox.Min.Y, bbox.Max.X, bbox.Max.Y}
+				// Python align_rect returns x, y, width, height.
+				if a, ok := AlignRect(bbox, c.W, 8); ok {
+					got = append(got, a.Min.X, a.Min.Y, a.Dx(), a.Dy())
+				}
+			}
+			want = append(append(want, c.Bbox...), c.Aligned...)
+		case "state":
+			var s PartialState
+			if err := s.UnmarshalBinary(c.Out); err != nil {
+				t.Errorf("case %d: %v", i, err)
+				continue
+			}
+			gotB, _ = s.MarshalBinary()
+			wantB = c.Out
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) || !bytes.Equal(gotB, wantB) {
+			t.Errorf("case %d %s scheme %d rect %v: got %v %x, want %v %x", i, c.Kind, c.Scheme, c.Rect, got, gotB, want, wantB)
+			continue
+		}
+		pass++
+	}
+	t.Logf("partial: %d of %d cases pass", pass, len(g.Partial))
+}
+
+func TestPartialState(t *testing.T) {
+	old := paletted(16, 2, make([]byte, 32))
+	var s PartialState
+	if _, res := ComputePartialRegion(old, &s, PartialRegions, SchemeMono); res != PartialFallbackFull {
+		t.Errorf("empty state: got %v, want full", res)
+	}
+	s.Commit(0xDEADBEEF, old)
+	if s.Etag != 0xDEADBEEF {
+		t.Errorf("etag %x", s.Etag)
+	}
+	if _, res := ComputePartialRegion(old, &s, PartialRegions, SchemeMono); res != PartialNoChange {
+		t.Errorf("same frame: got %v, want no change", res)
+	}
+	next := paletted(16, 2, make([]byte, 32))
+	next.SetColorIndex(9, 1, 1)
+	if r, res := ComputePartialRegion(next, &s, PartialRegions, SchemeMono); res != PartialRegion || r != image.Rect(8, 1, 16, 2) {
+		t.Errorf("one pixel: got %v %v", r, res)
+	}
+	if r, res := ComputePartialRegion(next, &s, PartialFullFrame, SchemeMono); res != PartialRegion || r != image.Rect(0, 0, 16, 2) {
+		t.Errorf("full frame: got %v %v", r, res)
+	}
+	if _, res := ComputePartialRegion(next, &s, PartialRegions, SchemeBWRY); res != PartialFallbackFull {
+		t.Errorf("BWRY: got %v, want full", res)
+	}
+	data, _ := s.MarshalBinary()
+	var back PartialState
+	if err := back.UnmarshalBinary(data); err != nil {
+		t.Fatal(err)
+	}
+	if _, res := ComputePartialRegion(old, &back, PartialRegions, SchemeMono); res != PartialNoChange {
+		t.Errorf("after round trip: got %v, want no change", res)
+	}
+	s.Invalidate()
+	if _, res := ComputePartialRegion(old, &s, PartialRegions, SchemeMono); res != PartialFallbackFull {
+		t.Errorf("after invalidate: got %v, want full", res)
+	}
+	for _, bad := range [][]byte{nil, data[:24], append([]byte("XXXX"), data[4:]...), data[:len(data)-1]} {
+		if err := back.UnmarshalBinary(bad); err == nil {
+			t.Errorf("UnmarshalBinary accepted %x", bad)
+		}
+	}
+	if op, code, ok := ParseNack([]byte{0xFF, 0x76, ErrRectAlign, 0}); !ok || op != 0x76 || code != ErrRectAlign {
+		t.Errorf("ParseNack: %x %x %v", op, code, ok)
+	}
+	if GenerateEtag() == 0 {
+		t.Error("GenerateEtag returned 0")
+	}
+}
+
+// maxDistance decodes the DEFLATE data of a zlib stream and returns the
+// largest match distance. It is a small inflater for test use only.
+func maxDistance(t *testing.T, z []byte) int {
+	t.Helper()
+	br := &bitReader{data: z[2:]}
+	maxD := 0
+	for {
+		final := br.bits(1)
+		typ := br.bits(2)
+		switch typ {
+		case 0:
+			br.align()
+			n := int(br.data[br.pos]) | int(br.data[br.pos+1])<<8
+			br.pos += 4 + n
+		case 1, 2:
+			lit, dist := fixedLit, fixedDist
+			if typ == 2 {
+				lit, dist = readDynamic(br)
+			}
+			ld, dd := newDecoder(lit), newDecoder(dist)
+			for {
+				s := ld.decode(br)
+				if s < 256 {
+					continue
+				}
+				if s == 256 {
+					break
+				}
+				br.bits(uint(lenExtra[s-257]))
+				dc := dd.decode(br)
+				if dc >= len(distBase) {
+					t.Fatalf("distance code %d is outside the 9-bit window", dc)
+				}
+				d := int(distBase[dc]) + br.bits(uint(distExtra[dc]))
+				maxD = max(maxD, d)
+			}
+		default:
+			t.Fatal("reserved block type")
+		}
+		if final == 1 {
+			return maxD
+		}
+	}
+}
+
+type bitReader struct {
+	data  []byte
+	pos   int
+	nbits uint
+	acc   uint32
+}
+
+func (r *bitReader) bits(n uint) int {
+	for r.nbits < n {
+		r.acc |= uint32(r.data[r.pos]) << r.nbits
+		r.pos++
+		r.nbits += 8
+	}
+	v := r.acc & (1<<n - 1)
+	r.acc >>= n
+	r.nbits -= n
+	return int(v)
+}
+
+func (r *bitReader) align() { r.acc, r.nbits = 0, 0 }
+
+type decoder struct{ codes map[[2]int]int } // {length, code} to symbol
+
+func newDecoder(lengths []uint8) decoder {
+	d := decoder{map[[2]int]int{}}
+	var count [16]int
+	for _, l := range lengths {
+		count[l]++
+	}
+	count[0] = 0
+	var next [16]int
+	code := 0
+	for b := 1; b < 16; b++ {
+		code = (code + count[b-1]) << 1
+		next[b] = code
+	}
+	for s, l := range lengths {
+		if l > 0 {
+			d.codes[[2]int{int(l), next[l]}] = s
+			next[l]++
+		}
+	}
+	return d
+}
+
+func (d decoder) decode(r *bitReader) int {
+	code := 0
+	for l := 1; l <= 15; l++ {
+		code = code<<1 | r.bits(1)
+		if s, ok := d.codes[[2]int{l, code}]; ok {
+			return s
+		}
+	}
+	panic("bad Huffman code")
+}
+
+func readDynamic(r *bitReader) (lit, dist []uint8) {
+	hlit, hdist, hclen := r.bits(5)+257, r.bits(5)+1, r.bits(4)+4
+	cl := make([]uint8, 19)
+	for _, s := range clOrder[:hclen] {
+		cl[s] = uint8(r.bits(3))
+	}
+	cd := newDecoder(cl)
+	var lengths []uint8
+	for len(lengths) < hlit+hdist {
+		switch s := cd.decode(r); s {
+		case 16:
+			for n := r.bits(2) + 3; n > 0; n-- {
+				lengths = append(lengths, lengths[len(lengths)-1])
+			}
+		case 17:
+			lengths = append(lengths, make([]uint8, r.bits(3)+3)...)
+		case 18:
+			lengths = append(lengths, make([]uint8, r.bits(7)+11)...)
+		default:
+			lengths = append(lengths, uint8(s))
+		}
+	}
+	return lengths[:hlit], lengths[hlit:]
+}
+
+// TestCompress checks Go Compress on the golden inputs. Set WRITE_GO_Z=1 to
+// write testdata/zlib/*.go.z for `uv run gen_imaging.py --verify`.
+func TestCompress(t *testing.T) {
+	g := loadGolden(t)
+	write := os.Getenv("WRITE_GO_Z") == "1"
+	goTotal, pyTotal := 0, 0
+	for _, c := range g.Zlib {
+		raw, err := os.ReadFile(filepath.Join("testdata/zlib", c.Name+".bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := Compress(raw)
+		if bits, ok := ZlibWindowBits(z); !ok || bits != FirmwareWindowBits {
+			t.Errorf("%s: header window %d bits (ok %v), want %d", c.Name, bits, ok, FirmwareWindowBits)
+		}
+		zr, err := zlib.NewReader(bytes.NewReader(z))
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		back, err := io.ReadAll(zr)
+		if err != nil || !bytes.Equal(back, raw) {
+			t.Errorf("%s: round trip failed: %v", c.Name, err)
+		}
+		if d := maxDistance(t, z); d > 1<<FirmwareWindowBits {
+			t.Errorf("%s: match distance %d is larger than the window", c.Name, d)
+		}
+		if write {
+			if err := os.WriteFile(filepath.Join("testdata/zlib", c.Name+".go.z"), z, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("%-20s raw %6d  go %6d  python %6d  ratio %.3f", c.Name, c.Size, len(z), c.PythonSize, float64(len(z))/float64(c.PythonSize))
+		goTotal += len(z)
+		pyTotal += c.PythonSize
+	}
+	t.Logf("total go %d, python %d, ratio %.3f", goTotal, pyTotal, float64(goTotal)/float64(pyTotal))
+}
+
+func TestZlibWindowBits(t *testing.T) {
+	for _, c := range []struct {
+		in   []byte
+		bits int
+		ok   bool
+	}{
+		{[]byte{0x18, 0x95}, 9, true},
+		{[]byte{0x78, 0x9C}, 15, true},
+		{[]byte{0x78}, 0, false},
+		{[]byte{0x79, 0x9C}, 0, false},
+	} {
+		if bits, ok := ZlibWindowBits(c.in); ok != c.ok || (ok && bits != c.bits) {
+			t.Errorf("%x: got %d %v, want %d %v", c.in, bits, ok, c.bits, c.ok)
+		}
+	}
+}
+
+func TestEncodeFrame(t *testing.T) {
+	p := paletted(9, 2, []byte{0, 1, 2, 3, 0, 1, 2, 3, 1, 3, 2, 1, 0, 3, 2, 1, 0, 2})
+	codes := [4]uint8{0, 1, 3, 2}
+	bw1, bw2, _ := EncodeBitplanes(p, SchemeBWR)
+	g0, g1 := EncodeGray4Bitplanes(p, codes)
+	mono, _ := EncodeImage(p, SchemeMono)
+	for _, c := range []struct {
+		scheme ColorScheme
+		want   []byte
+	}{
+		{SchemeBWR, append(bw1, bw2...)},
+		{SchemeGray4, append(g0, g1...)},
+		{SchemeBWRY, Encode2bpp(p, &codes)},
+		{SchemeMono, mono},
+	} {
+		got, err := EncodeFrame(p, c.scheme, &codes, codes)
+		if err != nil || !bytes.Equal(got, c.want) {
+			t.Errorf("scheme %d: got %x %v, want %x", c.scheme, got, err, c.want)
+		}
+	}
+}
