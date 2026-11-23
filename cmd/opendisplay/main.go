@@ -22,7 +22,8 @@ import (
 )
 
 // command is one subcommand. flags defines its flags on fs and returns the
-// function that runs it with the positional arguments.
+// function that runs it with the positional arguments. A link command gets
+// its display from open; the other commands do not call open.
 type command struct {
 	name     string
 	args     string // the usage line after the name
@@ -30,10 +31,42 @@ type command struct {
 	summary  string
 	details  string // more help text, or ""
 	examples []string
-	flags    func(fs *flag.FlagSet) func(ctx context.Context, args []string) error
+	link     bool // it runs on an open display, so the shell can run it
+	flags    func(fs *flag.FlagSet) func(ctx context.Context, args []string, open opener) error
 }
 
 var commands = []*command{scanCmd, infoCmd, uploadCmd, buzzCmd, exportCmd, writeCmd, rebootCmd, sleepCmd, rawCmd}
+
+// link is an open display. The config is read on first use and kept.
+type link struct {
+	dev  *opendisplay.Device
+	conn *ble.Conn
+	f    ble.Found
+	cfg  *config.Config
+}
+
+// opener returns the open display. A command calls it after it checks its
+// flags, so a usage error comes before the scan.
+type opener func(ctx context.Context) (*link, error)
+
+// config reads and parses the device config once, and applies its session
+// timeout to the device.
+func (l *link) config() (*config.Config, error) {
+	if l.cfg == nil {
+		st.stage("Reading config")
+		raw, err := l.dev.ReadConfig()
+		if err != nil {
+			return nil, err
+		}
+		if l.cfg, err = config.Parse(raw, false); err != nil {
+			return nil, err
+		}
+	}
+	if s := l.cfg.Security; s != nil {
+		l.dev.SetSessionTimeout(time.Duration(s.SessionTimeoutSeconds) * time.Second)
+	}
+	return l.cfg, nil
+}
 
 // Results go to stdout and status goes to stderr. Tests replace them.
 var stdout, stderr io.Writer = os.Stdout, os.Stderr
@@ -58,13 +91,19 @@ func main() {
 // run runs a command line and returns the exit code.
 func run(ctx context.Context, args []string) int {
 	err := dispatch(ctx, args)
-	st.stage("")
-	switch {
-	case err == nil:
-		return 0
-	case ctx.Err() != nil:
+	if err != nil && ctx.Err() != nil {
+		st.stage("")
 		fmt.Fprintln(stderr, "interrupted")
 		return 130
+	}
+	return report(err)
+}
+
+// report prints err with a hint and returns the exit code.
+func report(err error) int {
+	st.stage("")
+	if err == nil {
+		return 0
 	}
 	fmt.Fprintln(stderr, "error:", strings.ReplaceAll(err.Error(), "opendisplay: ", ""))
 	if h := hint(err); h != "" {
@@ -95,13 +134,13 @@ func dispatch(ctx context.Context, args []string) error {
 	i := slices.IndexFunc(commands, func(c *command) bool { return c.name == name })
 	if i < 0 {
 		h := `run "opendisplay help" to list the commands`
-		if s := suggest(name); s != "" {
+		if s := suggest(name, cmdNames(false)); s != "" {
 			h = "did you mean " + s + "?"
 		}
 		return &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
 	c := commands[i]
-	body, err := c.parse(rest)
+	body, err := c.parse(rest, nil)
 	if body != nil {
 		err = body(ctx)
 	}
@@ -112,9 +151,14 @@ func dispatch(ctx context.Context, args []string) error {
 }
 
 // parse parses the flags of c. It returns nil, nil after it prints the help.
-func (c *command) parse(args []string) (func(context.Context) error, error) {
+// With open nil, a link command gets the device flags and its own link.
+func (c *command) parse(args []string, open opener) (func(context.Context) error, error) {
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	var d *devFlags
+	if c.link && open == nil {
+		d = deviceFlags(fs)
+	}
 	body := c.flags(fs)
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintf(stdout, "Usage: opendisplay %s %s\n\n%s\n", c.name, c.args, c.summary)
@@ -142,16 +186,41 @@ func (c *command) parse(args []string) (func(context.Context) error, error) {
 		}
 		return nil, e
 	}
-	return func(ctx context.Context) error { return body(ctx, fs.Args()) }, nil
+	if d == nil {
+		return func(ctx context.Context) error { return body(ctx, fs.Args(), open) }, nil
+	}
+	return func(ctx context.Context) error {
+		var l *link
+		defer func() {
+			if l != nil {
+				l.dev.Close()
+			}
+		}()
+		return body(ctx, fs.Args(), func(ctx context.Context) (_ *link, err error) {
+			l, err = d.connect(ctx)
+			return l, err
+		})
+	}, nil
 }
 
-// suggest returns the one command within edit distance 2 of name, or "".
-func suggest(name string) string {
-	best, bestD, n := "", 3, 0
+// cmdNames lists the command names, or only the link commands.
+func cmdNames(linkOnly bool) []string {
+	var names []string
 	for _, c := range commands {
-		switch d := distance(name, c.name); {
+		if c.link || !linkOnly {
+			names = append(names, c.name)
+		}
+	}
+	return names
+}
+
+// suggest returns the one of names within edit distance 2 of name, or "".
+func suggest(name string, names []string) string {
+	best, bestD, n := "", 3, 0
+	for _, c := range names {
+		switch d := distance(name, c); {
 		case d < bestD:
-			best, bestD, n = c.name, d, 1
+			best, bestD, n = c, d, 1
 		case d == bestD:
 			n++
 		}
@@ -343,7 +412,7 @@ func pickDevice(target string, seen []ble.Found) (ble.Found, error) {
 
 // open connects to f and authenticates when a key exists. Ctrl-C closes the
 // link, so a command that waits on the display returns at once.
-func (d *devFlags) open(ctx context.Context, f ble.Found) (*opendisplay.Device, error) {
+func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	key, err := opendisplay.LoadKey(cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE")), f.Address)
 	if err != nil {
 		return nil, err
@@ -362,32 +431,14 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*opendisplay.Device, 
 		_ = conn.Close()
 		return nil, err
 	}
-	return dev, nil
+	return &link{dev: dev, conn: conn, f: f}, nil
 }
 
 // connect finds and opens the display that the flags name.
-func (d *devFlags) connect(ctx context.Context) (*opendisplay.Device, ble.Found, error) {
+func (d *devFlags) connect(ctx context.Context) (*link, error) {
 	f, err := d.find(ctx)
 	if err != nil {
-		return nil, f, err
-	}
-	dev, err := d.open(ctx, f)
-	return dev, f, err
-}
-
-// readConfig reads and parses the device config, and applies its session timeout.
-func readConfig(dev *opendisplay.Device) (*config.Config, error) {
-	st.stage("Reading config")
-	raw, err := dev.ReadConfig()
-	if err != nil {
 		return nil, err
 	}
-	c, err := config.Parse(raw, false)
-	if err != nil {
-		return nil, err
-	}
-	if c.Security != nil {
-		dev.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
-	}
-	return c, nil
+	return d.open(ctx, f)
 }

@@ -20,6 +20,7 @@ var exportCmd = &command{
 		"opendisplay export-config config.json",
 		"opendisplay export-config -d AA:BB:CC:DD:EE:FF backup.json",
 	},
+	link:  true,
 	flags: exportFlags,
 }
 
@@ -34,15 +35,13 @@ var writeCmd = &command{
 	flags: writeFlags,
 }
 
-func exportFlags(fs *flag.FlagSet) func(context.Context, []string) error {
-	d := deviceFlags(fs)
-	return func(ctx context.Context, args []string) error {
-		dev, _, err := d.connect(ctx)
+func exportFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
+	return func(ctx context.Context, args []string, open opener) error {
+		l, err := open(ctx)
 		if err != nil {
 			return err
 		}
-		defer dev.Close()
-		c, err := readConfig(dev)
+		c, err := l.config()
 		if err != nil {
 			return err
 		}
@@ -59,10 +58,10 @@ func exportFlags(fs *flag.FlagSet) func(context.Context, []string) error {
 	}
 }
 
-func writeFlags(fs *flag.FlagSet) func(context.Context, []string) error {
+func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	yes := fs.Bool("y", false, "write without a question")
-	return func(ctx context.Context, args []string) error {
+	return func(ctx context.Context, args []string, _ opener) error {
 		if !*yes && !isTerminal(os.Stdin) {
 			return usagef("stdin is not a terminal, so write-config cannot ask; pass -y")
 		}
@@ -83,10 +82,11 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string) error {
 				return errors.New("not confirmed, nothing written")
 			}
 		}
-		dev, err := d.open(ctx, f)
+		l, err := d.open(ctx, f)
 		if err != nil {
 			return err
 		}
+		dev := l.dev
 		defer dev.Close()
 		st.stage("Writing config")
 		if err := dev.WriteConfig(cfg); err != nil {

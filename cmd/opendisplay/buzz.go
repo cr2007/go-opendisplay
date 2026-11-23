@@ -48,17 +48,17 @@ Example: -melody "` + melodyExample + `"`,
 		"opendisplay buzz -tone 2000 -ms 100 -repeat 3",
 		`opendisplay buzz -melody "` + melodyExample + `"`,
 	},
+	link:  true,
 	flags: buzzFlags,
 }
 
-func buzzFlags(fs *flag.FlagSet) func(context.Context, []string) error {
-	d := deviceFlags(fs)
+func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	hz := fs.Int("tone", defaultHz, "tone frequency in `HZ`, 400 to 12000")
 	ms := fs.Int("ms", defaultMS, "tone length in `MS`, 5 to 1275, in 5 ms steps; with -melody, the default note length")
 	repeat := fs.Int("repeat", 1, "play the tone or the melody `N` times, 1 to 255")
 	melody := fs.String("melody", "", "play `NOTES` (see the notation above)")
 	inst := fs.Int("instance", 0, "use buzzer `N`, 0 to 3")
-	return func(ctx context.Context, _ []string) error {
+	return func(ctx context.Context, _ []string, open opener) error {
 		toneSet := false
 		fs.Visit(func(f *flag.Flag) { toneSet = toneSet || f.Name == "tone" })
 		cfg, err := buzzConfig(*hz, *ms, *repeat, *melody, toneSet)
@@ -68,12 +68,12 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string) error {
 		if *inst < 0 || *inst >= maxBuzzers {
 			return usagef("-instance must be 0 to %d", maxBuzzers-1)
 		}
-		dev, _, err := d.connect(ctx)
+		l, err := open(ctx)
 		if err != nil {
 			return err
 		}
-		defer dev.Close()
-		c, err := readConfig(dev)
+		dev := l.dev
+		c, err := l.config()
 		if err != nil {
 			return err
 		}

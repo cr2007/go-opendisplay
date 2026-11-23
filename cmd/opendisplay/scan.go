@@ -31,10 +31,10 @@ type scanRow struct {
 	TempC     *float64 `json:"temperature_c,omitempty"`
 }
 
-func scanFlags(fs *flag.FlagSet) func(context.Context, []string) error {
+func scanFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	dur := fs.Duration("t", 10*time.Second, "scan for `DURATION`")
 	asJSON := fs.Bool("json", false, "print JSON")
-	return func(ctx context.Context, _ []string) error {
+	return func(ctx context.Context, _ []string, _ opener) error {
 		sctx, cancel := context.WithTimeout(ctx, *dur)
 		defer cancel()
 		st.stage("Scanning")

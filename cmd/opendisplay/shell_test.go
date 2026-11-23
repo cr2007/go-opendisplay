@@ -1,0 +1,183 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/protocol"
+	"github.com/cr2007/go-opendisplay/transport/ble"
+)
+
+func TestSplitLine(t *testing.T) {
+	for in, want := range map[string][]string{
+		"":                                 nil,
+		"  \t ":                            nil,
+		"buzz":                             {"buzz"},
+		"  upload  -fit cover\ta.png ":     {"upload", "-fit", "cover", "a.png"},
+		`buzz -melody "C6/8 E6/8 R/16"`:    {"buzz", "-melody", "C6/8 E6/8 R/16"},
+		`buzz -melody 'C6/8 E6/8'`:         {"buzz", "-melody", "C6/8 E6/8"},
+		`upload "my photo.png"`:            {"upload", "my photo.png"},
+		`raw -cmd ""`:                      {"raw", "-cmd", ""},
+		`x "it's" 'say "hi"'`:              {"x", "it's", `say "hi"`},
+		`upload -preview=out" "file.png a`: {"upload", "-preview=out file.png", "a"},
+	} {
+		got, err := splitLine(in)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("splitLine(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{`buzz -melody "C6/8`, `upload 'a.png`} {
+		if _, err := splitLine(in); err == nil {
+			t.Errorf("splitLine(%q): open quote accepted", in)
+		}
+	}
+}
+
+// fakeDisplay answers the config read, the firmware version and the buzzer
+// in plaintext, as a display with encryption off.
+type fakeDisplay struct {
+	notes       chan []byte
+	cfg         []byte
+	configReads int
+	buzzes      int
+}
+
+func newFakeDisplay(t *testing.T) *fakeDisplay {
+	t.Helper()
+	raw, err := config.Serialize(&config.Config{
+		System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{},
+		Power:   &config.PowerOption{PowerMode: 1},
+		Buzzers: []config.PassiveBuzzer{{DrivePin: 5, EnablePin: 0xFF}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw}
+}
+
+func (f *fakeDisplay) Write(frame []byte, _ bool) error {
+	switch protocol.Code(frame) {
+	case protocol.CmdConfigRead:
+		f.configReads++
+		f.notes <- append(binary.LittleEndian.AppendUint16([]byte{0x00, 0x40, 0, 0}, uint16(len(f.cfg))), f.cfg...)
+	case protocol.CmdFirmwareVersion:
+		sha := []byte("0123456789abcdef0123456789abcdef01234567")
+		f.notes <- append(append([]byte{0x00, 0x43, 2, 27, byte(len(sha))}, sha...), 1)
+	case protocol.CmdBuzzer:
+		f.buzzes++
+		f.notes <- []byte{0x00, 0x77}
+	}
+	return nil
+}
+
+func (f *fakeDisplay) Notifications() <-chan []byte { return f.notes }
+func (f *fakeDisplay) MaxFrame() int                { return protocol.DefaultMaxFrame }
+func (f *fakeDisplay) Close() error                 { return nil }
+
+// fakeShell is a shell with no terminal on one fake link. opens counts the
+// calls to open.
+func fakeShell(t *testing.T) (*shell, *fakeDisplay, *int, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
+	fd := newFakeDisplay(t)
+	dev, err := opendisplay.Open(fd, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &link{dev: dev, f: ble.Found{Name: "OD000000", Address: "AA:BB:CC:DD:EE:FF"}}
+	opens := 0
+	s := &shell{base: context.Background(), open: func(context.Context) (*link, error) { opens++; return l, nil }}
+	var o, e bytes.Buffer
+	stdout, stderr, st.tty = &o, &e, false
+	t.Cleanup(func() { stdout, stderr = os.Stdout, os.Stderr })
+	return s, fd, &opens, &o, &e
+}
+
+// Piped mode runs each line on the same link and reads the config once.
+func TestShellPiped(t *testing.T) {
+	s, fd, opens, out, errOut := fakeShell(t)
+	in := "buzz\n\ninfo -json\nbuzz -melody 'C6/8 E6/8'\nexit\nbuzz\n"
+	if err := s.run(strings.NewReader(in)); err != nil {
+		t.Fatalf("run: %v\n%s", err, errOut)
+	}
+	if fd.buzzes != 2 || *opens != 3 {
+		t.Fatalf("%d buzzes and %d opens, want 2 and 3 (exit stops the input)", fd.buzzes, *opens)
+	}
+	if fd.configReads != 1 {
+		t.Fatalf("%d config reads, want 1", fd.configReads)
+	}
+	for _, want := range []string{"Buzzer 0 plays 880 Hz", `"firmware": "2.27.1"`, "Buzzer 0 plays 2 notes"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout has no %q:\n%s", want, out)
+		}
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("stderr is not empty with no terminal:\n%s", errOut)
+	}
+}
+
+// With no terminal, the first error stops the shell, as a script expects.
+func TestShellPipedStopsAtError(t *testing.T) {
+	s, fd, _, _, _ := fakeShell(t)
+	err := s.run(strings.NewReader("buzz -tone 50\nbuzz\n"))
+	if _, ok := errors.AsType[*usageError](err); !ok {
+		t.Fatalf("run: %v, want a usage error", err)
+	}
+	if fd.buzzes != 0 {
+		t.Fatalf("%d buzzes after the error, want 0", fd.buzzes)
+	}
+}
+
+func TestShellExec(t *testing.T) {
+	s, _, opens, out, _ := fakeShell(t)
+	for _, line := range []string{"exit", "quit", "  quit  "} {
+		if done, err := s.exec(line, nil); !done || err != nil {
+			t.Errorf("%q: done %v, err %v", line, done, err)
+		}
+	}
+	if done, err := s.exec("help", nil); done || err != nil {
+		t.Fatalf("help: %v %v", done, err)
+	}
+	for _, c := range commands {
+		if got := strings.Contains(out.String(), "  "+c.name+" "); got != c.link {
+			t.Errorf("help lists %s: %v, want %v", c.name, got, c.link)
+		}
+	}
+	out.Reset()
+	if _, err := s.exec("help upload", nil); err != nil || !strings.Contains(out.String(), "Usage: opendisplay upload") {
+		t.Fatalf("help upload: %v\n%s", err, out)
+	}
+	if strings.Contains(out.String(), "-key-file") {
+		t.Error("help upload in the shell shows the device flags")
+	}
+	if _, err := s.exec("upload -", nil); err == nil {
+		t.Error("upload from stdin accepted")
+	}
+	if *opens != 0 {
+		t.Fatalf("%d opens, want 0: no line needed the display", *opens)
+	}
+}
+
+func TestShellUnknownCommand(t *testing.T) {
+	s, _, _, _, _ := fakeShell(t)
+	for line, hint := range map[string]string{
+		"uplaod":       "did you mean upload?",
+		"exti":         "did you mean exit?",
+		"scan":         `type "help" to list the commands`, // not on a shared link
+		"write-config": `type "help" to list the commands`,
+		"help bzz":     "did you mean buzz?",
+	} {
+		_, err := s.exec(line, nil)
+		ue, ok := errors.AsType[*usageError](err)
+		if !ok || ue.hint != hint {
+			t.Errorf("%q: %v, want hint %q", line, err, hint)
+		}
+	}
+}

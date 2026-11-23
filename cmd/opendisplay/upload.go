@@ -28,11 +28,11 @@ var uploadCmd = &command{
 		"opendisplay upload -d AA:BB:CC:DD:EE:FF -fit cover -dither floyd_steinberg photo.jpg",
 		"opendisplay upload -dry-run -preview preview.png photo.jpg",
 	},
+	link:  true,
 	flags: uploadFlags,
 }
 
-func uploadFlags(fs *flag.FlagSet) func(context.Context, []string) error {
-	d := deviceFlags(fs)
+func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	fitName := fs.String("fit", "contain", "fit `MODE`: contain, cover, stretch or crop")
 	rotate := fs.Int("rotate", 0, "rotate the image clockwise by `DEGREES`: 0, 90, 180 or 270")
 	ditherName := fs.String("dither", "burkes", "dither `MODE`: burkes, floyd_steinberg, atkinson, stucki, sierra,\nsierra_lite, jarvis_judice_ninke, ordered, none or dizzy")
@@ -43,7 +43,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string) error {
 	noCompress := fs.Bool("no-compress", false, "send raw panel bytes")
 	preview := fs.String("preview", "", "write the dithered image to `FILE.png`")
 	dryRun := fs.Bool("dry-run", false, "connect, read the config and prepare, but send nothing")
-	return func(ctx context.Context, args []string) error {
+	return func(ctx context.Context, args []string, open opener) error {
 		start := time.Now()
 		fit, ok := map[string]imaging.FitMode{"contain": imaging.FitContain, "cover": imaging.FitCover, "stretch": imaging.FitStretch, "crop": imaging.FitCrop}[*fitName]
 		if !ok {
@@ -65,12 +65,12 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string) error {
 		if err != nil {
 			return err
 		}
-		dev, _, err := d.connect(ctx)
+		l, err := open(ctx)
 		if err != nil {
 			return err
 		}
-		defer dev.Close()
-		c, err := readConfig(dev)
+		dev := l.dev
+		c, err := l.config()
 		if err != nil {
 			return err
 		}

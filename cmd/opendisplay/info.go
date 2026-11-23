@@ -21,6 +21,7 @@ var infoCmd = &command{
 	name: "info", args: "[flags]",
 	summary:  "Show the device, display, power and hardware details.",
 	examples: []string{"opendisplay info", "opendisplay info -d AA:BB:CC:DD:EE:FF", "opendisplay info -json"},
+	link:     true,
 	flags:    infoFlags,
 }
 
@@ -160,16 +161,15 @@ func printInfo(w io.Writer, in info) {
 		"Sensors", count(hw.Sensors), "Buttons", count(hw.Buttons))
 }
 
-func infoFlags(fs *flag.FlagSet) func(context.Context, []string) error {
-	d := deviceFlags(fs)
+func infoFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	asJSON := fs.Bool("json", false, "print JSON (it never holds the key or the Wi-Fi password)")
-	return func(ctx context.Context, _ []string) error {
-		dev, f, err := d.connect(ctx)
+	return func(ctx context.Context, _ []string, open opener) error {
+		l, err := open(ctx)
 		if err != nil {
 			return err
 		}
-		defer dev.Close()
-		c, err := readConfig(dev)
+		dev, f := l.dev, l.f
+		c, err := l.config()
 		if err != nil {
 			return err
 		}

@@ -36,31 +36,6 @@ func isASCII(s string) bool {
 	return true
 }
 
-// splitArgs splits an example command line. It knows double quotes only.
-func splitArgs(s string) []string {
-	var out []string
-	var cur strings.Builder
-	quoted, inArg := false, false
-	for _, r := range s {
-		switch {
-		case r == '"':
-			quoted, inArg = !quoted, true
-		case r == ' ' && !quoted:
-			if inArg {
-				out, inArg = append(out, cur.String()), false
-				cur.Reset()
-			}
-		default:
-			cur.WriteRune(r)
-			inArg = true
-		}
-	}
-	if inArg {
-		out = append(out, cur.String())
-	}
-	return out
-}
-
 func TestMainHelp(t *testing.T) {
 	for _, args := range [][]string{nil, {"help"}, {"-h"}, {"--help"}} {
 		code, out, _ := runCLI(t, args...)
@@ -102,12 +77,12 @@ func TestHelpEveryCommand(t *testing.T) {
 			t.Errorf("%s -h differs from help %s", c.name, c.name)
 		}
 		for _, ex := range c.examples {
-			args := splitArgs(ex)
+			args, _ := splitLine(ex)
 			if len(args) < 2 || args[0] != "opendisplay" || args[1] != c.name {
 				t.Errorf("example %q does not start with opendisplay %s", ex, c.name)
 				continue
 			}
-			if run, err := c.parse(args[2:]); err != nil || run == nil {
+			if run, err := c.parse(args[2:], nil); err != nil || run == nil {
 				t.Errorf("example %q does not parse: %v", ex, err)
 			}
 		}
@@ -119,7 +94,7 @@ func TestSuggest(t *testing.T) {
 		"uplod": "upload", "scna": "scan", "buz": "buzz", "inf": "info",
 		"reboto": "reboot", "write-conifg": "write-config", "xyz": "", "": "",
 	} {
-		if got := suggest(in); got != want {
+		if got := suggest(in, cmdNames(false)); got != want {
 			t.Errorf("suggest(%q) = %q, want %q", in, got, want)
 		}
 	}
