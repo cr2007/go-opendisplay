@@ -25,6 +25,10 @@ jobs:
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      # The completion tests skip a missing shell. macOS has zsh already.
+      - name: install zsh
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh
       - run: go test ./...
       # macOS needs cgo for CoreBluetooth; the other targets build static binaries.
       - name: build CLI

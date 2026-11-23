@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"slices"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -29,8 +30,15 @@ var uploadCmd = &command{
 		"opendisplay upload -dry-run -preview preview.png photo.jpg",
 	},
 	link:  true,
+	exts:  []string{"png", "jpg", "jpeg", "gif", "PNG", "JPG", "JPEG", "GIF"}, // cameras often write uppercase
 	flags: uploadFlags,
 }
+
+// The values of -fit and -refresh. Completion offers them too.
+var (
+	fitModes     = map[string]imaging.FitMode{"contain": imaging.FitContain, "cover": imaging.FitCover, "stretch": imaging.FitStretch, "crop": imaging.FitCrop}
+	refreshModes = []string{"full", "fast"}
+)
 
 func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	fitName := fs.String("fit", "contain", "fit `MODE`: contain, cover, stretch or crop")
@@ -45,7 +53,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	dryRun := fs.Bool("dry-run", false, "connect, read the config and prepare, but send nothing")
 	return func(ctx context.Context, args []string, open opener) error {
 		start := time.Now()
-		fit, ok := map[string]imaging.FitMode{"contain": imaging.FitContain, "cover": imaging.FitCover, "stretch": imaging.FitStretch, "crop": imaging.FitCrop}[*fitName]
+		fit, ok := fitModes[*fitName]
 		if !ok {
 			return usagef("unknown -fit mode %q", *fitName)
 		}
@@ -58,7 +66,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 			return usagef("%v", err)
 		}
 		o.Dither.Tone, o.Dither.Gamut = *tone, *gamut
-		if *refresh != "full" && *refresh != "fast" {
+		if !slices.Contains(refreshModes, *refresh) {
 			return usagef("-refresh must be full or fast")
 		}
 		src, err := decodeImage(args[0])

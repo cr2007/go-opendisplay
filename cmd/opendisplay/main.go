@@ -31,7 +31,8 @@ type command struct {
 	summary  string
 	details  string // more help text, or ""
 	examples []string
-	link     bool // it runs on an open display, so the shell can run it
+	link     bool     // it runs on an open display, so the shell can run it
+	exts     []string // file extensions of the argument, for completion; none means any file
 	flags    func(fs *flag.FlagSet) func(ctx context.Context, args []string, open opener) error
 }
 
@@ -80,6 +81,7 @@ The file holds 32 hex characters. A display without encryption needs no key.
 Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted.
 
 Run "opendisplay help COMMAND" to see the flags and examples of a command.
+Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
 `
 
 func main() {
@@ -131,7 +133,8 @@ func dispatch(ctx context.Context, args []string) error {
 	if isHelp(name) {
 		name, rest = args[1], []string{"-h"}
 	}
-	i := slices.IndexFunc(commands, func(c *command) bool { return c.name == name })
+	all := append(slices.Clip(commands), completionCmd)
+	i := slices.IndexFunc(all, func(c *command) bool { return c.name == name })
 	if i < 0 {
 		h := `run "opendisplay help" to list the commands`
 		if s := suggest(name, cmdNames(false)); s != "" {
@@ -139,7 +142,7 @@ func dispatch(ctx context.Context, args []string) error {
 		}
 		return &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
-	c := commands[i]
+	c := all[i]
 	body, err := c.parse(rest, nil)
 	if body != nil {
 		err = body(ctx)

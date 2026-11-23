@@ -32,6 +32,7 @@ var writeCmd = &command{
 		"opendisplay write-config config.json",
 		"opendisplay write-config -y -d AA:BB:CC:DD:EE:FF config.json",
 	},
+	exts:  []string{"json"},
 	flags: writeFlags,
 }
 
