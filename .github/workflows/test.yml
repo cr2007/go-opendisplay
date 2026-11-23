@@ -1,0 +1,52 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # The golden files are compared byte for byte; keep line endings as committed.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      # macOS needs cgo for CoreBluetooth; the other targets build static binaries.
+      - name: build CLI
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" != "macOS" ]; then export CGO_ENABLED=0; fi
+          go build -trimpath -ldflags "-s -w" -o opendisplay-bin ./cmd/opendisplay
+          ./opendisplay-bin help > /dev/null
+
+  cross:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux/arm/7, linux/386, linux/riscv64, windows/arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: build ${{ matrix.target }}
+        run: |
+          IFS=/ read -r GOOS GOARCH GOARM <<< "${{ matrix.target }}"
+          export GOOS GOARCH GOARM CGO_ENABLED=0
+          go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/opendisplay
