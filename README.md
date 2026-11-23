@@ -61,6 +61,24 @@ the first error:
 printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell
 ```
 
+### Shell completion
+
+`opendisplay completion bash|zsh|fish` prints a completion script. It completes the commands,
+the flags, the flag values, image and JSON files, and the addresses of the key files. Install it
+for one user:
+
+```sh
+# bash (needs bash-completion)
+dir=${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions
+mkdir -p "$dir" && opendisplay completion bash > "$dir/opendisplay.bash"
+# zsh: write it to a directory in $fpath, then run compinit
+mkdir -p ~/.zfunc && opendisplay completion zsh > ~/.zfunc/_opendisplay
+# fish
+opendisplay completion fish > ~/.config/fish/completions/opendisplay.fish
+```
+
+For zsh, put `fpath=(~/.zfunc $fpath)` in `~/.zshrc` before `autoload -Uz compinit && compinit`.
+
 ### Encryption key (firmware 2.x)
 
 Put the 16-byte key as 32 hex characters in
@@ -187,8 +205,8 @@ These features are planned and not yet built.
 - [ ] ICC profile conversion of source images.
 
 **Build and test**
-- [ ] GitHub Actions: Linux amd64 and arm64, cross builds for armv7, 386 and riscv64, Windows, and macOS with cgo.
-- [ ] TinyGo feasibility: which packages build, memory limits, and BLE central support per chip.
+- [ ] GitHub Actions: Linux amd64 and arm64, cross builds for armv7, 386 and riscv64, Windows, and macOS with cgo. The workflow is written; it runs once the repository is on GitHub.
+- [x] TinyGo feasibility: which packages build, memory limits, and BLE central support per chip. See docs/research-tinygo.md.
 - [ ] Radio timing in the benchmarks from a btmon HCI trace.
 - [ ] Deep sleep timing on a display whose config allows sleep.
 
