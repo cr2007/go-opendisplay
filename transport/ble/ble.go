@@ -68,6 +68,9 @@ func Scan(ctx context.Context, fn func(Found)) error {
 	if ctx.Err() != nil {
 		return nil
 	}
+	if err != nil {
+		endDiscovery() // so the next Scan can start
+	}
 	return err
 }
 
@@ -97,9 +100,11 @@ type Conn struct {
 	char  bluetooth.DeviceCharacteristic
 	notes chan []byte
 	addr  string
+	stop  func() // ends the drop watch
 
-	mu     sync.Mutex
-	closed bool
+	mu       sync.Mutex
+	closed   bool
+	released bool // Close ran
 }
 
 // Dial finds and connects to a device, then subscribes to notifications.
@@ -123,6 +128,7 @@ func Connect(f Found) (*Conn, error) {
 		return nil, err
 	}
 	track(c)
+	c.stop = watch(c)
 	return c, nil
 }
 
@@ -178,7 +184,7 @@ func (c *Conn) setup() error {
 
 // Write sends one frame.
 func (c *Conn) Write(frame []byte, withResponse bool) error {
-	if c.isClosed() {
+	if c.Closed() {
 		return errors.New("ble: link closed")
 	}
 	var err error
@@ -196,9 +202,15 @@ func (c *Conn) Notifications() <-chan []byte { return c.notes }
 // MaxFrame is the client frame ceiling (the HA native GATT write limit).
 func (c *Conn) MaxFrame() int { return protocol.DefaultMaxFrame }
 
-// Close stops notifications and disconnects.
+// Close stops notifications and disconnects. After a drop it still stops
+// the notifications, so BlueZ does not keep the old subscription.
 func (c *Conn) Close() error {
-	if c.isClosed() {
+	c.stop()
+	c.mu.Lock()
+	released, dropped := c.released, c.closed
+	c.released = true
+	c.mu.Unlock()
+	if released {
 		return nil
 	}
 	_ = c.char.EnableNotifications(nil)
@@ -209,10 +221,14 @@ func (c *Conn) Close() error {
 	connsMu.Unlock()
 	err := c.dev.Disconnect()
 	c.shut()
+	if dropped {
+		return nil // the link is already gone
+	}
 	return err
 }
 
-func (c *Conn) isClosed() bool {
+// Closed reports whether the link is closed: by Close, or by a drop.
+func (c *Conn) Closed() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.closed

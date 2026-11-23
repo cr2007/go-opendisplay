@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	getsteep.dev/steep v0.0.0-alpha.16
+	github.com/godbus/dbus/v5 v5.1.0
 	tinygo.org/x/bluetooth v0.17.0
 )
 
@@ -23,7 +24,6 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/go-ole/go-ole v1.2.6 // indirect
-	github.com/godbus/dbus/v5 v5.1.0 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-runewidth v0.0.31 // indirect
