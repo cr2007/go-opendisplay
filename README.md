@@ -25,6 +25,7 @@ opendisplay write-config config.json
 opendisplay reboot
 opendisplay sleep -s 600
 opendisplay raw -cmd 0043
+opendisplay shell                                 # connect once, then type commands
 ```
 
 Run `opendisplay help COMMAND` to see the flags and examples of a command.
@@ -39,6 +40,26 @@ Ctrl-C during an upload closes the link.
 `scan -json` and `info -json` print JSON. `info -json` never holds the key or the Wi-Fi password.
 `upload` reads stdin for the IMAGE `-`. `write-config` asks before it writes; when stdin is not
 a terminal, pass `-y`.
+
+### Shell
+
+`opendisplay shell` connects once, reads the config once and shows a prompt with the display
+name, for example `OD123456> `. Type `upload`, `buzz`, `info`, `reboot`, `sleep`, `raw` or
+`export-config` with the same flags as on the command line. They run on the same link.
+Quotes keep spaces in an argument: `buzz -melody 'C6/8 E6/8'`. Type `help`, `help COMMAND`,
+`exit` or `quit`, or press Ctrl-D to exit.
+
+Ctrl-C stops the command that runs and returns to the prompt. At the prompt, Ctrl-C clears
+the line. When the link drops, the shell prints `Link lost. Reconnecting.` and connects again
+before the next command. After `reboot` or `sleep` it connects again only when a command needs
+the display.
+
+With no terminal on stdin, the shell reads one command per line, shows no prompt and stops at
+the first error:
+
+```sh
+printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell
+```
 
 ### Encryption key (firmware 2.x)
 
@@ -139,11 +160,11 @@ also stretches a short 0.5 s wait during the pipe upload.
 These features are planned and not yet built.
 
 **Connection**
-- [ ] Detect a disconnect that the display starts. On Linux, tinygo bluetooth reports only disconnects that this program starts.
+- [x] Detect a disconnect that the display starts. On Linux, tinygo bluetooth reports only disconnects that this program starts, so the BLE transport watches the BlueZ `Connected` property.
 - [ ] Reconnect on its own after a dropped link.
 
 **CLI**
-- [ ] `opendisplay shell`: an interactive prompt that connects once and runs commands on the same link.
+- [x] `opendisplay shell`: an interactive prompt that connects once and runs commands on the same link.
 - [ ] `opendisplay serve`: a background process that holds the link, so other CLI calls reuse it through a Unix socket.
 - [ ] Several actions in one run, for example an upload and then a beep.
 
