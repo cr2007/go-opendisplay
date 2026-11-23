@@ -119,12 +119,13 @@ _ = dev.Send(opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)},
 | `advert` | Advertisement (MSD) parsing |
 | `payload` | LED, buzzer, firmware version and ident payloads |
 
-`tones` is a separate Go module with its own `go.mod`, so the SDK keeps its 2 dependencies. Its
-command turns a MIDI file or a monophonic audio file (WAV, MP3, FLAC, Ogg Vorbis) into a melody:
+To turn a MIDI file or a one-voice audio file (WAV, MP3, FLAC, Ogg Vorbis) into a buzzer melody,
+use [piezotone](https://github.com/cr2007/piezotone). It is a separate, cgo-free library, so this SDK
+keeps its 2 dependencies:
 
 ```sh
-cd tones && go install ./cmd/tones
-opendisplay buzz -melody "$(tones song.mid)"
+go install github.com/cr2007/piezotone/cmd/piezotone@latest
+opendisplay buzz -melody "$(piezotone song.mid)"
 ```
 
 ## How correctness is checked
@@ -202,8 +203,9 @@ These features are planned and not yet built.
 - [ ] Send the chosen result to the display from the TUI.
 
 **Buzzer and audio**
-- [x] MIDI file to a buzzer melody (`tones`).
-- [x] WAV, MP3, FLAC and Ogg Vorbis to a buzzer melody, in the separate `tones` module (YIN pitch tracker, monophonic audio only).
+- [x] MIDI and one-voice audio (WAV, MP3, FLAC, Ogg Vorbis) to a buzzer melody: moved to [piezotone](https://github.com/cr2007/piezotone).
+- [ ] Volume: a CLI option for the buzzer duty cycle (`BuzzerConfig.duty_percent`, packet 0x29). 50% is the loudest; lower is quieter.
+- [ ] Volume control in the preview TUI.
 - [ ] Melodies longer than one frame (104 notes): send several commands. Measure the gap between commands first.
 
 **Protocol and firmware**
