@@ -4,7 +4,7 @@ Run from tools/oracle:  uv run ../bench/summarize.py
 
 Inputs (all optional; a missing file gives a "no data" line):
   go_prepare.jsonl py_prepare.jsonl py_pyperf.json go_bench_prepare.txt
-  series/lib_go.jsonl series/lib_py.jsonl series/index.jsonl series/battery_{before,after}.txt
+  btmon/radio.json (from btmon_parse.py)\n  series/lib_go.jsonl series/lib_py.jsonl series/index.jsonl series/battery_{before,after}.txt
   go_device_smoke.jsonl py_device_smoke.jsonl   (used when no series exists)
   startup.json py_footprint.json go_footprint.json py_portability.json go_portability.json size.json
 """
@@ -244,6 +244,96 @@ def device_section() -> str:
     return table(CMP_HEAD, rows) + "\n\n" + note + order
 
 
+def radio_section() -> str:
+    d = jload(R / "btmon" / "radio.json")
+    if not d:
+        return "No data yet."
+    by: dict[str, list[dict]] = {"go": [], "py": []}
+    for c in d["connections"]:
+        if c.get("run") and c.get("host_ms"):
+            by[c["run"]["impl"]].append(c)
+
+    def col(path: tuple[str, ...]) -> dict[str, list[float]]:
+        out = {}
+        for k, cs in by.items():
+            vals = []
+            for c in cs:
+                v = c
+                for p in path:
+                    v = v.get(p) if isinstance(v, dict) else None
+                if v is not None:
+                    vals.append(v)
+            out[k] = vals
+        return out
+
+    def phase(ph: str, key: str) -> dict[str, list[float]]:
+        return {k: [c["phases"][ph][key] for c in cs] for k, cs in by.items()}
+
+    def tot(key: str) -> dict[str, list[float]]:
+        return {k: [sum(c["phases"][p][key] for p in c["phases"]) for c in cs] for k, cs in by.items()}
+
+    items = [
+        ("Radio: create connection to connection complete (ms)", col(("setup_ms", "create_to_complete"))),
+        ("Radio: connection complete to first ATT write (ms)", col(("setup_ms", "complete_to_first_att_write"))),
+        ("Radio: create connection to first display write (ms)", col(("setup_ms", "create_to_first_app_write"))),
+        ("Radio: firmware version round trip (ms)", col(("stage_ms", "fw_version"))),
+        ("Radio: auth round trip (ms)", col(("stage_ms", "auth"))),
+        ("Radio: config read round trip (ms)", col(("stage_ms", "config_read"))),
+        ("Radio: air transfer, first 0x0080 to last 0x0081 (ms)", col(("stage_ms", "air_transfer"))),
+        ("Radio: first 0x0080 to 0x0082 write (ms)", col(("stage_ms", "air_transfer_to_end_write"))),
+        ("Radio: refresh wait, last write to 00 73 (ms)", col(("stage_ms", "refresh_wait"))),
+        ("Radio: Disconnect command to Disconnection Complete (ms)", col(("stage_ms", "disconnect"))),
+        ("Gap, host minus radio: connect vs create to first display write (ms)", col(("gap_ms", "connect"))),
+        ("Gap: fw version (ms)", col(("gap_ms", "fw_version"))),
+        ("Gap: auth (ms)", col(("gap_ms", "auth"))),
+        ("Gap: config read (ms)", col(("gap_ms", "config_read"))),
+        ("Gap: transfer vs air transfer (ms)", col(("gap_ms", "transfer"))),
+        ("Gap: transfer vs first 0x0080 to 0x0082 write (ms)", col(("gap_ms", "transfer_vs_end_write"))),
+        ("Gap: refresh wait (ms)", col(("gap_ms", "refresh_wait"))),
+        ("Gap: disconnect (ms)", col(("gap_ms", "disconnect"))),
+        ("ATT writes before upload (count)", phase("before", "writes")),
+        ("ATT writes during upload (count)", phase("during", "writes")),
+        ("ATT write bytes during upload", phase("during", "write_bytes")),
+        ("ATT writes after upload (count)", phase("after", "writes")),
+        ("ATT writes, all phases (count)", tot("writes")),
+        ("ATT write bytes, all phases", tot("write_bytes")),
+        ("Notifications, all phases (count)", tot("notifies")),
+        ("Notification bytes, all phases", tot("notify_bytes")),
+    ]
+    rows = [row(label, v["go"], v["py"]) for label, v in items]
+    ok = [c for cs in by.values() for c in cs]
+
+    def uniq(f) -> str:
+        return ", ".join(sorted({f(c) for c in ok if f(c)}))
+
+    link = (f"- Connection interval, latency, supervision timeout: {uniq(lambda c: '%s ms, %s, %s ms' % tuple(c['conn_params'][0][k] for k in ('Connection interval', 'Connection latency', 'Supervision timeout')))}. "
+            f"The trace has no Connection Update or Parameter Request event, so the values did not change.\n"
+            f"- PHY: {uniq(lambda c: (c['phy'] or {}).get('TX', '') + ' TX, ' + (c['phy'] or {}).get('RX', '') + ' RX')}.\n"
+            f"- ATT MTU: client {uniq(lambda c: str(c['mtu']['client']))}, server {uniq(lambda c: str(c['mtu']['server']))}. "
+            f"The effective MTU is {uniq(lambda c: str(c['mtu']['effective']))}.\n"
+            f"- LE Data Length Change: {uniq(lambda c: '%s octets, %s us' % (c['data_length']['Max TX octets'], c['data_length']['Max TX time']))} (TX and RX equal).\n"
+            "- Connection events used: not in trace. btmon shows HCI, not link layer events.")
+    n = d["display_connections"]
+    bad = [c["label"] for c in d["connections"] if not c.get("host_ms")]
+    return (f"Source: a btmon trace of the whole series, kept out of the repo. Only the display's {n} connections are kept. "
+            "Each connection is matched to its run by time. "
+            f"Not in the table ({', '.join(bad)}): one connection from the failed Go run. It connected and then closed with no ATT traffic. "
+            "n is 4 for Go and 5 for Python.\n\n"
+            + table(CMP_HEAD, rows) + "\n\nLink values, the same on every connection:\n\n" + link + "\n\n"
+            "What the radio numbers show:\n\n"
+            "- btmon timestamps come from the host kernel. They are HCI times. They are not air times.\n"
+            "- The link is the same for Go and Python. The display, not the library, sets interval, PHY, MTU and data length.\n"
+            "- The auth, fw version and config read round trips agree with the host values to about 1 to 2 ms. Host timing is sound for these stages.\n"
+            "- The host transfer stage ends about 90 ms after the 0x0082 write. This is the END acknowledgement. "
+            "Host refresh wait starts there, so it is about 90 ms shorter than the radio refresh wait.\n"
+            "- Host connect is longer than the radio create to first display write by about 1 s. On two runs it is longer by 6 to 8 s. "
+            "This time is outside the create to first write window, so the trace cannot show where it goes.\n"
+            "- Host disconnect is about 2 s. The Disconnect command to Disconnection Complete takes under 100 ms. The rest is host teardown outside the radio.\n"
+            "- Air transfer time varies by run on both sides, with the same packet counts. The IQRs overlap, so there is no verdict.\n"
+            "- Go sends about 60 fewer write bytes than Python. This matches the 30 byte smaller compressed image in the host data, sent twice. Counts are equal.\n"
+            "- A verdict on a Gap row compares the Go gap with the Python gap. A verdict on a constant row reads a zero-width IQR. Read the medians.\n")
+
+
 def battery_section() -> str:
     def read(n: str) -> str:
         p = R / "series" / f"battery_{n}.txt"
@@ -481,6 +571,7 @@ def main() -> None:
         ("## Prepare: single core", single_section()),
         ("## Why the numbers are what they are", WHY),
         ("## Device: one upload, stage by stage", device_section()),
+        ("## Radio timing (btmon)", radio_section()),
         ("## Device: CLI runs", cli_section()),
         ("## Battery", "The display advertises its battery voltage. The series reads it before and after.\n\n" + battery_section()),
         ("## Startup", startup_section()),
@@ -490,7 +581,7 @@ def main() -> None:
         ("## Parity", parity_section()),
         ("## Load during the runs", load_section()),
         ("## Pending",
-         "- btmon HCI timing is not yet captured. `link_on` is a host-side value. It is not radio-on time.\n"
+         "- btmon HCI timing is in the Radio timing section. It uses host kernel timestamps. `link_on` is a host-side value. It is not radio-on time.\n"
          "- Radio energy and per-packet air time need a btmon trace and a power meter."),
     ]
     OUT.parent.mkdir(exist_ok=True)

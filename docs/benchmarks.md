@@ -17,7 +17,7 @@ Go is the Go port in this repository. Python is py-opendisplay 8.2.0.
 | epaper-dithering, numpy, Pillow | 7.0.1, 2.5.5, 13.0.0 |
 | Panel | 800x480 MONO, firmware 2.27.1, ESP32-S3 |
 | Distance to the display | about 1 m |
-| Generated | 2026-11-22 |
+| Generated | 2026-11-23 |
 
 ## Method
 
@@ -130,6 +130,60 @@ Source: `series/lib_*.jsonl`. Failed runs: Go 0, Python 0.
 Python command order before the upload (W = client write, N = notification, then opcode and size in bytes):
 
 `W 0043 2 | N 0043 46 | W 0050 3 | N 0050 23 | W 0050 34 | N 0050 19 | W 0040 31 | N 0040 129 | N 0040 129 | N 0040 129 | N 0040 129 | N 0040 129 | N 0040 129 | N 0040 102`
+
+## Radio timing (btmon)
+
+Source: a btmon trace of the whole series, kept out of the repo. Only the display's 10 connections are kept. Each connection is matched to its run by time. Not in the table (connection 4): one connection from the failed Go run. It connected and then closed with no ATT traffic. n is 4 for Go and 5 for Python.
+
+| Item | n (Go / Py) | Go median | Go IQR | Go min | Go max | Py median | Py IQR | Py min | Py max | Go/Py | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Radio: create connection to connection complete (ms) | 4 / 5 | 1506 | 1005 to 2006 | 1003 | 2006 | 4018 | 2001 to 4022 | 1005 | 5017 | 0.37 | No measurable difference |
+| Radio: connection complete to first ATT write (ms) | 4 / 5 | 559 | 513 to 735 | 483 | 1159 | 523 | 515 to 532 | 503 | 538 | 1.07 | No measurable difference |
+| Radio: create connection to first display write (ms) | 4 / 5 | 2703 | 2396 to 2824 | 1755 | 2909 | 4792 | 2803 to 4906 | 1794 | 5798 | 0.56 | No measurable difference |
+| Radio: firmware version round trip (ms) | 4 / 5 | 88.8 | 88.8 to 88.9 | 88.6 | 88.9 | 88.9 | 88.4 to 88.9 | 87.9 | 91.8 | 1.00 | No measurable difference |
+| Radio: auth round trip (ms) | 4 / 5 | 178 | 178 to 179 | 177 | 179 | 179 | 178 to 179 | 177 | 179 | 1.00 | No measurable difference |
+| Radio: config read round trip (ms) | 4 / 5 | 116 | 94.8 to 137 | 94.5 | 138 | 94.5 | 94.5 to 94.5 | 94.3 | 94.6 | 1.23 | Python better |
+| Radio: air transfer, first 0x0080 to last 0x0081 (ms) | 4 / 5 | 3996 | 3540 to 4519 | 3237 | 5021 | 4341 | 4260 to 4842 | 4033 | 5105 | 0.92 | No measurable difference |
+| Radio: first 0x0080 to 0x0082 write (ms) | 4 / 5 | 4081 | 3624 to 4604 | 3322 | 5103 | 4426 | 4344 to 4925 | 4116 | 5235 | 0.92 | No measurable difference |
+| Radio: refresh wait, last write to 00 73 (ms) | 4 / 5 | 4274 | 4274 to 4274 | 4273 | 4275 | 4273 | 4273 to 4274 | 4273 | 4274 | 1.00 | No measurable difference |
+| Radio: Disconnect command to Disconnection Complete (ms) | 4 / 5 | 22.9 | 18.1 to 27.5 | 15.9 | 28.5 | 36.8 | 32.0 to 46.3 | 29.2 | 84.8 | 0.62 | Go better |
+| Gap, host minus radio: connect vs create to first display write (ms) | 4 / 5 | 985 | 980 to 2242 | 972 | 6003 | 975 | 968 to 988 | 965 | 8065 | 1.01 | No measurable difference |
+| Gap: fw version (ms) | 4 / 5 | 1.09 | 1.05 to 1.15 | 0.97 | 1.30 | 1.22 | 1.17 to 1.34 | 1.07 | 1.71 | 0.89 | Go better |
+| Gap: auth (ms) | 4 / 5 | 1.10 | 1.07 to 1.19 | 1.02 | 1.43 | 1.51 | 1.42 to 1.56 | 1.31 | 1.76 | 0.73 | Go better |
+| Gap: config read (ms) | 4 / 5 | 0.93 | 0.88 to 1.13 | 0.83 | 1.64 | 1.47 | 1.06 to 1.62 | 0.89 | 1.66 | 0.63 | No measurable difference |
+| Gap: transfer vs air transfer (ms) | 4 / 5 | 174 | 174 to 196 | 174 | 262 | 173 | 173 to 219 | 173 | 221 | 1.00 | No measurable difference |
+| Gap: transfer vs first 0x0080 to 0x0082 write (ms) | 4 / 5 | 89.6 | 89.3 to 112 | 88.8 | 180 | 89.0 | 88.9 to 89.7 | 88.6 | 137 | 1.01 | No measurable difference |
+| Gap: refresh wait (ms) | 4 / 5 | -88.24 | -111.18 to -87.80 | -178.74 | -87.73 | -87.84 | -87.86 to -87.73 | -135.89 | -87.49 | 1.00 | No measurable difference |
+| Gap: disconnect (ms) | 4 / 5 | 2430 | 2242 to 2561 | 1997 | 2636 | 2042 | 1934 to 2217 | 1853 | 2345 | 1.19 | Python better |
+| ATT writes before upload (count) | 4 / 5 | 7.00 | 7.00 to 7.00 | 7.00 | 7.00 | 7.00 | 7.00 to 7.00 | 7.00 | 7.00 | 1.00 | No measurable difference |
+| ATT writes during upload (count) | 4 / 5 | 179 | 179 to 179 | 179 | 179 | 179 | 179 to 179 | 179 | 179 | 1.00 | No measurable difference |
+| ATT write bytes during upload | 4 / 5 | 43277 | 43277 to 43277 | 43277 | 43277 | 43337 | 43337 to 43337 | 43337 | 43337 | 1.00 | Go better |
+| ATT writes after upload (count) | 4 / 5 | 2.00 | 2.00 to 2.00 | 2.00 | 2.00 | 2.00 | 2.00 to 2.00 | 2.00 | 2.00 | 1.00 | No measurable difference |
+| ATT writes, all phases (count) | 4 / 5 | 188 | 188 to 188 | 188 | 188 | 188 | 188 to 188 | 188 | 188 | 1.00 | No measurable difference |
+| ATT write bytes, all phases | 4 / 5 | 43415 | 43415 to 43415 | 43415 | 43415 | 43446 | 43446 to 43446 | 43446 | 43446 | 1.00 | Go better |
+| Notifications, all phases (count) | 4 / 5 | 37.0 | 37.0 to 37.0 | 37.0 | 37.0 | 37.0 | 37.0 to 37.0 | 37.0 | 37.0 | 1.00 | No measurable difference |
+| Notification bytes, all phases | 4 / 5 | 1927 | 1927 to 1927 | 1927 | 1927 | 1927 | 1927 to 1927 | 1927 | 1927 | 1.00 | No measurable difference |
+
+Link values, the same on every connection:
+
+- Connection interval, latency, supervision timeout: 45.00 ms, 0, 420 ms. The trace has no Connection Update or Parameter Request event, so the values did not change.
+- PHY: LE 2M TX, LE 2M RX.
+- ATT MTU: client 517, server 256. The effective MTU is 256.
+- LE Data Length Change: 251 octets, 2120 us (TX and RX equal).
+- Connection events used: not in trace. btmon shows HCI, not link layer events.
+
+What the radio numbers show:
+
+- btmon timestamps come from the host kernel. They are HCI times. They are not air times.
+- The link is the same for Go and Python. The display, not the library, sets interval, PHY, MTU and data length.
+- The auth, fw version and config read round trips agree with the host values to about 1 to 2 ms. Host timing is sound for these stages.
+- The host transfer stage ends about 90 ms after the 0x0082 write. This is the END acknowledgement. Host refresh wait starts there, so it is about 90 ms shorter than the radio refresh wait.
+- Host connect is longer than the radio create to first display write by about 1 s. On two runs it is longer by 6 to 8 s. This time is outside the create to first write window, so the trace cannot show where it goes.
+- Host disconnect is about 2 s. The Disconnect command to Disconnection Complete takes under 100 ms. The rest is host teardown outside the radio.
+- Air transfer time varies by run on both sides, with the same packet counts. The IQRs overlap, so there is no verdict.
+- Go sends about 60 fewer write bytes than Python. This matches the 30 byte smaller compressed image in the host data, sent twice. Counts are equal.
+- A verdict on a Gap row compares the Go gap with the Python gap. A verdict on a constant row reads a zero-width IQR. Read the medians.
+
 
 ## Device: CLI runs
 
@@ -280,5 +334,5 @@ No other program ran during the steps. The 1-minute load after a CPU-heavy step 
 
 ## Pending
 
-- btmon HCI timing is not yet captured. `link_on` is a host-side value. It is not radio-on time.
+- btmon HCI timing is in the Radio timing section. It uses host kernel timestamps. `link_on` is a host-side value. It is not radio-on time.
 - Radio energy and per-packet air time need a btmon trace and a power meter.
