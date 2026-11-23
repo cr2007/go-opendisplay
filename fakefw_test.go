@@ -30,6 +30,7 @@ type fakeFW struct {
 	startNACK        []byte // reply to every direct write START, if set
 	authFails        int    // reject this many next handshakes (rate limited)
 	dropLink         bool   // the next write fails and the link closes
+	strayChallenge   bool   // a late step-1 challenge comes before the next reply
 	// drop reports whether to lose a pipe data frame (abs index, attempt n).
 	drop     func(idx, attempt int) bool
 	attempts map[int]int
@@ -77,6 +78,10 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		return errors.New("fake: link closed")
 	}
 	f.writes++
+	if f.strayChallenge {
+		f.strayChallenge = false
+		f.notes <- append(append([]byte{0x00, 0x50, protocol.AuthOK}, bytes.Repeat([]byte{0x5B}, 16)...), 0, 0, 0, 1)
+	}
 	op := protocol.Code(frame)
 	if f.sess != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
 		pt, err := f.sess.open(frame)

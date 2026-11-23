@@ -92,15 +92,16 @@ func (d *Device) Encrypted() bool { return d.sess != nil }
 // lifetime (the security config's session_timeout_seconds).
 func (d *Device) SetSessionTimeout(t time.Duration) { d.timeout = t }
 
-func (d *Device) drain() {
+// drain drops stale frames. It reports whether the link is closed.
+func (d *Device) drain() (closed bool) {
 	for {
 		select {
 		case _, ok := <-d.t.Notifications():
 			if !ok {
-				return
+				return true
 			}
 		default:
-			return
+			return false
 		}
 	}
 }
@@ -146,11 +147,30 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 	if err := d.renew(); err != nil {
 		return nil, err
 	}
-	d.drain()
-	if err := d.write(frame, true); err != nil {
-		return nil, err
+	if d.drain() {
+		return nil, ErrDisconnected
 	}
-	return d.read(timeout)
+	if err := d.write(frame, true); err != nil {
+		return nil, d.dropped(err)
+	}
+	resp, err := d.read(timeout)
+	// A late repeat of the step-1 challenge is no reply to another command.
+	for range 2 {
+		if err != nil || protocol.Code(frame) == protocol.CmdAuthenticate || !protocol.IsAuthChallenge(resp) {
+			break
+		}
+		resp, err = d.read(timeout)
+	}
+	return resp, err
+}
+
+// dropped returns ErrDisconnected if the link closes within 1 s of the
+// failed write that gave err, else err.
+func (d *Device) dropped(err error) error {
+	if _, rerr := d.read(time.Second); errors.Is(rerr, ErrDisconnected) {
+		return ErrDisconnected
+	}
+	return err
 }
 
 func (d *Device) renew() error {
@@ -282,10 +302,12 @@ func (d *Device) PowerOff() error {
 }
 
 func (d *Device) fireAndForget(frame []byte) error {
-	d.drain()
+	if d.drain() {
+		return ErrDisconnected // nothing was sent
+	}
 	if err := d.write(frame, false); err != nil {
 		// A link that drops during the write (Reboot, PowerOff) is success.
-		if _, rerr := d.read(time.Second); errors.Is(rerr, ErrDisconnected) {
+		if err = d.dropped(err); err == ErrDisconnected {
 			return nil
 		}
 		return err

@@ -123,3 +123,43 @@ func TestSealedPayloadLimit(t *testing.T) {
 		t.Fatal("the frame was sent")
 	}
 }
+
+// A link that is already closed fails at once. Before, Reboot returned nil
+// and sent nothing, and a read wrote to the closed link.
+func TestClosedLinkReturnsDisconnected(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	close(fw.notes)
+	if err := d.Reboot(); !errors.Is(err, ErrDisconnected) {
+		t.Fatalf("Reboot: %v, want ErrDisconnected", err)
+	}
+	if _, err := d.FirmwareVersion(); !errors.Is(err, ErrDisconnected) {
+		t.Fatalf("FirmwareVersion: %v, want ErrDisconnected", err)
+	}
+	if fw.writes != 0 {
+		t.Fatalf("%d frames sent on a closed link", fw.writes)
+	}
+}
+
+// A link that drops during a command write gives ErrDisconnected, not the
+// transport error, so a caller can tell a drop apart.
+func TestDropDuringWriteReturnsDisconnected(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	fw.dropLink = true
+	if _, err := d.FirmwareVersion(); !errors.Is(err, ErrDisconnected) {
+		t.Fatalf("FirmwareVersion: %v, want ErrDisconnected", err)
+	}
+}
+
+// A display can send a step-1 challenge twice. The second one can come after
+// the handshake and the drain, so it is not the reply to the next command.
+func TestStrayChallengeIsSkipped(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{6}, 16)
+	d := openFake(t, fw)
+	fw.strayChallenge = true
+	if _, err := d.FirmwareVersion(); err != nil {
+		t.Fatalf("FirmwareVersion after a stray challenge: %v", err)
+	}
+}
