@@ -30,6 +30,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y zsh
       - run: go test ./...
+      - run: go test ./...
+        working-directory: tones
       # macOS needs cgo for CoreBluetooth; the other targets build static binaries.
       - name: build CLI
         shell: bash
