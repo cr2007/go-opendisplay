@@ -119,6 +119,14 @@ _ = dev.Send(opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)},
 | `advert` | Advertisement (MSD) parsing |
 | `payload` | LED, buzzer, firmware version and ident payloads |
 
+`tones` is a separate Go module with its own `go.mod`, so the SDK keeps its 2 dependencies. Its
+command turns a MIDI file or a monophonic audio file (WAV, MP3, FLAC, Ogg Vorbis) into a melody:
+
+```sh
+cd tones && go install ./cmd/tones
+opendisplay buzz -melody "$(tones song.mid)"
+```
+
 ## How correctness is checked
 
 - Golden tests against the Python reference, pinned in `tools/oracle` (a uv project).
@@ -180,6 +188,7 @@ These features are planned and not yet built.
 **Connection**
 - [x] Detect a disconnect that the display starts. On Linux, tinygo bluetooth reports only disconnects that this program starts, so the BLE transport watches the BlueZ `Connected` property.
 - [ ] Reconnect on its own after a dropped link.
+- [ ] Research a shorter BLE connection interval. Both libraries run at the BlueZ default of 45 ms (btmon trace); check what the firmware accepts first.
 
 **CLI**
 - [x] `opendisplay shell`: an interactive prompt that connects once and runs commands on the same link.
@@ -193,8 +202,9 @@ These features are planned and not yet built.
 - [ ] Send the chosen result to the display from the TUI.
 
 **Buzzer and audio**
-- [ ] MIDI file to buzzer patterns.
-- [ ] WAV and MP3 to buzzer patterns, as a separate module, after research on decoders and pitch tracking.
+- [x] MIDI file to a buzzer melody (`tones`).
+- [x] WAV, MP3, FLAC and Ogg Vorbis to a buzzer melody, in the separate `tones` module (YIN pitch tracker, monophonic audio only).
+- [ ] Melodies longer than one frame (104 notes): send several commands. Measure the gap between commands first.
 
 **Protocol and firmware**
 - [ ] Partial-update upload flow. The helpers exist in `imaging`.
