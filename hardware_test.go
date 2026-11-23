@@ -9,8 +9,11 @@
 package opendisplay_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,9 +156,7 @@ func cli(t *testing.T) string {
 
 // advertAfter scans until the display advertises, up to t0+limit, and ok
 // says if an advert matches. It returns the time since t0, or false if none
-// came. Close the link first: tinygo on Linux does not report a drop by the
-// peer (gap_linux.go:534 is the only disconnect report for a central), and a
-// scan reports a connected device at once.
+// came. Close the link first: a scan reports a connected device at once.
 func advertAfter(t *testing.T, t0 time.Time, limit time.Duration, ok func(ble.Found) bool) (time.Duration, bool) {
 	target := hwTarget(t)
 	ctx, cancel := context.WithDeadline(context.Background(), t0.Add(limit))
@@ -325,6 +326,111 @@ func TestHardwareReboot(t *testing.T) {
 		t.Fatal("no advert with the reboot flag within 60 s of Reboot")
 	}
 	t.Logf("advertises again, with the reboot flag, %s after Reboot", at.Round(time.Millisecond))
+}
+
+// The display ends the link on a Reboot. The BlueZ watch in package ble
+// closes the Conn, so a read returns ErrDisconnected at once, not after the
+// 5 s reply timeout. A Reboot on the dropped link now fails, because nothing
+// is sent.
+func TestHardwareDropDetected(t *testing.T) {
+	d, conn := hwDial(t)
+	if err := d.Reboot(); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	var err error
+	for err == nil && time.Since(t0) < 3*time.Second {
+		_, err = d.FirmwareVersion() // it can answer before the reset
+	}
+	took := time.Since(t0)
+	if !errors.Is(err, opendisplay.ErrDisconnected) || took > 3*time.Second {
+		t.Fatalf("read after Reboot: %v after %s, want ErrDisconnected within 3 s", err, took.Round(time.Millisecond))
+	}
+	if !conn.Closed() {
+		t.Fatal("the Conn is not closed")
+	}
+	t.Logf("read returned ErrDisconnected %s after Reboot", took.Round(time.Millisecond))
+	if err := d.Reboot(); !errors.Is(err, opendisplay.ErrDisconnected) {
+		t.Fatalf("Reboot on the dropped link: %v, want ErrDisconnected", err)
+	}
+}
+
+// One shell runs several commands on one link. The raw reboot ends the link
+// without the shell knowing, so the next command reconnects with one line.
+// A planned reboot reconnects with no line. The log gives each line's time.
+func TestHardwareShell(t *testing.T) {
+	target, bin := hwTarget(t), cli(t)
+	cmd := exec.Command(bin, "shell", "-d", target)
+	inW, err := cmd.StdinPipe() // Wait does not wait for a copy goroutine
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploaded := make(chan struct{})
+	go func() {
+		io.WriteString(inW, "buzz\ninfo\nupload testdata/bench/photo.png\n")
+		<-uploaded // the shell reads ahead, so the raw reboot waits for the upload
+		io.WriteString(inW, "raw -cmd 000f -wait 0\n")
+		time.Sleep(3 * time.Second) // let the drop land before the next command
+		io.WriteString(inW, "buzz\nreboot\nbuzz\n")
+		inW.Close()
+	}()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = w, w
+	t0 := time.Now()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	var out strings.Builder
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		t.Logf("%6.2f s  %s", time.Since(t0).Seconds(), sc.Text())
+		out.WriteString(sc.Text() + "\n")
+		if strings.HasPrefix(sc.Text(), "Done in") {
+			close(uploaded)
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("shell: %v", err)
+	}
+	if n := strings.Count(out.String(), "Link lost. Reconnecting."); n != 1 {
+		t.Fatalf("%d reconnect lines, want 1 (after the raw reboot only)", n)
+	}
+	for _, want := range []string{"Buzzer 0 plays", "Firmware", "Done in", "Reboot sent."} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output has no %q", want)
+		}
+	}
+	if n := strings.Count(out.String(), "Buzzer 0 plays"); n != 3 {
+		t.Errorf("%d buzzes, want 3", n)
+	}
+}
+
+// On a terminal: Ctrl-C at the prompt drops the typed text, Ctrl-C during an
+// upload stops it and returns to the prompt, the next command reconnects
+// with no "Link lost" line, and Ctrl-D exits 0.
+func TestHardwareShellTerminal(t *testing.T) {
+	target, bin := hwTarget(t), cli(t)
+	h := steep.NewExecHarness(t, exec.Command(bin, "shell", "-d", target), steep.WithTimeout(3*time.Minute))
+	h.Wait("> ").Type("buz").KeyCtrlC()
+	// A person types after the new prompt. Text typed in the same millisecond
+	// as Ctrl-C can reach the shell before the signal does.
+	for end := time.Now().Add(5 * time.Second); strings.Count(h.View(), "> ") < 2; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("no new prompt after Ctrl-C\n%s", h.View())
+		}
+	}
+	h.Type("buzz").Key("enter").Wait("Buzzer 0 plays")
+	h.AssertNot("unknown command")
+	h.Type("upload testdata/bench/photo.png").Key("enter").Wait("Sending").KeyCtrlC().Wait("interrupted")
+	h.Type("info").Key("enter").Wait("Firmware").AssertNot("Link lost").AssertNot("Done in")
+	h.KeyCtrlD()
+	if s := h.ExitStatus(); s != 0 {
+		t.Fatalf("exit status %d after Ctrl-D\n%s", s, h.View())
+	}
 }
 
 // DeepSleep(60): the firmware floor for a host override is 60 s
