@@ -1,0 +1,51 @@
+name: Device report
+description: Report a display that works or does not work with go-opendisplay.
+labels: [device-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Remove the MAC address and the device name from all output. Never post your encryption key.
+  - type: input
+    id: display
+    attributes:
+      label: Display
+      description: Maker and model, size, colors (for example "7.5 inch, black/white/red").
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: From `opendisplay info`, for example 2.27.1.
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      description: OS and architecture, and the go-opendisplay version (`go version -m $(which opendisplay)` or the commit).
+    validations:
+      required: true
+  - type: textarea
+    id: info
+    attributes:
+      label: Output of `opendisplay info`
+      description: Remove the address and the name lines first.
+      render: text
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works
+      options:
+        - label: scan
+        - label: info
+        - label: upload
+        - label: buzz
+        - label: export-config / write-config
+        - label: reboot / sleep
+  - type: textarea
+    id: problem
+    attributes:
+      label: What fails
+      description: The command, the full error, and what you expected. Add `-v` output if the command has it.
