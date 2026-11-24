@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -221,6 +222,9 @@ func TestInfoJSONHidesSecrets(t *testing.T) {
 }
 
 func TestWritePrivateTightensExistingFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("on Windows, os.Chmod sets only the read-only bit; access comes from the folder's ACL")
+	}
 	file := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(file, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
