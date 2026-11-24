@@ -721,6 +721,10 @@ Summary of the mapping (derived from sections 5 and 6, arithmetic checked by the
   each is empty. Derived, not run.
 - Total length cap: 30 s of sound per command (section 5.3). Longer tunes need several commands, and
   the firmware does not queue them. Each command replaces the one that plays.
+- Chained frames (`buzz`, 2026-11-24): the CLI sends the next frame one send-to-ACK time before the
+  frame that plays ends. Measured on the display with a laptop microphone, 154 notes in two frames,
+  duty 10%: the second frame started 35 ms and 5 ms late in two runs. The spread is about one BLE
+  connection interval (45 ms). A fixed lead would cut note ends in some runs, so the CLI adds none.
 - Polyphony: none. One tone at a time. Chords need a separate pass for each voice, which the hardware
   cannot play together.
 - Waveform: square wave only (section 5.7). A PCM source can only give pitch and duration.

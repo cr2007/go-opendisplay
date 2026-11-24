@@ -206,7 +206,7 @@ These features are planned and not yet built.
 - [x] MIDI and one-voice audio (WAV, MP3, FLAC, Ogg Vorbis) to a buzzer melody: moved to [piezotone](https://github.com/cr2007/piezotone).
 - [ ] Volume: a CLI option for the buzzer duty cycle (`BuzzerConfig.duty_percent`, packet 0x29). 50% is the loudest; lower is quieter.
 - [ ] Volume control in the preview TUI.
-- [ ] Melodies longer than one frame (104 notes): send several commands. Measure the gap between commands first.
+- [x] Melodies longer than one frame (104 notes): `buzz` sends several frames. Measured gap at a boundary: 5 to 35 ms.
 
 **Protocol and firmware**
 - [ ] Partial-update upload flow. The helpers exist in `imaging`.
