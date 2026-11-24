@@ -149,15 +149,14 @@ This port is tested on **one** display. Other displays may work, but nobody has 
 | Display | one OpenDisplay e-paper display: 800 x 480, black and white (MONO), passive buzzer, SHT40 sensor, battery |
 | Firmware | OpenDisplay 2.27.1, encryption on |
 | Host | Linux x86_64, BlueZ 5.85 |
-| Run on it | CLI: `info`, `upload` (encrypted pipe), `buzz` (tones, melodies, chained frames), `volume` (read), `reboot`, `sleep` (refused by its config), `shell`. Library hardware test: config read and write round trip, disconnect detection. |
+| Run on it | CLI: `info`, `upload` (encrypted pipe), `buzz` (tones, melodies, chained frames), `volume` (read, and `-set` from 10% back to 50%), `reboot`, `sleep` (refused by its config), `shell`. Library hardware test: config read and write round trip, disconnect detection. |
 
 Not tested on hardware:
 - color and 4-gray panels, other sizes and other panel ICs;
 - other boards and chips (for example nRF52 based displays);
 - firmware 3.x;
 - Windows and macOS at runtime (CI only builds and runs the unit tests; the macOS build needs cgo);
-- partial refresh and the LED commands;
-- `volume -set` as a CLI command (the same config write and restart ran from a library test program, duty 50% to 10%).
+- partial refresh and the LED commands.
 
 ### Report another display
 
