@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // BLE identity.
@@ -278,12 +279,17 @@ func ConfigWrite(data []byte) (first []byte, rest [][]byte) {
 }
 
 // ConfigReader reassembles the chunked 0x40 reply:
-// [00 40][chunk:2 LE][total:2 LE on chunk 0][data].
+// [00 40][chunk:2 LE][total:2 LE on chunk 0][data]. Chunks may come in any order: BlueZ
+// notifications reach the client through godbus, which can reorder signals when the reader is
+// slow (godbus v5.1.0 default_handler.go:320-337). The reader joins them by chunk number.
 type ConfigReader struct {
-	Total int
-	next  int
-	buf   []byte
+	Total  int
+	chunks map[int][]byte
+	buf    []byte
 }
+
+// maxConfigChunks bounds the chunks held while one is missing.
+const maxConfigChunks = 256
 
 // Add consumes one frame. It returns true when the config is complete.
 func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
@@ -294,9 +300,6 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 		return false, fmt.Errorf("config read: unexpected frame % x", head(frame))
 	}
 	chunk := int(binary.LittleEndian.Uint16(frame[2:]))
-	if chunk != r.next {
-		return false, fmt.Errorf("config read: chunk %d out of order, want %d", chunk, r.next)
-	}
 	data := frame[4:]
 	if chunk == 0 {
 		if len(frame) < 6 {
@@ -305,12 +308,38 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 		r.Total = int(binary.LittleEndian.Uint16(frame[4:]))
 		data = frame[6:]
 	}
-	r.next++
-	r.buf = append(r.buf, data...)
-	if len(r.buf) > r.Total {
-		return false, fmt.Errorf("config read: got %d bytes, total is %d", len(r.buf), r.Total)
+	if r.chunks == nil {
+		r.chunks = map[int][]byte{}
 	}
-	return len(r.buf) == r.Total, nil
+	if _, dup := r.chunks[chunk]; dup {
+		return false, fmt.Errorf("config read: chunk %d came twice", chunk)
+	}
+	if len(r.chunks) >= maxConfigChunks {
+		return false, fmt.Errorf("config read: more than %d chunks", maxConfigChunks)
+	}
+	r.chunks[chunk] = slices.Clone(data)
+	if _, ok := r.chunks[0]; !ok {
+		return false, nil
+	}
+	n := 0
+	for i := 0; ; i++ {
+		c, ok := r.chunks[i]
+		if !ok {
+			break
+		}
+		n += len(c)
+	}
+	if n > r.Total {
+		return false, fmt.Errorf("config read: got %d bytes, total is %d", n, r.Total)
+	}
+	if n < r.Total {
+		return false, nil
+	}
+	r.buf = r.buf[:0]
+	for i := 0; i < len(r.chunks); i++ {
+		r.buf = append(r.buf, r.chunks[i]...)
+	}
+	return true, nil
 }
 
 // Bytes returns the reassembled config.

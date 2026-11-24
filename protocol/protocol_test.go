@@ -104,7 +104,31 @@ func TestConfigReader(t *testing.T) {
 	if !done || err != nil || !bytes.Equal(r.Bytes(), []byte{1, 2, 3, 4, 5}) {
 		t.Fatalf("chunk 1: %v %v %x", done, err, r.Bytes())
 	}
-	if _, err := (&ConfigReader{}).Add([]byte{0x00, 0x40, 1, 0}); err == nil {
-		t.Fatal("out-of-order chunk accepted")
+	var dup ConfigReader
+	dup.Add([]byte{0x00, 0x40, 0, 0, 9, 0, 1})
+	if _, err := dup.Add([]byte{0x00, 0x40, 0, 0, 9, 0, 1}); err == nil {
+		t.Fatal("duplicate chunk accepted")
+	}
+}
+
+// BlueZ notifications reach the client through godbus, which can reorder signals when the
+// reader is slow (godbus v5.1.0 default_handler.go:320-337). On hardware, chunk 6 came while
+// chunk 2 was due. The reader must join the chunks by number.
+func TestConfigReaderReordered(t *testing.T) {
+	want := []byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19}
+	frames := map[int][]byte{0: {0x00, 0x40, 0, 0, 10, 0, 10, 11}}
+	for i := 1; i <= 4; i++ {
+		frames[i] = []byte{0x00, 0x40, byte(i), 0, want[2*i], want[2*i+1]}
+	}
+	var r ConfigReader
+	order := []int{1, 0, 3, 4, 2}
+	for k, i := range order {
+		done, err := r.Add(frames[i])
+		if err != nil || done != (k == len(order)-1) {
+			t.Fatalf("chunk %d: done %v, err %v", i, done, err)
+		}
+	}
+	if !bytes.Equal(r.Bytes(), want) {
+		t.Fatalf("Bytes = %v, want %v", r.Bytes(), want)
 	}
 }
