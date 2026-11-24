@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/payload"
@@ -34,7 +36,9 @@ var buzzCmd = &command{
 	summary: "Play a beep or a melody on the buzzer.",
 	details: `With no flags, buzz plays one short beep: use it to find a display.
 The buzzer plays square-wave tones from 400 to 12000 Hz.
-One play stops after 30 s.
+A melody longer than one frame (104 notes with encryption) plays as
+several frames; buzz sends each one when the one before ends. One frame
+stops after 30 s.
 
 NOTES is a list of notes, with spaces or commas between them. A note is
 NAME, NAME:MS or NAME/LENGTH:
@@ -77,12 +81,28 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		if err != nil {
 			return err
 		}
-		if err := checkBuzzer(c, *inst, cfg, dev.Encrypted()); err != nil {
+		if err := checkBuzzer(c, *inst); err != nil {
+			return err
+		}
+		fs, err := frames(cfg, frameSteps(dev.Encrypted()))
+		if err != nil {
 			return err
 		}
 		st.stage("Buzzing")
-		if err := dev.Buzzer(byte(*inst), cfg); err != nil {
-			return err
+		for i, f := range fs {
+			sent := time.Now()
+			if err := dev.Buzzer(byte(*inst), f); err != nil {
+				return err
+			}
+			if i == len(fs)-1 {
+				break
+			}
+			// The firmware starts a frame at once and stops the one before (buzzer_control.cpp:338):
+			// send the next frame one send-to-ACK time before this one ends. Measured gap at the
+			// boundary: 5 to 35 ms (docs/research.md, buzzer section).
+			if err := wait(ctx, time.Duration(playMS(f))*time.Millisecond-time.Since(sent)); err != nil {
+				return err
+			}
 		}
 		st.stage("")
 		fmt.Fprintf(stdout, "Buzzer %d plays %s.\n", *inst, describe(cfg, *melody != ""))
@@ -110,9 +130,19 @@ func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.Buzzer
 		}
 		o := payload.DefaultMelodyOptions()
 		o.Repeats, o.DefaultMS = repeat, ms
-		var err error
-		if c, err = payload.BuzzerMelody(melody, o); err != nil {
-			return c, usagef("-melody: %s", strings.ReplaceAll(err.Error(), "payload: ", ""))
+		// payload.BuzzerMelody takes 120 notes, as py-opendisplay does; buzz splits a longer
+		// melody into frames, so parse it in groups and join the steps.
+		toks := strings.FieldsFunc(melody, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+		for i := 0; i == 0 || i < len(toks); i += 120 {
+			part, err := payload.BuzzerMelody(strings.Join(toks[i:min(i+120, len(toks))], " "), o)
+			if err != nil {
+				return c, usagef("-melody: %s", strings.ReplaceAll(err.Error(), "payload: ", ""))
+			}
+			if i == 0 {
+				c = part
+			} else {
+				c.Patterns[0].Steps = append(c.Patterns[0].Steps, part.Patterns[0].Steps...)
+			}
 		}
 	}
 	for i, s := range c.Patterns[0].Steps {
@@ -120,19 +150,59 @@ func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.Buzzer
 			return c, usagef("-melody: note %d is %.0f Hz, outside 400 to 12000 Hz, the range of the buzzer", i+1, indexHz(f))
 		}
 	}
-	if ms := playMS(c) * c.OuterRepeats; ms > maxPlayMS {
-		return c, usagef("the buzzer would play for %.1f s, but the firmware stops after 30 s", float64(ms)/1000)
-	}
 	return c, nil
+}
+
+// frames splits a melody into frames of at most n steps. Firmware 2.x stops each frame after
+// 30 s (buzzer_control.cpp:17, 168) and starts the clock again for a new frame (:351).
+func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConfig, error) {
+	steps := c.Patterns[0].Steps
+	if len(steps) > n && c.OuterRepeats > 1 {
+		return nil, usagef("-repeat cannot go with a melody of more than %d notes on this display", n)
+	}
+	var out []payload.BuzzerActivateConfig
+	for len(steps) > 0 {
+		k := min(n, len(steps))
+		f := c
+		f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
+		if ms := playMS(f) * f.OuterRepeats; ms > maxPlayMS {
+			return nil, usagef("the buzzer would play one frame for %.1f s, but the firmware stops after 30 s", float64(ms)/1000)
+		}
+		out, steps = append(out, f), steps[k:]
+	}
+	return out, nil
+}
+
+// frameSteps is the number of melody steps in one frame. Firmware 2.x drops a frame above 256
+// bytes (command_queue.cpp:55); the client limit is 244 (protocol.DefaultMaxFrame). A frame has
+// the opcode (2), instance, repeats, pattern count and step count (4), and 2 bytes per step.
+func frameSteps(encrypted bool) int {
+	over := 0
+	if encrypted {
+		over = protocol.EnvelopeOverhead - 2
+	}
+	return (protocol.DefaultMaxFrame - over - 6) / 2
+}
+
+// wait pauses between frames. Tests replace it.
+var wait = sleepCtx
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(max(0, d))
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // indexHz is the frequency of a firmware note index: 13.75 Hz * 2^(i/24).
 func indexHz(i uint8) float64 { return 13.75 * math.Pow(2, float64(i)/24) }
 
-// checkBuzzer checks the command against the config: the buzzer must exist
-// and the command must fit in one frame. Firmware 2.x drops a frame above 256
-// bytes (command_queue.cpp:55); the client limit is 244 (protocol.DefaultMaxFrame).
-func checkBuzzer(c *config.Config, inst int, cfg payload.BuzzerActivateConfig, encrypted bool) error {
+// checkBuzzer checks that buzzer inst exists in the config and has a drive pin.
+func checkBuzzer(c *config.Config, inst int) error {
 	switch n := len(c.Buzzers); {
 	case n == 0:
 		return errors.New("this display has no buzzer")
@@ -140,18 +210,6 @@ func checkBuzzer(c *config.Config, inst int, cfg payload.BuzzerActivateConfig, e
 		return usagef("this display has %d buzzer(s); -instance must be 0 to %d", n, n-1)
 	case c.Buzzers[inst].DrivePin == 0xFF:
 		return fmt.Errorf("buzzer %d has no drive pin in the config", inst)
-	}
-	b, err := cfg.Bytes()
-	if err != nil {
-		return err
-	}
-	frame, over := 3+len(b), 0 // opcode, instance, payload
-	if encrypted {
-		over = protocol.EnvelopeOverhead - 2
-	}
-	if frame+over > protocol.DefaultMaxFrame {
-		return usagef("-melody has %d notes, but one frame takes at most %d on this display",
-			len(cfg.Patterns[0].Steps), (protocol.DefaultMaxFrame-over-6)/2)
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
@@ -48,6 +49,7 @@ type fakeDisplay struct {
 	cfg         []byte
 	configReads int
 	buzzes      int
+	steps       []int // steps in each buzzer frame
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -73,6 +75,7 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.notes <- append(append([]byte{0x00, 0x43, 2, 27, byte(len(sha))}, sha...), 1)
 	case protocol.CmdBuzzer:
 		f.buzzes++
+		f.steps = append(f.steps, int(frame[5])) // opcode (2), instance, repeats, patterns, then nsteps
 		f.notes <- []byte{0x00, 0x77}
 	}
 	return nil
@@ -179,5 +182,23 @@ func TestShellUnknownCommand(t *testing.T) {
 		if !ok || ue.hint != hint {
 			t.Errorf("%q: %v, want hint %q", line, err, hint)
 		}
+	}
+}
+
+// A melody longer than one frame plays as several frames, each sent when the one before ends.
+func TestShellLongMelody(t *testing.T) {
+	s, fd, _, _, errOut := fakeShell(t)
+	var waits []time.Duration
+	wait = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
+	t.Cleanup(func() { wait = sleepCtx })
+	in := "buzz -melody '" + strings.Repeat("A5:100 C6:100 ", 125) + "'\n"
+	if err := s.run(strings.NewReader(in)); err != nil {
+		t.Fatalf("run: %v\n%s", err, errOut)
+	}
+	if !slices.Equal(fd.steps, []int{119, 119, 12}) {
+		t.Errorf("frames of %v steps, want [119 119 12]", fd.steps)
+	}
+	if len(waits) != 2 || waits[0] < 11800*time.Millisecond || waits[0] > 11900*time.Millisecond {
+		t.Errorf("waits %v, want 2 of about 11.9 s", waits)
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,7 @@ func TestBuzzConfig(t *testing.T) {
 		{880, 200, 256, "", false, "-repeat"},
 		{880, 1000, 30, "", false, ""},
 		{880, 1000, 31, "", false, "30 s"},
+		{880, 1000, 1, strings.Repeat("A5 ", 31), false, "30 s"},
 		{880, 200, 1, "C6 E6", true, "-tone"},
 		{880, 200, 1, "C6 E6", false, ""},
 		{880, 200, 1, "C6 C4", false, "note 2"},
@@ -41,7 +43,10 @@ func TestBuzzConfig(t *testing.T) {
 		{880, 200, 1, "C6/1", false, "-melody"},
 		{880, 1000, 16, "C6 E6", false, "30 s"},
 	} {
-		_, err := buzzConfig(tc.hz, tc.ms, tc.repeat, tc.melody, tc.toneSet)
+		c, err := buzzConfig(tc.hz, tc.ms, tc.repeat, tc.melody, tc.toneSet)
+		if err == nil {
+			_, err = frames(c, 104)
+		}
 		switch {
 		case tc.bad == "" && err != nil:
 			t.Errorf("%+v: %v", tc, err)
@@ -88,25 +93,43 @@ func TestCheckBuzzer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	beep, _ := buzzConfig(defaultHz, defaultMS, 1, "", false)
-	if err := checkBuzzer(c, 0, beep, true); err != nil {
+	if err := checkBuzzer(c, 0); err != nil {
 		t.Errorf("buzzer 0: %v", err)
 	}
-	if err := checkBuzzer(c, 1, beep, true); err == nil || !strings.Contains(err.Error(), "1 buzzer") {
+	if err := checkBuzzer(c, 1); err == nil || !strings.Contains(err.Error(), "1 buzzer") {
 		t.Errorf("buzzer 1 of 1: %v", err)
 	}
-	long, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:10 ", 105), false)
+	c.Buzzers = nil
+	if err := checkBuzzer(c, 0); err == nil || err.Error() != "this display has no buzzer" {
+		t.Errorf("no buzzer: %v", err)
+	}
+}
+
+func TestFrameSteps(t *testing.T) {
+	// Firmware 2.x takes 244-byte frames: 104 steps sealed, 119 in plaintext.
+	if a, b := frameSteps(true), frameSteps(false); a != 104 || b != 119 {
+		t.Errorf("frameSteps = %d sealed, %d plain; want 104 and 119", a, b)
+	}
+}
+
+func TestFramesSplit(t *testing.T) {
+	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:100 C6:100 ", 125), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkBuzzer(c, 0, long, false); err != nil {
-		t.Errorf("105 notes, plaintext: %v", err)
+	fs, err := frames(c, 104)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := checkBuzzer(c, 0, long, true); err == nil || !strings.Contains(err.Error(), "104") {
-		t.Errorf("105 notes, encrypted: %v", err)
+	var n []int
+	for _, f := range fs {
+		n = append(n, len(f.Patterns[0].Steps))
 	}
-	c.Buzzers = nil
-	if err := checkBuzzer(c, 0, beep, true); err == nil || err.Error() != "this display has no buzzer" {
-		t.Errorf("no buzzer: %v", err)
+	if !slices.Equal(n, []int{104, 104, 42}) {
+		t.Errorf("frame sizes %v, want [104 104 42]", n)
+	}
+	c.OuterRepeats = 2
+	if _, err := frames(c, 104); err == nil || !strings.Contains(err.Error(), "-repeat") {
+		t.Errorf("repeat with 250 notes: %v", err)
 	}
 }
