@@ -50,6 +50,9 @@ type fakeDisplay struct {
 	configReads int
 	buzzes      int
 	steps       []int // steps in each buzzer frame
+	written     []byte
+	wantWrite   int
+	reboots     int
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -73,6 +76,19 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 	case protocol.CmdFirmwareVersion:
 		sha := []byte("0123456789abcdef0123456789abcdef01234567")
 		f.notes <- append(append([]byte{0x00, 0x43, 2, 27, byte(len(sha))}, sha...), 1)
+	case protocol.CmdConfigWrite:
+		p := frame[2:]
+		if n := int(binary.LittleEndian.Uint16(p)); len(p) >= 2 && n > len(p)-2 {
+			f.wantWrite, f.written = n, append([]byte(nil), p[2:]...)
+		} else {
+			f.wantWrite, f.written = len(p), append([]byte(nil), p...)
+		}
+		f.notes <- []byte{0x00, 0x41}
+	case protocol.CmdConfigChunk:
+		f.written = append(f.written, frame[2:]...)
+		f.notes <- []byte{0x00, 0x42}
+	case protocol.CmdReboot:
+		f.reboots++
 	case protocol.CmdBuzzer:
 		f.buzzes++
 		f.steps = append(f.steps, int(frame[5])) // opcode (2), instance, repeats, patterns, then nsteps
@@ -200,5 +216,32 @@ func TestShellLongMelody(t *testing.T) {
 	}
 	if len(waits) != 2 || waits[0] < 11800*time.Millisecond || waits[0] > 11900*time.Millisecond {
 		t.Errorf("waits %v, want 2 of about 11.9 s", waits)
+	}
+}
+
+// volume prints the buzzer duty; volume N writes it into the config and reboots.
+func TestShellVolume(t *testing.T) {
+	s, fd, _, out, errOut := fakeShell(t)
+	if err := s.run(strings.NewReader("volume\nvolume -set 10\n")); err != nil {
+		t.Fatalf("run: %v\n%s", err, errOut)
+	}
+	if !strings.Contains(out.String(), "50%") || !strings.Contains(out.String(), "10%") {
+		t.Errorf("output %q, want the old 50%% and the new 10%%", out)
+	}
+	c, err := config.Parse(fd.written, false)
+	if err != nil || len(fd.written) != fd.wantWrite {
+		t.Fatalf("written config: %v (%d of %d bytes)", err, len(fd.written), fd.wantWrite)
+	}
+	if d := c.Buzzers[0].DutyPercent; d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1 {
+		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 1", d, c.Buzzers[0].DrivePin, fd.reboots)
+	}
+}
+
+func TestShellVolumeRange(t *testing.T) {
+	for _, v := range []string{"0", "51", "x"} {
+		s, fd, _, _, _ := fakeShell(t)
+		if err := s.run(strings.NewReader("volume -set " + v + "\n")); err == nil || fd.written != nil {
+			t.Errorf("volume %s: err %v, wrote %d bytes", v, err, len(fd.written))
+		}
 	}
 }

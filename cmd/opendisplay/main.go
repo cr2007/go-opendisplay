@@ -36,7 +36,7 @@ type command struct {
 	flags    func(fs *flag.FlagSet) func(ctx context.Context, args []string, open opener) error
 }
 
-var commands = []*command{scanCmd, infoCmd, uploadCmd, buzzCmd, exportCmd, writeCmd, rebootCmd, sleepCmd, rawCmd}
+var commands = []*command{scanCmd, infoCmd, uploadCmd, buzzCmd, volumeCmd, exportCmd, writeCmd, rebootCmd, sleepCmd, rawCmd}
 
 // link is an open display. The config is read on first use and kept.
 type link struct {

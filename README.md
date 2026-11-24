@@ -20,6 +20,7 @@ opendisplay upload -fit cover photo.jpg           # send an image
 opendisplay upload -dry-run -preview out.png photo.jpg
 opendisplay buzz                                  # one short beep, to find a display
 opendisplay buzz -melody "C6/8 E6/8 G6/8 R/16 C7/4"
+opendisplay volume -set 10                        # quieter buzzer (50 is the loudest); restarts the display
 opendisplay export-config config.json
 opendisplay write-config config.json
 opendisplay reboot
@@ -148,14 +149,15 @@ This port is tested on **one** display. Other displays may work, but nobody has 
 | Display | one OpenDisplay e-paper display: 800 x 480, black and white (MONO), passive buzzer, SHT40 sensor, battery |
 | Firmware | OpenDisplay 2.27.1, encryption on |
 | Host | Linux x86_64, BlueZ 5.85 |
-| Run on it | CLI: `info`, `upload` (encrypted pipe), `buzz` (tones, melodies, chained frames), `reboot`, `sleep` (refused by its config), `shell`. Library hardware test: config read and write round trip, disconnect detection. |
+| Run on it | CLI: `info`, `upload` (encrypted pipe), `buzz` (tones, melodies, chained frames), `volume` (read), `reboot`, `sleep` (refused by its config), `shell`. Library hardware test: config read and write round trip, disconnect detection. |
 
 Not tested on hardware:
 - color and 4-gray panels, other sizes and other panel ICs;
 - other boards and chips (for example nRF52 based displays);
 - firmware 3.x;
 - Windows and macOS at runtime (CI only builds and runs the unit tests; the macOS build needs cgo);
-- partial refresh and the LED commands.
+- partial refresh and the LED commands;
+- `volume -set` as a CLI command (the same config write and restart ran from a library test program, duty 50% to 10%).
 
 ### Report another display
 
@@ -229,7 +231,7 @@ These features are planned and not yet built.
 
 **Buzzer and audio**
 - [x] MIDI and one-voice audio (WAV, MP3, FLAC, Ogg Vorbis) to a buzzer melody: moved to [piezotone](https://github.com/cr2007/piezotone).
-- [ ] Volume: a CLI option for the buzzer duty cycle (`BuzzerConfig.duty_percent`, packet 0x29). 50% is the loudest; lower is quieter.
+- [x] Volume: `opendisplay volume -set PERCENT` writes the buzzer duty cycle (`BuzzerConfig.duty_percent`, packet 0x29) and restarts the display. 50% is the loudest.
 - [ ] Volume control in the preview TUI.
 - [x] Melodies longer than one frame (104 notes): `buzz` sends several frames. Measured gap at a boundary: 5 to 35 ms.
 
