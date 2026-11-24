@@ -52,15 +52,17 @@ func libmCbrt(x float64) float64 {
 	y2 := y * y
 	h := float64(y2*float64(y*r)) - 1.0
 	y -= float64(float64(h*y) * (u0 - float64(u1*h)))
-	y *= isc
+	y = float64(y * isc)
 
 	// One more Newton step with y^3 to about 106 bits.
 	y2 = y * y
 	y2l := math.FMA(y, y, -y2)
-	y3 := y2 * y
+	// float64() on a product stops the arm64 compiler from fusing it into a later add or
+	// subtract (one FMA rounding instead of two); CORE-MATH needs both roundings.
+	y3 := float64(y2 * y)
 	y3l := math.FMA(y, y2, -y3) + float64(y*y2l)
 	h = float64(((y3 - zz) + y3l) * rr)
-	dy := h * float64(y*u0)
+	dy := float64(h * float64(y*u0))
 	y1 := y - dy
 	dy = (y - y1) - dy
 
@@ -70,10 +72,10 @@ func libmCbrt(x float64) float64 {
 	if ady0 < 0x1p-75 || ady1 < 0x1p-75 {
 		y2 = y1 * y1
 		y2l = math.FMA(y1, y1, -y2)
-		y3 = y2 * y1
+		y3 = float64(y2 * y1)
 		y3l = math.FMA(y1, y2, -y3) + float64(y1*y2l)
 		h = float64(((y3 - zz) + y3l) * rr)
-		dy = h * float64(y1*u0)
+		dy = float64(h * float64(y1*u0))
 		y = y1 - dy
 		dy = (y1 - y) - dy
 		y1 = y
