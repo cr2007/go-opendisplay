@@ -217,18 +217,24 @@ const (
 // decodeImage decodes a PNG, JPEG or GIF file, or stdin for "-". It converts
 // the pixels to sRGB when the file embeds an ICC profile.
 func decodeImage(file string) (image.Image, error) {
-	var data []byte
-	var err error
+	in := os.Stdin
 	if file == "-" {
-		if data, err = io.ReadAll(io.LimitReader(os.Stdin, maxImageBytes+1)); err != nil {
+		file = "stdin"
+	} else {
+		f, err := os.Open(file)
+		if err != nil {
 			return nil, err
 		}
-		if len(data) > maxImageBytes {
-			return nil, fmt.Errorf("stdin holds more than the %d MiB limit", maxImageBytes>>20)
-		}
-		file = "stdin"
-	} else if data, err = os.ReadFile(file); err != nil {
+		defer f.Close()
+		in = f
+	}
+	// The whole file is in memory for the ICC profile, so it has a byte cap.
+	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
+	if err != nil {
 		return nil, err
+	}
+	if len(data) > maxImageBytes {
+		return nil, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
