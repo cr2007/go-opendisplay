@@ -21,7 +21,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/ansi"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/dither"
@@ -77,6 +76,13 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		p := tea.NewProgram(m, tea.WithContext(ctx))
 		m.post = p.Send
 		_, err = p.Run()
+		// Bubble Tea does not flush raw output that waits at quit, so the
+		// images are freed here, by every id that the run sent.
+		for id, sent := range m.sentIDs {
+			if sent {
+				fmt.Fprint(os.Stdout, kittyDelete(id))
+			}
+		}
 		if m.sh != nil && m.sh.l != nil {
 			m.sh.l.dev.Close()
 		}
@@ -239,6 +245,7 @@ type previewModel struct {
 	light     bool                 // the terminal background is light
 	aspect    float64              // cell height over cell width
 	nextID    int
+	sentIDs   [255]bool // the kitty ids that this run sent
 	animating bool
 	spin      int
 	lastFrame time.Time
@@ -376,6 +383,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.say(msg.err.Error(), true)
 			break
 		}
+		cmds = append(cmds, m.free(m.frames()...))
 		m.cur, m.cmp = msg.f, msg.cmp
 	case progMsg:
 		m.sendFrac = float64(msg.n) / float64(max(msg.total, 1))
@@ -429,10 +437,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch {
 	case key.Matches(k, keys.quit):
-		if m.useKitty() {
-			return tea.Sequence(tea.Raw(ansi.KittyGraphics(nil, "a=d", "d=A", "q=2")), tea.Quit)
-		}
-		return tea.Quit
+		return tea.Quit // previewFlags frees the kitty images after the program ends
 	case key.Matches(k, keys.choose):
 		m.focus = (m.focus + dir + len(m.ctrls)) % len(m.ctrls)
 	case key.Matches(k, keys.change):
@@ -562,6 +567,25 @@ func (m *previewModel) spinning() bool {
 	return !m.busy.IsZero() && time.Since(m.busy) > 150*time.Millisecond
 }
 
+// frames are the frames on screen now.
+func (m *previewModel) frames() []*frame { return append([]*frame{m.cur}, m.cmp...) }
+
+// free deletes the kitty images of frames that go out of use. Only a delete
+// by id reaches the virtual placements of Unicode placeholders.
+func (m *previewModel) free(frames ...*frame) tea.Cmd {
+	var s strings.Builder
+	for _, f := range frames {
+		if f != nil && f.id != 0 {
+			s.WriteString(kittyDelete(f.id))
+			f.id = 0
+		}
+	}
+	if s.Len() == 0 {
+		return nil
+	}
+	return tea.Raw(s.String())
+}
+
 // images sends the kitty images that the current layout needs.
 func (m *previewModel) images() []tea.Cmd {
 	if !m.useKitty() {
@@ -580,6 +604,7 @@ func (m *previewModel) images() []tea.Cmd {
 			continue
 		}
 		p.f.id, p.f.cols, p.f.rows = m.nextID, p.cols, p.rows
+		m.sentIDs[m.nextID] = true
 		if old != 0 {
 			s += kittyDelete(old)
 		}

@@ -16,6 +16,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -153,6 +154,26 @@ func (l *lockedBuffer) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
+}
+
+// kittyIDs reads the kitty graphics commands in out: the ids it sends and
+// the ids it deletes by id.
+func kittyIDs(out string) (sent, deleted map[string]bool) {
+	sent, deleted = map[string]bool{}, map[string]bool{}
+	for _, m := range regexp.MustCompile(`\x1b_G([^;\x1b]*)`).FindAllStringSubmatch(out, -1) {
+		keys := map[string]string{}
+		for _, kv := range strings.Split(m[1], ",") {
+			k, v, _ := strings.Cut(kv, "=")
+			keys[k] = v
+		}
+		switch {
+		case keys["a"] == "T" && keys["i"] != "":
+			sent[keys["i"]] = true
+		case keys["a"] == "d" && keys["d"] == "I":
+			deleted[keys["i"]] = true
+		}
+	}
+	return sent, deleted
 }
 
 // ready waits for the first frame: the display is linked and the area shows no wait text.
@@ -367,6 +388,41 @@ func TestPreviewKeyBytes(t *testing.T) {
 		}
 	}
 	quit(t, term)
+}
+
+// Every kitty image the program sends is deleted again by its id: when its
+// frame goes out of use, or on quit. The kitty spec says that a delete of
+// all placements (d=A) does not reach the virtual placements of Unicode
+// placeholders, so only a delete by id frees them.
+func TestPreviewKittyFreesImages(t *testing.T) {
+	var out lockedBuffer
+	term := startPreviewMode(t, "kitty", mono.String(), 120, 36, stripes(t, mono, "s.png"),
+		tuitest.WithOutputMirror(&out))
+	ready(t, term)
+	for _, k := range []any{tuitest.Right, tuitest.Right, "c", "c"} { // two dither modes, compare on and off
+		sent, _ := kittyIDs(out.String())
+		if err := term.SendKeys(k); err != nil {
+			t.Fatal(err)
+		}
+		err := term.WaitForDesc("a new kitty image", func(tuitest.Screen) bool {
+			now, _ := kittyIDs(out.String())
+			return len(now) > len(sent)
+		}, 10*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready(t, term)
+	}
+	quit(t, term)
+	sent, deleted := kittyIDs(out.String())
+	if len(sent) < 4 {
+		t.Fatalf("%d images sent, want 4 or more", len(sent))
+	}
+	for id := range sent {
+		if !deleted[id] {
+			t.Errorf("image %s is never deleted by its id", id)
+		}
+	}
 }
 
 // Kitty cells carry the image id in a 256-colour code. A terminal with
