@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -180,5 +181,19 @@ func TestPreviewCompareBeforeFrames(t *testing.T) {
 	m.compare, m.cmp = true, nil
 	if v := plain(m); !strings.Contains(v, "compare") {
 		t.Fatalf("%s", v)
+	}
+}
+
+// With -no-motion, a slow dither still shows a busy text that does not move.
+func TestPreviewStillBusyText(t *testing.T) {
+	m := testPreview(t)
+	var waits []time.Duration
+	m.after = func(d time.Duration, msg tea.Msg) tea.Cmd {
+		waits = append(waits, d)
+		return nil
+	}
+	drive(m, press("right")) // a new dither mode starts a dither
+	if !slices.ContainsFunc(waits, func(d time.Duration) bool { return d > 150*time.Millisecond && d < time.Second }) {
+		t.Fatalf("no redraw is due after the busy delay: %v", waits)
 	}
 }

@@ -309,7 +309,11 @@ func (m *previewModel) redither() tea.Cmd {
 	if m.busy.IsZero() {
 		m.busy = time.Now()
 	}
-	return m.after(90*time.Millisecond, settleMsg{m.gen})
+	settle := m.after(90*time.Millisecond, settleMsg{m.gen})
+	if !m.motion { // no frame ticks: one redraw shows the busy text of a slow dither
+		return tea.Batch(settle, m.after(160*time.Millisecond, frameMsg(time.Now())))
+	}
+	return settle
 }
 
 func (m *previewModel) ditherCmd() tea.Cmd {
