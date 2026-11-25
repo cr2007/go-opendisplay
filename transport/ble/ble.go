@@ -102,9 +102,9 @@ type Conn struct {
 	addr  string
 	stop  func() // ends the drop watch
 
-	mu       sync.Mutex
-	closed   bool
-	released bool // Close ran
+	mu      sync.Mutex
+	closed  bool
+	release func() error // the body of Close; it runs once
 }
 
 // Dial finds and connects to a device, then subscribes to notifications.
@@ -123,6 +123,7 @@ func Connect(f Found) (*Conn, error) {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
 	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String()}
+	c.release = sync.OnceValue(c.disconnect)
 	if err := c.setup(); err != nil {
 		_ = dev.Disconnect()
 		return nil, err
@@ -204,15 +205,16 @@ func (c *Conn) MaxFrame() int { return protocol.DefaultMaxFrame }
 
 // Close stops notifications and disconnects. After a drop it still stops
 // the notifications, so BlueZ does not keep the old subscription.
-func (c *Conn) Close() error {
+// Disconnect takes about 2 s. A second Close waits for the first one, so a
+// reconnect does not find the old link still up and use it (a Ctrl-C in
+// the shell or in serve closes from another goroutine).
+func (c *Conn) Close() error { return c.release() }
+
+func (c *Conn) disconnect() error {
 	c.stop()
 	c.mu.Lock()
-	released, dropped := c.released, c.closed
-	c.released = true
+	dropped := c.closed
 	c.mu.Unlock()
-	if released {
-		return nil
-	}
 	_ = c.char.EnableNotifications(nil)
 	connsMu.Lock()
 	if conns[c.addr] == c {
