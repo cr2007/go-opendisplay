@@ -110,8 +110,10 @@ one. `s` sends the frame. The first send is a full refresh. Later sends change o
 differ, as a partial refresh with no flash, when the display allows it. `b` beeps. A new volume
 waits for enter, because it restarts the display.
 
-Images use kitty graphics (Unicode placeholders) in Ghostty, kitty and WezTerm, and coloured text
-blocks elsewhere; `-image blocks` forces the blocks. `-no-motion` turns the bar animations off.
+Images use kitty graphics (Unicode placeholders) in Ghostty, kitty and WezTerm when the terminal
+has 256 colours or more, and coloured text blocks elsewhere; `-image blocks` forces the blocks.
+With `NO_COLOR` set, the image shows as shade glyphs. `-no-motion` turns the bar animations off;
+a slow dither still shows a busy text.
 
 ### Serve
 
@@ -210,6 +212,10 @@ opendisplay buzz -melody "$(piezotone song.mid)"
 - AES-CMAC and AES-CCM checked against RFC 4493 and RFC 3610 vectors.
 - A fake 2.x firmware in the tests: auth, AES-CCM frames, direct write, and the pipe with
   SACKs, gap ACKs, reordering, lost frames and auto-complete.
+- Terminal tests of `preview` with [tuitest](https://github.com/Gaurav-Gosain/tuitest): the real
+  program on a pseudo-terminal with a fake display. Golden screens cover all nine colour schemes,
+  window sizes from 64x14 to 200x60, and truecolor, 256, 16 and no colour. Worst-case file names,
+  errors and windows, kitty image clean-up and clean exits are checked too.
 - Hardware e2e: `OPENDISPLAY_DEVICE=<mac> go test -tags hardware -run Hardware -v .`
 
 ## Tested hardware

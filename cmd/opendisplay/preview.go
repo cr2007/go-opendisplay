@@ -39,8 +39,9 @@ and palette; the image follows at once. "c" compares four dither modes.
 "s" sends the frame. The first send is a full refresh; later sends change
 only the pixels that differ (partial refresh) when the display allows it.
 The buzzer volume is a control too: enter writes it and restarts the
-display. Images use kitty graphics in Ghostty, kitty and WezTerm, and
-text blocks in other terminals.`,
+display. Images use kitty graphics in Ghostty, kitty and WezTerm (with 256
+colours or more), and text blocks in other terminals. With NO_COLOR set,
+the image shows as shade glyphs.`,
 	examples: []string{"opendisplay preview photo.jpg", "opendisplay preview -image blocks photo.jpg"},
 	exts:     uploadCmd.exts,
 	flags:    previewFlags,
