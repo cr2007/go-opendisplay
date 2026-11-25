@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -23,23 +24,29 @@ type UploadOptions struct {
 	StreamingDecompress bool // transmission_modes bit 0x01: no 50 KB cap
 	Window, ACKEvery    byte // pipe request; defaults 32 and 8
 	Progress            func(sent, total int)
+
+	// For Update: display.partial_update_support and the colour scheme.
+	Partial imaging.PartialUpdateSupport
+	Scheme  imaging.ColorScheme
 }
 
 // Send uploads a frame and waits for the panel refresh. It uses the pipe
 // (0x80) when allowed and falls back to direct write (0x70).
 func (d *Device) Send(f Frame, o UploadOptions) error {
-	if o.Window == 0 {
-		o.Window = 32
-	}
-	if o.ACKEvery == 0 {
-		o.ACKEvery = 8
-	}
+	_, err := d.send(f, o)
+	return err
+}
+
+// send is Send. auto is true when the device ended the transfer by itself,
+// so it did not get the etag of f.
+func (d *Device) send(f Frame, o UploadOptions) (auto bool, err error) {
+	o = withDefaults(o)
 	compressed := f.Compressed != nil && (o.StreamingDecompress || len(f.Compressed) < protocol.MaxCompressedSize)
 	if o.Pipe && d.t.MaxFrame() <= protocol.DefaultMaxFrame && !(d.pipeProbed && !d.pipeOK) {
-		p, useCompr, err := d.negotiatePipe(compressed, len(f.Data), o)
+		p, useCompr, err := d.negotiatePipe(compressed, len(f.Data), o, nil)
 		d.pipeProbed = true
 		if err != nil {
-			return err
+			return false, err
 		}
 		if p != nil {
 			d.pipeOK = true
@@ -51,6 +58,16 @@ func (d *Device) Send(f Frame, o UploadOptions) error {
 		}
 	}
 	return d.directWrite(f, compressed, o.Progress)
+}
+
+func withDefaults(o UploadOptions) UploadOptions {
+	if o.Window == 0 {
+		o.Window = 32
+	}
+	if o.ACKEvery == 0 {
+		o.ACKEvery = 8
+	}
+	return o
 }
 
 func startRefusal(resp []byte, op uint16) error {
@@ -107,13 +124,13 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 	return rest, nil
 }
 
-func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) error {
+func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) (auto bool, err error) {
 	rest, err := d.directStart(compressed, f)
 	if errors.Is(err, errCompressionRefused) {
 		rest, err = d.directStart(false, f)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	size := protocol.ChunkSize
 	if d.sess != nil {
@@ -122,7 +139,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	for sent := 0; sent < len(rest); {
 		n := min(size, len(rest)-sent)
 		if err := d.write(protocol.Frame(protocol.CmdDirectWriteData, rest[sent:sent+n]), false); err != nil {
-			return err
+			return false, err
 		}
 		sent += n
 		if progress != nil {
@@ -130,27 +147,27 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		}
 		resp, err := d.read(dataACKTimeout)
 		if err != nil {
-			return err
+			return false, err
 		}
 		switch protocol.Code(resp) {
 		case protocol.CmdDirectWriteData:
 		case protocol.CmdDirectWriteEnd: // buffer full: the device refreshes by itself
-			return d.awaitRefresh()
+			return true, d.awaitRefresh()
 		default:
-			return fmt.Errorf("direct write DATA: unexpected reply % x", resp)
+			return false, fmt.Errorf("direct write DATA: unexpected reply % x", resp)
 		}
 	}
 	if err := d.write(protocol.DirectWriteEnd(f.Refresh, f.Etag), true); err != nil {
-		return err
+		return false, err
 	}
 	resp, err := d.read(endACKTimeout)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteEnd) {
-		return fmt.Errorf("direct write END: unexpected reply % x", resp)
+		return false, fmt.Errorf("direct write END: unexpected reply % x", resp)
 	}
-	return d.awaitRefresh()
+	return false, d.awaitRefresh()
 }
 
 // pipeParams are the negotiated settings of the pipe (0x80..0x82), a sliding
@@ -160,11 +177,12 @@ type pipeParams struct {
 	selective               bool
 }
 
-// negotiatePipe sends 0x80. A nil result without error means: use direct write.
-func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions) (*pipeParams, bool, error) {
+// negotiatePipe sends 0x80, for a partial update when partial is set. A nil
+// result without error means: use direct write, or for a partial, a full frame.
+func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, partial *protocol.PipePartial) (*pipeParams, bool, error) {
 	maxFrame := d.t.MaxFrame()
 	for retry := true; ; retry = false {
-		resp, err := d.roundTrip(protocol.PipeStart(compressed, o.Window, o.ACKEvery, uint16(maxFrame), uint32(total), nil), pipeStartTimeout)
+		resp, err := d.roundTrip(protocol.PipeStart(compressed, o.Window, o.ACKEvery, uint16(maxFrame), uint32(total), partial), pipeStartTimeout)
 		if errors.Is(err, ErrTimeout) {
 			return nil, false, nil // firmware without the pipe stays silent
 		}
@@ -195,13 +213,13 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions) (*pi
 	}
 }
 
-func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, progress func(int, int)) error {
+func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, progress func(int, int)) (auto bool, err error) {
 	size := p.frame - protocol.PipeFrameOverhead
 	if d.sess != nil {
 		size = p.frame - protocol.EnvelopeOverhead - 1 // envelope + seq
 	}
 	if size < 1 {
-		return fmt.Errorf("negotiated pipe frame %d is too small", p.frame)
+		return false, fmt.Errorf("negotiated pipe frame %d is too small", p.frame)
 	}
 	chunks := [][]byte{nil} // one frame even for empty data, so END checks run
 	if len(data) > 0 {
@@ -214,16 +232,16 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 	if compressed {
 		timeout = pipeDataCompr
 	}
-	auto, err := d.sendPipe(chunks, p, compressed, timeout, len(data), progress)
+	auto, err = d.sendPipe(chunks, p, compressed, timeout, len(data), progress)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !auto {
 		if err := d.pipeEnd(f); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return d.awaitRefresh()
+	return auto, d.awaitRefresh()
 }
 
 // sendPipe streams chunks. It returns true when the device auto-completed;

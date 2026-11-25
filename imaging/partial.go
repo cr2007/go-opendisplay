@@ -183,6 +183,15 @@ func (s *PartialState) Commit(etag uint32, p *image.Paletted) {
 	*s = PartialState{Etag: etag, lastImage: pix, width: uint32(w), height: uint32(h), bytesPerPixel: 1}
 }
 
+// Last returns the frame in s as palette indices, or nil when s has none.
+func (s *PartialState) Last() *image.Paletted {
+	w, h := int(s.width), int(s.height)
+	if s.lastImage == nil || len(s.lastImage) != w*h {
+		return nil
+	}
+	return &image.Paletted{Pix: s.lastImage, Stride: w, Rect: image.Rect(0, 0, w, h)}
+}
+
 // Invalidate forgets the frame, so the next upload is a full one.
 func (s *PartialState) Invalidate() {
 	s.Etag, s.lastImage = 0, nil

@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"encoding/binary"
 	"errors"
+	"image"
 	"io"
 	"testing"
 
@@ -46,6 +47,8 @@ type fakeFW struct {
 	plain        int // plaintext commands seen while a key is set
 	pipeStarts   int
 	directStarts int
+	partials     int             // partial pipe STARTs accepted
+	partialRect  image.Rectangle // geometry of the last partial START
 
 	// pipe state
 	nEff, sinceACK, ooo, nextIdx, highest int
@@ -175,10 +178,12 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 		}
 	}
 	f.image = data
-	f.refresh = -1
+	f.refresh, f.etag = -1, nil // a frame without an etag clears the displayed one
 	if len(end) > 0 {
 		f.refresh = int(end[0])
-		f.etag = end[1:]
+		if len(end) > 1 {
+			f.etag = end[1:]
+		}
 	}
 	f.reply([]byte{0x00, echo})
 	f.reply([]byte{0x00, 0x73})
@@ -196,6 +201,16 @@ func (f *fakeFW) pipeStart(p []byte) {
 		return
 	}
 	f.total = int(binary.LittleEndian.Uint32(p[6:]))
+	if flags&protocol.PipeFlagPartial != 0 {
+		old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
+		if old == 0 || len(f.etag) != 4 || binary.BigEndian.Uint32(f.etag) != old {
+			f.etag = nil // every NACK clears the displayed etag
+			f.reply([]byte{0xFF, 0x80, protocol.PipeStartNACKEtag, 0x00})
+			return
+		}
+		f.partials++
+		f.partialRect = image.Rect(g(0), g(1), g(0)+g(2), g(1)+g(3))
+	}
 	weff := max(1, min(int(w), int(f.maxWindow), 32))
 	f.nEff = max(1, min(int(n), int(f.maxACK), weff))
 	f.raw, f.got, f.sinceACK, f.ooo, f.nextIdx, f.highest, f.gapOpen = nil, map[int][]byte{}, 0, 0, 0, -1, false
@@ -251,7 +266,7 @@ func (f *fakeFW) pipeData(p []byte) {
 	}
 	if !f.compressed && len(f.raw) >= f.total {
 		f.ack()
-		f.image, f.refresh = f.raw, -1
+		f.image, f.refresh, f.etag = f.raw, -1, nil
 		f.reply([]byte{0x00, 0x82})
 		f.reply([]byte{0x00, 0x73})
 		return
