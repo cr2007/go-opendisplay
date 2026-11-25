@@ -318,6 +318,65 @@ func TestPreviewLinkError(t *testing.T) {
 	quit(t, term)
 }
 
+// Worst-case values that a real user can give: each one through the same
+// boundary as real data (the file name, the display config, the link error).
+func TestPreviewWorstCase(t *testing.T) {
+	longErr := "scan: no display in range after 5 s; is Bluetooth on? (org.bluez.Error.NotReady: Resource Not Ready)"
+	cases := []struct {
+		name, fake, file string
+		cols, rows       int
+		keys             []any
+		wait             string // text that shows the case is on screen
+		want, not        []string
+	}{
+		// A camera file name: the header must still name the display and the panel.
+		{"long file name", mono.String(), "IMG_20250914_183022_HDR_portrait_edited_edited_final_v12.png", 64, 14, nil,
+			"OD000000", []string{"IMG_2", "v12.png", "800 × 480"}, nil},
+		// Linux allows a newline and a tab in a file name; the header is one row.
+		{"control characters in the file name", mono.String(), "line one\nline\ttwo.png", 80, 24, nil,
+			"OD000000", []string{"line one?line?two.png"}, nil},
+		// The start of a long error says what is wrong; the end is the detail.
+		{"long link error", "fail:" + longErr, "a.png", 64, 14, nil,
+			"not connected", []string{"not connected: scan: no display"}, []string{"Resource Not Ready)"}},
+		// A config with no panel size: an error, not an empty screen.
+		{"panel of 0 x 0", panel{0, 0, 0}.String(), "a.png", 120, 36, nil,
+			"(any key)", []string{"0x0"}, nil},
+		// Compare at the smallest window: a label stays under its frame.
+		{"compare labels at 64 columns", mono.String(), "a.png", 64, 14, []any{"c"},
+			"1 burkes", []string{"2 floyd_ste…"}, []string{"floyd_steinberg"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			term := startPreview(t, c.fake, c.cols, c.rows, stripes(t, mono, c.file))
+			if c.keys != nil {
+				ready(t, term)
+				if err := term.SendKeys(c.keys...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(s.Text(), c.wait) }, 15*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			txt := term.Screen().Text()
+			for _, w := range c.want {
+				if !strings.Contains(txt, w) {
+					t.Errorf("no %q on screen", w)
+				}
+			}
+			for _, n := range c.not {
+				if strings.Contains(txt, n) {
+					t.Errorf("%q on screen", n)
+				}
+			}
+			if t.Failed() {
+				t.Logf("screen:\n%s", txt)
+			}
+		})
+	}
+}
+
 // The window shrinks below the minimum and grows again.
 func TestPreviewResize(t *testing.T) {
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "stripes.png"), tuitest.WithTrueColor())

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -21,6 +22,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/dither"
@@ -67,7 +69,14 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		useKitty := *mode == "kitty" || *mode == "auto" && kittyTerminal()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		m := newPreview(ctx, filepath.Base(args[0]), src, useKitty, !*still)
+		// A file name can hold a newline or a tab; it shows as "?", as in ls.
+		name := strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return '?'
+			}
+			return r
+		}, filepath.Base(args[0]))
+		m := newPreview(ctx, name, src, useKitty, !*still)
 		m.connect = func() tea.Msg { return connectPreview(ctx, d) }
 		// The status line and scan notes would draw over the UI.
 		oldErr, oldTTY := stderr, st.tty
@@ -702,7 +711,7 @@ func (m *previewModel) render() string {
 	for i, p := range places {
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.cells(p), "\n")).X(p.x).Y(2+p.y))
 		if len(places) == 4 { // the compare grid; a single frame has no label row
-			label := fmt.Sprintf("%d %s", i+1, p.f.label)
+			label := ansi.Truncate(fmt.Sprintf("%d %s", i+1, p.f.label), p.cols, "…")
 			if p.f.label == m.ctrls[0].value() {
 				label = m.ink(label)
 			} else {
@@ -746,14 +755,6 @@ func (m *previewModel) cells(p placement) []string {
 }
 
 func (m *previewModel) header() (left, right string) {
-	left = faint.Render(m.file)
-	if m.name != "" {
-		scheme := "mono"
-		if m.cur != nil && len(m.cur.idx.Palette) > 2 {
-			scheme = fmt.Sprintf("%d inks", len(m.cur.idx.Palette))
-		}
-		left += faint.Render("  to  ") + bold.Render(m.name) + faint.Render(fmt.Sprintf("  %d × %d  %s", m.t.Width, m.t.Height, scheme))
-	}
 	switch {
 	case m.linkErr != nil:
 		right = m.ink("not connected: " + strings.ReplaceAll(m.linkErr.Error(), "opendisplay: ", ""))
@@ -762,7 +763,27 @@ func (m *previewModel) header() (left, right string) {
 	case m.spinning():
 		right = faint.Render("dithering " + m.spinner())
 	}
-	return left, right
+	right = ansi.Truncate(right, m.w, "…") // the start of an error says what is wrong
+	var rest string
+	if m.name != "" {
+		scheme := "mono"
+		if m.cur != nil && len(m.cur.idx.Palette) > 2 {
+			scheme = fmt.Sprintf("%d inks", len(m.cur.idx.Palette))
+		}
+		rest = faint.Render("  to  ") + bold.Render(m.name) + faint.Render(fmt.Sprintf("  %d × %d  %s", m.t.Width, m.t.Height, scheme))
+	}
+	// The display and the panel matter more than the file name, which the user typed.
+	fw := max(12, m.w-lipgloss.Width(rest)-lipgloss.Width(right)-1)
+	return faint.Render(middle(m.file, fw)) + rest, right
+}
+
+// middle cuts s to w cells in the middle: file names differ most at the end.
+func middle(s string, w int) string {
+	if ansi.StringWidth(s) <= w {
+		return s
+	}
+	head := (w - 1) / 2
+	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, ansi.StringWidth(s)-(w-1-head), "")
 }
 
 func (m *previewModel) spinner() string {
