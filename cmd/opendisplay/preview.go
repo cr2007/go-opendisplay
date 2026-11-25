@@ -14,7 +14,11 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
@@ -407,25 +411,23 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *previewModel) say(text string, bad bool) { m.status, m.bad = text, bad }
 
 func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
-	if m.bad && k.String() != "q" && k.String() != "ctrl+c" {
+	if m.bad && !key.Matches(k, keys.quit) {
 		m.status, m.bad = "", false // a key dismisses an error
 	}
 	c := m.ctrls[m.focus]
-	switch s := k.String(); s {
-	case "q", "ctrl+c":
+	dir := 1
+	if s := k.String(); s == "up" || s == "k" || s == "left" || s == "h" {
+		dir = -1
+	}
+	switch {
+	case key.Matches(k, keys.quit):
 		if m.kitty {
 			return tea.Sequence(tea.Raw(ansi.KittyGraphics(nil, "a=d", "d=A", "q=2")), tea.Quit)
 		}
 		return tea.Quit
-	case "up", "k":
-		m.focus = (m.focus - 1 + len(m.ctrls)) % len(m.ctrls)
-	case "down", "j":
-		m.focus = (m.focus + 1) % len(m.ctrls)
-	case "left", "h", "right", "l":
-		dir := 1
-		if s == "left" || s == "h" {
-			dir = -1
-		}
+	case key.Matches(k, keys.choose):
+		m.focus = (m.focus + dir + len(m.ctrls)) % len(m.ctrls)
+	case key.Matches(k, keys.change):
 		if !c.change(dir) {
 			return nil
 		}
@@ -434,7 +436,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		return m.redither()
-	case "enter":
+	case key.Matches(k, keys.enter):
 		if c.name == "volume" && c.pending {
 			c.pending = false
 			return m.withLink("Writing the volume", func(l *link) (string, error) {
@@ -445,21 +447,21 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 				return fmt.Sprintf("Volume %.0f%%. The display restarts.", c.v), nil
 			})
 		}
-	case "c":
+	case key.Matches(k, keys.compare):
 		m.compare = !m.compare
 		return m.redither()
-	case "1", "2", "3", "4":
-		if i := int(s[0] - '1'); m.compare && i < len(m.cmp) {
+	case key.Matches(k, keys.pick):
+		if i := int(k.String()[0] - '1'); m.compare && i < len(m.cmp) {
 			m.ctrls[0].i = slices.Index(m.ctrls[0].opts, m.cmp[i].label)
 			m.compare, m.focus = false, 0
 			return m.redither()
 		}
-	case "b":
+	case key.Matches(k, keys.beep):
 		return m.withLink("Beeping", func(l *link) (string, error) {
 			// 2.7 kHz: the loudest note of the tested piezo.
 			return "Beep.", l.dev.Buzzer(0, payload.BuzzerSingleTone(2700, 80, 1))
 		})
-	case "s":
+	case key.Matches(k, keys.send):
 		return m.send()
 	}
 	return nil
@@ -617,24 +619,26 @@ func (m *previewModel) placements() []placement {
 // Styles: greys and weight only, like ink on paper. The one hue is the
 // panel's own colour ink, when it has one.
 var (
-	faint = ansi.NewStyle().Faint()
-	bold  = ansi.NewStyle().Bold()
+	faint = lipgloss.NewStyle().Faint(true)
+	bold  = lipgloss.NewStyle().Bold(true)
 )
 
-// ink styles s with the first colour ink of the panel, or bold on a panel
-// with black and white only.
-func (m *previewModel) ink(s string) string {
+// inkStyle is bold in the first colour ink of the panel, or bold only on a
+// panel with black and white only.
+func (m *previewModel) inkStyle() lipgloss.Style {
 	if m.cur != nil {
 		for _, c := range m.cur.idx.Palette {
 			r, g, b, _ := c.RGBA()
 			r, g, b = r>>8, g>>8, b>>8
 			if max(r, g, b)-min(r, g, b) > 60 {
-				return fmt.Sprintf("\x1b[1;38;2;%d;%d;%dm%s\x1b[m", r, g, b, s)
+				return bold.Foreground(c)
 			}
 		}
 	}
-	return bold.Styled(s)
+	return bold
 }
+
+func (m *previewModel) ink(s string) string { return m.inkStyle().Render(s) }
 
 func (m *previewModel) View() tea.View {
 	v := tea.NewView(m.render())
@@ -646,121 +650,99 @@ func (m *previewModel) View() tea.View {
 	return v
 }
 
+// render lays the screen out as layers: the header, the image area with
+// its frames, the controls on the right, the status and the hints.
 func (m *previewModel) render() string {
 	if m.w < ctrlWidth+30 || m.h < 14 {
 		return fmt.Sprintf("Make the window larger: %d x %d at least.", ctrlWidth+30, 14)
 	}
-	lines := make([]string, m.h)
-	lines[0] = m.header()
 	aw, ah := m.area()
-	area := make([]string, ah)
-	for i := range area {
-		area[i] = strings.Repeat(" ", aw)
-	}
-	put := func(row, x int, s string, w int) { // a bad row is dropped, never a crash
-		if row >= 0 && row < len(area) {
-			area[row] = overlay(area[row], x, s, w)
-		}
+	left, right := m.header()
+	layers := []*lipgloss.Layer{
+		lipgloss.NewLayer(left),
+		lipgloss.NewLayer(right).X(m.w - lipgloss.Width(right)).Z(1),
+		lipgloss.NewLayer(m.controls(ah)).X(aw + 3).Y(2),
+		lipgloss.NewLayer(m.statusLine()).Y(m.h - 2),
+		lipgloss.NewLayer(m.hints()).Y(m.h - 1),
 	}
 	places := m.placements()
 	for i, p := range places {
-		cells := kittyCells(p.f.id, p.cols, p.rows)
-		if !m.kitty {
-			if len(p.f.blocks) != p.rows || p.f.cols != p.cols {
-				p.f.blocks, p.f.cols, p.f.rows = halfBlocks(p.f.view, p.cols, p.rows), p.cols, p.rows
-			}
-			cells = p.f.blocks
-		}
-		for r, cl := range cells {
-			put(p.y+r, p.x, cl, p.cols)
-		}
+		layers = append(layers, lipgloss.NewLayer(strings.Join(m.cells(p), "\n")).X(p.x).Y(2+p.y))
 		if len(places) == 4 { // the compare grid; a single frame has no label row
 			label := fmt.Sprintf("%d %s", i+1, p.f.label)
 			if p.f.label == m.ctrls[0].value() {
 				label = m.ink(label)
 			} else {
-				label = faint.Styled(label)
+				label = faint.Render(label)
 			}
-			put(p.y+p.rows, p.x, label, ansi.StringWidth(ansi.Strip(label)))
+			layers = append(layers, lipgloss.NewLayer(label).X(p.x).Y(2+p.y+p.rows))
 		}
 	}
 	if m.cur == nil && m.linkErr == nil {
-		put(ah/2, max(0, aw/2-10), faint.Styled("waiting for the display"), 23)
+		layers = append(layers, lipgloss.NewLayer(faint.Render("waiting for the display")).X(max(0, aw/2-11)).Y(2+ah/2))
 	}
-	panel := m.controls(ah)
-	for i := range ah {
-		lines[2+i] = area[i] + "   " + panel[i]
-	}
-	lines[m.h-2] = m.statusLine()
-	lines[m.h-1] = m.hints()
-	return strings.Join(lines, "\n")
+	return lipgloss.NewCanvas(m.w, m.h).Compose(lipgloss.NewCompositor(layers...)).Render()
 }
 
-// overlay writes s (w cells wide) into line at cell x. line is plain spaces
-// left of x, so a byte cut there is a cell cut.
-func overlay(line string, x int, s string, w int) string {
-	left := ansi.Truncate(line, x, "")
-	right := ansi.TruncateLeft(line, x+w, "")
-	return left + strings.Repeat(" ", max(0, x-ansi.StringWidth(left))) + s + right
+// cells is the text of placement p: kitty placeholders or half blocks.
+func (m *previewModel) cells(p placement) []string {
+	if m.kitty {
+		return kittyCells(p.f.id, p.cols, p.rows)
+	}
+	if len(p.f.blocks) != p.rows || p.f.cols != p.cols {
+		p.f.blocks, p.f.cols, p.f.rows = halfBlocks(p.f.view, p.cols, p.rows), p.cols, p.rows
+	}
+	return p.f.blocks
 }
 
-func (m *previewModel) header() string {
-	left := faint.Styled(m.file)
+func (m *previewModel) header() (left, right string) {
+	left = faint.Render(m.file)
 	if m.name != "" {
 		scheme := "mono"
 		if m.cur != nil && len(m.cur.idx.Palette) > 2 {
 			scheme = fmt.Sprintf("%d inks", len(m.cur.idx.Palette))
 		}
-		left += faint.Styled("  to  ") + bold.Styled(m.name) + faint.Styled(fmt.Sprintf("  %d × %d  %s", m.t.Width, m.t.Height, scheme))
+		left += faint.Render("  to  ") + bold.Render(m.name) + faint.Render(fmt.Sprintf("  %d × %d  %s", m.t.Width, m.t.Height, scheme))
 	}
-	right := ""
 	switch {
 	case m.linkErr != nil:
 		right = m.ink("not connected: " + strings.ReplaceAll(m.linkErr.Error(), "opendisplay: ", ""))
 	case m.sh == nil && m.t.Width == 0:
-		right = faint.Styled("connecting " + m.spinner())
+		right = faint.Render("connecting " + m.spinner())
 	case m.spinning():
-		right = faint.Styled("dithering " + m.spinner())
+		right = faint.Render("dithering " + m.spinner())
 	}
-	return pad(left, m.w-ansi.StringWidth(ansi.Strip(right))) + right
+	return left, right
 }
 
 func (m *previewModel) spinner() string {
 	if !m.motion {
 		return "..."
 	}
-	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	frames := spinner.MiniDot.Frames
 	return frames[m.spin%len(frames)]
 }
 
-// pad cuts or fills s to w cells.
-func pad(s string, w int) string {
-	if w <= 0 {
-		return ""
-	}
-	s = ansi.Truncate(s, w, "")
-	return s + strings.Repeat(" ", w-ansi.StringWidth(ansi.Strip(s)))
-}
-
 // bar draws frac of w cells as a heavy line on a light one.
-func bar(frac float64, w int, fill func(string) string) string {
+func bar(frac float64, w int, fill lipgloss.Style) string {
 	n := int(math.Round(min(max(frac, 0), 1) * float64(w)))
-	return fill(strings.Repeat("━", n)) + faint.Styled(strings.Repeat("─", w-n))
+	return fill.Render(strings.Repeat("━", n)) + faint.Render(strings.Repeat("─", w-n))
 }
 
-func (m *previewModel) controls(h int) []string {
-	out := make([]string, 0, h)
+// controls are the rows on the right, at most h of them.
+func (m *previewModel) controls(h int) string {
+	var out []string
 	for i, c := range m.ctrls {
 		if c.section != "" {
 			if i > 0 {
 				out = append(out, "")
 			}
-			out = append(out, faint.Styled(c.section))
+			out = append(out, faint.Render(c.section))
 		}
 		focus := i == m.focus
-		mark, name := "  ", pad(c.name, 11)
+		mark, name := "  ", fmt.Sprintf("%-11s", c.name)
 		if focus {
-			mark, name = m.ink("› "), bold.Styled(name)
+			mark, name = m.ink("› "), bold.Render(name)
 		}
 		var val string
 		if c.opts != nil {
@@ -770,46 +752,58 @@ func (m *previewModel) controls(h int) []string {
 			}
 			val = fmt.Sprintf("%*s", ctrlWidth-13, v)
 		} else {
-			fill := func(s string) string { return s }
+			fill := lipgloss.NewStyle()
 			if focus {
-				fill = m.ink
+				fill = m.inkStyle()
 			}
-			val = bar(c.bar.x, ctrlWidth-20, fill) + fmt.Sprintf("%7s", c.value())
+			num := fmt.Sprintf("%7s", c.value())
 			if c.pending {
-				val = bar(c.bar.x, ctrlWidth-20, fill) + m.ink(fmt.Sprintf("%7s", c.value()))
+				num = m.ink(num)
 			}
+			val = bar(c.bar.x, ctrlWidth-20, fill) + num
 		}
 		out = append(out, mark+name+val)
 	}
-	for len(out) < h {
-		out = append(out, "")
-	}
-	return out[:h]
+	return strings.Join(out[:min(len(out), h)], "\n")
 }
 
 func (m *previewModel) statusLine() string {
-	if m.sending {
+	switch {
+	case m.sending:
 		w := min(30, m.w-20)
-		return faint.Styled("sending  ") + bar(m.sendBar.x, w, m.ink) + fmt.Sprintf("  %3.0f%%", m.sendBar.x*100)
+		return faint.Render("sending  ") + bar(m.sendBar.x, w, m.inkStyle()) + fmt.Sprintf("  %3.0f%%", m.sendBar.x*100)
+	case m.bad:
+		return m.ink(m.status) + faint.Render("  (any key)")
+	case m.status == "" && m.ctrls[m.focus].pending:
+		return faint.Render("Enter writes the volume. The display restarts.")
 	}
-	if m.bad {
-		return pad(m.ink(m.status)+faint.Styled("  (any key)"), m.w)
-	}
-	return pad(m.status, m.w)
+	return m.status
 }
 
+// keys are the keys of the preview, in the order of the hints.
+var keys = struct{ enter, pick, choose, change, send, quit, compare, beep key.Binding }{
+	enter:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "set volume")),
+	pick:    key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "pick")),
+	choose:  key.NewBinding(key.WithKeys("up", "k", "down", "j"), key.WithHelp("↑↓", "choose")),
+	change:  key.NewBinding(key.WithKeys("left", "h", "right", "l"), key.WithHelp("←→", "change")),
+	send:    key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "send")),
+	quit:    key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
+	compare: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "compare")),
+	beep:    key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "beep")),
+}
+
+// hints lists the keys that work now. A narrow window drops the last ones.
 func (m *previewModel) hints() string {
-	type hint struct{ k, word string }
-	hs := []hint{{"↑↓", "choose"}, {"←→", "change"}, {"c", "compare"}, {"s", "send"}, {"b", "beep"}, {"q", "quit"}}
+	h := help.New()
+	h.ShortSeparator = "   "
+	h.Styles.ShortKey, h.Styles.ShortDesc, h.Styles.ShortSeparator, h.Styles.Ellipsis = lipgloss.NewStyle(), faint, lipgloss.NewStyle(), faint
+	h.SetWidth(m.w)
+	var b []key.Binding
+	if m.ctrls[m.focus].pending {
+		b = append(b, keys.enter)
+	}
 	if m.compare {
-		hs = append([]hint{{"1-4", "pick"}}, hs...)
+		b = append(b, keys.pick)
 	}
-	if c := m.ctrls[m.focus]; c.pending {
-		hs = append([]hint{{"enter", "set volume, restarts the display"}}, hs...)
-	}
-	var parts []string
-	for _, h := range hs {
-		parts = append(parts, h.k+" "+faint.Styled(h.word))
-	}
-	return pad(strings.Join(parts, "   "), m.w)
+	return h.ShortHelpView(append(b, keys.choose, keys.change, keys.send, keys.quit, keys.compare, keys.beep))
 }

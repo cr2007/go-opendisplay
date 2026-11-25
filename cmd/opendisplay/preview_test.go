@@ -58,7 +58,7 @@ func drive(m *previewModel, msg tea.Msg) {
 	}
 }
 
-func key(s string) tea.KeyPressMsg {
+func press(s string) tea.KeyPressMsg {
 	switch s {
 	case "up":
 		return tea.KeyPressMsg{Code: tea.KeyUp}
@@ -94,27 +94,27 @@ func TestPreviewDithersWhenLinked(t *testing.T) {
 func TestPreviewControls(t *testing.T) {
 	m := testPreview(t)
 	first := m.cur
-	drive(m, key("right")) // dither is first: the next mode
+	drive(m, press("right")) // dither is first: the next mode
 	if got := m.ctrls[0].value(); got != m.ctrls[0].opts[1] {
 		t.Fatalf("dither %q, want %q", got, m.ctrls[0].opts[1])
 	}
 	if m.cur == first || m.cur.opts.Dither.Mode.String() != m.ctrls[0].opts[1] {
 		t.Fatal("the change did not dither again")
 	}
-	drive(m, key("up")) // wraps to the last control
+	drive(m, press("up")) // wraps to the last control
 	if m.focus != len(m.ctrls)-1 {
 		t.Fatalf("focus %d after up from the top", m.focus)
 	}
-	drive(m, key("down"))
-	drive(m, key("down")) // fit
-	drive(m, key("down")) // rotate
-	drive(m, key("down")) // exposure
+	drive(m, press("down"))
+	drive(m, press("down")) // fit
+	drive(m, press("down")) // rotate
+	drive(m, press("down")) // exposure
 	exp := m.ctrls[m.focus]
 	if exp.name != "exposure" {
 		t.Fatalf("focus on %s, want exposure", exp.name)
 	}
 	for range 100 {
-		drive(m, key("right"))
+		drive(m, press("right"))
 	}
 	if exp.v != exp.hi || m.cur.opts.Dither.Exposure != exp.hi {
 		t.Fatalf("exposure %.2f, frame %.2f; want the maximum %.2f", exp.v, m.cur.opts.Dither.Exposure, exp.hi)
@@ -133,7 +133,7 @@ func TestPreviewDropsStaleFrames(t *testing.T) {
 
 func TestPreviewCompare(t *testing.T) {
 	m := testPreview(t)
-	drive(m, key("c"))
+	drive(m, press("c"))
 	if !m.compare || len(m.cmp) != 4 {
 		t.Fatalf("compare %v with %d frames", m.compare, len(m.cmp))
 	}
@@ -144,7 +144,7 @@ func TestPreviewCompare(t *testing.T) {
 		}
 	}
 	pick := m.cmp[2].label
-	drive(m, key("3"))
+	drive(m, press("3"))
 	if m.compare || m.ctrls[0].value() != pick || m.cur.opts.Dither.Mode.String() != pick {
 		t.Fatalf("after 3: compare %v, dither %s, want %s", m.compare, m.ctrls[0].value(), pick)
 	}
@@ -158,7 +158,7 @@ func TestPreviewVolumeWaits(t *testing.T) {
 	if vol.name != "volume" {
 		t.Fatalf("last control %s", vol.name)
 	}
-	drive(m, key("right"))
+	drive(m, press("right"))
 	if vol.v != 31 || !vol.pending || !strings.Contains(plain(m), "enter") {
 		t.Fatalf("volume %.0f pending %v:\n%s", vol.v, vol.pending, plain(m))
 	}

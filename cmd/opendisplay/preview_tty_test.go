@@ -341,3 +341,19 @@ func TestPreviewKeyBytes(t *testing.T) {
 	}
 	quit(t, term)
 }
+
+// At the smallest window, with a volume change pending, the hints still show how to quit.
+func TestPreviewHintsKeepQuit(t *testing.T) {
+	term := startPreview(t, mono.String(), 64, 14, stripes(t, mono, "s.png"))
+	ready(t, term)
+	if err := term.SendKeys(tuitest.Up, tuitest.Left); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.WaitForText("enter", 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if last := term.Screen().Line(13); !strings.Contains(last, "q quit") {
+		t.Fatalf("hints %q have no q quit", last)
+	}
+	quit(t, term)
+}
