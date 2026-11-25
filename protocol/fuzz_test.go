@@ -1,0 +1,83 @@
+package protocol
+
+import (
+	"testing"
+)
+
+// pack joins frames as [length][frame]..., the input format of FuzzConfigReader.
+func pack(frames ...[]byte) []byte {
+	var out []byte
+	for _, fr := range frames {
+		out = append(append(out, byte(len(fr))), fr...)
+	}
+	return out
+}
+
+func FuzzConfigReader(f *testing.F) {
+	f.Add(pack([]byte{0x00, 0x40, 0, 0, 5, 0, 1, 2, 3}, []byte{0x00, 0x40, 1, 0, 4, 5}))
+	// The reordered sequence of TestConfigReaderReordered.
+	f.Add(pack(
+		[]byte{0x00, 0x40, 1, 0, 12, 13},
+		[]byte{0x00, 0x40, 0, 0, 10, 0, 10, 11},
+		[]byte{0x00, 0x40, 3, 0, 16, 17},
+		[]byte{0x00, 0x40, 4, 0, 18, 19},
+		[]byte{0x00, 0x40, 2, 0, 14, 15}))
+	f.Add(pack([]byte{0x00, 0x40, 0, 0, 9, 0, 1}, []byte{0x00, 0x40, 0, 0, 9, 0, 1}))
+	f.Add(pack([]byte{0xFF, 0x40, 0x02}))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var r ConfigReader
+		for len(data) > 0 {
+			n := min(int(data[0]), len(data)-1)
+			frame := data[1 : 1+n]
+			data = data[1+n:]
+			done, err := r.Add(frame)
+			if len(r.chunks) > maxConfigChunks {
+				t.Fatalf("%d chunks held, limit %d", len(r.chunks), maxConfigChunks)
+			}
+			if done && (err != nil || len(r.Bytes()) != r.Total) {
+				t.Fatalf("done with %d bytes, total %d, err %v", len(r.Bytes()), r.Total, err)
+			}
+			if done || err != nil {
+				return
+			}
+		}
+	})
+}
+
+func FuzzParseAuth(f *testing.F) {
+	f.Add(append([]byte{0x00, 0x50, AuthOK}, make([]byte, 20)...))
+	f.Add(append([]byte{0x80, 0x50, AuthOK}, make([]byte, 16)...))
+	f.Add([]byte{0x00, 0x50, 0x01})
+	f.Add([]byte{})
+	f.Fuzz(func(t *testing.T, frame []byte) {
+		nonce, id, err := ParseAuthChallenge(frame)
+		if err == nil && (len(nonce) != 16 || len(id) == 0) {
+			t.Fatalf("challenge: nonce %d bytes, device id %d bytes", len(nonce), len(id))
+		}
+		proof, err := ParseAuthSuccess(frame)
+		if err == nil && len(proof) != authSuccessLen-3 {
+			t.Fatalf("success: proof of %d bytes", len(proof))
+		}
+		IsAuthChallenge(frame)
+	})
+}
+
+func FuzzParsePipe(f *testing.F) {
+	f.Add([]byte{0x00, 0x80, 1, 8, 4, 0x00, 0x01, 0})
+	f.Add([]byte{0xFF, 0x80, 0x02})
+	f.Add([]byte{0x00, 0x81, 5, 1, 0, 0, 0})
+	f.Add([]byte{0xFF, 0x81, 3, 5, 1, 0, 0, 0})
+	f.Add([]byte{0x00, 0x82})
+	f.Fuzz(func(t *testing.T, frame []byte) {
+		ParsePipeStart(frame)
+		// ParsePipeACK and ParsePipeNACK need a frame that ClassifyPipe accepts.
+		switch ClassifyPipe(frame) {
+		case PipeACK:
+			h, m := ParsePipeACK(frame)
+			AckedIndexes(h, m, 0, func(int) {})
+		case PipeNACK:
+			_, h, m := ParsePipeNACK(frame)
+			AckedIndexes(h, m, 300, func(int) {})
+		}
+	})
+}
