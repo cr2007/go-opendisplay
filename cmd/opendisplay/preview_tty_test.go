@@ -308,14 +308,33 @@ func TestPreviewVolumeOnTerminal(t *testing.T) {
 	quit(t, term)
 }
 
-// A display that does not connect: the error shows, and the program still quits clean.
+// A display that does not connect: the error shows, the program quits
+// clean, and the shell gets the full error and exit code 1.
 func TestPreviewLinkError(t *testing.T) {
 	term := startPreview(t, "fail:no display in range", 120, 36, stripes(t, mono, "s.png"))
 	if err := term.WaitForText("not connected: no display in range", 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	term.AssertGoldenStyled(t, "preview-link-error")
-	quit(t, term)
+	quitWith(t, term, 1, "error: no display in range")
+}
+
+// quitWith presses q and checks a clean exit with code, and text on the screen after it.
+func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {
+	t.Helper()
+	if err := term.SendKeys("q"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := term.WaitExit(10 * time.Second)
+	if err != nil || got != code {
+		t.Fatalf("exit %d, %v; want %d\n%s", got, err, code, term.Snapshot())
+	}
+	if st := term.TermState(); st.Dirty() {
+		t.Fatalf("the terminal is not restored: %s", st.Describe())
+	}
+	if err := term.WaitForText(text, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Worst-case values that a real user can give: each one through the same

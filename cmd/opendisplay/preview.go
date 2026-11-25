@@ -95,6 +95,9 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		if m.sh != nil && m.sh.l != nil {
 			m.sh.l.dev.Close()
 		}
+		if err == nil {
+			err = m.linkErr // the shell gets the full text of a link that failed
+		}
 		return err
 	}
 }
