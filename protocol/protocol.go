@@ -321,9 +321,10 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 	if _, ok := r.chunks[0]; !ok {
 		return false, nil
 	}
-	n := 0
-	for i := 0; ; i++ {
-		c, ok := r.chunks[i]
+	// run is the count of chunks from 0 with no gap. A chunk after a gap waits for the missing one.
+	n, run := 0, 0
+	for ; ; run++ {
+		c, ok := r.chunks[run]
 		if !ok {
 			break
 		}
@@ -336,7 +337,7 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 		return false, nil
 	}
 	r.buf = r.buf[:0]
-	for i := 0; i < len(r.chunks); i++ {
+	for i := range run {
 		r.buf = append(r.buf, r.chunks[i]...)
 	}
 	return true, nil
