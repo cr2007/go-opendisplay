@@ -7,6 +7,7 @@ package main
 // OD_TUI_FAKE and runs the CLI instead of the tests.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,10 +17,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Gaurav-Gosain/tuitest"
+	"github.com/charmbracelet/x/ansi/kitty"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
@@ -120,12 +123,36 @@ func stripes(t *testing.T, p panel, name string) string {
 // startPreview runs "preview -image blocks -no-motion img" on fake.
 func startPreview(t *testing.T, fake string, cols, rows int, img string, opts ...tuitest.Option) *tuitest.Terminal {
 	t.Helper()
+	return startPreviewMode(t, "blocks", fake, cols, rows, img, opts...)
+}
+
+// startPreviewMode runs "preview -image mode -no-motion img" on fake.
+func startPreviewMode(t *testing.T, mode, fake string, cols, rows int, img string, opts ...tuitest.Option) *tuitest.Terminal {
+	t.Helper()
 	opts = append([]tuitest.Option{
 		tuitest.WithSize(cols, rows),
 		tuitest.WithEnv("OD_TUI_FAKE="+fake, "XDG_RUNTIME_DIR="+t.TempDir(),
 			"OD_TUI_SENT="+filepath.Join(t.TempDir(), "sent.bin")),
 	}, opts...)
-	return tuitest.StartT(t, []string{os.Args[0], "preview", "-image", "blocks", "-no-motion", img}, opts...)
+	return tuitest.StartT(t, []string{os.Args[0], "preview", "-image", mode, "-no-motion", img}, opts...)
+}
+
+// lockedBuffer keeps what the program writes; the output pump writes from its own goroutine.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 // ready waits for the first frame: the display is linked and the area shows no wait text.
@@ -338,6 +365,34 @@ func TestPreviewKeyBytes(t *testing.T) {
 		if k.max > 0 && after-before > k.max {
 			t.Errorf("%s: %d bytes, want %d at most", k.name, after-before, k.max)
 		}
+	}
+	quit(t, term)
+}
+
+// Kitty cells carry the image id in a 256-colour code. A terminal with
+// fewer colours loses the id, so the preview draws text there.
+func TestPreviewKittyNeeds256Colours(t *testing.T) {
+	for _, l := range levels {
+		t.Run(l.name, func(t *testing.T) {
+			var out lockedBuffer
+			term := startPreviewMode(t, "kitty", mono.String(), 120, 36, stripes(t, mono, "s.png"),
+				append(l.opts, tuitest.WithOutputMirror(&out))...)
+			ready(t, term)
+			quit(t, term)
+			want := l.name == "truecolor" || l.name == "256"
+			if got := strings.ContainsRune(out.String(), kitty.Placeholder); got != want {
+				t.Fatalf("kitty placeholders at %s colours: %v, want %v", l.name, got, want)
+			}
+		})
+	}
+}
+
+// With no colour, the image shows as shade glyphs, not as a field of half blocks.
+func TestPreviewNoColorDrawsShades(t *testing.T) {
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"), tuitest.WithEnv("NO_COLOR=1"))
+	ready(t, term)
+	if txt := term.Screen().Text(); strings.Contains(txt, "▀") || !strings.Contains(txt, "█") {
+		t.Fatalf("no shade image:\n%s", txt)
 	}
 	quit(t, term)
 }

@@ -19,6 +19,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
@@ -157,7 +158,8 @@ type frame struct {
 	label string
 
 	id, cols, rows int      // kitty image and the cells it was sent for
-	blocks         []string // half-block lines for cols x rows
+	text           []string // the image as text, for textKey
+	textKey        [3]int   // cols, rows, and 0 colour, 1 dark or 2 light background
 }
 
 // control is one row on the right.
@@ -233,7 +235,9 @@ type previewModel struct {
 	bad      bool
 
 	w, h      int
-	aspect    float64 // cell height over cell width
+	profile   colorprofile.Profile // the colours of the terminal
+	light     bool                 // the terminal background is light
+	aspect    float64              // cell height over cell width
 	nextID    int
 	animating bool
 	spin      int
@@ -241,7 +245,7 @@ type previewModel struct {
 }
 
 func newPreview(ctx context.Context, file string, src image.Image, kitty, motion bool) *previewModel {
-	m := &previewModel{ctx: ctx, file: file, src: src, kitty: kitty, motion: motion, aspect: 2,
+	m := &previewModel{ctx: ctx, file: file, src: src, kitty: kitty, motion: motion, aspect: 2, profile: colorprofile.TrueColor,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd { return tea.Tick(d, func(time.Time) tea.Msg { return msg }) }}
 	m.ctrls = []*control{
 		{name: "dither", section: "image", opts: ditherModes()},
@@ -262,7 +266,7 @@ func newPreview(ctx context.Context, file string, src image.Image, kitty, motion
 }
 
 func (m *previewModel) Init() tea.Cmd {
-	return tea.Batch(m.connect, tea.Raw("\x1b[16t")) // 16t asks for the cell size in pixels
+	return tea.Batch(m.connect, tea.Raw("\x1b[16t"), tea.RequestBackgroundColor) // 16t asks for the cell size in pixels
 }
 
 // options are the prepare options of the controls.
@@ -344,6 +348,10 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Width > 0 && msg.Height > 0 {
 			m.aspect = float64(msg.Height) / float64(msg.Width)
 		}
+	case tea.ColorProfileMsg:
+		m.profile = msg.Profile
+	case tea.BackgroundColorMsg:
+		m.light = !msg.IsDark()
 	case linkMsg:
 		if msg.err != nil {
 			m.linkErr = msg.err
@@ -421,7 +429,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch {
 	case key.Matches(k, keys.quit):
-		if m.kitty {
+		if m.useKitty() {
 			return tea.Sequence(tea.Raw(ansi.KittyGraphics(nil, "a=d", "d=A", "q=2")), tea.Quit)
 		}
 		return tea.Quit
@@ -556,7 +564,7 @@ func (m *previewModel) spinning() bool {
 
 // images sends the kitty images that the current layout needs.
 func (m *previewModel) images() []tea.Cmd {
-	if !m.kitty {
+	if !m.useKitty() {
 		return nil
 	}
 	var cmds []tea.Cmd
@@ -684,15 +692,32 @@ func (m *previewModel) render() string {
 	return lipgloss.NewCanvas(m.w, m.h).Compose(lipgloss.NewCompositor(layers...)).Render()
 }
 
-// cells is the text of placement p: kitty placeholders or half blocks.
+// useKitty: kitty cells carry the image id in a 256-colour code, so a
+// terminal with fewer colours draws the image as text.
+func (m *previewModel) useKitty() bool { return m.kitty && m.profile >= colorprofile.ANSI256 }
+
+// cells is the text of placement p: kitty placeholders, half blocks in
+// colour, or shade glyphs with no colour.
 func (m *previewModel) cells(p placement) []string {
-	if m.kitty {
+	if m.useKitty() {
 		return kittyCells(p.f.id, p.cols, p.rows)
 	}
-	if len(p.f.blocks) != p.rows || p.f.cols != p.cols {
-		p.f.blocks, p.f.cols, p.f.rows = halfBlocks(p.f.view, p.cols, p.rows), p.cols, p.rows
+	key := [3]int{p.cols, p.rows, 0}
+	if m.profile <= colorprofile.ASCII {
+		key[2] = 1
+		if m.light {
+			key[2] = 2
+		}
 	}
-	return p.f.blocks
+	if p.f.textKey != key {
+		if key[2] == 0 {
+			p.f.text = halfBlocks(p.f.view, p.cols, p.rows)
+		} else {
+			p.f.text = shades(p.f.view, p.cols, p.rows, m.light)
+		}
+		p.f.textKey = key
+	}
+	return p.f.text
 }
 
 func (m *previewModel) header() (left, right string) {

@@ -49,31 +49,55 @@ func fitCells(w, h, maxCols, maxRows int, aspect float64) (cols, rows int) {
 // pixel as foreground and the lower one as background. Each pixel is the
 // mean of the source area, so a dither pattern shows as the tone it makes.
 func halfBlocks(img image.Image, cols, rows int) []string {
-	b := img.Bounds()
-	px := func(cx, cy int) (r, g, bl uint32) { // mean of pixel (cx, cy) of a cols x 2rows grid
-		x0, x1 := b.Min.X+cx*b.Dx()/cols, b.Min.X+(cx+1)*b.Dx()/cols
-		y0, y1 := b.Min.Y+cy*b.Dy()/(2*rows), b.Min.Y+(cy+1)*b.Dy()/(2*rows)
-		x1, y1 = max(x1, x0+1), max(y1, y0+1)
-		var n uint32
-		for y := y0; y < y1; y++ {
-			for x := x0; x < x1; x++ {
-				cr, cg, cb, _ := img.At(x, y).RGBA()
-				r, g, bl, n = r+cr>>8, g+cg>>8, bl+cb>>8, n+1
-			}
-		}
-		return r / n, g / n, bl / n
-	}
 	lines := make([]string, rows)
 	var sb strings.Builder
 	for y := range rows {
 		sb.Reset()
 		for x := range cols {
-			tr, tg, tb := px(x, 2*y)
-			br, bg, bb := px(x, 2*y+1)
+			tr, tg, tb := mean(img, cols, 2*rows, x, 2*y)
+			br, bg, bb := mean(img, cols, 2*rows, x, 2*y+1)
 			fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm▀", tr, tg, tb, br, bg, bb)
 		}
 		sb.WriteString(ansi.ResetStyle)
 		lines[y] = sb.String()
+	}
+	return lines
+}
+
+// mean is the mean colour of cell (cx, cy) when img is cut into a cols x rows grid.
+func mean(img image.Image, cols, rows, cx, cy int) (r, g, b uint32) {
+	bd := img.Bounds()
+	x0, x1 := bd.Min.X+cx*bd.Dx()/cols, bd.Min.X+(cx+1)*bd.Dx()/cols
+	y0, y1 := bd.Min.Y+cy*bd.Dy()/rows, bd.Min.Y+(cy+1)*bd.Dy()/rows
+	x1, y1 = max(x1, x0+1), max(y1, y0+1)
+	var n uint32
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			cr, cg, cb, _ := img.At(x, y).RGBA()
+			r, g, b, n = r+cr>>8, g+cg>>8, b+cb>>8, n+1
+		}
+	}
+	return r / n, g / n, b / n
+}
+
+// shades draws img in cols x rows cells of shade glyphs, for a terminal with
+// no colour. The glyph of a cell follows the light of its area: on a dark
+// background a light area is a dense glyph, on a light background a sparse one.
+func shades(img image.Image, cols, rows int, light bool) []string {
+	ramp := []rune(" ░▒▓█")
+	lines := make([]string, rows)
+	for y := range rows {
+		line := make([]rune, cols)
+		for x := range cols {
+			r, g, b := mean(img, cols, rows, x, y)
+			l := (2126*r + 7152*g + 722*b) / 10000 // Rec. 709 luma, 0..255; integers keep it exact on every CPU
+			i := (l*4 + 127) / 255
+			if light {
+				i = 4 - i
+			}
+			line[x] = ramp[i]
+		}
+		lines[y] = string(line)
 	}
 	return lines
 }
