@@ -243,7 +243,7 @@ These features are planned and not yet built.
 - [ ] ICC profile conversion of source images.
 
 **Build and test**
-- [ ] GitHub Actions: Linux amd64 and arm64, cross builds for armv7, 386 and riscv64, Windows, and macOS with cgo. The workflow is written; it runs once the repository is on GitHub.
+- [x] GitHub Actions: tests on Linux amd64 and arm64, Windows and macOS; cross builds for armv7, 386, riscv64 and Windows arm64.
 - [x] TinyGo feasibility: which packages build, memory limits, and BLE central support per chip. See docs/research-tinygo.md.
 - [ ] Radio timing in the benchmarks from a btmon HCI trace.
 - [ ] Deep sleep timing on a display whose config allows sleep.
