@@ -53,19 +53,34 @@ type fakeDisplay struct {
 	written     []byte
 	wantWrite   int
 	reboots     int
+	image       []byte // the last frame of a direct write
+	out         string // a file that gets each frame, if set
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
 	t.Helper()
-	raw, err := config.Serialize(&config.Config{
-		System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{},
-		Power:   &config.PowerOption{PowerMode: 1},
-		Buzzers: []config.PassiveBuzzer{{DrivePin: 5, EnablePin: 0xFF}},
-	})
+	f, err := fakeDisplayWith(fakeConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw}
+	return f
+}
+
+// fakeConfig is a config with a buzzer and no display.
+func fakeConfig() *config.Config {
+	return &config.Config{
+		System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{},
+		Power:   &config.PowerOption{PowerMode: 1},
+		Buzzers: []config.PassiveBuzzer{{DrivePin: 5, EnablePin: 0xFF}},
+	}
+}
+
+func fakeDisplayWith(c *config.Config) (*fakeDisplay, error) {
+	raw, err := config.Serialize(c)
+	if err != nil {
+		return nil, err
+	}
+	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw}, nil
 }
 
 func (f *fakeDisplay) Write(frame []byte, _ bool) error {
@@ -93,6 +108,20 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.buzzes++
 		f.steps = append(f.steps, int(frame[5])) // opcode (2), instance, repeats, patterns, then nsteps
 		f.notes <- []byte{0x00, 0x77}
+	case protocol.CmdDirectWriteStart: // uncompressed only
+		f.image = f.image[:0]
+		f.notes <- []byte{0x00, 0x70}
+	case protocol.CmdDirectWriteData:
+		f.image = append(f.image, frame[2:]...)
+		f.notes <- []byte{0x00, 0x71}
+	case protocol.CmdDirectWriteEnd:
+		if f.out != "" {
+			if err := os.WriteFile(f.out, f.image, 0o600); err != nil {
+				return err
+			}
+		}
+		f.notes <- []byte{0x00, 0x72}
+		f.notes <- []byte{0x00, 0x73} // the refresh is done
 	}
 	return nil
 }

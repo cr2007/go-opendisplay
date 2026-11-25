@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	charm.land/bubbletea/v2 v2.1.2
 	getsteep.dev/steep v0.0.0-alpha.16
+	github.com/Gaurav-Gosain/tuitest v0.3.2
 	github.com/charmbracelet/ultraviolet v0.0.0-20261023060817-a45b7c86333f
 	github.com/charmbracelet/x/ansi v0.11.9
 	github.com/godbus/dbus/v5 v5.1.0
@@ -38,9 +39,12 @@ require (
 	github.com/tinygo-org/cbgo v0.1.0 // indirect
 	github.com/tinygo-org/pio v0.3.0 // indirect
 	github.com/xo/terminfo v1.3.1 // indirect
+	go.mitchellh.com/libghostty v0.0.0-20260920220152-31b65cdc24cf // indirect
 	golang.org/x/exp v0.0.0-20260727155853-b88d891fe743 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	tinygo.org/x/espradio v0.5.0 // indirect
+	tuios.dev/progstatus v0.1.0 // indirect
+	tuios.dev/vt v0.2.0 // indirect
 )

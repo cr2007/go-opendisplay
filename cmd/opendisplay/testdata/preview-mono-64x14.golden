@@ -1,0 +1,53 @@
+stripes.png  to  OD000000  800 × 480  mono
+    0-16 f
+    17-24 b
+    25-41 f
+
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀   image
+    0-12 fg:#000000,bg:#000000
+    13-13 fg:#7B7B7B,bg:#7B7B7B
+    14-26 fg:#FFFFFF,bg:#FFFFFF
+    30-34 f
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀   › dither                ‹ burkes ›
+    0-12 fg:#000000,bg:#000000
+    13-13 fg:#7B7B7B,bg:#7B7B7B
+    14-26 fg:#FFFFFF,bg:#FFFFFF
+    30-42 b
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     fit                      contain
+    0-12 fg:#000000,bg:#000000
+    13-13 fg:#7B7B7B,bg:#7B7B7B
+    14-26 fg:#FFFFFF,bg:#FFFFFF
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     rotate                        0°
+    0-12 fg:#000000,bg:#000000
+    13-13 fg:#7B7B7B,bg:#7B7B7B
+    14-26 fg:#FFFFFF,bg:#FFFFFF
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     exposure   ━━━━━━────────   1.00
+    0-12 fg:#000000,bg:#000000
+    13-13 fg:#7B7B7B,bg:#7B7B7B
+    14-26 fg:#FFFFFF,bg:#FFFFFF
+    49-56 f
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     saturation ━━━━━━━───────   1.00
+    0-12 fg:#000000,bg:#000000
+    13-13 fg:#7B7B7B,bg:#7B7B7B
+    14-26 fg:#FFFFFF,bg:#FFFFFF
+    50-56 f
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     tone       ──────────────   0.00
+    0-12 fg:#000000,bg:#000000
+    13-13 fg:#7B7B7B,bg:#7B7B7B
+    14-26 fg:#FFFFFF,bg:#FFFFFF
+    43-56 f
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     gamut      ──────────────   0.00
+    0-12 fg:#000000,bg:#000000
+    13-13 fg:#7B7B7B,bg:#7B7B7B
+    14-26 fg:#FFFFFF,bg:#FFFFFF
+    43-56 f
+                                palette                 measured
+
+
+↑↓ choose   ←→ change   c compare   s send   b beep   q quit
+    3-8 f
+    15-20 f
+    26-32 f
+    38-41 f
+    47-50 f
+    56-59 f

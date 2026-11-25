@@ -1,0 +1,343 @@
+//go:build unix
+
+package main
+
+// These tests run the real program on a pseudo-terminal (tuitest) with a
+// fake display. The test binary starts itself as the program: TestMain sees
+// OD_TUI_FAKE and runs the CLI instead of the tests.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Gaurav-Gosain/tuitest"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/palettes"
+	"github.com/cr2007/go-opendisplay/transport/ble"
+)
+
+func TestMain(m *testing.M) {
+	if spec := os.Getenv("OD_TUI_FAKE"); spec != "" {
+		os.Exit(previewChild(spec))
+	}
+	os.Exit(m.Run())
+}
+
+// panel is a fake display.
+type panel struct{ scheme, w, h int }
+
+func (p panel) String() string { return fmt.Sprintf("%d %dx%d", p.scheme, p.w, p.h) }
+
+func (p panel) config() *config.Config {
+	c := fakeConfig()
+	c.Displays = []config.DisplayConfig{{PixelWidth: uint16(p.w), PixelHeight: uint16(p.h), ColorScheme: uint8(p.scheme)}}
+	return c
+}
+
+func (p panel) target(t *testing.T) opendisplay.Target {
+	t.Helper()
+	caps, err := p.config().Capabilities()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return opendisplay.TargetFor(caps)
+}
+
+// previewChild runs the CLI on the fake display that spec names: "SCHEME WxH",
+// or "fail:TEXT" for a display that does not connect.
+func previewChild(spec string) int {
+	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
+		if msg, ok := strings.CutPrefix(spec, "fail:"); ok {
+			return nil, errors.New(msg)
+		}
+		var p panel
+		if _, err := fmt.Sscanf(spec, "%d %dx%d", &p.scheme, &p.w, &p.h); err != nil {
+			return nil, err
+		}
+		fd, err := fakeDisplayWith(p.config())
+		if err != nil {
+			return nil, err
+		}
+		fd.out = os.Getenv("OD_TUI_SENT")
+		dev, err := opendisplay.Open(fd, nil)
+		if err != nil {
+			return nil, err
+		}
+		l := &link{dev: dev, f: ble.Found{Name: "OD000000", Address: "AA:BB:CC:DD:EE:FF"}}
+		if _, err := l.config(); err != nil {
+			return nil, err
+		}
+		s := &shell{base: ctx, l: l}
+		s.open = func(context.Context) (*link, error) {
+			s.stop = func() bool { return true }
+			return l, nil
+		}
+		return s, nil
+	}
+	return run(context.Background(), os.Args[1:])
+}
+
+// stripes is an image with one stripe in each ink of p. The dither has no
+// error to spread there, so the screen holds flat runs and the goldens stay small.
+func stripes(t *testing.T, p panel, name string) string {
+	t.Helper()
+	tg := p.target(t)
+	pal, err := palettes.ForDisplay(tg.PanelIC, p.scheme, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inks := pal.Preview()
+	img := image.NewRGBA(image.Rect(0, 0, p.w, p.h))
+	for x := range p.w {
+		c := color.RGBAModel.Convert(inks[x*len(inks)/p.w])
+		for y := range p.h {
+			img.Set(x, y, c)
+		}
+	}
+	path := filepath.Join(t.TempDir(), name)
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// startPreview runs "preview -image blocks -no-motion img" on fake.
+func startPreview(t *testing.T, fake string, cols, rows int, img string, opts ...tuitest.Option) *tuitest.Terminal {
+	t.Helper()
+	opts = append([]tuitest.Option{
+		tuitest.WithSize(cols, rows),
+		tuitest.WithEnv("OD_TUI_FAKE="+fake, "XDG_RUNTIME_DIR="+t.TempDir(),
+			"OD_TUI_SENT="+filepath.Join(t.TempDir(), "sent.bin")),
+	}, opts...)
+	return tuitest.StartT(t, []string{os.Args[0], "preview", "-image", "blocks", "-no-motion", img}, opts...)
+}
+
+// ready waits for the first frame: the display is linked and the area shows no wait text.
+func ready(t *testing.T, term *tuitest.Terminal) {
+	t.Helper()
+	err := term.WaitForStable(func(s tuitest.Screen) bool {
+		txt := s.Text()
+		return strings.Contains(txt, "OD000000") && !strings.Contains(txt, "waiting for the display") &&
+			!strings.Contains(txt, "dithering")
+	}, 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// quit presses q and checks a clean exit.
+func quit(t *testing.T, term *tuitest.Terminal) {
+	t.Helper()
+	if err := term.SendKeys("q"); err != nil {
+		t.Fatal(err)
+	}
+	code, err := term.WaitExit(10 * time.Second)
+	if err != nil || code != 0 {
+		t.Fatalf("exit %d, %v\n%s", code, err, term.Snapshot())
+	}
+	if st := term.TermState(); st.Dirty() {
+		t.Fatalf("the terminal is not restored: %s", st.Describe())
+	}
+}
+
+var mono = panel{0, 800, 480}
+
+// Colour levels of the terminal.
+var levels = []struct {
+	name string
+	opts []tuitest.Option
+}{
+	{"truecolor", []tuitest.Option{tuitest.WithTrueColor()}},
+	{"256", nil}, // TERM=xterm-256color
+	{"16", []tuitest.Option{tuitest.WithTerm("xterm")}},
+	{"nocolor", []tuitest.Option{tuitest.WithEnv("NO_COLOR=1")}},
+}
+
+// Golden screens: the mono panel at four window sizes and four colour
+// levels, and every colour scheme.
+func TestPreviewScreens(t *testing.T) {
+	type tc struct {
+		name       string
+		p          panel
+		cols, rows int
+		opts       []tuitest.Option
+	}
+	var cases []tc
+	for _, sz := range [][2]int{{64, 14}, {80, 24}, {120, 36}, {200, 60}} {
+		cases = append(cases, tc{fmt.Sprintf("mono-%dx%d", sz[0], sz[1]), mono, sz[0], sz[1], levels[0].opts})
+	}
+	for _, l := range levels[1:] {
+		cases = append(cases, tc{"mono-120x36-" + l.name, mono, 120, 36, l.opts})
+	}
+	for _, s := range []struct {
+		name   string
+		scheme int
+	}{{"bwr", 1}, {"bwy", 2}, {"bwry", 3}, {"bwgbry", 4}, {"gray4", 5}, {"gray16", 6}, {"seven", 7}, {"bwgbry-split", 8}} {
+		cases = append(cases, tc{s.name, panel{s.scheme, 800, 480}, 120, 36, levels[0].opts})
+	}
+	for _, l := range levels[1:] {
+		cases = append(cases, tc{"bwry-" + l.name, panel{3, 800, 480}, 120, 36, l.opts})
+	}
+	cases = append(cases,
+		tc{"tag-bwr-296x128", panel{1, 296, 128}, 120, 36, levels[0].opts},
+		tc{"portrait-mono-480x800", panel{0, 480, 800}, 120, 36, levels[0].opts},
+	)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			term := startPreview(t, c.p.String(), c.cols, c.rows, stripes(t, c.p, "stripes.png"), c.opts...)
+			ready(t, term)
+			term.AssertGoldenStyled(t, "preview-"+c.name)
+			quit(t, term)
+		})
+	}
+}
+
+// The frame the fake display gets is the frame that Prepare makes:
+// the screen and the panel agree.
+func TestPreviewSendsThePreparedFrame(t *testing.T) {
+	img := stripes(t, mono, "stripes.png")
+	sent := filepath.Join(t.TempDir(), "sent.bin")
+	term := startPreview(t, mono.String(), 120, 36, img, tuitest.WithEnv("OD_TUI_SENT="+sent))
+	ready(t, term)
+	if err := term.SendKeys("s"); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.WaitForText("Full refresh in", 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := decodeImage(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newPreview(context.Background(), "", src, false, false)
+	want, _, err := opendisplay.Prepare(src, mono.target(t), m.options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("the display got %d bytes that differ from the %d prepared bytes", len(got), len(want))
+	}
+	quit(t, term)
+}
+
+// The volume waits for enter, then writes the config and restarts the display.
+func TestPreviewVolumeOnTerminal(t *testing.T) {
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
+	ready(t, term)
+	if err := term.SendKeys(tuitest.Up, tuitest.Left); err != nil { // up wraps to the volume, at its maximum
+		t.Fatal(err)
+	}
+	if err := term.WaitForText("enter set volume", 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.SendKeys(tuitest.Enter); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.WaitForText("The display restarts.", 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	quit(t, term)
+}
+
+// A display that does not connect: the error shows, and the program still quits clean.
+func TestPreviewLinkError(t *testing.T) {
+	term := startPreview(t, "fail:no display in range", 120, 36, stripes(t, mono, "s.png"))
+	if err := term.WaitForText("not connected: no display in range", 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	term.AssertGoldenStyled(t, "preview-link-error")
+	quit(t, term)
+}
+
+// The window shrinks below the minimum and grows again.
+func TestPreviewResize(t *testing.T) {
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "stripes.png"), tuitest.WithTrueColor())
+	ready(t, term)
+	for _, sz := range [][2]int{{63, 30}, {40, 10}, {1, 1}} {
+		if err := term.Resize(sz[0], sz[1]); err != nil {
+			t.Fatal(err)
+		}
+		err := term.WaitForDesc("the request for a larger window", func(s tuitest.Screen) bool {
+			return strings.HasPrefix(s.Line(0), "Make the window larger"[:min(sz[0], 22)])
+		}, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := term.Resize(120, 36); err != nil {
+		t.Fatal(err)
+	}
+	ready(t, term)
+	term.AssertGoldenStyled(t, "preview-mono-120x36") // the same screen as before the resize
+	quit(t, term)
+}
+
+// Compare mode shows four labelled frames.
+func TestPreviewCompareOnTerminal(t *testing.T) {
+	term := startPreview(t, mono.String(), 200, 60, stripes(t, mono, "s.png"))
+	ready(t, term)
+	if err := term.SendKeys("c"); err != nil {
+		t.Fatal(err)
+	}
+	err := term.WaitForStable(func(s tuitest.Screen) bool {
+		return strings.Contains(s.Text(), "4 ordered") && !strings.Contains(s.Text(), "dithering")
+	}, 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	term.AssertGoldenStyled(t, "preview-compare-200x60")
+	quit(t, term)
+}
+
+// keyBytes reports the bytes the program writes for each key, with no motion.
+// A move of the focus redraws two rows; it must not redraw the screen.
+func TestPreviewKeyBytes(t *testing.T) {
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
+	ready(t, term)
+	for _, k := range []struct {
+		name string
+		key  any
+		max  int64
+	}{
+		{"down", tuitest.Down, 600},
+		{"up", tuitest.Up, 600},
+		{"right on dither", tuitest.Right, 0},
+		{"left on dither", tuitest.Left, 0},
+	} {
+		before, _ := term.Progress()
+		if err := term.SendKeys(k.key); err != nil {
+			t.Fatal(err)
+		}
+		if err := term.WaitForOutput(5 * time.Second); err != nil {
+			t.Fatal(err)
+		}
+		ready(t, term)
+		after, _ := term.Progress()
+		t.Logf("%s: %d bytes", k.name, after-before)
+		if k.max > 0 && after-before > k.max {
+			t.Errorf("%s: %d bytes, want %d at most", k.name, after-before, k.max)
+		}
+	}
+	quit(t, term)
+}

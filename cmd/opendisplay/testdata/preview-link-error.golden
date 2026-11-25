@@ -1,0 +1,50 @@
+s.png                                                                                 not connected: no display in range
+    0-4 f
+    86-119 b
+
+                                                                                      image
+    86-90 f
+                                                                                      › dither                ‹ burkes ›
+    86-98 b
+                                                                                        fit                      contain
+                                                                                        rotate                        0°
+                                                                                        exposure   ━━━━━━────────   1.00
+    105-112 f
+                                                                                        saturation ━━━━━━━───────   1.00
+    106-112 f
+                                                                                        tone       ──────────────   0.00
+    99-112 f
+                                                                                        gamut      ──────────────   0.00
+    99-112 f
+                                                                                        palette                 measured
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+↑↓ choose   ←→ change   c compare   s send   b beep   q quit
+    3-8 f
+    15-20 f
+    26-32 f
+    38-41 f
+    47-50 f
+    56-59 f

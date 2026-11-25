@@ -86,9 +86,12 @@ func kittyTerminal() bool {
 	return p == "ghostty" || p == "WezTerm" || os.Getenv("KITTY_WINDOW_ID") != ""
 }
 
+// previewShell opens the link of the preview; the terminal tests replace it.
+var previewShell = connectShell
+
 // connectPreview connects and reads what the preview needs from the config.
 func connectPreview(ctx context.Context, d *devFlags) linkMsg {
-	sh, err := connectShell(ctx, d)
+	sh, err := previewShell(ctx, d)
 	if err != nil {
 		return linkMsg{err: err}
 	}
