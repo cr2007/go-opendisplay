@@ -10,7 +10,7 @@ require (
 	github.com/Gaurav-Gosain/tuitest v0.3.2
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/ultraviolet v0.0.0-20261023060817-a45b7c86333f
-	github.com/charmbracelet/x/ansi v0.11.9
+	github.com/charmbracelet/x/ansi v0.11.10
 	github.com/godbus/dbus/v5 v5.1.0
 	golang.org/x/image v0.48.0
 	tinygo.org/x/bluetooth v0.17.0

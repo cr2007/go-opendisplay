@@ -546,3 +546,16 @@ func TestPreviewHintsKeepQuit(t *testing.T) {
 	}
 	quit(t, term)
 }
+
+// Input the program did not ask for must not crash it: a terminal or a
+// paste can send a CSI sequence with more parameters than the parser keeps.
+// x/ansi v0.11.9 panicked on 33 or more (found by tuitest fuzz).
+func TestPreviewSurvivesLongCSI(t *testing.T) {
+	term := startPreview(t, mono.String(), 80, 24, stripes(t, mono, "s.png"))
+	ready(t, term)
+	if err := term.Type("\x1b[" + strings.Repeat("1;", 37)); err != nil {
+		t.Fatal(err)
+	}
+	quit(t, term)
+}
+
