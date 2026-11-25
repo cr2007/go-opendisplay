@@ -101,6 +101,7 @@ type Conn struct {
 	notes chan []byte
 	addr  string
 	stop  func() // ends the drop watch
+	quiet func() // ends the notifications
 
 	mu      sync.Mutex
 	closed  bool
@@ -170,7 +171,7 @@ func (c *Conn) setup() error {
 		return fmt.Errorf("no characteristic in service %s: %v", protocol.ServiceUUID, err)
 	}
 	c.char = chars[0]
-	return c.char.EnableNotifications(func(b []byte) {
+	c.quiet, err = notify(c, func(b []byte) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.closed {
@@ -181,6 +182,7 @@ func (c *Conn) setup() error {
 		default: // the reader is stuck; never block the BLE stack while holding c.mu
 		}
 	})
+	return err
 }
 
 // Write sends one frame.
@@ -215,7 +217,9 @@ func (c *Conn) disconnect() error {
 	c.mu.Lock()
 	dropped := c.closed
 	c.mu.Unlock()
-	_ = c.char.EnableNotifications(nil)
+	if c.quiet != nil {
+		c.quiet()
+	}
 	connsMu.Lock()
 	if conns[c.addr] == c {
 		delete(conns, c.addr)

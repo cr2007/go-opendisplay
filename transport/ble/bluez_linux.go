@@ -1,6 +1,7 @@
 package ble
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -19,9 +20,7 @@ func watch(c *Conn) func() {
 	if err != nil {
 		return func() {}
 	}
-	// The same path that tinygo connects to: DefaultAdapter is hci0
-	// (adapter_linux.go:15) and the device is dev_ plus the MAC (gap_linux.go:447).
-	path := dbus.ObjectPath("/org/bluez/hci0/dev_" + strings.ReplaceAll(c.dev.Address.MAC.String(), ":", "_"))
+	path := devicePath(c)
 	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path),
 		dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")}
 	if bus.AddMatchSignal(match...) != nil {
@@ -88,4 +87,94 @@ func endDiscovery() {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
+}
+
+// notify subscribes to the Value of the characteristic, in order. tinygo
+// hands godbus an unbuffered channel (gattc_linux.go:260), and godbus sends a
+// signal from a new goroutine when the channel is not ready
+// (default_handler.go:320-337). Under CPU load the notifications then arrive
+// out of order, and the session refuses an older counter as a replay (7 of 8
+// config reads failed at load 17). One goroutine that reads a buffered
+// channel keeps the order. The returned func ends the subscription.
+func notify(c *Conn, cb func([]byte)) (func(), error) {
+	bus, err := dbus.SystemBus()
+	if err != nil {
+		return nil, err
+	}
+	path, err := charPath(bus, devicePath(c), c.char.UUID().String())
+	if err != nil {
+		return nil, err
+	}
+	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path),
+		dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")}
+	if err := bus.AddMatchSignal(match...); err != nil {
+		return nil, err
+	}
+	// The shared connection gets the signals of every match rule, such as
+	// the scan adverts, so the buffer is large.
+	ch := make(chan *dbus.Signal, 4096)
+	bus.Signal(ch)
+	obj := bus.Object("org.bluez", path)
+	if err := obj.Call("org.bluez.GattCharacteristic1.StartNotify", 0).Err; err != nil {
+		bus.RemoveSignal(ch)
+		_ = bus.RemoveMatchSignal(match...)
+		return nil, err
+	}
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case s, ok := <-ch:
+				if !ok {
+					return
+				}
+				if v, ok := notifyValue(s, path); ok {
+					cb(v)
+				}
+			}
+		}
+	}()
+	return sync.OnceFunc(func() {
+		_ = obj.Call("org.bluez.GattCharacteristic1.StopNotify", 0).Err
+		bus.RemoveSignal(ch)
+		_ = bus.RemoveMatchSignal(match...)
+		close(done)
+	}), nil
+}
+
+// devicePath is the BlueZ object of the device: DefaultAdapter is hci0
+// (adapter_linux.go:15) and the device is dev_ plus the MAC (gap_linux.go:447).
+func devicePath(c *Conn) dbus.ObjectPath {
+	return dbus.ObjectPath("/org/bluez/hci0/dev_" + strings.ReplaceAll(c.dev.Address.MAC.String(), ":", "_"))
+}
+
+// charPath finds the object of the characteristic with uuid below dev.
+func charPath(bus *dbus.Conn, dev dbus.ObjectPath, uuid string) (dbus.ObjectPath, error) {
+	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
+	if err := bus.Object("org.bluez", "/").Call("org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0).Store(&objs); err != nil {
+		return "", err
+	}
+	for p, ifaces := range objs {
+		props, ok := ifaces["org.bluez.GattCharacteristic1"]
+		if u, _ := props["UUID"].Value().(string); ok && strings.HasPrefix(string(p), string(dev)+"/") && strings.EqualFold(u, uuid) {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("characteristic %s not found in BlueZ", uuid)
+}
+
+// notifyValue returns the new Value from a PropertiesChanged signal of the
+// characteristic at path. The body is (interface, changed, invalidated).
+func notifyValue(s *dbus.Signal, path dbus.ObjectPath) ([]byte, bool) {
+	if s == nil || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
+		return nil, false
+	}
+	if iface, _ := s.Body[0].(string); iface != "org.bluez.GattCharacteristic1" {
+		return nil, false
+	}
+	changed, _ := s.Body[1].(map[string]dbus.Variant)
+	v, ok := changed["Value"].Value().([]byte)
+	return v, ok
 }
