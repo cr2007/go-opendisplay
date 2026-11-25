@@ -29,6 +29,8 @@ opendisplay raw -cmd 0043
 opendisplay shell                                 # connect once, then type commands
 opendisplay serve                                 # hold the link; later calls use it
 opendisplay preview photo.jpg                     # tune the dither in a terminal UI, then send
+opendisplay render-demo board.png                 # a 1-bit status board, no browser
+opendisplay upload -exact board.png               # send its pixels unchanged
 ```
 
 Run `opendisplay help COMMAND` to see the flags and examples of a command.
@@ -62,6 +64,21 @@ reads RGB matrix and curve profiles. For another kind (lookup table, CMYK), it k
 and prints one warning line. It skips a profile whose description names sRGB. The output equals
 LittleCMS 2.19 without optimization, and it is within 1 code value of Pillow 13.0.0 with default
 flags. See `icc/testdata/README.md`.
+
+### Status screens
+
+The `screen` package paints 800x480 1-bit status screens by the rules of the
+[TRMNL framework](https://github.com/usetrmnl/trmnl-framework) 3.4.7, with no browser: the
+16x16 grey tiles, border levels, dotted frames, the TRMNL pixel fonts and Inter, the title bar,
+value, label, description, item, progress bar, divider, the full view and the 2x2 mashup, and
+dark mode. `render-demo` writes its demo board. `upload -exact` sends a PNG of pure black and
+white at the panel size with no fit, resize or dither; `-state` works with it.
+
+The demo rebuilds the framework baseline `composition-1bit.png` (without the progress dots).
+Against that Chromium screenshot thresholded at 50 percent, 0 pixel-font text pixels, 6 tile
+pixels and 9 border pixels differ (`go test ./screen -run Reference -v`). The rest are in the
+corners of fractional or antialiased boxes. Inter text differs (1163 px): this package draws
+the default instance of the variable font, without Chromium's optical size and antialiasing.
 
 ### Shell
 
