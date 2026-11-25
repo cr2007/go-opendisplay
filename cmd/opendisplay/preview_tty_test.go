@@ -559,3 +559,23 @@ func TestPreviewSurvivesLongCSI(t *testing.T) {
 	quit(t, term)
 }
 
+// At 1x1 the screen shows one cell, so keys change nothing on it; the
+// program still answers once the window grows (tuitest fuzz took the
+// silence for a hang).
+func TestPreviewAnswersAfterTinyWindow(t *testing.T) {
+	term := startPreview(t, mono.String(), 80, 24, stripes(t, mono, "s.png"), tuitest.WithEnv("NO_COLOR=1"))
+	ready(t, term)
+	if err := term.Resize(1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.SendKeys("h", "n", tuitest.Insert); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.Resize(80, 24); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.WaitForText("‹ dizzy ›", 5*time.Second); err != nil { // h wraps the dither to the last mode
+		t.Fatal(err)
+	}
+	quit(t, term)
+}
