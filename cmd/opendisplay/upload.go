@@ -52,6 +52,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	noCompress := fs.Bool("no-compress", false, "send raw panel bytes")
 	preview := fs.String("preview", "", "write the dithered image to `FILE.png`")
 	dryRun := fs.Bool("dry-run", false, "connect, read the config and prepare, but send nothing")
+	exact := fs.Bool("exact", false, "send the pixels as they are: the image must be pure black and white at the\npanel size; no fit, resize or dither")
 	stateFile := fs.String("state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
 	return func(ctx context.Context, args []string, open opener) error {
 		start := time.Now()
@@ -104,6 +105,12 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		connected := time.Now()
 		st.stage("Preparing")
 		target := opendisplay.TargetFor(caps)
+		if *exact {
+			if err := checkExact(src, target, o.Rotate); err != nil {
+				return err
+			}
+			o = exactOptions(o.Rotate, o.Ideal)
+		}
 		data, idx, err := opendisplay.Prepare(src, target, o)
 		if err != nil {
 			return err
@@ -277,4 +284,34 @@ func applyProfile(img image.Image, file []byte, name string) image.Image {
 	rgba := imaging.Normalize(img)
 	p.ToSRGB(rgba)
 	return rgba
+}
+
+// checkExact refuses an image for -exact unless each pixel is opaque pure
+// black or white and the image fills the panel after the rotation.
+func checkExact(img image.Image, t opendisplay.Target, rotate int) error {
+	w, h := t.Width, t.Height
+	if (t.Rotation+rotate)%180 != 0 {
+		w, h = h, w
+	}
+	b := img.Bounds()
+	if b.Dx() != w || b.Dy() != h {
+		return fmt.Errorf("-exact: image is %dx%d, the panel needs %dx%d", b.Dx(), b.Dy(), w, h)
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA()
+			if a != 0xffff || r != g || g != bl || r != 0 && r != 0xffff {
+				return fmt.Errorf("-exact: pixel (%d,%d) is not pure black or white", x-b.Min.X, y-b.Min.Y)
+			}
+		}
+	}
+	return nil
+}
+
+// exactOptions prepares a checked -exact image: no dither, and Snap gives
+// each pure black or white pixel its ink. The size already fits.
+func exactOptions(rotate int, ideal bool) opendisplay.PrepareOptions {
+	o := opendisplay.PrepareOptions{Rotate: rotate, Dither: dither.DefaultOptions(), Ideal: ideal}
+	o.Dither.Mode = dither.None
+	return o
 }
