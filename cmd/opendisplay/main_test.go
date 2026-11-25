@@ -24,6 +24,7 @@ func runCLI(t *testing.T, args ...string) (code int, out, errOut string) {
 	var o, e bytes.Buffer
 	stdout, stderr, st.tty = &o, &e, false
 	t.Cleanup(func() { stdout, stderr = os.Stdout, os.Stderr })
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // never reach a real serve
 	code = run(context.Background(), args)
 	return code, o.String(), e.String()
 }
