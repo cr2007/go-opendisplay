@@ -81,7 +81,7 @@ type golden struct {
 	} `json:"ident"`
 }
 
-func loadGolden(t *testing.T) golden {
+func loadGolden(t testing.TB) golden {
 	t.Helper()
 	b, err := os.ReadFile("testdata/payload_golden.json")
 	if err != nil {
