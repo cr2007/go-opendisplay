@@ -45,7 +45,7 @@ type golden struct {
 	}
 }
 
-func loadGolden(t *testing.T) *golden {
+func loadGolden(t testing.TB) *golden {
 	t.Helper()
 	data, err := os.ReadFile("testdata/cases.json")
 	if err != nil {
