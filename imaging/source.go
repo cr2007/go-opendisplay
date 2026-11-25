@@ -39,8 +39,8 @@ const (
 // Normalize returns an opaque copy of src. It flattens transparency onto
 // white with the integer math of Pillow Image.alpha_composite.
 //
-// shortcut: an embedded ICC profile is not applied. Go image decoders do not
-// expose it, and a CMS port is large. Upgrade when a caller needs wide gamut.
+// Normalize does not apply an embedded ICC profile. Go image decoders do not
+// expose it. The upload command reads it with package icc before Prepare.
 func Normalize(src image.Image) *image.RGBA {
 	b := src.Bounds()
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))

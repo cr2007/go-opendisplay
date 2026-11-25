@@ -16,6 +16,7 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/dither"
+	"github.com/cr2007/go-opendisplay/icc"
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
@@ -23,7 +24,7 @@ import (
 var uploadCmd = &command{
 	name: "upload", args: "[flags] IMAGE", nargs: 1,
 	summary: "Send an image to the display.",
-	details: "IMAGE is a PNG, JPEG or GIF file, or - for stdin.\nCtrl-C closes the link and stops the upload.",
+	details: "IMAGE is a PNG, JPEG or GIF file, or - for stdin.\nThe command converts an embedded ICC profile to sRGB when it can.\nCtrl-C closes the link and stops the upload.",
 	examples: []string{
 		"opendisplay upload photo.jpg",
 		"opendisplay upload -d AA:BB:CC:DD:EE:FF -fit cover -dither floyd_steinberg photo.jpg",
@@ -213,39 +214,61 @@ const (
 	maxImageBytes  = 256 << 20
 )
 
-// decodeImage decodes a PNG, JPEG or GIF file, or stdin for "-".
+// decodeImage decodes a PNG, JPEG or GIF file, or stdin for "-". It converts
+// the pixels to sRGB when the file embeds an ICC profile.
 func decodeImage(file string) (image.Image, error) {
-	var r io.ReadSeeker
+	var data []byte
+	var err error
 	if file == "-" {
-		b, err := io.ReadAll(io.LimitReader(os.Stdin, maxImageBytes+1))
-		if err != nil {
+		if data, err = io.ReadAll(io.LimitReader(os.Stdin, maxImageBytes+1)); err != nil {
 			return nil, err
 		}
-		if len(b) > maxImageBytes {
+		if len(data) > maxImageBytes {
 			return nil, fmt.Errorf("stdin holds more than the %d MiB limit", maxImageBytes>>20)
 		}
-		r, file = bytes.NewReader(b), "stdin"
-	} else {
-		f, err := os.Open(file)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		r = f
+		file = "stdin"
+	} else if data, err = os.ReadFile(file); err != nil {
+		return nil, err
 	}
-	cfg, _, err := image.DecodeConfig(r)
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("decode %s: %w", file, err)
 	}
 	if cfg.Width*cfg.Height > maxImagePixels {
 		return nil, fmt.Errorf("image %s is %dx%d, above the %d pixel limit", file, cfg.Width, cfg.Height, maxImagePixels)
 	}
-	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	img, _, err := image.Decode(r)
+	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("decode %s: %w", file, err)
 	}
-	return img, nil
+	return applyProfile(img, data, file), nil
+}
+
+// applyProfile converts img to sRGB when the file embeds an ICC profile, as
+// py-opendisplay does: it flattens transparency on white, then converts. A
+// profile never fails an upload. When the package icc does not support it, the
+// pixels stay as they are and one warning line goes to stderr.
+func applyProfile(img image.Image, file []byte, name string) image.Image {
+	switch img.(type) {
+	case *image.Gray, *image.Gray16: // py-opendisplay ignores a profile that is not RGB here
+		return img
+	}
+	raw, err := icc.Extract(file)
+	if err == nil && raw == nil {
+		return img
+	}
+	var p *icc.Profile
+	if err == nil {
+		p, err = icc.Parse(raw)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: %s: ignoring the colour profile: %v\n", name, err)
+		return img
+	}
+	if p.IsSRGB() {
+		return img
+	}
+	rgba := imaging.Normalize(img)
+	p.ToSRGB(rgba)
+	return rgba
 }
