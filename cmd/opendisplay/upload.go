@@ -51,6 +51,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	noCompress := fs.Bool("no-compress", false, "send raw panel bytes")
 	preview := fs.String("preview", "", "write the dithered image to `FILE.png`")
 	dryRun := fs.Bool("dry-run", false, "connect, read the config and prepare, but send nothing")
+	stateFile := fs.String("state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
 	return func(ctx context.Context, args []string, open opener) error {
 		start := time.Now()
 		fit, ok := fitModes[*fitName]
@@ -68,6 +69,19 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		o.Dither.Tone, o.Dither.Gamut = *tone, *gamut
 		if !slices.Contains(refreshModes, *refresh) {
 			return usagef("-refresh must be full or fast")
+		}
+		if *stateFile != "" && *noCompress {
+			return usagef("-state cannot go with -no-compress: a raw frame ends without its etag")
+		}
+		var state imaging.PartialState
+		if *stateFile != "" {
+			if b, err := os.ReadFile(*stateFile); err == nil {
+				if err := state.UnmarshalBinary(b); err != nil {
+					return fmt.Errorf("state file %s: %w", *stateFile, err)
+				}
+			} else if !os.IsNotExist(err) {
+				return err
+			}
 		}
 		src, err := decodeImage(args[0])
 		if err != nil {
@@ -117,8 +131,9 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 			return nil
 		}
 		var sent time.Time
-		err = dev.Send(f, opendisplay.UploadOptions{
+		uo := opendisplay.UploadOptions{
 			Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
+			Partial: imaging.PartialUpdateSupport(disp.PartialUpdateSupport), Scheme: imaging.ColorScheme(target.ColorScheme),
 			Progress: func(n, total int) {
 				st.stage(sendingText(n, total))
 				if n >= total && sent.IsZero() {
@@ -126,7 +141,28 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 					st.stage("Refreshing panel")
 				}
 			},
-		})
+		}
+		if *stateFile == "" {
+			err = dev.Send(f, uo)
+		} else {
+			var res opendisplay.UpdateResult
+			res, err = dev.Update(idx, f, &state, uo)
+			b, _ := state.MarshalBinary() // saved also after an error: the state is then empty
+			if werr := os.WriteFile(*stateFile, b, 0o644); err == nil {
+				err = werr
+			}
+			switch {
+			case err != nil:
+			case res == opendisplay.Unchanged:
+				st.stage("")
+				fmt.Fprintln(stderr, "No pixel changed. Nothing sent.")
+				return nil
+			case res == opendisplay.UpdatedPartial:
+				st.stage("")
+				fmt.Fprintf(stderr, "Partial refresh in %s.\n", secs(time.Since(start)))
+				return nil
+			}
+		}
 		if err != nil {
 			return err
 		}

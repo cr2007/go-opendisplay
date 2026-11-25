@@ -39,6 +39,18 @@ Results go to stdout and status goes to stderr. On a terminal, one status line s
 and the upload progress. Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
 Ctrl-C during an upload closes the link.
 
+### Partial refresh
+
+`upload -state FILE` keeps the shown frame in FILE. The next upload with the same FILE sends only
+the change, as a partial refresh with no full flash, when the display allows it: a 1-bit panel,
+pipe write, and `partial_update` in the config. Else it sends a full frame. FILE uses the
+py-opendisplay state format. On the tested display, a full frame takes 6.3 s and a partial
+refresh 3.7 s through `serve`. The same frame again sends nothing (0.2 s).
+
+Only uploads with FILE may change the panel. After an upload without it, delete FILE: when the new
+frame equals the frame in a stale FILE, nothing is sent, because the display cannot report what it
+shows. A display that shows another frame refuses a partial, and the upload then sends a full frame.
+
 `scan -json` and `info -json` print JSON. `info -json` never holds the key or the Wi-Fi password.
 `upload` reads stdin for the IMAGE `-`. `write-config` asks before it writes; when stdin is not
 a terminal, pass `-y`.
@@ -222,7 +234,7 @@ also stretches a short 0.5 s wait during the pipe upload.
 | Image pipeline (fit, rotate, all dither modes, DBS, tone, gamut, palettes, encoders) | Ported |
 | Upload: direct write, compressed, pipe with selective repeat | Ported |
 | Reboot, deep sleep, power off, LED, buzzer, MSD, ident, raw | Ported (library), partly in CLI |
-| Partial updates | Helpers ported in `imaging`; upload flow not yet |
+| Partial updates | `upload -state FILE`, `Device.Update` (pipe 0x80 only) |
 | ICC profile conversion | Deferred |
 | LAN transport (TCP, TLS-PSK) | Not yet |
 | Firmware 3.0: SEC2 claim and sessions, drive modes, migration, setup | Not yet |
@@ -256,7 +268,7 @@ These features are planned and not yet built.
 - [x] Melodies longer than one frame (104 notes): `buzz` sends several frames. Measured gap at a boundary: 5 to 35 ms.
 
 **Protocol and firmware**
-- [ ] Partial-update upload flow. The helpers exist in `imaging`.
+- [x] Partial-update upload flow: `upload -state FILE` and `Device.Update`, through the pipe (0x80). Checked on the display: the firmware accepts a whole-panel partial on this "full frame only" panel. A display without pipe write gets full frames (no 0x76 path yet).
 - [ ] LAN transport (TCP and TLS-PSK).
 - [ ] Firmware 3.0: SEC2 claim and sessions, drive modes, migration and setup.
 - [ ] Firmware updates (SMP and Silabs OTA).
