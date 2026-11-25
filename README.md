@@ -27,6 +27,7 @@ opendisplay reboot
 opendisplay sleep -s 600
 opendisplay raw -cmd 0043
 opendisplay shell                                 # connect once, then type commands
+opendisplay serve                                 # hold the link; later calls use it
 ```
 
 Run `opendisplay help COMMAND` to see the flags and examples of a command.
@@ -61,6 +62,26 @@ the first error:
 ```sh
 printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell
 ```
+
+### Serve
+
+`opendisplay serve` connects once and holds the link. Then it waits on a Unix socket:
+`$XDG_RUNTIME_DIR/opendisplay.sock`, else `opendisplay-UID.sock` in the temp folder (mode 0600).
+While it runs, `info`, `upload`, `buzz`, `volume`, `export-config`, `reboot`, `sleep` and `raw`
+in other terminals or scripts use its link. They skip the connect. A command for another display
+(`-d` or `$OPENDISPLAY_DEVICE`) connects on its own, as usual.
+
+```sh
+opendisplay serve &
+opendisplay buzz                  # 0.1 s, not 7 to 13 s
+opendisplay upload photo.png
+```
+
+Commands run one at a time, in the folder of the caller. Output, the status line and the exit
+code come back to the caller. Ctrl-C in the caller stops its command. Ctrl-C in serve stops
+serve. A lost link connects again before the next command, as in the shell. `shell` and
+`write-config` refuse to start while serve runs, because a second session breaks the session of
+serve.
 
 ### Shell completion
 
@@ -149,7 +170,7 @@ This port is tested on **one** display. Other displays may work, but nobody has 
 | Display | one OpenDisplay e-paper display: 800 x 480, black and white (MONO), passive buzzer, SHT40 sensor, battery |
 | Firmware | OpenDisplay 2.27.1, encryption on |
 | Host | Linux x86_64, BlueZ 5.85 |
-| Run on it | CLI: `info`, `upload` (encrypted pipe), `buzz` (tones, melodies, chained frames), `volume` (read, and `-set` from 10% back to 50%), `reboot`, `sleep` (refused by its config), `shell`. Library hardware test: config read and write round trip, disconnect detection. |
+| Run on it | CLI: `info`, `upload` (encrypted pipe), `buzz` (tones, melodies, chained frames), `volume` (read, and `-set` from 10% back to 50%), `reboot`, `sleep` (refused by its config), `shell` (also piped), `serve` (cancel, idle, planned and unplanned reconnect). Library hardware test: config read and write round trip, disconnect detection. |
 
 Not tested on hardware:
 - color and 4-gray panels, other sizes and other panel ICs;
@@ -214,13 +235,13 @@ These features are planned and not yet built.
 
 **Connection**
 - [x] Detect a disconnect that the display starts. On Linux, tinygo bluetooth reports only disconnects that this program starts, so the BLE transport watches the BlueZ `Connected` property.
-- [ ] Reconnect on its own after a dropped link.
+- [x] Reconnect after a dropped link: `shell` and `serve` connect again before the next command. Checked on the display with a reboot that the client did not ask for.
 - [ ] Research a shorter BLE connection interval. Both libraries run at the BlueZ default of 45 ms (btmon trace); check what the firmware accepts first.
 
 **CLI**
 - [x] `opendisplay shell`: an interactive prompt that connects once and runs commands on the same link.
-- [ ] `opendisplay serve`: a background process that holds the link, so other CLI calls reuse it through a Unix socket.
-- [ ] Several actions in one run, for example an upload and then a beep.
+- [x] `opendisplay serve`: a background process that holds the link, so other CLI calls reuse it through a Unix socket. A buzz takes 0.1 s through serve and 7 to 13 s with its own connect.
+- [x] Several actions in one run: pipe them into `opendisplay shell`, one per line.
 
 **Preview TUI**
 - [ ] A terminal UI that shows the dithered result before it is sent.

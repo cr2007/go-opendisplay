@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+
+	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
 var shellCmd = &command{
@@ -36,30 +38,43 @@ func init() { commands = append(commands, shellCmd) }
 func shellFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	return func(ctx context.Context, _ []string, _ opener) error {
-		// Ctrl-C ends the main ctx, so the link and the commands use base.
-		s := &shell{d: d, base: context.WithoutCancel(ctx), tty: isTerminal(os.Stdin)}
-		s.open = s.reopen
-		f, err := d.find(ctx)
+		if serving() {
+			return usagef("serve runs: run the commands without the shell, and they use its link")
+		}
+		s, err := connectShell(ctx, d)
 		if err != nil {
 			return err
 		}
-		if s.l, err = d.open(s.base, f); err != nil {
-			return err
-		}
 		defer func() { s.l.dev.Close() }()
-		if _, err := s.l.config(); err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil { // Ctrl-C during the handshake
-			return err
-		}
-		d.target = f.Address // a reconnect finds the same display
-		st.stage("")
-		if s.tty {
-			s.prompt = cmp.Or(f.Name, f.Address) + "> "
+		if s.tty = isTerminal(os.Stdin); s.tty {
+			s.prompt = cmp.Or(s.l.f.Name, s.l.f.Address) + "> "
 		}
 		return s.run(os.Stdin)
 	}
+}
+
+// connectShell finds the display, opens the link and reads the config.
+func connectShell(ctx context.Context, d *devFlags) (*shell, error) {
+	// Ctrl-C ends the main ctx, so the link and the commands use base.
+	s := &shell{d: d, base: context.WithoutCancel(ctx)}
+	s.open = s.reopen
+	f, err := d.find(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.l, err = d.open(s.base, f); err != nil {
+		return nil, err
+	}
+	if _, err = s.l.config(); err == nil {
+		err = ctx.Err() // Ctrl-C during the handshake
+	}
+	if err != nil {
+		s.l.dev.Close()
+		return nil, err
+	}
+	d.target = f.Address // a reconnect finds the same display
+	st.stage("")
+	return s, nil
 }
 
 // shell runs command lines on one link.
@@ -71,6 +86,8 @@ type shell struct {
 	prompt string
 	open   opener // gives the link to each command; tests replace it
 
+	served  bool        // serve runs the commands for other calls
+	held    ble.Found   // the display of serve
 	planned bool        // the last command ended the link on purpose
 	stop    func() bool // ends the Ctrl-C hook of the running command
 }
@@ -159,6 +176,11 @@ func (s *shell) exec(line string, sigs <-chan os.Signal) (done bool, err error) 
 	if err != nil || len(args) == 0 {
 		return false, err
 	}
+	return s.execArgs(args, sigs)
+}
+
+// execArgs runs one command line, split into its arguments.
+func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err error) {
 	name, rest := args[0], args[1:]
 	switch {
 	case name == "exit" || name == "quit":
@@ -185,7 +207,7 @@ func (s *shell) exec(line string, sigs <-chan os.Signal) (done bool, err error) 
 	}
 	c := commands[i]
 	if c.name == "upload" && len(rest) > 0 && rest[len(rest)-1] == "-" {
-		return false, usagef("the shell reads its commands from stdin, so upload cannot read the image there")
+		return false, usagef("upload cannot read the image from stdin in the shell or through serve; pass a file")
 	}
 	body, err := c.parse(rest, s.open)
 	if body != nil {
@@ -193,6 +215,9 @@ func (s *shell) exec(line string, sigs <-chan os.Signal) (done bool, err error) 
 	}
 	if ue, ok := errors.AsType[*usageError](err); ok && ue.hint == "" {
 		ue.hint = `type "help ` + c.name + `"`
+		if s.served {
+			ue.hint = `run "opendisplay help ` + c.name + `"`
+		}
 	}
 	return false, err
 }

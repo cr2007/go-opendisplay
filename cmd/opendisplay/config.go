@@ -70,6 +70,9 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		if err != nil {
 			return err
 		}
+		if serving() { // a second session on the link breaks the session of serve
+			return usagef("serve runs: stop it before write-config")
+		}
 		f, err := d.find(ctx)
 		if err != nil {
 			return err

@@ -107,6 +107,9 @@ func report(err error) int {
 	if err == nil {
 		return 0
 	}
+	if code, ok := errors.AsType[exitCode](err); ok {
+		return int(code) // serve printed the error
+	}
 	fmt.Fprintln(stderr, "error:", strings.ReplaceAll(err.Error(), "opendisplay: ", ""))
 	if h := hint(err); h != "" {
 		fmt.Fprintln(stderr, "hint:", h)
@@ -143,6 +146,11 @@ func dispatch(ctx context.Context, args []string) error {
 		return &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
 	c := all[i]
+	if c.link {
+		if code, ok, err := forward(ctx, c, rest, stdout, stderr, st.tty); ok {
+			return cmp.Or(err, error(exitCode(code)))
+		}
+	}
 	body, err := c.parse(rest, nil)
 	if body != nil {
 		err = body(ctx)
@@ -254,6 +262,11 @@ func distance(a, b string) int {
 	}
 	return prev[len(b)]
 }
+
+// exitCode is the exit code of a command that serve ran.
+type exitCode int
+
+func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
 // usageError is a mistake on the command line. It exits with code 2.
 type usageError struct{ msg, hint string }

@@ -1,0 +1,211 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cr2007/go-opendisplay/transport/ble"
+)
+
+// served is a fake shell behind a socket. Its requests run on the test
+// goroutine, so the test reads the fake display with no race.
+type served struct {
+	s     *shell
+	fd    *fakeDisplay
+	opens *int
+	conns chan net.Conn
+}
+
+// fakeServe listens on a new socket and points the clients at it. The
+// socket path stays short for the macOS limit.
+func fakeServe(t *testing.T) *served {
+	t.Helper()
+	s, fd, opens, _, _ := fakeShell(t)
+	dir, err := os.MkdirTemp("", "od")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	ln, err := listenSocket(socketPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	s.served = true
+	s.held = ble.Found{Name: "OD000000", Address: "AA:BB:CC:DD:EE:FF"}
+	sv := &served{s, fd, opens, make(chan net.Conn)}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			sv.conns <- c
+		}
+	}()
+	return sv
+}
+
+// call runs one CLI command line as a client of serve.
+func (sv *served) call(t *testing.T, ctx context.Context, args ...string) (code int, ok bool, out, errOut string, err error) {
+	t.Helper()
+	c := commands[slices.IndexFunc(commands, func(c *command) bool { return c.name == args[0] })]
+	var o, e bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		code, ok, err = forward(ctx, c, args[1:], &o, &e, false)
+		close(done)
+	}()
+	for {
+		select {
+		case conn := <-sv.conns:
+			sv.s.handle(conn)
+		case <-done:
+			return code, ok, o.String(), e.String(), err
+		}
+	}
+}
+
+// Commands from other processes run on the held link: one config read for all.
+func TestServeForwards(t *testing.T) {
+	sv := fakeServe(t)
+	fd, opens := sv.fd, sv.opens
+	ctx := context.Background()
+	code, ok, out, errOut, err := sv.call(t, ctx, "buzz")
+	if !ok || err != nil || code != 0 || !strings.Contains(out, "Buzzer 0 plays 880 Hz") {
+		t.Fatalf("buzz: code %d, ok %v, err %v\nout %q\nerr %q", code, ok, err, out, errOut)
+	}
+	code, _, out, _, _ = sv.call(t, ctx, "info", "-json")
+	if code != 0 || !strings.Contains(out, `"firmware": "2.27.1"`) {
+		t.Fatalf("info: code %d, out %q", code, out)
+	}
+	if fd.buzzes != 1 || fd.configReads != 1 || *opens != 2 {
+		t.Fatalf("%d buzzes, %d config reads, %d opens; want 1, 1 and 2", fd.buzzes, fd.configReads, *opens)
+	}
+}
+
+// A usage error found by serve comes back with its hint and exit code 2.
+func TestServeUsageError(t *testing.T) {
+	sv := fakeServe(t)
+	code, ok, _, errOut, _ := sv.call(t, context.Background(), "buzz", "-tone", "50")
+	if !ok || code != 2 || !strings.Contains(errOut, "error: -tone 50 Hz") || !strings.Contains(errOut, `hint: run "opendisplay help buzz"`) {
+		t.Fatalf("code %d, ok %v, stderr %q; want 2 with the error and the CLI hint", code, ok, errOut)
+	}
+}
+
+// A flag error is found before the socket is used, so the command runs as usual.
+func TestServeLocalUsageError(t *testing.T) {
+	sv := fakeServe(t)
+	fd := sv.fd
+	if _, ok, _, _, _ := sv.call(t, context.Background(), "buzz", "-nosuch"); ok {
+		t.Fatal("a flag error went to serve")
+	}
+	if fd.buzzes != 0 {
+		t.Fatal("the display buzzed")
+	}
+}
+
+// A relative file name means a file in the folder of the caller.
+func TestServeRelativePath(t *testing.T) {
+	sv := fakeServe(t)
+	caller := t.TempDir()
+	t.Chdir(caller)
+	other := t.TempDir()
+	if code, _, _, errOut, _ := sv.call(t, context.Background(), "export-config", "c.json"); code != 0 {
+		t.Fatalf("export-config: code %d\n%s", code, errOut)
+	}
+	t.Chdir(other)
+	if _, err := os.Stat(filepath.Join(caller, "c.json")); err != nil {
+		t.Fatalf("no file in the folder of the caller: %v", err)
+	}
+}
+
+// A command that names another display does not use serve.
+func TestServeOtherDisplay(t *testing.T) {
+	sv := fakeServe(t)
+	fd := sv.fd
+	t.Setenv("OPENDISPLAY_DEVICE", "")
+	if _, ok, _, _, _ := sv.call(t, context.Background(), "buzz", "-d", "11:22:33:44:55:66"); ok {
+		t.Fatal("serve ran a command for another display")
+	}
+	if _, ok, _, _, _ := sv.call(t, context.Background(), "buzz", "-d", "aa:bb:cc:dd:ee:ff"); !ok {
+		t.Fatal("serve refused its own display")
+	}
+	t.Setenv("OPENDISPLAY_DEVICE", "11:22:33:44:55:66")
+	if _, ok, _, _, _ := sv.call(t, context.Background(), "buzz"); ok {
+		t.Fatal("serve ran a command for the display in $OPENDISPLAY_DEVICE")
+	}
+	if fd.buzzes != 1 {
+		t.Fatalf("%d buzzes, want 1", fd.buzzes)
+	}
+}
+
+// With no serve, the command runs on its own link.
+func TestServeAbsent(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	var o, e bytes.Buffer
+	if _, ok, err := forward(context.Background(), buzzCmd, nil, &o, &e, false); ok || err != nil {
+		t.Fatalf("ok %v, err %v; want no serve and no error", ok, err)
+	}
+}
+
+// Ctrl-C in the caller stops the command in serve, and serve takes the next one.
+func TestServeCancel(t *testing.T) {
+	sv := fakeServe(t)
+	fd := sv.fd
+	started := make(chan struct{}, 1)
+	wait = func(ctx context.Context, _ time.Duration) error {
+		started <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	t.Cleanup(func() { wait = sleepCtx })
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-started; cancel() }()
+	melody := strings.Repeat("A5:100 C6:100 ", 125)
+	if _, _, _, _, err := sv.call(t, ctx, "buzz", "-melody", melody); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v, want context.Canceled", err)
+	}
+	wait = sleepCtx
+	if code, _, _, errOut, _ := sv.call(t, context.Background(), "buzz"); code != 0 {
+		t.Fatalf("serve does not take a command after a cancel: %s", errOut)
+	}
+	if fd.buzzes != 2 {
+		t.Fatalf("%d buzzer frames, want 2 (one cut melody frame, one beep)", fd.buzzes)
+	}
+}
+
+// A second serve does not take over the socket of a running one, and a stale
+// socket file from a crash does not block a new serve.
+func TestListenSocket(t *testing.T) {
+	fakeServe(t)
+	if _, err := listenSocket(socketPath()); err == nil {
+		t.Fatal("a second serve took the socket")
+	}
+	dir, err := os.MkdirTemp("", "od")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	p := filepath.Join(dir, "s.sock")
+	ln, err := net.Listen("unix", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ln.Close() // the file stays, as after a crash
+	ln, err = listenSocket(p)
+	if err != nil {
+		t.Fatalf("stale socket: %v", err)
+	}
+	ln.Close()
+}
