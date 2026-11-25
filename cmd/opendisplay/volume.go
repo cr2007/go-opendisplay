@@ -53,28 +53,38 @@ func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		if want < 0 {
 			return nil
 		}
-		next := *c
-		next.Buzzers = append([]config.PassiveBuzzer(nil), c.Buzzers...)
-		for i := range next.Buzzers {
-			next.Buzzers[i].DutyPercent = uint8(want)
-		}
-		raw, err := config.Serialize(&next)
-		if err != nil {
-			return err
-		}
-		st.stage("Writing config")
-		if err := l.dev.WriteConfig(raw); err != nil {
-			return err
-		}
-		l.cfg = &next
-		st.stage("Restarting")
-		if err := l.dev.Reboot(); err != nil {
+		if err := setVolume(l, want); err != nil {
 			return err
 		}
 		st.stage("")
 		fmt.Fprintf(stdout, "Volume set to %d%%. The display restarts to apply it.\n", want)
 		return nil
 	}
+}
+
+// setVolume writes duty percent to every buzzer in the config and restarts
+// the display to apply it.
+func setVolume(l *link, percent int) error {
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	next := *c
+	next.Buzzers = append([]config.PassiveBuzzer(nil), c.Buzzers...)
+	for i := range next.Buzzers {
+		next.Buzzers[i].DutyPercent = uint8(percent)
+	}
+	raw, err := config.Serialize(&next)
+	if err != nil {
+		return err
+	}
+	st.stage("Writing config")
+	if err := l.dev.WriteConfig(raw); err != nil {
+		return err
+	}
+	l.cfg = &next
+	st.stage("Restarting")
+	return l.dev.Reboot()
 }
 
 // duty is the duty cycle the firmware uses for b.
