@@ -28,6 +28,7 @@ opendisplay sleep -s 600
 opendisplay raw -cmd 0043
 opendisplay shell                                 # connect once, then type commands
 opendisplay serve                                 # hold the link; later calls use it
+opendisplay preview photo.jpg                     # tune the dither in a terminal UI, then send
 ```
 
 Run `opendisplay help COMMAND` to see the flags and examples of a command.
@@ -81,6 +82,19 @@ the first error:
 ```sh
 printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell
 ```
+
+### Preview
+
+`opendisplay preview IMAGE` connects, then shows the image as the panel will show it. The right
+column holds the controls: dither mode, fit, rotation, exposure, saturation, tone, gamut, the
+palette (measured or ideal) and the buzzer volume. Arrows choose and change; the image follows
+about 0.1 s after the last change. `c` shows four dither modes side by side, and `1` to `4` picks
+one. `s` sends the frame. The first send is a full refresh. Later sends change only the pixels that
+differ, as a partial refresh with no flash, when the display allows it. `b` beeps. A new volume
+waits for enter, because it restarts the display.
+
+Images use kitty graphics (Unicode placeholders) in Ghostty, kitty and WezTerm, and coloured text
+blocks elsewhere; `-image blocks` forces the blocks. `-no-motion` turns the bar animations off.
 
 ### Serve
 
@@ -190,7 +204,7 @@ This port is tested on **one** display. Other displays may work, but nobody has 
 | Display | one OpenDisplay e-paper display: 800 x 480, black and white (MONO), passive buzzer, SHT40 sensor, battery |
 | Firmware | OpenDisplay 2.27.1, encryption on |
 | Host | Linux x86_64, BlueZ 5.85 |
-| Run on it | CLI: `info`, `upload` (encrypted pipe), `buzz` (tones, melodies, chained frames), `volume` (read, and `-set` from 10% back to 50%), `reboot`, `sleep` (refused by its config), `shell` (also piped), `serve` (cancel, idle, planned and unplanned reconnect). Library hardware test: config read and write round trip, disconnect detection. |
+| Run on it | CLI: `info`, `upload` (encrypted pipe), `buzz` (tones, melodies, chained frames), `volume` (read, and `-set` from 10% back to 50%), `reboot`, `sleep` (refused by its config), `shell` (also piped), `serve` (cancel, idle, planned and unplanned reconnect), `upload -state` (partial refresh), `preview` (text blocks; send full, then partial). Library hardware test: config read and write round trip, disconnect detection. |
 
 Not tested on hardware:
 - color and 4-gray panels, other sizes and other panel ICs;
@@ -264,15 +278,15 @@ These features are planned and not yet built.
 - [x] Several actions in one run: pipe them into `opendisplay shell`, one per line.
 
 **Preview TUI**
-- [ ] A terminal UI that shows the dithered result before it is sent.
-- [ ] Side-by-side comparison of dither modes.
-- [ ] Live controls for fit, rotate, tone, gamut, exposure, saturation and the palette (measured or ideal).
-- [ ] Send the chosen result to the display from the TUI.
+- [x] A terminal UI that shows the dithered result before it is sent: `opendisplay preview`.
+- [x] Side-by-side comparison of dither modes: four at a time.
+- [x] Live controls for fit, rotate, tone, gamut, exposure, saturation and the palette (measured or ideal).
+- [x] Send the chosen result to the display from the TUI. Later sends are partial refreshes.
 
 **Buzzer and audio**
 - [x] MIDI and one-voice audio (WAV, MP3, FLAC, Ogg Vorbis) to a buzzer melody: moved to [piezotone](https://github.com/cr2007/piezotone).
 - [x] Volume: `opendisplay volume -set PERCENT` writes the buzzer duty cycle (`BuzzerConfig.duty_percent`, packet 0x29) and restarts the display. 50% is the loudest.
-- [ ] Volume control in the preview TUI.
+- [x] Volume control in the preview TUI.
 - [x] Melodies longer than one frame (104 notes): `buzz` sends several frames. Measured gap at a boundary: 5 to 35 ms.
 
 **Protocol and firmware**
