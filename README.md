@@ -55,6 +55,13 @@ shows. A display that shows another frame refuses a partial, and the upload then
 `upload` reads stdin for the IMAGE `-`. `write-config` asks before it writes; when stdin is not
 a terminal, pass `-y`.
 
+`upload` converts an embedded ICC profile (PNG iCCP, JPEG APP2) to sRGB before it dithers, as
+py-opendisplay does. A Display P3, Adobe RGB or ProPhoto photo keeps its colors. The converter
+reads RGB matrix and curve profiles. For another kind (lookup table, CMYK), it keeps the pixels
+and prints one warning line. It skips a profile whose description names sRGB. The output equals
+LittleCMS 2.19 without optimization, and it is within 1 code value of Pillow 13.0.0 with default
+flags. See `icc/testdata/README.md`.
+
 ### Shell
 
 `opendisplay shell` connects once, reads the config once and shows a prompt with the display
@@ -148,6 +155,7 @@ _ = dev.Send(opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)},
 | `transport/ble` | Scan, find and connect |
 | `config` | TLV config parse, serialize, JSON import/export |
 | `imaging` | Normalize, rotate, Pillow-exact fit, encoders, 9-bit-window zlib, partial-update helpers |
+| `icc` | Read the ICC profile of a PNG or JPEG, convert RGB matrix profiles to sRGB |
 | `dither` | Port of epaper-dithering 7.0.1 |
 | `palettes` | Measured and ideal palettes per panel |
 | `advert` | Advertisement (MSD) parsing |
@@ -235,7 +243,7 @@ also stretches a short 0.5 s wait during the pipe upload.
 | Upload: direct write, compressed, pipe with selective repeat | Ported |
 | Reboot, deep sleep, power off, LED, buzzer, MSD, ident, raw | Ported (library), partly in CLI |
 | Partial updates | `upload -state FILE`, `Device.Update` (pipe 0x80 only) |
-| ICC profile conversion | Deferred |
+| ICC profile conversion | Ported for RGB matrix profiles (package `icc`); lookup table and CMYK profiles are skipped with a warning |
 | LAN transport (TCP, TLS-PSK) | Not yet |
 | Firmware 3.0: SEC2 claim and sessions, drive modes, migration, setup | Not yet |
 | Firmware updates (SMP, Silabs OTA) | Not yet |
@@ -273,7 +281,7 @@ These features are planned and not yet built.
 - [ ] Firmware 3.0: SEC2 claim and sessions, drive modes, migration and setup. Researched; waits for a 3.0 device. See [docs/roadmap-research.md](docs/roadmap-research.md) section 5.
 - [ ] Firmware updates (SMP and Silabs OTA). Researched; 2.x ESP32 has no OTA path. See [docs/roadmap-research.md](docs/roadmap-research.md) section 4.
 - [ ] NFC endpoint. Researched; no 2.x firmware has it. See [docs/roadmap-research.md](docs/roadmap-research.md) section 3.
-- [ ] ICC profile conversion of source images.
+- [x] ICC profile conversion of source images: RGB matrix profiles. On 36961 test pixels and 4 profiles (Display P3, Adobe RGB, ProPhoto, Rec. 2020), the output equals LittleCMS 2.19 without optimization (0 pixels differ). Against Pillow 13.0.0 with default flags, at most 1 code value differs, in 1.5 to 2.4 percent of the pixels (max CIEDE2000 1.04).
 
 **Build and test**
 - [x] GitHub Actions: tests on Linux amd64 and arm64, Windows and macOS; cross builds for armv7, 386, riscv64 and Windows arm64.
