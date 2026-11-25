@@ -114,6 +114,16 @@ func TestPrepareRejectsHugePanel(t *testing.T) {
 	}
 }
 
+// A config with no panel size must not give an empty frame.
+func TestPrepareRejectsEmptyPanel(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	for _, tg := range []Target{{Width: 0, Height: 0}, {Width: 800, Height: 0}, {Width: 0, Height: 480}} {
+		if _, _, err := Prepare(src, tg, PrepareOptions{}); err == nil {
+			t.Errorf("%dx%d panel accepted", tg.Width, tg.Height)
+		}
+	}
+}
+
 // Golden cases from py-opendisplay preview_image (tools/oracle/gen_preview.py).
 func TestPreviewGolden(t *testing.T) {
 	raw, err := os.ReadFile("testdata/preview/cases.json")
