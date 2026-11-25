@@ -248,7 +248,7 @@ These features are planned and not yet built.
 **Connection**
 - [x] Detect a disconnect that the display starts. On Linux, tinygo bluetooth reports only disconnects that this program starts, so the BLE transport watches the BlueZ `Connected` property.
 - [x] Reconnect after a dropped link: `shell` and `serve` connect again before the next command. Checked on the display with a reboot that the client did not ask for.
-- [ ] Research a shorter BLE connection interval. Both libraries run at the BlueZ default of 45 ms (btmon trace); check what the firmware accepts first.
+- [x] Research a shorter BLE connection interval. Result: a program without root cannot set it on Linux, and 2.x firmware asks for none. The lever is the firmware. See [docs/roadmap-research.md](docs/roadmap-research.md) section 1.
 
 **CLI**
 - [x] `opendisplay shell`: an interactive prompt that connects once and runs commands on the same link.
@@ -269,20 +269,20 @@ These features are planned and not yet built.
 
 **Protocol and firmware**
 - [x] Partial-update upload flow: `upload -state FILE` and `Device.Update`, through the pipe (0x80). Checked on the display: the firmware accepts a whole-panel partial on this "full frame only" panel. A display without pipe write gets full frames (no 0x76 path yet).
-- [ ] LAN transport (TCP and TLS-PSK).
-- [ ] Firmware 3.0: SEC2 claim and sessions, drive modes, migration and setup.
-- [ ] Firmware updates (SMP and Silabs OTA).
-- [ ] NFC endpoint.
+- [ ] LAN transport (TCP and TLS-PSK). Researched; waits for a display with LAN on. Go `crypto/tls` has no ECDHE-PSK. See [docs/roadmap-research.md](docs/roadmap-research.md) section 2.
+- [ ] Firmware 3.0: SEC2 claim and sessions, drive modes, migration and setup. Researched; waits for a 3.0 device. See [docs/roadmap-research.md](docs/roadmap-research.md) section 5.
+- [ ] Firmware updates (SMP and Silabs OTA). Researched; 2.x ESP32 has no OTA path. See [docs/roadmap-research.md](docs/roadmap-research.md) section 4.
+- [ ] NFC endpoint. Researched; no 2.x firmware has it. See [docs/roadmap-research.md](docs/roadmap-research.md) section 3.
 - [ ] ICC profile conversion of source images.
 
 **Build and test**
 - [x] GitHub Actions: tests on Linux amd64 and arm64, Windows and macOS; cross builds for armv7, 386, riscv64 and Windows arm64.
 - [x] TinyGo feasibility: which packages build, memory limits, and BLE central support per chip. See docs/research-tinygo.md.
 - [ ] Radio timing in the benchmarks from a btmon HCI trace.
-- [ ] Deep sleep timing on a display whose config allows sleep.
+- [ ] Deep sleep timing on a display whose config allows sleep. Test plan in [docs/roadmap-research.md](docs/roadmap-research.md) section 6.
 
 **Upstream**
-- [ ] Client and firmware use the same nonce layout in both directions under one key (Firmware issue #169). A fix needs a direction bit in the firmware.
+- [ ] Client and firmware use the same nonce layout in both directions under one key. The fix is a direction bit in the firmware: Firmware draft pull request #84 (issue #169 is the 3.0 wish list). See [docs/roadmap-research.md](docs/roadmap-research.md) section 7.
 
 ## License
 
