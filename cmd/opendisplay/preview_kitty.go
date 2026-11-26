@@ -38,6 +38,24 @@ func (m *previewModel) free(frames ...*frame) tea.Cmd {
 	return tea.Raw(s.String())
 }
 
+// freeAll deletes every image that the run sent, after the program ends.
+// The images are in the alt screen's own store, but Bubble Tea writes the
+// output that waits at quit after it leaves the alt screen. So the deletes
+// go in a short visit to the alt screen, which synchronized output hides.
+func (m *previewModel) freeAll() string {
+	var s strings.Builder
+	for id, sent := range m.sentIDs {
+		if sent {
+			s.WriteString(kittyDelete(id))
+		}
+	}
+	if s.Len() == 0 {
+		return ""
+	}
+	return ansi.SetModeSynchronizedOutput + ansi.SetModeAltScreenSaveCursor + s.String() +
+		ansi.ResetModeAltScreenSaveCursor + ansi.ResetModeSynchronizedOutput
+}
+
 // images sends the kitty images that the current layout needs.
 func (m *previewModel) images() []tea.Cmd {
 	if !m.useKitty() {

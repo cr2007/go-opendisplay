@@ -84,20 +84,27 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// kittyIDs reads the kitty graphics commands in out: the ids it sends and
-// the ids it deletes by id.
+// kittyIDs reads the kitty graphics commands in out: the ids it sends, and
+// the ids it deletes by id while the alt screen is active. Each screen has
+// its own image store (kitty spec, Ghostty), so a delete written after the
+// alt screen exit does not free an image that the preview sent.
 func kittyIDs(out string) (sent, deleted map[string]bool) {
 	sent, deleted = map[string]bool{}, map[string]bool{}
-	for _, m := range regexp.MustCompile(`\x1b_G([^;\x1b]*)`).FindAllStringSubmatch(out, -1) {
+	alt := false
+	for _, m := range regexp.MustCompile(`\x1b\[\?1049([hl])|\x1b_G([^;\x1b]*)`).FindAllStringSubmatch(out, -1) {
+		if m[1] != "" {
+			alt = m[1] == "h"
+			continue
+		}
 		keys := map[string]string{}
-		for _, kv := range strings.Split(m[1], ",") {
+		for _, kv := range strings.Split(m[2], ",") {
 			k, v, _ := strings.Cut(kv, "=")
 			keys[k] = v
 		}
 		switch {
 		case keys["a"] == "T" && keys["i"] != "":
 			sent[keys["i"]] = true
-		case keys["a"] == "d" && keys["d"] == "I":
+		case keys["a"] == "d" && keys["d"] == "I" && alt:
 			deleted[keys["i"]] = true
 		}
 	}
@@ -396,10 +403,10 @@ func TestPreviewKeyBytes(t *testing.T) {
 	quit(t, term)
 }
 
-// Every kitty image the program sends is deleted again by its id: when its
-// frame goes out of use, or on quit. The kitty spec says that a delete of
-// all placements (d=A) does not reach the virtual placements of Unicode
-// placeholders, so only a delete by id frees them.
+// Every kitty image the program sends is deleted again by its id, on the
+// alt screen: when its frame goes out of use, or on quit. The kitty spec
+// says that a delete of all placements (d=A) does not reach the virtual
+// placements of Unicode placeholders, so only a delete by id frees them.
 func TestPreviewKittyFreesImages(t *testing.T) {
 	var out lockedBuffer
 	term := startPreviewMode(t, "kitty", mono.String(), 120, 36, stripes(t, mono, "s.png"),

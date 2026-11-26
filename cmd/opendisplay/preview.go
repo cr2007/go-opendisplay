@@ -84,13 +84,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		p := tea.NewProgram(m, tea.WithContext(ctx))
 		m.post = p.Send
 		_, err = p.Run()
-		// Bubble Tea does not flush raw output that waits at quit, so the
-		// images are freed here, by every id that the run sent.
-		for id, sent := range m.sentIDs {
-			if sent {
-				fmt.Fprint(os.Stdout, kittyDelete(id))
-			}
-		}
+		fmt.Fprint(os.Stdout, m.freeAll())
 		if m.sh != nil && m.sh.l != nil {
 			m.sh.l.dev.Close()
 		}
