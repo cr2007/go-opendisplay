@@ -1,14 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"math"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/ansi/kitty"
 )
 
 // spring is a critically damped spring: it reaches its target with no
@@ -100,39 +98,4 @@ func shades(img image.Image, cols, rows int, light bool) []string {
 		lines[y] = string(line)
 	}
 	return lines
-}
-
-// kittyCells is the text of a kitty image placed by Unicode placeholders.
-// The id is the 256-colour foreground, which survives a 256-colour profile.
-// Every cell carries both marks, so a clipped cell keeps its part.
-func kittyCells(id, cols, rows int) []string {
-	lines := make([]string, rows)
-	var sb strings.Builder
-	for r := range rows {
-		sb.Reset()
-		fmt.Fprintf(&sb, "\x1b[38;5;%dm", id)
-		for c := range cols {
-			sb.WriteRune(kitty.Placeholder)
-			sb.WriteRune(kitty.Diacritic(r))
-			sb.WriteRune(kitty.Diacritic(c))
-		}
-		sb.WriteString(ansi.ResetStyle)
-		lines[r] = sb.String()
-	}
-	return lines
-}
-
-// kittyTransmit sends img as image id for a virtual placement of cols x rows.
-func kittyTransmit(id int, img image.Image, cols, rows int) (string, error) {
-	var b bytes.Buffer
-	err := kitty.EncodeGraphics(&b, img, &kitty.Options{
-		ID: id, Action: kitty.TransmitAndPut, Transmission: kitty.Direct, Format: kitty.PNG,
-		VirtualPlacement: true, Columns: cols, Rows: rows, Quiet: 2, Chunk: true,
-	})
-	return b.String(), err
-}
-
-// kittyDelete frees image id and its data.
-func kittyDelete(id int) string {
-	return ansi.KittyGraphics(nil, "a=d", "d=I", fmt.Sprintf("i=%d", id), "q=2")
 }
