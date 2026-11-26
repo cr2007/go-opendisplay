@@ -58,7 +58,7 @@ func TestHalfBlocks(t *testing.T) {
 		!strings.Contains(lines[0], "▀") {
 		t.Fatalf("%q", lines)
 	}
-	// A black and white checker shrinks to grey, as the eye sees it.
+	// A black and white checker stays black or white: the panel has no grey ink.
 	chk := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	for y := range 4 {
 		for x := range 4 {
@@ -69,8 +69,20 @@ func TestHalfBlocks(t *testing.T) {
 			}
 		}
 	}
-	if l := halfBlocks(chk, 1, 1); !strings.Contains(l[0], "38;2;127;127;127") {
-		t.Fatalf("checker: %q", l)
+	if l := halfBlocks(chk, 1, 1); strings.Contains(l[0], "127;127;127") {
+		t.Fatalf("checker drawn as grey: %q", l)
+	}
+}
+
+// A cell takes the ink that covers most of its area, never a blend of inks.
+func TestInkOfTakesTheMostCommonInk(t *testing.T) {
+	red, white := color.RGBA{255, 0, 0, 255}, color.RGBA{255, 255, 255, 255}
+	img := image.NewRGBA(image.Rect(0, 0, 3, 1))
+	img.Set(0, 0, red)
+	img.Set(1, 0, white)
+	img.Set(2, 0, white)
+	if got := inkOf(img, 1, 1, 0, 0); got != white {
+		t.Fatalf("ink %v, want white", got)
 	}
 }
 

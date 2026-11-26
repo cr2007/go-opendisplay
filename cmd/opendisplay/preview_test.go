@@ -197,3 +197,46 @@ func TestPreviewStillBusyText(t *testing.T) {
 		t.Fatalf("no redraw is due after the busy delay: %v", waits)
 	}
 }
+
+// z shows the panel pixels 1:1, one pixel in each half cell, from the
+// middle of the frame; shift with an arrow (or H J K L) pans and stops at
+// the edges; z again fits the whole frame.
+func TestPreviewZoom(t *testing.T) {
+	m := testPreview(t) // 120 x 36 window: an 83 x 31 cell image area
+	drive(m, press("z"))
+	p := m.placements()
+	if len(p) != 1 || p[0].cols != 83 || p[0].rows != 31 || p[0].crop != image.Rect(358, 209, 441, 271) {
+		t.Fatalf("zoom placements %+v", p)
+	}
+	drive(m, press("L"))
+	if got := m.placements()[0].crop.Min.X; got != 378 {
+		t.Fatalf("after a pan right the crop starts at x %d, want 378", got)
+	}
+	for range 50 {
+		drive(m, press("L"))
+		drive(m, tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift})
+	}
+	if c := m.placements()[0].crop; c.Max != image.Pt(800, 480) {
+		t.Fatalf("pan past the edge: crop %v", c)
+	}
+	if v := plain(m); !strings.Contains(v, "1:1") || !strings.Contains(v, "pan") {
+		t.Fatalf("zoom is not shown:\n%s", v)
+	}
+	drive(m, press("z"))
+	if c := m.placements()[0].crop; c != m.cur.view.Bounds() {
+		t.Fatalf("fit after zoom: crop %v", c)
+	}
+}
+
+// The compare grid fits its four frames, so with the zoom on it shows no
+// zoom mark and no pan hint, and a pan key does nothing.
+func TestPreviewCompareHidesZoom(t *testing.T) {
+	m := testPreview(t)
+	drive(m, press("z"))
+	pan := m.pan
+	drive(m, press("c"))
+	drive(m, press("L"))
+	if v := plain(m); strings.Contains(v, "1:1 at") || strings.Contains(v, " pan") || m.pan != pan {
+		t.Fatalf("zoom shows in the compare grid (pan %v, was %v):\n%s", m.pan, pan, v)
+	}
+}

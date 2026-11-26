@@ -45,17 +45,17 @@ func (m *previewModel) images() []tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, p := range m.placements() {
-		if p.f.id != 0 && p.f.cols == p.cols && p.f.rows == p.rows {
+		if p.f.id != 0 && p.f.idLook == p.look(0) {
 			continue
 		}
 		old := p.f.id
 		m.nextID = m.nextID%254 + 1
-		s, err := kittyTransmit(m.nextID, p.f.view, p.cols, p.rows)
+		s, err := kittyTransmit(m.nextID, p.f.view.SubImage(p.crop), p.cols, p.rows)
 		if err != nil {
 			m.say(err.Error(), true)
 			continue
 		}
-		p.f.id, p.f.cols, p.f.rows = m.nextID, p.cols, p.rows
+		p.f.id, p.f.idLook = m.nextID, p.look(0)
 		m.sentIDs[m.nextID] = true
 		if old != 0 {
 			s += kittyDelete(old)

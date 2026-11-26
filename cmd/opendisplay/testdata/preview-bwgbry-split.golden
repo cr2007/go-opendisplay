@@ -11,283 +11,188 @@ stripes.png  to  OD000000  800 × 480  6 inks
                                                                                         fit                      contain
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     rotate                        0°
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     exposure   ━━━━━━────────   1.00
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
     105-112 f
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     saturation ━━━━━━━───────   1.00
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
     106-112 f
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     tone       ──────────────   0.00
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
     99-112 f
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     gamut      ──────────────   0.00
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
     99-112 f
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     palette                 measured
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀   display
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
     86-92 f
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     volume     ━━━━━━━━━━━━━━    50%
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     0-13 fg:#000000,bg:#000000
-    14-26 fg:#FFFFFF,bg:#FFFFFF
-    27-27 fg:#FFFFC6,bg:#FFFFC6
-    28-40 fg:#FFFF00,bg:#FFFF00
-    41-41 fg:#FF8D00,bg:#FF8D00
+    14-27 fg:#FFFFFF,bg:#FFFFFF
+    28-41 fg:#FFFF00,bg:#FFFF00
     42-54 fg:#FF0000,bg:#FF0000
-    55-55 fg:#71008D,bg:#71008D
-    56-68 fg:#0000FF,bg:#0000FF
-    69-69 fg:#00C638,bg:#00C638
-    70-82 fg:#00FF00,bg:#00FF00
+    55-68 fg:#0000FF,bg:#0000FF
+    69-82 fg:#00FF00,bg:#00FF00
 
 
 
 
 
 
-↑↓ choose   ←→ change   s send   q quit   c compare   b beep
+↑↓ choose   ←→ change   s send   q quit   c compare   z 1:1   b beep
     3-8 f
     15-20 f
     26-29 f
     35-38 f
     44-50 f
-    56-59 f
+    56-58 f
+    64-67 f

@@ -23,6 +23,7 @@ import (
 	"github.com/charmbracelet/x/ansi/kitty"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/palettes"
 )
 
 func TestMain(m *testing.M) {
@@ -507,3 +508,70 @@ func TestPreviewAnswersAfterTinyWindow(t *testing.T) {
 	quit(t, term)
 }
 
+// Text cells show only the inks of the panel: the dither the panel gets,
+// not a blend that it cannot show.
+func TestPreviewDrawsOnlyPanelInks(t *testing.T) {
+	bwry := panel{3, 800, 480}
+	tg := bwry.target(t)
+	pal, err := palettes.ForDisplay(tg.PanelIC, bwry.scheme, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inks := map[[3]uint8]bool{}
+	for _, c := range pal.Preview() {
+		r, g, b, _ := c.RGBA()
+		inks[[3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}] = true
+	}
+	photo, err := filepath.Abs("../../testdata/bench/photo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, keys := range [][]any{nil, {"z"}} {
+		term := startPreview(t, bwry.String(), 120, 36, photo, tuitest.WithTrueColor())
+		ready(t, term)
+		if keys != nil {
+			if err := term.SendKeys(keys...); err != nil {
+				t.Fatal(err)
+			}
+			if err := term.WaitForText("1:1", 5*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			ready(t, term)
+		}
+		s, bad, n := term.Screen(), 0, 0
+		for row := 2; row < 33; row++ {
+			for col := range 83 { // the image area
+				for _, c := range []tuitest.Color{s.Cell(col, row).Fg, s.Cell(col, row).Bg} {
+					if c.Kind != tuitest.ColorRGB {
+						continue
+					}
+					n++
+					if !inks[[3]uint8{c.R, c.G, c.B}] {
+						bad++
+					}
+				}
+			}
+		}
+		if n == 0 || bad > 0 {
+			t.Errorf("keys %v: %d of %d cell colours are not panel inks", keys, bad, n)
+		}
+		quit(t, term)
+	}
+}
+
+// The zoom on the real terminal: 1:1 pixels from the middle of the frame,
+// where the black and the white stripe meet; L pans right.
+func TestPreviewZoomOnTerminal(t *testing.T) {
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "stripes.png"), tuitest.WithTrueColor())
+	ready(t, term)
+	for _, k := range []struct{ key, wait string }{{"z", "1:1 at 358,209"}, {"L", "1:1 at 378,209"}} {
+		if err := term.SendKeys(k.key); err != nil {
+			t.Fatal(err)
+		}
+		if err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(s.Text(), k.wait) }, 5*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	term.AssertGoldenStyled(t, "preview-zoom-120x36")
+	quit(t, term)
+}

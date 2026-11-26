@@ -32,11 +32,13 @@ var previewCmd = &command{
 	details: `preview connects, then shows the image as the panel will show it.
 Change the dither mode, fit, rotation, exposure, saturation, tone, gamut
 and palette; the image follows at once. "c" compares four dither modes.
+"z" shows the panel pixels 1:1; shift with an arrow, or H J K L, pans.
 "s" sends the frame. The first send is a full refresh; later sends change
 only the pixels that differ (partial refresh) when the display allows it.
 The buzzer volume is a control too: enter writes it and restarts the
 display. Images use kitty graphics in Ghostty, kitty and WezTerm (with 256
-colours or more), and text blocks in other terminals. With NO_COLOR set,
+colours or more), and text blocks in other terminals. A text block shows
+only the inks of the panel, never a blend. With NO_COLOR set,
 the image shows as shade glyphs.`,
 	examples: []string{"opendisplay preview photo.jpg", "opendisplay preview -image blocks photo.jpg"},
 	exts:     uploadCmd.exts,
@@ -172,9 +174,10 @@ type frame struct {
 	view  *image.RGBA // palette colours, in the orientation of the source
 	label string
 
-	id, cols, rows int      // kitty image and the cells it was sent for
-	text           []string // the image as text, for textKey
-	textKey        [3]int   // cols, rows, and 0 colour, 1 dark or 2 light background
+	id       int // the kitty image, sent for idLook
+	idLook   look
+	text     []string // the image as text, drawn for textLook
+	textLook look
 }
 
 // control is one row on the right.
@@ -238,6 +241,8 @@ type previewModel struct {
 	gen     int
 	cur     *frame
 	compare bool
+	zoom    bool        // panel pixels 1:1
+	pan     image.Point // the top left panel pixel of the zoom
 	cmp     []*frame
 	busy    time.Time // a dither runs since then
 	state   imaging.PartialState
@@ -364,6 +369,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+		m.clampPan()
 	case uv.CellSizeEvent:
 		if msg.Width > 0 && msg.Height > 0 {
 			m.aspect = float64(msg.Height) / float64(msg.Width)
@@ -398,6 +404,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmds = append(cmds, m.free(m.frames()...))
 		m.cur, m.cmp = msg.f, msg.cmp
+		m.clampPan()
 	case progMsg:
 		m.sendFrac = float64(msg.n) / float64(max(msg.total, 1))
 	case sentMsg:
@@ -472,6 +479,20 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 				m.sh.planned = true // the display restarts; connect again next time
 				return fmt.Sprintf("Volume %.0f%%. The display restarts.", c.v), nil
 			})
+		}
+	case key.Matches(k, keys.zoom):
+		m.zoom = !m.zoom
+		if m.zoom && m.cur != nil { // start in the middle of the frame
+			aw, ah := m.area()
+			m.pan = image.Pt(m.cur.view.Bounds().Dx()-aw, m.cur.view.Bounds().Dy()-2*ah).Div(2)
+			m.clampPan()
+		}
+	case key.Matches(k, keys.pan):
+		if m.zoomed() {
+			aw, ah := m.area()
+			step := panSteps[k.String()]
+			m.pan = m.pan.Add(image.Pt(step.X*aw/4, step.Y*ah/2))
+			m.clampPan()
 		}
 	case key.Matches(k, keys.compare):
 		m.compare = !m.compare
@@ -573,6 +594,18 @@ func (m *previewModel) animate() tea.Cmd {
 	}
 	m.animating = true
 	return m.after(time.Second/60, frameMsg(now))
+}
+
+// clampPan keeps the zoom window inside the frame. It runs when the pan,
+// the window or the frame changes.
+func (m *previewModel) clampPan() {
+	if m.cur == nil {
+		return
+	}
+	b := m.cur.view.Bounds()
+	aw, ah := m.area()
+	m.pan.X = min(max(m.pan.X, 0), b.Dx()-min(aw, b.Dx()))
+	m.pan.Y = min(max(m.pan.Y, 0), b.Dy()-2*min(ah, b.Dy()/2))
 }
 
 // spinning is true once a dither or a link takes longer than 150 ms.

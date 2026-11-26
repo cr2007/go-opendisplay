@@ -4,7 +4,10 @@ package main
 
 import (
 	"fmt"
+	"image"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -21,8 +24,19 @@ const ctrlWidth = 34
 type placement struct {
 	f          *frame
 	cols, rows int
-	x, y       int // top left cell inside the image area
+	x, y       int             // top left cell inside the image area
+	crop       image.Rectangle // the part of the frame in the cells
 }
+
+// look is how a frame is drawn: its cells, the part of the frame they show,
+// and the text mode (0 colour, 1 dark or 2 light background).
+type look struct {
+	cols, rows int
+	crop       image.Rectangle
+	text       int
+}
+
+func (p placement) look(text int) look { return look{p.cols, p.rows, p.crop, text} }
 
 // area is the image area in cells: right of it the controls, above it the
 // header and a blank row, below it a blank row, the status and the hints.
@@ -34,22 +48,40 @@ func (m *previewModel) placements() []placement {
 	if aw < 10 || ah < 4 {
 		return nil
 	}
-	if !m.compare || len(m.cmp) != 4 {
+	if !m.compareGrid() {
 		if m.cur == nil {
 			return nil
 		}
 		b := m.cur.view.Bounds()
-		c, r := fitCells(b.Dx(), b.Dy(), aw, ah, m.aspect)
-		return []placement{{m.cur, c, r, (aw - c) / 2, (ah - r) / 2}}
+		c, r, crop := m.zoomCrop(b, aw, ah)
+		if !m.zoom {
+			c, r = fitCells(b.Dx(), b.Dy(), aw, ah, m.aspect)
+			crop = b
+		}
+		return []placement{{m.cur, c, r, (aw - c) / 2, (ah - r) / 2, crop}}
 	}
 	cw, ch := (aw-2)/2, (ah-2)/2 // a gap column, and a label row under each
 	var out []placement
 	for i, f := range m.cmp {
 		b := f.view.Bounds()
 		c, r := fitCells(b.Dx(), b.Dy(), cw, ch, m.aspect)
-		out = append(out, placement{f, c, r, (i%2)*(cw+2) + (cw-c)/2, (i/2)*(ch+1) + (ch - r)})
+		out = append(out, placement{f, c, r, (i%2)*(cw+2) + (cw-c)/2, (i/2)*(ch+1) + (ch - r), b})
 	}
 	return out
+}
+
+// compareGrid is true when the four compare frames are on screen.
+func (m *previewModel) compareGrid() bool { return m.compare && len(m.cmp) == 4 }
+
+// zoomed is true when the single frame shows its panel pixels 1:1.
+func (m *previewModel) zoomed() bool { return m.zoom && !m.compareGrid() }
+
+// zoomCrop is the 1:1 window of the zoom in frame bounds b: one panel pixel
+// in each half cell of an aw x ah area, from the pan.
+func (m *previewModel) zoomCrop(b image.Rectangle, aw, ah int) (cols, rows int, crop image.Rectangle) {
+	cols, rows = min(aw, b.Dx()), min(ah, b.Dy()/2)
+	at := b.Min.Add(m.pan)
+	return cols, rows, image.Rectangle{at, at.Add(image.Pt(cols, 2*rows))}
 }
 
 // Styles: greys and weight only, like ink on paper. The one hue is the
@@ -126,22 +158,28 @@ func (m *previewModel) cells(p placement) []string {
 	if m.useKitty() {
 		return kittyCells(p.f.id, p.cols, p.rows)
 	}
-	key := [3]int{p.cols, p.rows, 0}
-	if m.profile <= colorprofile.ASCII {
-		key[2] = 1
-		if m.light {
-			key[2] = 2
-		}
-	}
-	if p.f.textKey != key {
-		if key[2] == 0 {
-			p.f.text = halfBlocks(p.f.view, p.cols, p.rows)
+	lk := p.look(m.textMode())
+	if p.f.textLook != lk {
+		img := p.f.view.SubImage(p.crop).(*image.RGBA)
+		if lk.text == 0 {
+			p.f.text = halfBlocks(img, p.cols, p.rows)
 		} else {
-			p.f.text = shades(p.f.view, p.cols, p.rows, m.light)
+			p.f.text = shades(img, p.cols, p.rows, m.light)
 		}
-		p.f.textKey = key
+		p.f.textLook = lk
 	}
 	return p.f.text
+}
+
+// textMode is 0 in colour, else 1 on a dark or 2 on a light background.
+func (m *previewModel) textMode() int {
+	switch {
+	case m.profile > colorprofile.ASCII:
+		return 0
+	case m.light:
+		return 2
+	}
+	return 1
 }
 
 func (m *previewModel) header() (left, right string) {
@@ -161,6 +199,9 @@ func (m *previewModel) header() (left, right string) {
 			scheme = fmt.Sprintf("%d inks", len(m.cur.idx.Palette))
 		}
 		rest = faint.Render("  to  ") + bold.Render(m.name) + faint.Render(fmt.Sprintf("  %d × %d  %s", m.t.Width, m.t.Height, scheme))
+		if m.zoomed() {
+			rest += faint.Render(fmt.Sprintf("  1:1 at %d,%d", m.pan.X, m.pan.Y))
+		}
 	}
 	// The display and the panel matter more than the file name, which the user typed.
 	fw := max(12, m.w-lipgloss.Width(rest)-lipgloss.Width(right)-1)
@@ -242,14 +283,22 @@ func (m *previewModel) statusLine() string {
 }
 
 // keys are the keys of the preview, in the order of the hints.
-var keys = struct{ enter, pick, choose, change, send, quit, compare, beep key.Binding }{
+// panSteps are the pan keys, as steps of a quarter of the image area.
+var panSteps = map[string]image.Point{
+	"shift+left": {-1, 0}, "H": {-1, 0}, "shift+right": {1, 0}, "L": {1, 0},
+	"shift+up": {0, -1}, "K": {0, -1}, "shift+down": {0, 1}, "J": {0, 1},
+}
+
+var keys = struct{ enter, pick, choose, change, pan, send, quit, compare, zoom, beep key.Binding }{
 	enter:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "set volume")),
 	pick:    key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "pick")),
 	choose:  key.NewBinding(key.WithKeys("up", "k", "down", "j"), key.WithHelp("↑↓", "choose")),
 	change:  key.NewBinding(key.WithKeys("left", "h", "right", "l"), key.WithHelp("←→", "change")),
+	pan:     key.NewBinding(key.WithKeys(slices.Collect(maps.Keys(panSteps))...), key.WithHelp("⇧←→↑↓", "pan")),
 	send:    key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "send")),
 	quit:    key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
 	compare: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "compare")),
+	zoom:    key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "1:1")),
 	beep:    key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "beep")),
 }
 
@@ -266,5 +315,11 @@ func (m *previewModel) hints() string {
 	if m.compare {
 		b = append(b, keys.pick)
 	}
-	return h.ShortHelpView(append(b, keys.choose, keys.change, keys.send, keys.quit, keys.compare, keys.beep))
+	b = append(b, keys.choose, keys.change)
+	zoom := keys.zoom
+	if m.zoomed() {
+		b = append(b, keys.pan)
+		zoom.SetHelp("z", "fit")
+	}
+	return h.ShortHelpView(append(b, keys.send, keys.quit, keys.compare, zoom, keys.beep))
 }

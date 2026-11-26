@@ -106,12 +106,14 @@ printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell
 column holds the controls: dither mode, fit, rotation, exposure, saturation, tone, gamut, the
 palette (measured or ideal) and the buzzer volume. Arrows choose and change; the image follows
 about 0.1 s after the last change. `c` shows four dither modes side by side, and `1` to `4` picks
-one. `s` sends the frame. The first send is a full refresh. Later sends change only the pixels that
+one. `z` shows the panel pixels 1:1, one pixel in each half cell; shift with an arrow, or `H J K L`,
+pans. `s` sends the frame. The first send is a full refresh. Later sends change only the pixels that
 differ, as a partial refresh with no flash, when the display allows it. `b` beeps. A new volume
 waits for enter, because it restarts the display.
 
 Images use kitty graphics (Unicode placeholders) in Ghostty, kitty and WezTerm when the terminal
-has 256 colours or more, and coloured text blocks elsewhere; `-image blocks` forces the blocks.
+has 256 colours or more, and coloured text blocks elsewhere; `-image blocks` forces the blocks. A text block shows only
+the inks of the panel (the ink that covers most of its area), never a blend.
 With `NO_COLOR` set, the image shows as shade glyphs. `-no-motion` turns the bar animations off;
 a slow dither still shows a busy text.
 

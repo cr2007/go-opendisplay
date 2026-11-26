@@ -263,11 +263,12 @@ s.png  to  OD000000  800 × 480  mono
 
 
 
-1-4 pick   ↑↓ choose   ←→ change   s send   q quit   c compare   b beep
+1-4 pick   ↑↓ choose   ←→ change   s send   q quit   c compare   z 1:1   b beep
     4-7 f
     14-19 f
     26-31 f
     37-40 f
     46-49 f
     55-61 f
-    67-70 f
+    67-69 f
+    75-78 f
