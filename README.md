@@ -113,7 +113,8 @@ waits for enter, because it restarts the display.
 
 Images use kitty graphics (Unicode placeholders) in Ghostty, kitty and WezTerm when the terminal
 has 256 colours or more, and coloured text blocks elsewhere; `-image blocks` forces the blocks. A text block shows only
-the inks of the panel (the ink that covers most of its area), never a blend.
+the inks of the panel, never a blend: the frame is scaled to the cells and dithered again with the
+same mode, so the tones stay.
 With `NO_COLOR` set, the image shows as shade glyphs. `-no-motion` turns the bar animations off;
 a slow dither still shows a busy text.
 

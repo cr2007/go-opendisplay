@@ -8,6 +8,10 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/dither"
+	"github.com/cr2007/go-opendisplay/imaging"
 )
 
 // spring is a critically damped spring: it reaches its target with no
@@ -44,16 +48,36 @@ func fitCells(w, h, maxCols, maxRows int, aspect float64) (cols, rows int) {
 	return cols, rows
 }
 
-// halfBlocks draws img in cols x rows cells. A cell is "▀" with the upper
-// pixel as foreground and the lower one as background, each in a real ink.
-func halfBlocks(img *image.RGBA, cols, rows int) []string {
-	lines := make([]string, rows)
+// cellPixels is the part crop of frame f as cols x 2*rows pixels: one pixel
+// for each half cell. In the 1:1 zoom they are the frame pixels. Else the
+// frame is scaled to that size and dithered again with its mode and palette,
+// so each pixel is a panel ink and the tones of the dither stay.
+func cellPixels(f *frame, t opendisplay.Target, crop image.Rectangle, cols, rows int) (*image.RGBA, error) {
+	img := f.view.SubImage(crop).(*image.RGBA)
+	if crop.Dx() == cols && crop.Dy() == 2*rows {
+		return img, nil
+	}
+	t.Width, t.Height, t.Rotation = cols, 2*rows, 0
+	o := opendisplay.PrepareOptions{Dither: dither.DefaultOptions(), Fit: imaging.FitStretch, Ideal: f.opts.Ideal}
+	o.Dither.Mode = f.opts.Dither.Mode
+	_, idx, err := opendisplay.Prepare(img, t, o)
+	if err != nil {
+		return nil, err
+	}
+	return opendisplay.Preview(idx, t, 0)
+}
+
+// halfBlocks draws img, one pixel for each half cell. A cell is "▀" with
+// the upper pixel as foreground and the lower one as background.
+func halfBlocks(img *image.RGBA) []string {
+	b := img.Bounds()
+	lines := make([]string, b.Dy()/2)
 	var sb strings.Builder
-	for y := range rows {
+	for y := range lines {
 		sb.Reset()
-		for x := range cols {
-			t, b := inkOf(img, cols, 2*rows, x, 2*y), inkOf(img, cols, 2*rows, x, 2*y+1)
-			fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm▀", t.R, t.G, t.B, b.R, b.G, b.B)
+		for x := b.Min.X; x < b.Max.X; x++ {
+			t, u := img.RGBAAt(x, b.Min.Y+2*y), img.RGBAAt(x, b.Min.Y+2*y+1)
+			fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm▀", t.R, t.G, t.B, u.R, u.G, u.B)
 		}
 		sb.WriteString(ansi.ResetStyle)
 		lines[y] = sb.String()
@@ -61,56 +85,28 @@ func halfBlocks(img *image.RGBA, cols, rows int) []string {
 	return lines
 }
 
-// inkOf is the ink that covers most of cell (cx, cy) when img is cut into a
-// cols x rows grid. The panel shows inks only, so a cell shows one ink, not a blend.
-func inkOf(img *image.RGBA, cols, rows, cx, cy int) color.RGBA {
-	bd := img.Bounds()
-	x0, x1 := bd.Min.X+cx*bd.Dx()/cols, bd.Min.X+(cx+1)*bd.Dx()/cols
-	y0, y1 := bd.Min.Y+cy*bd.Dy()/rows, bd.Min.Y+(cy+1)*bd.Dy()/rows
-	x1, y1 = max(x1, x0+1), max(y1, y0+1)
-	var inks [16]color.RGBA // a panel has 16 inks at most
-	var n [16]int
-	k, best := 0, 0
-	for y := y0; y < y1; y++ {
-		for x := x0; x < x1; x++ {
-			c := img.RGBAAt(x, y)
-			i := 0
-			for i < k && inks[i] != c {
-				i++
-			}
-			if i == len(inks) {
-				continue
-			}
-			if i == k {
-				inks[k], k = c, k+1
-			}
-			if n[i]++; n[i] > n[best] {
-				best = i
-			}
-		}
-	}
-	return inks[best]
-}
-
-// shades draws img in cols x rows cells of shade glyphs, for a terminal with
-// no colour. The glyph of a cell follows the light of its ink: on a dark
-// background a light area is a dense glyph, on a light background a sparse one.
-func shades(img *image.RGBA, cols, rows int, light bool) []string {
+// shades draws img in shade glyphs, for a terminal with no colour, one cell
+// for each two pixels of a column. The glyph follows the light of the two
+// pixels: on a dark background a light cell is a dense glyph, on a light
+// background a sparse one.
+func shades(img *image.RGBA, light bool) []string {
 	ramp := []rune(" ░▒▓█")
-	lines := make([]string, rows)
-	for y := range rows {
-		line := make([]rune, cols)
-		for x := range cols {
-			c := inkOf(img, cols, rows, x, y)
-			r, g, b := uint32(c.R), uint32(c.G), uint32(c.B)
-			l := (2126*r + 7152*g + 722*b) / 10000 // Rec. 709 luma, 0..255; integers keep it exact on every CPU
-			i := (l*4 + 127) / 255
+	b := img.Bounds()
+	lines := make([]string, b.Dy()/2)
+	for y := range lines {
+		line := make([]rune, 0, b.Dx())
+		for x := b.Min.X; x < b.Max.X; x++ {
+			l := luma(img.RGBAAt(x, b.Min.Y+2*y)) + luma(img.RGBAAt(x, b.Min.Y+2*y+1)) // 0..510
+			i := (l*4 + 255) / 510
 			if light {
 				i = 4 - i
 			}
-			line[x] = ramp[i]
+			line = append(line, ramp[i])
 		}
 		lines[y] = string(line)
 	}
 	return lines
 }
+
+// luma is the Rec. 709 luma of c, 0..255; integers keep it exact on every CPU.
+func luma(c color.RGBA) int { return (2126*int(c.R) + 7152*int(c.G) + 722*int(c.B)) / 10000 }

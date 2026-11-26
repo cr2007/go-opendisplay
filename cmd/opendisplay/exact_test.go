@@ -67,14 +67,10 @@ func TestExactKeepsPixels(t *testing.T) {
 			}
 			ink[v] = idx.Pix[i]
 		}
-		white, black := idx.Palette[ink[0]], idx.Palette[ink[1]]
+		rgba := func(i uint8) color.RGBA { return color.RGBAModel.Convert(idx.Palette[i]).(color.RGBA) }
+		white, black := rgba(ink[0]), rgba(ink[1])
 		if ink[0] == ink[1] || luma(black) >= luma(white) {
 			t.Fatalf("scheme %d: white %v, black %v", scheme, white, black)
 		}
 	}
-}
-
-func luma(c color.Color) uint32 {
-	r, g, b, _ := c.RGBA()
-	return 299*r + 587*g + 114*b
 }

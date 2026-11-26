@@ -7,6 +7,9 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi/kitty"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/dither"
 )
 
 // A critically damped spring reaches its target without overshoot.
@@ -48,41 +51,56 @@ func TestFitCells(t *testing.T) {
 
 // One cell shows two pixels: the top one in the foreground, the bottom one in the background.
 func TestHalfBlocks(t *testing.T) {
-	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img := image.NewRGBA(image.Rect(0, 0, 1, 2))
 	img.Set(0, 0, color.Black)
-	img.Set(1, 0, color.Black)
 	img.Set(0, 1, color.White)
-	img.Set(1, 1, color.White)
-	lines := halfBlocks(img, 1, 1)
+	lines := halfBlocks(img)
 	if len(lines) != 1 || !strings.Contains(lines[0], "38;2;0;0;0") || !strings.Contains(lines[0], "48;2;255;255;255") ||
 		!strings.Contains(lines[0], "▀") {
 		t.Fatalf("%q", lines)
 	}
-	// A black and white checker stays black or white: the panel has no grey ink.
-	chk := image.NewRGBA(image.Rect(0, 0, 4, 4))
-	for y := range 4 {
-		for x := range 4 {
-			if (x+y)%2 == 0 {
-				chk.Set(x, y, color.White)
-			} else {
-				chk.Set(x, y, color.Black)
+}
+
+// The fit view keeps the tone of the frame: a 50% grey stays about half
+// black and half white at cell size, in panel inks only. Taking the most
+// common ink of each cell made it all one ink.
+func TestCellPixelsKeepTone(t *testing.T) {
+	grey := image.NewRGBA(image.Rect(0, 0, 800, 480))
+	for i := range grey.Pix {
+		grey.Pix[i] = 0x80
+		if i%4 == 3 {
+			grey.Pix[i] = 0xff
+		}
+	}
+	mono := opendisplay.Target{Width: 800, Height: 480, PanelIC: -1}
+	f, err := prepareFrame(grey, mono, opendisplay.PrepareOptions{Dither: dither.DefaultOptions()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	px, err := cellPixels(f, mono, f.view.Bounds(), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if px.Bounds() != image.Rect(0, 0, 80, 48) {
+		t.Fatalf("pixels %v, want 80 x 48", px.Bounds())
+	}
+	inks := map[color.RGBA]bool{}
+	for _, c := range f.idx.Palette {
+		inks[color.RGBAModel.Convert(c).(color.RGBA)] = true
+	}
+	black := 0
+	for y := range 48 {
+		for x := range 80 {
+			if !inks[px.RGBAAt(x, y)] {
+				t.Fatalf("pixel %v is not a panel ink", px.RGBAAt(x, y))
+			}
+			if px.RGBAAt(x, y).R < 128 {
+				black++
 			}
 		}
 	}
-	if l := halfBlocks(chk, 1, 1); strings.Contains(l[0], "127;127;127") {
-		t.Fatalf("checker drawn as grey: %q", l)
-	}
-}
-
-// A cell takes the ink that covers most of its area, never a blend of inks.
-func TestInkOfTakesTheMostCommonInk(t *testing.T) {
-	red, white := color.RGBA{255, 0, 0, 255}, color.RGBA{255, 255, 255, 255}
-	img := image.NewRGBA(image.Rect(0, 0, 3, 1))
-	img.Set(0, 0, red)
-	img.Set(1, 0, white)
-	img.Set(2, 0, white)
-	if got := inkOf(img, 1, 1, 0, 0); got != white {
-		t.Fatalf("ink %v, want white", got)
+	if frac := float64(black) / (80 * 48); frac < 0.35 || frac > 0.65 {
+		t.Fatalf("%.0f%% black at cell size, want about 50%%", frac*100)
 	}
 }
 

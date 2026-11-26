@@ -160,11 +160,14 @@ func (m *previewModel) cells(p placement) []string {
 	}
 	lk := p.look(m.textMode())
 	if p.f.textLook != lk {
-		img := p.f.view.SubImage(p.crop).(*image.RGBA)
-		if lk.text == 0 {
-			p.f.text = halfBlocks(img, p.cols, p.rows)
-		} else {
-			p.f.text = shades(img, p.cols, p.rows, m.light)
+		px, err := cellPixels(p.f, m.t, p.crop, p.cols, p.rows)
+		switch {
+		case err != nil:
+			p.f.text = []string{err.Error()}
+		case lk.text == 0:
+			p.f.text = halfBlocks(px)
+		default:
+			p.f.text = shades(px, m.light)
 		}
 		p.f.textLook = lk
 	}
