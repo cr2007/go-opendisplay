@@ -42,10 +42,33 @@ Status: researched. No client change.
   `profiles/gap/gas.c:138-205`). Firmware 3.0 on nRF asks for 7.5 to 15 ms on every connect (fwu
   `targets/nordic-zephyr/src/opendisplay_ble.c:306`).
 
+Measurement (2026-11-26, Go `odbench device`, 12 runs in ABBA order). A root helper set the
+debugfs defaults and loaded the display's per-device values (Load Connection Parameters) for each
+mode. btmon shows the interval of each link: 45 ms for "default" (30 to 50 ms asked) and 15 ms for
+"fast" (7.5 to 15 ms asked; the controller took the top). Median (IQR) in ms:
+
+| Stage | 45 ms (n = 6) | 15 ms (n = 4) | Ratio |
+|---|---|---|---|
+| auth | 224 (192 to 224) | 61 (59 to 66) | 0.27 |
+| fw_version | 90 (89 to 91) | 39 (30 to 49) | 0.43 |
+| config_read | 142 (141 to 143) | 40 (38 to 43) | 0.28 |
+| transfer | 5687 (5539 to 6122) | 2917 (2825 to 3019) | 0.51 |
+| connect (scan and GATT) | 4773 (3145 to 5748) | 4803 (4036 to 5549) | 1.01 |
+| refresh_wait | 4187 (4186 to 4187) | 4185 (4174 to 4186) | 1.00 |
+| total | 19692 (18176 to 19940) | 16054 (15241 to 17937) | 0.82 |
+
+- The IQRs of auth, fw_version, config_read, transfer and total do not overlap. The transfer is
+  twice as fast, so the link, not the display's flash write, limits it at 45 ms.
+- Connect and refresh do not change. The scan and the panel set them.
+- 2 of 6 connects at 15 ms failed with HCI reason 0x3e (Connection Failed to be Established): the
+  display did not answer in the first 6 connection events, 90 ms at 15 ms. 0 of 6 failed at 45 ms.
+  So the 15 ms group has n = 4, under the planned 5. The gaps are much larger than the IQRs.
+
 Decision: the lever is the firmware. An upstream proposal for 2.x ESP32: call
-`ble_gap_update_params` after connect. A user with root can set `MinConnectionInterval` and
-`MaxConnectionInterval` in `/etc/bluetooth/main.conf` for all LE links. This tool does not change
-system settings.
+`ble_gap_update_params` after connect, as firmware 3.0 does on nRF. A short interval asked after
+the connect keeps the 45 ms window for the link setup, so it also avoids the 0x3e failures above.
+`MinConnectionInterval` and `MaxConnectionInterval` in `/etc/bluetooth/main.conf` set only the
+defaults, as debugfs does (see above). This tool does not change system settings.
 
 ## 2. LAN transport (TCP and TLS-PSK)
 
