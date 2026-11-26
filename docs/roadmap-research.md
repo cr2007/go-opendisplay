@@ -30,6 +30,11 @@ Status: researched. No client change.
   other ways need root or CAP_NET_ADMIN: `[LE] MinConnectionInterval` in `main.conf` (BlueZ
   `src/main.conf:235-240`), debugfs `conn_min_interval` (Linux `hci_debugfs.c:1230-1236`), or the
   management command Load Connection Parameters (BlueZ `doc/mgmt-protocol.rst:2220-2264`).
+- The debugfs values are only defaults. The kernel copies them into per-device parameters when it
+  creates them (Linux `hci_core.c:2276-2277`), and a connect uses the per-device values when they
+  exist (`hci_sync.c:7177-7182`). Test on 2026-11-26: with debugfs at 6 to 12 (7.5 to 15 ms), all
+  12 create commands to the display still asked for 30 to 50 ms, and every link ran at 45 ms
+  (btmon). So a change needs the per-device parameters too, for example Load Connection Parameters.
 - tinygo `RequestConnectionParams` returns nil and does nothing on Linux (tinygo
   `gap_linux.go:552-561`). `Connect` ignores its parameters.
 - Without root, the peripheral must ask. Linux accepts an L2CAP Connection Parameter Update
