@@ -326,7 +326,7 @@ These features are planned and not yet built.
 **Build and test**
 - [x] GitHub Actions: tests on Linux amd64 and arm64, Windows and macOS; cross builds for armv7, 386, riscv64 and Windows arm64.
 - [x] TinyGo feasibility: which packages build, memory limits, and BLE central support per chip. See docs/research-tinygo.md.
-- [ ] Radio timing in the benchmarks from a btmon HCI trace.
+- [x] Radio timing in the benchmarks from a btmon HCI trace. See [docs/benchmarks.md](docs/benchmarks.md), section "Radio timing (btmon)".
 - [ ] Deep sleep timing on a display whose config allows sleep. Test plan in [docs/roadmap-research.md](docs/roadmap-research.md) section 6.
 
 **Upstream**
