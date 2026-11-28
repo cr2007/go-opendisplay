@@ -113,13 +113,19 @@ type Conn struct {
 	char  bluetooth.DeviceCharacteristic
 	notes chan []byte
 	addr  string
-	stop  func() // ends the drop watch
-	quiet func() // ends the notifications
+	// shared: BlueZ had the link before Connect, so another program may use it.
+	shared bool
+	stop   func() // ends the drop watch
+	quiet  func() // ends the notifications
 
 	mu      sync.Mutex
 	closed  bool
 	release func() error // the body of Close; it runs once
 }
+
+// Shared reports that BlueZ had the link before Connect. Another program can
+// then use the same link, and each one reads the replies of the other.
+func (c *Conn) Shared() bool { return c.shared }
 
 // Dial finds and connects to a device, then subscribes to notifications.
 func Dial(ctx context.Context, target string) (*Conn, error) {
@@ -185,6 +191,7 @@ func connectWithin[T any](connect func() (T, error), cancel func(), closeLate fu
 
 // Connect connects to a device found by Scan or Find.
 func Connect(f Found) (*Conn, error) {
+	shared := connected(f.addr)
 	dev, err := connectRetry(func() (bluetooth.Device, error) {
 		return connectWithin(func() (bluetooth.Device, error) {
 			return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
@@ -193,7 +200,7 @@ func Connect(f Found) (*Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
-	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String()}
+	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String(), shared: shared}
 	c.release = sync.OnceValue(c.disconnect)
 	if err := c.setup(); err != nil {
 		_ = dev.Disconnect()

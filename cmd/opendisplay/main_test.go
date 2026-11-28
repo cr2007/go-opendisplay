@@ -318,3 +318,17 @@ func TestWarnOpenKey(t *testing.T) {
 		}
 	}
 }
+
+// When the display was connected before this command, an error gets a hint:
+// another program, such as serve, may use the same link.
+func TestSharedLinkHint(t *testing.T) {
+	t.Cleanup(func() { sharedLink = false })
+	err := errors.New("decrypt response 0x0040: replayed or stale counter")
+	if h := hint(err); h != "" {
+		t.Errorf("own link: hint %q", h)
+	}
+	sharedLink = true
+	if h := hint(err); !strings.Contains(h, "another program") {
+		t.Errorf("shared link: hint %q", h)
+	}
+}

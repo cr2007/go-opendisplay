@@ -103,6 +103,17 @@ func cancelConnect(addr bluetooth.Address) {
 	_ = bus.Object("org.bluez", macPath(addr.MAC.String())).CallWithContext(ctx, "org.bluez.Device1.Disconnect", 0).Err
 }
 
+// connected reports that BlueZ has a link to addr now.
+func connected(addr bluetooth.Address) bool {
+	bus, err := dbus.SystemBus()
+	if err != nil {
+		return false
+	}
+	v, err := bus.Object("org.bluez", macPath(addr.MAC.String())).GetProperty("org.bluez.Device1.Connected")
+	b, _ := v.Value().(bool)
+	return err == nil && b
+}
+
 // notify subscribes to the Value of the characteristic, in order. tinygo
 // hands godbus an unbuffered channel (gattc_linux.go:260), and godbus sends a
 // signal from a new goroutine when the channel is not ready

@@ -280,6 +280,10 @@ var errNotFound = errors.New("display not found")
 // chosen is the address of the display in use, for the key file hint.
 var chosen string
 
+// sharedLink: BlueZ had the link of this command before it connected. Another
+// program, such as serve, may then use it, and each reads the replies of the other.
+var sharedLink bool
+
 // hint returns one line of advice for a known cause of err, or "".
 func hint(err error) string {
 	if ue, ok := errors.AsType[*usageError](err); ok {
@@ -287,6 +291,8 @@ func hint(err error) string {
 	}
 	ae, isAuth := errors.AsType[*protocol.AuthError](err)
 	switch {
+	case sharedLink:
+		return "the display was connected before this command: another program, such as serve, may use the link. Stop it, or run the command through it"
 	case errors.Is(err, opendisplay.ErrAuthRequired):
 		mac := "MAC"
 		if chosen != "" {
@@ -450,6 +456,7 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	if err != nil {
 		return nil, err
 	}
+	sharedLink = conn.Shared()
 	context.AfterFunc(ctx, func() { _ = conn.Close() })
 	if key != nil {
 		st.stage("Authenticating")

@@ -19,3 +19,6 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 	}
 	return func() { _ = c.char.EnableNotifications(nil) }, nil
 }
+
+// connected reports false here: other systems give each program its own link.
+func connected(bluetooth.Address) bool { return false }
