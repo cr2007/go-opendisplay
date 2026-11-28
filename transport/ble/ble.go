@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -117,9 +118,33 @@ func Dial(ctx context.Context, target string) (*Conn, error) {
 	return Connect(f)
 }
 
+// A connect that BlueZ aborts during the link setup is tried again, as
+// bleak-retry-connector does for py-opendisplay: 4 attempts, 0.25 s apart.
+var (
+	connectAttempts = 4
+	connectBackoff  = 250 * time.Millisecond
+	transientErrors = []string{"le-connection-abort-by-local", "br-connection-canceled"}
+)
+
+// connectRetry calls connect until it succeeds, fails with an error that is
+// not transient, or uses all attempts.
+func connectRetry[T any](connect func() (T, error)) (T, error) {
+	for i := 1; ; i++ {
+		v, err := connect()
+		if err == nil || i == connectAttempts || !slices.ContainsFunc(transientErrors, func(s string) bool {
+			return strings.Contains(err.Error(), s)
+		}) {
+			return v, err
+		}
+		time.Sleep(connectBackoff)
+	}
+}
+
 // Connect connects to a device found by Scan or Find.
 func Connect(f Found) (*Conn, error) {
-	dev, err := adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+	dev, err := connectRetry(func() (bluetooth.Device, error) {
+		return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+	})
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
