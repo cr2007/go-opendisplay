@@ -77,11 +77,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		}
 		var state imaging.PartialState
 		if *stateFile != "" {
-			if b, err := os.ReadFile(*stateFile); err == nil {
-				if err := state.UnmarshalBinary(b); err != nil {
-					return fmt.Errorf("state file %s: %w", *stateFile, err)
-				}
-			} else if !os.IsNotExist(err) {
+			if state, err = loadState(*stateFile); err != nil {
 				return err
 			}
 		}
@@ -155,8 +151,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		} else {
 			var res opendisplay.UpdateResult
 			res, err = dev.Update(idx, f, &state, uo)
-			b, _ := state.MarshalBinary() // saved also after an error: the state is then empty
-			if werr := os.WriteFile(*stateFile, b, 0o644); err == nil {
+			if werr := saveState(*stateFile, state); err == nil { // also after an error: the state is then empty
 				err = werr
 			}
 			switch {
@@ -314,4 +309,37 @@ func exactOptions(rotate int, ideal bool) opendisplay.PrepareOptions {
 	o := opendisplay.PrepareOptions{Rotate: rotate, Dither: dither.DefaultOptions(), Ideal: ideal}
 	o.Dither.Mode = dither.None
 	return o
+}
+
+// loadState reads the state file of -state. A missing file is no state. A
+// damaged file is no state too, with a warning: the next upload then sends a
+// full frame, and the file is good again after it.
+func loadState(file string) (imaging.PartialState, error) {
+	var s imaging.PartialState
+	b, err := os.ReadFile(file)
+	if os.IsNotExist(err) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	if err := s.UnmarshalBinary(b); err != nil {
+		fmt.Fprintf(stderr, "State file %s is damaged (%v); this upload sends a full frame.\n", file, err)
+		return imaging.PartialState{}, nil
+	}
+	return s, nil
+}
+
+// saveState writes the state file in one step: a temp file, then a rename, so
+// a stop in the middle never leaves a file cut short.
+func saveState(file string, s imaging.PartialState) error {
+	b, err := s.MarshalBinary()
+	if err != nil {
+		return err
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, file)
 }
