@@ -191,6 +191,7 @@ func connectWithin[T any](connect func() (T, error), cancel func(), closeLate fu
 
 // Connect connects to a device found by Scan or Find.
 func Connect(f Found) (*Conn, error) {
+	listenDrops()
 	shared := connected(f.addr)
 	dev, err := connectRetry(func() (bluetooth.Device, error) {
 		return connectWithin(func() (bluetooth.Device, error) {
@@ -213,26 +214,30 @@ func Connect(f Found) (*Conn, error) {
 
 // The adapter holds one connection handler, so one handler serves every Conn.
 var (
-	connsMu     sync.Mutex
-	conns       = map[string]*Conn{}
-	handlerOnce sync.Once
+	connsMu sync.Mutex
+	conns   = map[string]*Conn{}
 )
 
-func track(c *Conn) {
-	handlerOnce.Do(func() {
-		adapter.SetConnectionStateHandler(func(d bluetooth.Device, s bluetooth.ConnectionState) {
-			if s.Connected {
-				return
-			}
-			connsMu.Lock()
-			c, ok := conns[d.Address.String()]
-			delete(conns, d.Address.String())
-			connsMu.Unlock()
-			if ok {
-				c.shut()
-			}
-		})
+// listenDrops installs the handler that closes a Conn when its link drops. It
+// must run before the first adapter.Connect: on Windows, tinygo copies the
+// handler into each device when it connects (gap_windows.go:600), so a later
+// handler never hears about that link.
+var listenDrops = sync.OnceFunc(func() {
+	adapter.SetConnectionStateHandler(func(d bluetooth.Device, s bluetooth.ConnectionState) {
+		if s.Connected {
+			return
+		}
+		connsMu.Lock()
+		c, ok := conns[d.Address.String()]
+		delete(conns, d.Address.String())
+		connsMu.Unlock()
+		if ok {
+			c.shut()
+		}
 	})
+})
+
+func track(c *Conn) {
 	connsMu.Lock()
 	conns[c.addr] = c
 	connsMu.Unlock()
