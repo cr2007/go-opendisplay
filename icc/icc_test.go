@@ -212,6 +212,19 @@ func TestExtractPNG(t *testing.T) {
 	}
 }
 
+// The caller can pass only the head of a large file. A head that ends inside
+// the pixel data has no profile and is no error: the profile comes first.
+func TestExtractPNGHeadCutInPixels(t *testing.T) {
+	file := pngWith(t, chunk("gAMA", []byte{0, 1, 2, 3}))
+	i := bytes.Index(file, []byte("IDAT"))
+	if i < 0 {
+		t.Fatal("no IDAT in the test PNG")
+	}
+	if got, err := Extract(file[:i+8]); got != nil || err != nil { // the chunk header, and part of its data
+		t.Fatalf("got %d bytes, err %v; want no profile and no error", len(got), err)
+	}
+}
+
 func TestExtractJPEGThreeSegmentsOutOfOrder(t *testing.T) {
 	s := specs[1]
 	s.pad = 150000

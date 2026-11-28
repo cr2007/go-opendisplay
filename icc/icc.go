@@ -52,29 +52,30 @@ func Extract(file []byte) ([]byte, error) {
 func fromPNG(b []byte) ([]byte, error) {
 	for len(b) >= 12 {
 		n, typ := uint64(be.Uint32(b)), string(b[4:8])
+		if typ == "IDAT" || typ == "IEND" { // before the length check: the caller may pass only the head
+			return nil, nil
+		}
 		if n > uint64(len(b)-12) {
 			return nil, errors.New("PNG chunk is cut")
 		}
-		data := b[8 : 8+n]
-		switch typ {
-		case "iCCP":
-			i := bytes.IndexByte(data, 0)
-			if i < 1 || i+2 > len(data) || data[i+1] != 0 {
-				return nil, errors.New("PNG iCCP chunk is malformed")
-			}
-			zr, err := zlib.NewReader(bytes.NewReader(data[i+2:]))
-			if err != nil {
-				return nil, fmt.Errorf("PNG iCCP chunk: %w", err)
-			}
-			p, err := io.ReadAll(io.LimitReader(zr, maxProfile+1))
-			if err != nil || len(p) > maxProfile {
-				return nil, errors.New("PNG iCCP chunk does not inflate to a profile")
-			}
-			return p, nil
-		case "IDAT", "IEND":
-			return nil, nil
+		if typ != "iCCP" {
+			b = b[12+n:]
+			continue
 		}
-		b = b[12+n:]
+		data := b[8 : 8+n]
+		i := bytes.IndexByte(data, 0)
+		if i < 1 || i+2 > len(data) || data[i+1] != 0 {
+			return nil, errors.New("PNG iCCP chunk is malformed")
+		}
+		zr, err := zlib.NewReader(bytes.NewReader(data[i+2:]))
+		if err != nil {
+			return nil, fmt.Errorf("PNG iCCP chunk: %w", err)
+		}
+		p, err := io.ReadAll(io.LimitReader(zr, maxProfile+1))
+		if err != nil || len(p) > maxProfile {
+			return nil, errors.New("PNG iCCP chunk does not inflate to a profile")
+		}
+		return p, nil
 	}
 	return nil, nil
 }
