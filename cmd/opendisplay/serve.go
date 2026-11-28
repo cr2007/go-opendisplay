@@ -107,6 +107,9 @@ func listenSocket(path string) (net.Listener, error) {
 	return ln, nil
 }
 
+// requestTimeout is how long serve waits for the whole request of a client.
+var requestTimeout = 5 * time.Second
+
 // request is one command line that a client sends to serve.
 type request struct {
 	Args   []string // the command and its flags, without the device flags
@@ -147,9 +150,13 @@ func (f frameWriter) Write(p []byte) (int, error) {
 func (s *shell) handle(c net.Conn) {
 	defer c.Close()
 	var req request
+	// serve takes one client at a time, so a client that stops half way
+	// through its request must not hold the others.
+	_ = c.SetReadDeadline(time.Now().Add(requestTimeout))
 	if err := json.NewDecoder(c).Decode(&req); err != nil || len(req.Args) == 0 {
 		return // a probe from serving, or not a client
 	}
+	_ = c.SetReadDeadline(time.Time{})
 	if req.Target != "" && !matches(s.held, req.Target) {
 		_ = writeFrame(c, frameOther, nil)
 		return

@@ -209,3 +209,24 @@ func TestListenSocket(t *testing.T) {
 	}
 	ln.Close()
 }
+
+// A client that sends half a request must not block serve: the next client
+// waits behind it. handle gives up at the request deadline.
+func TestServeHalfRequest(t *testing.T) {
+	old := requestTimeout
+	requestTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { requestTimeout = old })
+	server, client := net.Pipe()
+	defer client.Close()
+	go func() { _, _ = client.Write([]byte(`{"Args":`)) }()
+	done := make(chan struct{})
+	go func() {
+		(&shell{}).handle(server)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handle still waits for the rest of the request")
+	}
+}
