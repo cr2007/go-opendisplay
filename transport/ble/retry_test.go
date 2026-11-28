@@ -1,6 +1,7 @@
 package ble
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -66,5 +67,32 @@ func TestConnectRetry(t *testing.T) {
 				t.Fatalf("%d calls, error %v; want %d calls, error %v", calls, err, c.wantCalls, c.wantErr)
 			}
 		})
+	}
+}
+
+// A scan that BlueZ stops under it, or refuses while the last discovery still
+// ends, starts again while its context runs.
+func TestScanRetry(t *testing.T) {
+	old := scanPause
+	scanPause = time.Millisecond
+	t.Cleanup(func() { scanPause = old })
+	stopped := errors.New("bluetooth: scan was stopped unexpectedly")
+	busy := errors.New("Operation already in progress")
+	calls := 0
+	err := scanRetry(context.Background(), func() error {
+		calls++
+		return []error{stopped, busy, nil}[calls-1]
+	})
+	if err != nil || calls != 3 {
+		t.Fatalf("%d calls, error %v; want 3 calls and no error", calls, err)
+	}
+	calls = 0
+	if err := scanRetry(context.Background(), func() error { calls++; return errors.New("Not Ready") }); err == nil || calls != 1 {
+		t.Fatalf("other error: %d calls, error %v", calls, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	calls = 0
+	if err := scanRetry(ctx, func() error { calls++; cancel(); return stopped }); err == nil || calls != 1 {
+		t.Fatalf("ended context: %d calls, error %v", calls, err)
 	}
 }

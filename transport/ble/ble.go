@@ -53,6 +53,32 @@ func Scan(ctx context.Context, fn func(Found)) error {
 	if err := enable(); err != nil {
 		return fmt.Errorf("enable bluetooth adapter: %w", err)
 	}
+	return scanRetry(ctx, func() error { return scanOnce(ctx, fn) })
+}
+
+// scanPause is the wait before a scan starts again.
+var scanPause = 250 * time.Millisecond
+
+// scanRetry runs scan again while ctx runs and BlueZ stopped the discovery
+// under it, or refused to start it while the last one still ends
+// (btd_error_busy in start_discovery). Calls in a row hit both.
+func scanRetry(ctx context.Context, scan func() error) error {
+	for {
+		err := scan()
+		if err == nil || ctx.Err() != nil ||
+			!strings.Contains(err.Error(), "scan was stopped unexpectedly") && !strings.Contains(err.Error(), "already in progress") {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(scanPause):
+		}
+	}
+}
+
+// scanOnce runs one scan until ctx ends or tinygo returns.
+func scanOnce(ctx context.Context, fn func(Found)) error {
 	// tinygo's StopScan closes a channel with no lock, so the two callers
 	// below take turns: a second close panics. A stop before the scan starts
 	// fails, so only a stop that succeeds counts.
