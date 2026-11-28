@@ -165,6 +165,9 @@ Put the 16-byte key as 32 hex characters in
 `~/.config/go-opendisplay/keys/<MAC without colons>.key`, mode 0600, or pass `-key-file`.
 The CLI never prints the key. An exported config holds the key, so `export-config`
 writes it with mode 0600.
+On macOS, CoreBluetooth hides the MAC: `scan` shows a UUID instead, and the key file name is
+that UUID in capitals, with its dashes (`keys/<UUID>.key`). The hint of a missing key shows the
+exact name. `-d` takes the UUID or the display name.
 
 ## Library
 
