@@ -36,9 +36,9 @@ var buzzCmd = &command{
 	summary: "Play a beep or a melody on the buzzer.",
 	details: `With no flags, buzz plays one short beep: use it to find a display.
 The buzzer plays square-wave tones from 400 to 12000 Hz.
-A melody longer than one frame (104 notes with encryption) plays as
-several frames; buzz sends each one when the one before ends. One frame
-stops after 30 s.
+A melody longer than one frame (104 notes with encryption, or 30 s)
+plays as several frames; buzz sends each one when the one before ends.
+With -repeat, one frame must stay under 30 s.
 
 NOTES is a list of notes, with spaces or commas between them. A note is
 NAME, NAME:MS or NAME/LENGTH:
@@ -153,8 +153,10 @@ func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.Buzzer
 	return c, nil
 }
 
-// frames splits a melody into frames of at most n steps. Firmware 2.x stops each frame after
-// 30 s (buzzer_control.cpp:17, 168) and starts the clock again for a new frame (:351).
+// frames splits a melody into frames of at most n steps and, when it plays once, at most 30 s.
+// Firmware 2.x stops each frame after 30 s (buzzer_control.cpp:17, 168) and starts the clock
+// again for a new frame (:351). A repeat cannot span frames, so a repeated frame above 30 s is
+// an error.
 func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConfig, error) {
 	steps := c.Patterns[0].Steps
 	if len(steps) > n && c.OuterRepeats > 1 {
@@ -165,6 +167,10 @@ func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConf
 		k := min(n, len(steps))
 		f := c
 		f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
+		for c.OuterRepeats <= 1 && k > 1 && playMS(f) > maxPlayMS {
+			k--
+			f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
+		}
 		if ms := playMS(f) * f.OuterRepeats; ms > maxPlayMS {
 			return nil, usagef("the buzzer would play one frame for %.1f s, but the firmware stops after 30 s", float64(ms)/1000)
 		}

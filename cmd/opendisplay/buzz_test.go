@@ -35,7 +35,7 @@ func TestBuzzConfig(t *testing.T) {
 		{880, 200, 256, "", false, "-repeat"},
 		{880, 1000, 30, "", false, ""},
 		{880, 1000, 31, "", false, "30 s"},
-		{880, 1000, 1, strings.Repeat("A5 ", 31), false, "30 s"},
+		{880, 1000, 1, strings.Repeat("A5 ", 31), false, ""}, // two frames
 		{880, 200, 1, "C6 E6", true, "-tone"},
 		{880, 200, 1, "C6 E6", false, ""},
 		{880, 200, 1, "C6 C4", false, "note 2"},
@@ -131,5 +131,28 @@ func TestFramesSplit(t *testing.T) {
 	c.OuterRepeats = 2
 	if _, err := frames(c, 104); err == nil || !strings.Contains(err.Error(), "-repeat") {
 		t.Errorf("repeat with 250 notes: %v", err)
+	}
+}
+
+// A melody longer than 30 s splits into frames of at most 30 s each, also when
+// it has fewer notes than one frame holds: the firmware stops a frame after 30 s.
+func TestFramesSplitByTime(t *testing.T) {
+	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1275 ", 30), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := frames(c, 104)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, f := range fs {
+		if ms := playMS(f); ms > maxPlayMS {
+			t.Errorf("a frame plays %d ms, above %d", ms, maxPlayMS)
+		}
+		total += len(f.Patterns[0].Steps)
+	}
+	if len(fs) != 2 || total != 30 {
+		t.Errorf("%d frames with %d notes, want 2 frames with 30 notes", len(fs), total)
 	}
 }
