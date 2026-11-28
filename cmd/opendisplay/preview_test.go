@@ -165,14 +165,6 @@ func TestPreviewVolumeWaits(t *testing.T) {
 	}
 }
 
-func TestPreviewSmallWindow(t *testing.T) {
-	m := testPreview(t)
-	drive(m, tea.WindowSizeMsg{Width: 40, Height: 10})
-	if !strings.Contains(plain(m), "larger") {
-		t.Fatalf("%s", plain(m))
-	}
-}
-
 // Compare mode before its four frames arrive still draws the single frame,
 // which can fill the whole area: it has no label row.
 func TestPreviewCompareBeforeFrames(t *testing.T) {

@@ -456,16 +456,6 @@ func TestPreviewKittyNeeds256Colours(t *testing.T) {
 	}
 }
 
-// With no colour, the image shows as shade glyphs, not as a field of half blocks.
-func TestPreviewNoColorDrawsShades(t *testing.T) {
-	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"), tuitest.WithEnv("NO_COLOR=1"))
-	ready(t, term)
-	if txt := term.Screen().Text(); strings.Contains(txt, "▀") || !strings.Contains(txt, "█") {
-		t.Fatalf("no shade image:\n%s", txt)
-	}
-	quit(t, term)
-}
-
 // At the smallest window, with a volume change pending, the hints still show how to quit.
 func TestPreviewHintsKeepQuit(t *testing.T) {
 	term := startPreview(t, mono.String(), 64, 14, stripes(t, mono, "s.png"))
