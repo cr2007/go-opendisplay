@@ -165,9 +165,16 @@ type PartialState struct {
 	lastImage     []byte // one palette index per pixel, row by row
 	width, height uint32
 	bytesPerPixel uint32
+	// Partials counts the partial refreshes since the last full one.
+	Partials uint32
 }
 
-var partialMagic = []byte("PDST")
+var (
+	partialMagic = []byte("PDST")
+	// countMagic starts a trailer after the image with Partials. Python
+	// from_bytes reads only up to the image, so it ignores the trailer.
+	countMagic = []byte("NPRT")
+)
 
 const (
 	partialVersion    = 1
@@ -205,7 +212,11 @@ func (s *PartialState) MarshalBinary() ([]byte, error) {
 	for _, v := range []uint32{s.Etag, s.width, s.height, s.bytesPerPixel, uint32(len(s.lastImage))} {
 		out = binary.BigEndian.AppendUint32(out, v)
 	}
-	return append(out, s.lastImage...), nil
+	out = append(out, s.lastImage...)
+	if s.Partials == 0 { // the same bytes as Python to_bytes
+		return out, nil
+	}
+	return binary.BigEndian.AppendUint32(append(out, countMagic...), s.Partials), nil
 }
 
 // UnmarshalBinary reads data written by MarshalBinary or by Python to_bytes.
@@ -225,8 +236,12 @@ func (s *PartialState) UnmarshalBinary(data []byte) error {
 		return errors.New("imaging: partial state image truncated")
 	}
 	*s = PartialState{Etag: u(5), width: u(9), height: u(13), bytesPerPixel: u(17)}
+	end := partialHeaderSize + 4 + int(n)
 	if n > 0 {
-		s.lastImage = append([]byte(nil), data[partialHeaderSize+4:partialHeaderSize+4+int(n)]...)
+		s.lastImage = append([]byte(nil), data[partialHeaderSize+4:end]...)
+	}
+	if t := data[end:]; len(t) >= 8 && bytes.Equal(t[:4], countMagic) {
+		s.Partials = binary.BigEndian.Uint32(t[4:])
 	}
 	return nil
 }

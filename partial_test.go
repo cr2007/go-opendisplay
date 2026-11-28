@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"slices"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/imaging"
@@ -141,5 +142,30 @@ func TestUpdateNoPartialSupport(t *testing.T) {
 		if fw.partials != 0 {
 			t.Fatalf("%+v: %d partial starts", o, fw.partials)
 		}
+	}
+}
+
+// With FullAfter, a chain of partial refreshes ends in a full one: partials
+// leave a ghost and fade the black on e-paper. The count lives in the state.
+func TestUpdateFullAfter(t *testing.T) {
+	_, d := pipeFake(t)
+	var s imaging.PartialState
+	o := monoOpts
+	o.FullAfter = 2
+	var got []UpdateResult
+	for i := range 6 {
+		p := monoFrame(image.Rect(10, 10, 20+8*i, 50))
+		res, err := d.Update(p, frameOf(t, p), &s, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, res)
+	}
+	want := []UpdateResult{UpdatedFull, UpdatedPartial, UpdatedPartial, UpdatedFull, UpdatedPartial, UpdatedPartial}
+	if !slices.Equal(got, want) {
+		t.Fatalf("results %v, want %v", got, want)
+	}
+	if s.Partials != 2 {
+		t.Fatalf("state counts %d partials, want 2", s.Partials)
 	}
 }

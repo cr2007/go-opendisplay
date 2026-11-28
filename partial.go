@@ -39,7 +39,8 @@ func (r UpdateResult) String() string {
 // pipe write gets full frames; add the 0x76 path if such a display needs it.
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {
 	support := o.Partial
-	if !o.Pipe {
+	n := state.Partials
+	if !o.Pipe || o.FullAfter > 0 && n >= uint32(o.FullAfter) {
 		support = imaging.PartialNone
 	}
 	r, res := imaging.ComputePartialRegion(p, state, support, o.Scheme)
@@ -49,6 +50,9 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 	case imaging.PartialRegion:
 		ok, err := d.sendPartial(p, r, state, o)
 		if ok || err != nil {
+			if err == nil {
+				state.Partials = n + 1
+			}
 			return UpdatedPartial, err
 		}
 	}

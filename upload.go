@@ -28,6 +28,10 @@ type UploadOptions struct {
 	// For Update: display.partial_update_support and the colour scheme.
 	Partial imaging.PartialUpdateSupport
 	Scheme  imaging.ColorScheme
+	// FullAfter makes Update send a full frame after this many partial
+	// refreshes in a row; 0 never does, as py-opendisplay. Partial refreshes
+	// leave a ghost and fade the black on e-paper.
+	FullAfter int
 }
 
 // Send uploads a frame and waits for the panel refresh. It uses the pipe

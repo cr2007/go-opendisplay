@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"os"
@@ -530,5 +531,26 @@ func TestEncodeFrame(t *testing.T) {
 		if err != nil || !bytes.Equal(got, c.want) {
 			t.Errorf("scheme %d: got %x %v, want %x", c.scheme, got, err, c.want)
 		}
+	}
+}
+
+// Partials is stored after the image, in a trailer that py-opendisplay's
+// from_bytes ignores: it checks only that the data is long enough. A file
+// without the trailer, as Python writes it, reads as 0 partials.
+func TestPartialStateCountTrailer(t *testing.T) {
+	var s PartialState
+	s.Commit(7, image.NewPaletted(image.Rect(0, 0, 8, 2), color.Palette{color.Black, color.White}))
+	s.Partials = 3
+	b, err := s.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r PartialState
+	if err := r.UnmarshalBinary(b); err != nil || r.Partials != 3 || r.Etag != 7 {
+		t.Fatalf("round trip: %v, %d partials, etag %d", err, r.Partials, r.Etag)
+	}
+	py := b[:len(b)-8] // the same state without the trailer
+	if err := r.UnmarshalBinary(py); err != nil || r.Partials != 0 || r.Etag != 7 {
+		t.Fatalf("Python bytes: %v, %d partials, etag %d", err, r.Partials, r.Etag)
 	}
 }
