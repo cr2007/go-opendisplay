@@ -53,13 +53,25 @@ func Scan(ctx context.Context, fn func(Found)) error {
 	if err := enable(); err != nil {
 		return fmt.Errorf("enable bluetooth adapter: %w", err)
 	}
+	// tinygo's StopScan closes a channel with no lock, so the two callers
+	// below take turns: a second close panics. A stop before the scan starts
+	// fails, so only a stop that succeeds counts.
+	var (
+		mu      sync.Mutex
+		stopped bool
+	)
+	stop := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		stopped = stopped || adapter.StopScan() == nil
+	}
 	go func() {
 		<-ctx.Done()
-		_ = adapter.StopScan()
+		stop()
 	}()
 	err := adapter.Scan(func(_ *bluetooth.Adapter, r bluetooth.ScanResult) {
 		if ctx.Err() != nil {
-			_ = adapter.StopScan() // the ctx may end before Scan starts
+			stop() // the ctx may end before Scan starts
 			return
 		}
 		if msd, ok := isOpenDisplay(r); ok {
