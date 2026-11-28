@@ -314,7 +314,8 @@ func TestWarnOpenKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		warnOpenKey(f)
-		if got := e.Len() > 0; got != c.warn || strings.Contains(e.String(), f) {
+		want := c.warn && runtime.GOOS != "windows" // Windows has no Unix mode bits
+		if got := e.Len() > 0; got != want || strings.Contains(e.String(), f) {
 			t.Errorf("mode %o: warning %q", c.mode, e.String())
 		}
 	}

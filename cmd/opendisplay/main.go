@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"os/signal"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -435,6 +436,9 @@ func pickDevice(target string, seen []ble.Found) (ble.Found, error) {
 // warnOpenKey warns when users other than the owner can read the key file,
 // as ssh does. The text does not name the file: the default path holds the MAC.
 func warnOpenKey(path string) {
+	if runtime.GOOS == "windows" { // no Unix mode bits: a writable file always reads as 0666
+		return
+	}
 	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
 		fmt.Fprintln(stderr, "warning: other users can read the key file; run chmod 600 on it")
 	}
