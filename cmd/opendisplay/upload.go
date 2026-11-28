@@ -54,6 +54,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	preview := fs.String("preview", "", "write the dithered image to `FILE.png`")
 	dryRun := fs.Bool("dry-run", false, "connect, read the config and prepare, but send nothing")
 	exact := fs.Bool("exact", false, "send the pixels as they are: the image must be pure black and white at the\npanel size; no fit, resize or dither")
+	fullAfter := fs.Int("full-after", 5, "with -state, send a full frame after `N` partial refreshes in a row; 0 never does.\nPartial refreshes fade the black and leave a ghost")
 	exif := fs.Bool("exif", false, "turn a JPEG upright as its EXIF orientation tag says (py-opendisplay does not)")
 	stateFile := fs.String("state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
 	return func(ctx context.Context, args []string, open opener) error {
@@ -77,6 +78,9 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		o.Dither.Tone, o.Dither.Gamut = *tone, *gamut
 		if !slices.Contains(refreshModes, *refresh) {
 			return usagef("-refresh must be full or fast")
+		}
+		if *fullAfter < 0 {
+			return usagef("-full-after must be 0 or more")
 		}
 		if *stateFile != "" && *noCompress {
 			return usagef("-state cannot go with -no-compress: a raw frame ends without its etag")
@@ -144,6 +148,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		uo := opendisplay.UploadOptions{
 			Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
 			Partial: imaging.PartialUpdateSupport(disp.PartialUpdateSupport), Scheme: imaging.ColorScheme(target.ColorScheme),
+			FullAfter: *fullAfter,
 			Progress: func(n, total int) {
 				st.stage(sendingText(n, total))
 				if n >= total && sent.IsZero() {

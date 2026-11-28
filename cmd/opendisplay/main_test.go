@@ -128,6 +128,7 @@ func TestUsageErrorsExit2(t *testing.T) {
 		{[]string{"raw"}, "-cmd"},
 		{[]string{"sleep", "-s", "70000"}, "65535"},
 		{[]string{"upload", "-state", "s.bin", "-no-compress", "a.png"}, "-state cannot go with -no-compress"},
+		{[]string{"upload", "-full-after", "-1", "a.png"}, "-full-after must be 0 or more"},
 	} {
 		code, _, errOut := runCLI(t, tc.args...)
 		if code != 2 || !strings.Contains(errOut, tc.want) || !strings.Contains(errOut, "hint:") {
