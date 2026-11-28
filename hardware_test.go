@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -237,6 +238,14 @@ func TestHardwareWriteConfig(t *testing.T) {
 	}
 	bin := cli(t)
 	writeConfig := func(args ...string) *steep.Harness {
+		if runtime.GOOS == "windows" { // no /dev/fd and no ExtraFiles: a file in the test folder, which Go removes
+			f := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(f, js, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(bin, append(append([]string{"write-config", "-d", target}, args...), f)...)
+			return steep.NewExecHarness(t, cmd, steep.WithTimeout(time.Minute))
+		}
 		r, w, err := os.Pipe()
 		if err != nil {
 			t.Fatal(err)
