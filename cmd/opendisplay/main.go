@@ -426,12 +426,24 @@ func pickDevice(target string, seen []ble.Found) (ble.Found, error) {
 	return ble.Found{}, &usageError{b.String(), "pass -d ADDRESS, or set OPENDISPLAY_DEVICE"}
 }
 
+// warnOpenKey warns when users other than the owner can read the key file,
+// as ssh does. The text does not name the file: the default path holds the MAC.
+func warnOpenKey(path string) {
+	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
+		fmt.Fprintln(stderr, "warning: other users can read the key file; run chmod 600 on it")
+	}
+}
+
 // open connects to f and authenticates when a key exists. Ctrl-C closes the
 // link, so a command that waits on the display returns at once.
 func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
-	key, err := opendisplay.LoadKey(cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE")), f.Address)
+	path := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
+	key, err := opendisplay.LoadKey(path, f.Address) // "" means the default path, which may be missing
 	if err != nil {
 		return nil, err
+	}
+	if key != nil {
+		warnOpenKey(cmp.Or(path, opendisplay.KeyPath(f.Address)))
 	}
 	st.stage("Connecting")
 	conn, err := ble.Connect(f)

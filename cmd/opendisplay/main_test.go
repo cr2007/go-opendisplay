@@ -293,3 +293,28 @@ func TestDevNullIsNotATerminal(t *testing.T) {
 		t.Fatal("the null device counts as a terminal")
 	}
 }
+
+// A key file that other users can read gets a warning, as ssh gives. The
+// warning does not name the file: the default path holds the device MAC.
+func TestWarnOpenKey(t *testing.T) {
+	var e bytes.Buffer
+	stderr = &e
+	t.Cleanup(func() { stderr = os.Stderr })
+	f := filepath.Join(t.TempDir(), "k.key")
+	for _, c := range []struct {
+		mode os.FileMode
+		warn bool
+	}{{0o600, false}, {0o644, true}, {0o640, true}} {
+		e.Reset()
+		if err := os.WriteFile(f, []byte("x"), c.mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(f, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		warnOpenKey(f)
+		if got := e.Len() > 0; got != c.warn || strings.Contains(e.String(), f) {
+			t.Errorf("mode %o: warning %q", c.mode, e.String())
+		}
+	}
+}
