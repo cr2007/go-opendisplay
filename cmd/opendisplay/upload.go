@@ -54,6 +54,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	preview := fs.String("preview", "", "write the dithered image to `FILE.png`")
 	dryRun := fs.Bool("dry-run", false, "connect, read the config and prepare, but send nothing")
 	exact := fs.Bool("exact", false, "send the pixels as they are: the image must be pure black and white at the\npanel size; no fit, resize or dither")
+	exif := fs.Bool("exif", false, "turn a JPEG upright as its EXIF orientation tag says (py-opendisplay does not)")
 	stateFile := fs.String("state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
 	return func(ctx context.Context, args []string, open opener) error {
 		start := time.Now()
@@ -64,7 +65,11 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		if *rotate%90 != 0 {
 			return usagef("-rotate must be a multiple of 90")
 		}
-		o := opendisplay.PrepareOptions{Fit: fit, Rotate: ((*rotate % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: *ideal}
+		r := *rotate
+		if *exif && args[0] != "-" {
+			r += exifRotation(args[0])
+		}
+		o := opendisplay.PrepareOptions{Fit: fit, Rotate: ((r % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: *ideal}
 		var err error
 		if o.Dither.Mode, err = dither.ParseMode(*ditherName); err != nil {
 			return usagef("%v", err)
