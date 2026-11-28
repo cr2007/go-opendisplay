@@ -120,12 +120,13 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 
 // run reads command lines from in until exit or the end of the input.
 func (s *shell) run(in io.Reader) error {
-	lines := make(chan string)
+	lines, readErr := make(chan string), make(chan error, 1)
 	go func() {
 		sc := bufio.NewScanner(in)
 		for sc.Scan() {
 			lines <- sc.Text()
 		}
+		readErr <- sc.Err() // a line too long for the scanner is an error, not the end
 		close(lines)
 	}()
 	sigs := make(chan os.Signal, 1)
@@ -137,6 +138,9 @@ func (s *shell) run(in io.Reader) error {
 		select {
 		case l, ok := <-lines:
 			if !ok {
+				if err := <-readErr; err != nil {
+					return fmt.Errorf("read the input: %w", err)
+				}
 				if s.tty {
 					fmt.Fprintln(stderr)
 				}

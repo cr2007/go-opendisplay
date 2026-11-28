@@ -183,6 +183,19 @@ func TestShellPipedStopsAtError(t *testing.T) {
 	}
 }
 
+// A line that the reader cannot hold is an error, not the end of the input:
+// else a script stops early with exit status 0.
+func TestShellPipedLineTooLong(t *testing.T) {
+	s, fd, _, _, _ := fakeShell(t)
+	err := s.run(strings.NewReader("buzz\n" + strings.Repeat("x", 1<<17) + "\nbuzz\n"))
+	if err == nil {
+		t.Fatal("run: no error for a 128 KiB line")
+	}
+	if fd.buzzes != 1 {
+		t.Fatalf("%d buzzes, want 1 (the line before the long one)", fd.buzzes)
+	}
+}
+
 func TestShellExec(t *testing.T) {
 	s, _, opens, out, _ := fakeShell(t)
 	for _, line := range []string{"exit", "quit", "  quit  "} {
