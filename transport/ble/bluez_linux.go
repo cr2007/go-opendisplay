@@ -1,12 +1,14 @@
 package ble
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/godbus/dbus/v5"
+	"tinygo.org/x/bluetooth"
 )
 
 // watch closes c when BlueZ reports that the link dropped. tinygo reports a
@@ -89,6 +91,18 @@ func endDiscovery() {
 	}
 }
 
+// cancelConnect asks BlueZ to end a pending connect to addr. BlueZ answers a
+// Disconnect at once; the 5 s limit covers a bus that does not.
+func cancelConnect(addr bluetooth.Address) {
+	bus, err := dbus.SystemBus()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = bus.Object("org.bluez", macPath(addr.MAC.String())).CallWithContext(ctx, "org.bluez.Device1.Disconnect", 0).Err
+}
+
 // notify subscribes to the Value of the characteristic, in order. tinygo
 // hands godbus an unbuffered channel (gattc_linux.go:260), and godbus sends a
 // signal from a new goroutine when the channel is not ready
@@ -146,8 +160,10 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 
 // devicePath is the BlueZ object of the device: DefaultAdapter is hci0
 // (adapter_linux.go:15) and the device is dev_ plus the MAC (gap_linux.go:447).
-func devicePath(c *Conn) dbus.ObjectPath {
-	return dbus.ObjectPath("/org/bluez/hci0/dev_" + strings.ReplaceAll(c.dev.Address.MAC.String(), ":", "_"))
+func devicePath(c *Conn) dbus.ObjectPath { return macPath(c.dev.Address.MAC.String()) }
+
+func macPath(mac string) dbus.ObjectPath {
+	return dbus.ObjectPath("/org/bluez/hci0/dev_" + strings.ReplaceAll(mac, ":", "_"))
 }
 
 // charPath finds the object of the characteristic with uuid below dev.

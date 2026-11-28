@@ -140,10 +140,43 @@ func connectRetry[T any](connect func() (T, error)) (T, error) {
 	}
 }
 
+// tinygo calls BlueZ Device1.Connect and waits with no deadline. After an
+// adapter power cycle, BlueZ answered only after about 2 minutes.
+var connectTimeout = 20 * time.Second
+
+// connectWithin runs connect with a deadline. At the deadline it calls cancel;
+// a connect that still succeeds later goes to closeLate.
+func connectWithin[T any](connect func() (T, error), cancel func(), closeLate func(T)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		v, err := connect()
+		done <- result{v, err}
+	}()
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-time.After(connectTimeout):
+		cancel()
+		go func() {
+			if r := <-done; r.err == nil {
+				closeLate(r.v)
+			}
+		}()
+		var zero T
+		return zero, fmt.Errorf("no answer from BlueZ in %s", connectTimeout)
+	}
+}
+
 // Connect connects to a device found by Scan or Find.
 func Connect(f Found) (*Conn, error) {
 	dev, err := connectRetry(func() (bluetooth.Device, error) {
-		return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+		return connectWithin(func() (bluetooth.Device, error) {
+			return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+		}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
 	})
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)

@@ -3,7 +3,39 @@ package ble
 import (
 	"errors"
 	"testing"
+	"time"
 )
+
+// A connect that BlueZ never answers ends at the deadline: the pending connect
+// is canceled, and a link that comes up late is closed again.
+func TestConnectWithin(t *testing.T) {
+	old := connectTimeout
+	connectTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { connectTimeout = old })
+
+	answer := make(chan struct{})
+	canceled, closed := 0, make(chan int, 1)
+	_, err := connectWithin(func() (int, error) {
+		<-answer
+		return 7, nil
+	}, func() { canceled++; close(answer) }, func(v int) { closed <- v })
+	if err == nil || canceled != 1 {
+		t.Fatalf("error %v, %d cancels; want a timeout error and 1 cancel", err, canceled)
+	}
+	select {
+	case v := <-closed:
+		if v != 7 {
+			t.Fatalf("closed %d, want the late link 7", v)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the late link is not closed")
+	}
+
+	v, err := connectWithin(func() (int, error) { return 1, nil }, func() { t.Fatal("cancel on a fast connect") }, func(int) {})
+	if v != 1 || err != nil {
+		t.Fatalf("fast connect: %d, %v", v, err)
+	}
+}
 
 func TestConnectRetry(t *testing.T) {
 	old := connectBackoff
