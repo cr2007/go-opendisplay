@@ -36,12 +36,16 @@ const (
 	FitCrop    FitMode = 3 // no scaling, center crop, pad with white
 )
 
-// Normalize returns an opaque copy of src. It flattens transparency onto
-// white with the integer math of Pillow Image.alpha_composite.
+// Normalize returns src as an opaque RGBA image at the origin: src itself when
+// it is one already, else a copy. It flattens transparency onto white with the
+// integer math of Pillow Image.alpha_composite.
 //
 // Normalize does not apply an embedded ICC profile. Go image decoders do not
 // expose it. The upload command reads it with package icc before Prepare.
 func Normalize(src image.Image) *image.RGBA {
+	if r, ok := src.(*image.RGBA); ok && r.Rect.Min == (image.Point{}) && r.Opaque() {
+		return r // already normal; no later step writes to it, so a large photo is not copied
+	}
 	b := src.Bounds()
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	if o, ok := src.(interface{ Opaque() bool }); ok && o.Opaque() {

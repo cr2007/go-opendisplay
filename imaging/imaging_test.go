@@ -115,6 +115,26 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+// An opaque RGBA image at the origin is already normal: Normalize keeps it, so
+// a large photo is not copied. Other images get a new one.
+func TestNormalizeKeepsOpaqueRGBA(t *testing.T) {
+	opaque := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	for i := range opaque.Pix {
+		opaque.Pix[i] = 0xff
+	}
+	if Normalize(opaque) != opaque {
+		t.Error("an opaque RGBA image is copied")
+	}
+	clear := image.NewRGBA(image.Rect(0, 0, 4, 3)) // alpha 0: composited on white
+	if got := Normalize(clear); got == clear || got.Pix[3] != 0xff {
+		t.Error("an RGBA image with alpha is not composited into a new image")
+	}
+	moved := opaque.SubImage(image.Rect(1, 1, 3, 3)).(*image.RGBA)
+	if got := Normalize(moved); got == moved || got.Rect.Min != (image.Point{}) {
+		t.Error("an RGBA image away from the origin is not moved to it")
+	}
+}
+
 func TestFit(t *testing.T) {
 	g := loadGolden(t)
 	norm := map[string]*image.RGBA{}
