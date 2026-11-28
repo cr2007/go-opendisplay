@@ -92,6 +92,34 @@ func TestDecodeImageConvertsProfile(t *testing.T) {
 	}
 }
 
+// The profile is read from the head of the file only, so a large file is not
+// held in memory: a head that ends in the pixel data must give the same image.
+func TestDecodeImageProfileFromHead(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	for i := range src.Pix {
+		src.Pix[i] = uint8(i*7 + i/3)
+	}
+	file := pngFile(t, src, p3Profile(t))
+	full, _ := decodeWarnings(t, file)
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := profileHeadBytes
+	profileHeadBytes = bytes.Index(b, []byte("IDAT")) + 16
+	t.Cleanup(func() { profileHeadBytes = old })
+	if profileHeadBytes >= len(b) {
+		t.Fatal("the head holds the whole file")
+	}
+	head, warn := decodeWarnings(t, file)
+	if warn != "" {
+		t.Fatalf("warning %q", warn)
+	}
+	if !bytes.Equal(full.(*image.RGBA).Pix, head.(*image.RGBA).Pix) {
+		t.Fatal("the image from the head differs from the image from the whole file")
+	}
+}
+
 func TestDecodeImageFlattensBeforeConverting(t *testing.T) {
 	// py-opendisplay puts transparency on white, then converts.
 	img, _ := decodeWarnings(t, pngFile(t, onePixel(color.NRGBA{0, 0, 0, 0}), p3Profile(t)))

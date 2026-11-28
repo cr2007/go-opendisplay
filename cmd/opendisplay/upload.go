@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"flag"
@@ -216,40 +217,68 @@ const (
 	maxImageBytes  = 256 << 20
 )
 
+// profileHeadBytes is how much of a file the ICC profile reader gets. PNG and
+// JPEG keep the profile before the pixel data, so a large file is not held in
+// memory for it.
+var profileHeadBytes = 32 << 20
+
 // decodeImage decodes a PNG, JPEG or GIF file, or stdin for "-". It converts
 // the pixels to sRGB when the file embeds an ICC profile.
 func decodeImage(file string) (image.Image, error) {
-	in := os.Stdin
-	if file == "-" {
-		file = "stdin"
-	} else {
+	if file != "-" {
 		f, err := os.Open(file)
 		if err != nil {
 			return nil, err
 		}
 		defer f.Close()
-		in = f
+		if fi, err := f.Stat(); err == nil && fi.Mode().IsRegular() {
+			if fi.Size() > maxImageBytes {
+				return nil, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
+			}
+			head := make([]byte, min(fi.Size(), int64(profileHeadBytes)))
+			if _, err := io.ReadFull(f, head); err != nil {
+				return nil, err
+			}
+			return decodeFrom(f, head, file)
+		}
+		return readAndDecode(f, file) // a pipe or a device: it reads once only
 	}
-	// The whole file is in memory for the ICC profile, so it has a byte cap.
+	return readAndDecode(os.Stdin, "stdin")
+}
+
+// readAndDecode reads all of in, up to the byte cap, then decodes it.
+func readAndDecode(in io.Reader, name string) (image.Image, error) {
 	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > maxImageBytes {
-		return nil, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
+		return nil, fmt.Errorf("%s holds more than the %d MiB limit", name, maxImageBytes>>20)
 	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	return decodeFrom(bytes.NewReader(data), data, name)
+}
+
+// decodeFrom checks the size, then decodes r from its start. head is the start
+// of the file, for the ICC profile.
+func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) {
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	cfg, _, err := image.DecodeConfig(bufio.NewReader(r))
 	if err != nil {
-		return nil, fmt.Errorf("decode %s: %w", file, err)
+		return nil, fmt.Errorf("decode %s: %w", name, err)
 	}
 	if cfg.Width*cfg.Height > maxImagePixels {
-		return nil, fmt.Errorf("image %s is %dx%d, above the %d pixel limit", file, cfg.Width, cfg.Height, maxImagePixels)
+		return nil, fmt.Errorf("image %s is %dx%d, above the %d pixel limit", name, cfg.Width, cfg.Height, maxImagePixels)
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	img, _, err := image.Decode(bufio.NewReader(r))
 	if err != nil {
-		return nil, fmt.Errorf("decode %s: %w", file, err)
+		return nil, fmt.Errorf("decode %s: %w", name, err)
 	}
-	return applyProfile(img, data, file), nil
+	return applyProfile(img, head, name), nil
 }
 
 // applyProfile converts img to sRGB when the file embeds an ICC profile, as
@@ -276,7 +305,7 @@ func applyProfile(img image.Image, file []byte, name string) image.Image {
 	if p.IsSRGB() {
 		return img
 	}
-	rgba := imaging.Normalize(img)
+	rgba := imaging.Normalize(img) // can be img itself: img is not used again, so the conversion may write to it
 	p.ToSRGB(rgba)
 	return rgba
 }
