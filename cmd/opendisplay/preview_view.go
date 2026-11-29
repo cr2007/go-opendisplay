@@ -122,7 +122,8 @@ func (m *previewModel) View() tea.View {
 // its frames, the controls on the right, the status and the hints.
 func (m *previewModel) render() string {
 	if m.w < ctrlWidth+30 || m.h < 14 {
-		return fmt.Sprintf("Make the window larger: %d x %d at least.", ctrlWidth+30, 14)
+		// One line, cut to the window: a wider line wraps and breaks the screen.
+		return ansi.Truncate(fmt.Sprintf("Make the window larger: %d x %d at least.", ctrlWidth+30, 14), max(m.w, 0), "")
 	}
 	aw, ah := m.area()
 	left, right := m.header()
@@ -188,7 +189,7 @@ func (m *previewModel) textMode() int {
 func (m *previewModel) header() (left, right string) {
 	switch {
 	case m.linkErr != nil:
-		right = m.ink("not connected: " + strings.ReplaceAll(m.linkErr.Error(), "opendisplay: ", ""))
+		right = m.ink("not connected: " + visible(strings.ReplaceAll(m.linkErr.Error(), "opendisplay: ", "")))
 	case m.sh == nil && m.t.Width == 0:
 		right = faint.Render("connecting " + m.spinner())
 	case m.spinning():

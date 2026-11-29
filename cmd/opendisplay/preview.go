@@ -68,13 +68,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		useKitty := *mode == "kitty" || *mode == "auto" && kittyTerminal()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		// A file name can hold a newline or a tab; it shows as "?", as in ls.
-		name := strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return '?'
-			}
-			return r
-		}, filepath.Base(args[0]))
+		name := visible(filepath.Base(args[0]))
 		m := newPreview(ctx, name, src, useKitty, !*still)
 		m.connect = func() tea.Msg { return connectPreview(ctx, d) }
 		// The status line and scan notes would draw over the UI.
@@ -93,6 +87,17 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		}
 		return err
 	}
+}
+
+// visible shows a control character as "?", as ls does: a file name or an
+// error can hold a newline, a tab or a carriage return, which would break a row.
+func visible(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '?'
+		}
+		return r
+	}, s)
 }
 
 // kittyTerminal reports a terminal that draws kitty Unicode placeholders.
