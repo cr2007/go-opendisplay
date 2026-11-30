@@ -51,6 +51,14 @@ type Claim struct {
 // The display then shows a 6-digit code. Pass the code the user types to
 // Confirm.
 func (d *Device) BeginClaim() (*Claim, error) {
+	// 2.x never answers SEC_STATUS; the plaintext version read tells at once.
+	v, err := d.FirmwareVersion()
+	if err != nil {
+		return nil, err
+	}
+	if v.Major < 3 {
+		return nil, fmt.Errorf("claim needs firmware 3.x; this display runs %d.%d", v.Major, v.Minor)
+	}
 	st, err := sec2Status(d)
 	if err != nil {
 		return nil, err

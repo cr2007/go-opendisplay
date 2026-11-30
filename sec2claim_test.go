@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -232,5 +233,17 @@ func TestSec2ExitClaimMode(t *testing.T) {
 	rw.step(c.Messages["EXIT"].H2D, c.Messages["EXIT"].D2H)
 	if err := exitClaimMode(rw, c.FragMax); err != nil || rw.n != 1 {
 		t.Fatalf("exit: %v", err)
+	}
+}
+
+// A 2.x display does not answer SEC_STATUS. BeginClaim reads the firmware
+// version first and stops at once, not after a timeout.
+func TestBeginClaimRefuses2x(t *testing.T) {
+	fw := newFakeFW(t) // 2.x; it fails the test on an unknown opcode such as 0x0054
+	d := openFake(t, fw)
+	start := time.Now()
+	_, err := d.BeginClaim()
+	if err == nil || !strings.Contains(err.Error(), "firmware 3.x") || time.Since(start) > time.Second {
+		t.Fatalf("got %v after %v", err, time.Since(start))
 	}
 }
