@@ -88,3 +88,27 @@ func TestReplayedReplyRejected(t *testing.T) {
 		}
 	}
 }
+
+// TestCommandAndReplyNoncesDiffer is the TLC counterexample of
+// spec/tla/Session.tla (SessionToday.cfg): the client seals counter 0 and the
+// device seals its reply under counter 0. One key serves both directions and
+// the firmware reply counter starts at 0 (encryption.cpp resetNonceState), so
+// equal counters give the same CCM (key, nonce): firmware finding H4.
+func TestCommandAndReplyNoncesDiffer(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{3}, 16)
+	d := openFake(t, fw)
+	seen := map[string]string{}
+	for i := range 4 {
+		for who, raw := range map[string][]byte{"command": d.sess.seal([]byte{0x00, 0x70}), "reply": fw.sess.seal([]byte{0x00, 0x70})} {
+			n := string(raw[5:18]) // the bytes CCM uses
+			if prev, ok := seen[n]; ok {
+				t.Fatalf("%s %d has the CCM nonce of a %s: % x", who, i, prev, raw[5:18])
+			}
+			seen[n] = who
+		}
+	}
+	if _, err := fw.sess.open(d.sess.seal([]byte{0x00, 0x70})); err != nil {
+		t.Fatalf("the firmware window must take the client counter: %v", err)
+	}
+}

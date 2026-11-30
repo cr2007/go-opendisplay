@@ -159,5 +159,11 @@ func authenticate(rw frameRW, master []byte) (*session, error) {
 	if subtle.ConstantTimeCompare(proof, cmac(s.key, serverNonce, clientNonce, deviceID)) != 1 {
 		return nil, errors.New("device failed mutual authentication (server proof mismatch)")
 	}
+	// One key serves both directions, and the firmware reply counter starts
+	// at 0, so a command counter from 0 reuses a reply's CCM nonce (firmware
+	// finding H4). The top bit acts as a direction bit: the firmware takes
+	// any counter above the last one (nonce_window.h), and its own replies
+	// never reach 2^63. See spec/tla/Session.tla.
+	s.counter = 1 << 63
 	return s, nil
 }
