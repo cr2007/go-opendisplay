@@ -49,6 +49,10 @@ the change, as a partial refresh with no full flash, when the display allows it:
 pipe write, and `partial_update` in the config. Else it sends a full frame. FILE uses the
 py-opendisplay state format. On the tested display, a full frame takes 6.3 s and a partial
 refresh 3.7 s through `serve`. The same frame again sends nothing (0.2 s).
+After a reboot (the advert reboot flag), the same frame goes again in full, because the panel shows
+the boot screen. The flag can stay set for up to 60 s after the next connect, so a quick second
+upload can also go full. FILE is empty while a frame goes out, so a stopped upload leaves no state.
+An upload by another program, without FILE, makes FILE stale: delete FILE after it.
 After 5 partial refreshes in a row, the next upload sends a full frame (`-full-after N`; 0 never
 does). In a webcam test, partial refreshes faded the black by 6 to 12 percent, and the ghost that a
 later full refresh showed grew with the chain: about 1 percent after 2 partials, 3 percent after 10.

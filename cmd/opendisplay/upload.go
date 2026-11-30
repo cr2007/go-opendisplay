@@ -148,7 +148,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		uo := opendisplay.UploadOptions{
 			Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
 			Partial: imaging.PartialUpdateSupport(disp.PartialUpdateSupport), Scheme: imaging.ColorScheme(target.ColorScheme),
-			FullAfter: *fullAfter,
+			FullAfter: *fullAfter, Rebooted: l.rebooted,
 			Progress: func(n, total int) {
 				st.stage(sendingText(n, total))
 				if n >= total && sent.IsZero() {
@@ -160,8 +160,16 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		if *stateFile == "" {
 			err = dev.Send(f, uo)
 		} else {
+			// Empty the file first: a process that stops during the send then
+			// leaves no state, not a stale one (spec/tla/State.tla).
+			if err := saveState(*stateFile, imaging.PartialState{}); err != nil {
+				return err
+			}
 			var res opendisplay.UpdateResult
 			res, err = dev.Update(idx, f, &state, uo)
+			if err == nil {
+				l.rebooted = false // this link has shown a frame since the boot
+			}
 			if werr := saveState(*stateFile, state); err == nil { // also after an error: the state is then empty
 				err = werr
 			}

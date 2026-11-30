@@ -2,11 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
 // A damaged state file must not stop every later upload: it counts as no
@@ -58,4 +62,43 @@ func mustMarshal(t *testing.T, s imaging.PartialState) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// The state file is empty while a frame goes out, so a process that stops
+// before the save leaves no state, not a stale one (spec/tla/State.tla,
+// StateCrash.cfg).
+func TestStateEmptyDuringSend(t *testing.T) {
+	p := panel{0, 400, 300}
+	fd, err := fakeDisplayWith(p.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := opendisplay.Open(fd, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &link{dev: dev, f: ble.Found{Name: "OD000000", Address: "AA:BB:CC:DD:EE:FF"}}
+	s := &shell{base: context.Background(), open: func(context.Context) (*link, error) { return l, nil }}
+	var o, e bytes.Buffer
+	stdout, stderr, st.tty = &o, &e, false
+	t.Cleanup(func() { stdout, stderr = os.Stdout, os.Stderr })
+
+	f := filepath.Join(t.TempDir(), "state.bin")
+	img := stripes(t, p, "a.png")
+	var during [][]byte
+	fd.onStart = func() {
+		b, _ := os.ReadFile(f)
+		during = append(during, b)
+	}
+	in := "upload -state " + f + " " + img + "\nupload -state " + f + " " + img + "\n"
+	if err := s.run(strings.NewReader(in)); err != nil {
+		t.Fatalf("run: %v\n%s", err, &e)
+	}
+	empty := mustMarshal(t, imaging.PartialState{})
+	if len(during) != 2 || !bytes.Equal(during[1], empty) {
+		t.Fatalf("%d sends; the state during the last one is not empty", len(during))
+	}
+	if after, _ := os.ReadFile(f); bytes.Equal(after, empty) {
+		t.Fatal("no state saved after the send")
+	}
 }

@@ -55,6 +55,7 @@ type fakeDisplay struct {
 	reboots     int
 	image       []byte // the last frame of a direct write
 	out         string // a file that gets each frame, if set
+	onStart     func() // runs at each direct-write START, if set
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -109,6 +110,9 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.steps = append(f.steps, int(frame[5])) // opcode (2), instance, repeats, patterns, then nsteps
 		f.notes <- []byte{0x00, 0x77}
 	case protocol.CmdDirectWriteStart: // uncompressed only
+		if f.onStart != nil {
+			f.onStart()
+		}
 		f.image = f.image[:0]
 		f.notes <- []byte{0x00, 0x70}
 	case protocol.CmdDirectWriteData:

@@ -559,7 +559,11 @@ func (m *previewModel) send() tea.Cmd {
 		}
 		defer sh.stop()
 		// state belongs to this goroutine until sentMsg: one send at a time.
+		uo.Rebooted = l.rebooted
 		res, err := l.dev.Update(f.idx, fr, state, uo)
+		if err == nil {
+			l.rebooted = false
+		}
 		return sentMsg{res: res, d: time.Since(start), err: err}
 	}
 }

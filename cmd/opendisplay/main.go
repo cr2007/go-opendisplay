@@ -17,6 +17,7 @@ import (
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/advert"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/protocol"
 	"github.com/cr2007/go-opendisplay/transport/ble"
@@ -45,6 +46,9 @@ type link struct {
 	conn *ble.Conn
 	f    ble.Found
 	cfg  *config.Config
+	// rebooted: the advert at the connect had the reboot flag. The
+	// display then shows the boot screen, whatever the -state file says.
+	rebooted bool
 }
 
 // opener returns the open display. A command calls it after it checks its
@@ -470,7 +474,8 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	return &link{dev: dev, conn: conn, f: f}, nil
+	a, err := advert.Parse(f.MSD)
+	return &link{dev: dev, conn: conn, f: f, rebooted: err == nil && a.RebootFlag}, nil
 }
 
 // connect finds and opens the display that the flags name.
