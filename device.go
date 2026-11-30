@@ -120,25 +120,32 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 func (d *Device) read(timeout time.Duration) ([]byte, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	select {
-	case raw, ok := <-d.t.Notifications():
-		if !ok {
-			return nil, ErrDisconnected
+	for {
+		select {
+		case raw, ok := <-d.t.Notifications():
+			if !ok {
+				return nil, ErrDisconnected
+			}
+			// FIRMWARE_VERSION and AUTHENTICATE replies are always plaintext.
+			plain := protocol.Code(raw) == protocol.CmdFirmwareVersion || protocol.Code(raw) == protocol.CmdAuthenticate
+			if d.sess != nil && d.sess.sealed(raw) && !plain {
+				return d.sess.open(raw)
+			}
+			// In a session the firmware seals every pipe data ACK, so a plaintext
+			// one is forged: drop it. The pipe recovers from a lost ACK (spec/tla/Pipe.tla).
+			if d.sess != nil && protocol.ClassifyPipe(raw) == protocol.PipeACK {
+				continue
+			}
+			switch {
+			case protocol.IsAuthRequired(raw):
+				return nil, ErrAuthRequired
+			case protocol.IsIntegrityFailure(raw):
+				return nil, fmt.Errorf("command 0x%04x: %w", protocol.Code(raw), ErrIntegrity)
+			}
+			return raw, nil
+		case <-timer.C:
+			return nil, ErrTimeout
 		}
-		// FIRMWARE_VERSION and AUTHENTICATE replies are always plaintext.
-		plain := protocol.Code(raw) == protocol.CmdFirmwareVersion || protocol.Code(raw) == protocol.CmdAuthenticate
-		if d.sess != nil && d.sess.sealed(raw) && !plain {
-			return d.sess.open(raw)
-		}
-		switch {
-		case protocol.IsAuthRequired(raw):
-			return nil, ErrAuthRequired
-		case protocol.IsIntegrityFailure(raw):
-			return nil, fmt.Errorf("command 0x%04x: %w", protocol.Code(raw), ErrIntegrity)
-		}
-		return raw, nil
-	case <-timer.C:
-		return nil, ErrTimeout
 	}
 }
 

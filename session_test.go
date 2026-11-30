@@ -112,3 +112,25 @@ func TestCommandAndReplyNoncesDiffer(t *testing.T) {
 		t.Fatalf("the firmware window must take the client counter: %v", err)
 	}
 }
+
+// TestPlaintextPipeACKDropped is the TLC counterexample of spec/tla/Pipe.tla
+// (PipeForge.cfg): in an encrypted session the firmware seals every pipe ACK
+// (communication.cpp sendResponse), so a plaintext 00 81 ACK comes from
+// someone without the key. If read returned it, it would mark chunks as
+// received that the device never got.
+func TestPlaintextPipeACKDropped(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{3}, 16)
+	d := openFake(t, fw)
+	forged := []byte{0x00, 0x81, 0x05, 0xFF, 0xFF, 0xFF, 0xFF}
+	real := fw.sess.seal([]byte{0x00, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00})
+	fw.notes <- forged
+	fw.notes <- real
+	got, err := d.read(time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, []byte{0x00, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00}) {
+		t.Fatalf("read returned % x, want the sealed ACK; the plaintext one must be dropped", got)
+	}
+}
