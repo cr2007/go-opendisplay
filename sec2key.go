@@ -1,0 +1,81 @@
+package opendisplay
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Key rotation and unclaim of a claimed firmware 3.x display (SECURITY_V2.md
+// section 11; py-opendisplay sec2/keys.py). CMD_SEC_KEY is sealed only. The
+// display stores the change first and then replies.
+
+const (
+	cmdSecKey = 0x0057
+
+	keyRotate        = 0x01
+	keyRotateConfirm = 0x02
+	keyUnclaim       = 0x03
+
+	secKeyTimeout = 10 * time.Second
+)
+
+// secKey sends one sealed SEC_KEY [sub][body] and returns the data of the reply.
+func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
+	if _, ok := d.sess.(*sec2Session); !ok {
+		return nil, errors.New("this needs a SEC2 session: a claimed firmware 3.x display and its key")
+	}
+	resp, err := d.roundTrip(append([]byte{0x00, byte(cmdSecKey), sub}, body...), secKeyTimeout)
+	switch {
+	case err != nil:
+		return nil, err
+	case len(resp) == 4 && resp[0] == 0xFF && resp[1] == byte(cmdSecKey):
+		return nil, &Sec2Error{Sub: resp[2], Code: resp[3]}
+	case len(resp) < 3 || resp[0] != 0x00 || resp[1] != byte(cmdSecKey) || resp[2] != sub:
+		return nil, fmt.Errorf("SEC_KEY: unexpected reply % x", resp)
+	}
+	return resp[3:], nil
+}
+
+// RotateKey replaces the device key with a new key from the display: ROTATE,
+// then ROTATE_CONFIRM. After the display confirmed it, the display drops the
+// session, and save gets the new key. Then the device opens a session with it.
+// When save fails, the display still has the new key: the error says so.
+func (d *Device) RotateKey(save func(key []byte) error) error {
+	data, err := d.secKey(keyRotate)
+	if err != nil {
+		return err
+	}
+	if len(data) < 16 {
+		return errors.New("SEC_KEY ROTATE: no 16-byte key in the reply")
+	}
+	kNew := data[:16]
+	s := d.sess.(*sec2Session)
+	kConf := sec2KDF(kNew, "OD2/k-conf", s.uid)
+	tag := sec2KDF(kConf, "OD2/rotate-c", append(append([]byte(nil), s.uid...), s.sid...))
+	if _, err := d.secKey(keyRotateConfirm, tag...); err != nil {
+		return err
+	}
+	d.sess, d.key = nil, kNew
+	if err := save(kNew); err != nil {
+		return fmt.Errorf("the display has a new key, but it was not saved: %w", err)
+	}
+	ns, err := d.authenticate()
+	if err == nil && ns == nil {
+		err = errors.New("the display is no longer claimed")
+	}
+	if err != nil {
+		return fmt.Errorf("session with the new key: %w", err)
+	}
+	d.sess = ns
+	return nil
+}
+
+// Unclaim removes the device key. The display is then unclaimed and open to all.
+func (d *Device) Unclaim() error {
+	if _, err := d.secKey(keyUnclaim, 0xA5, 0x5A); err != nil { // A5 5A guards against a stray command
+		return err
+	}
+	d.sess, d.key = nil, nil
+	return nil
+}

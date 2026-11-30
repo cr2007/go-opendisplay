@@ -15,7 +15,8 @@ import (
 // fakeSec2 is the device side of a firmware 3.x SEC2 display, for fakeFW.
 type fakeSec2 struct {
 	kDev, uid []byte
-	state     byte // secClaimed, or 0: unclaimed
+	kNew      []byte // the key that ROTATE sent, until ROTATE_CONFIRM
+	state     byte   // secClaimed, or 0: unclaimed
 
 	fragMax         int
 	body            []byte
@@ -72,6 +73,10 @@ func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 			return nil
 		}
 		s.devRec = ctr
+		if frame[1] == 0x57 {
+			s.secKey(notes, pt)
+			return nil
+		}
 		return append(append([]byte(nil), frame[:2]...), pt...)
 	}
 	return nil
@@ -106,12 +111,31 @@ func (s *fakeSec2) finish(t *testing.T, notes chan []byte, tag []byte) {
 		return
 	}
 	var err error
-	if s.sess, err = newSec2Session(sec2KDF(s.prk, "OD2/h2d", s.ta), sec2KDF(s.prk, "OD2/d2h", s.ta), 0); err != nil {
+	if s.sess, err = sec2NewSession(s.prk, s.ta, s.uid, []byte{0, 0}); err != nil {
 		t.Fatal(err)
 	}
 	s.devSend, s.devRec = 0, 0
 	for _, f := range s.split(0x02, append(sec2KDF(s.prk, "OD2/auth-d", s.ta), 0x10, 0x0E)) {
 		notes <- f
+	}
+}
+
+// secKey runs a SEC_KEY command [sub][body] (section 11). The device drops
+// the session after ROTATE_CONFIRM and UNCLAIM.
+func (s *fakeSec2) secKey(notes chan []byte, pt []byte) {
+	sub, body := pt[0], pt[1:]
+	switch {
+	case sub == 0x01:
+		s.kNew = bytes.Repeat([]byte{0xE1}, 16)
+		notes <- s.seal(append([]byte{0x00, 0x57, sub}, s.kNew...))
+	case sub == 0x02 && s.kNew != nil && bytes.Equal(body, sec2KDF(sec2KDF(s.kNew, "OD2/k-conf", s.uid), "OD2/rotate-c", append(append([]byte(nil), s.uid...), s.sess.sid...))):
+		notes <- s.seal([]byte{0x00, 0x57, sub})
+		s.kDev, s.kNew, s.sess = s.kNew, nil, nil
+	case sub == 0x03 && bytes.Equal(body, []byte{0xA5, 0x5A}):
+		notes <- s.seal([]byte{0x00, 0x57, sub})
+		s.state, s.sess = 0, nil
+	default:
+		notes <- s.seal([]byte{0xFF, 0x57, sub, 0x07})
 	}
 }
 
