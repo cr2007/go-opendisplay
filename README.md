@@ -3,6 +3,11 @@
 A Go port of [py-opendisplay](https://github.com/OpenDisplay/py-opendisplay): a library and a
 single static CLI for OpenDisplay e-paper displays over Bluetooth LE.
 
+> [!WARNING]
+> This library is experimental. The OpenDisplay firmware still changes while this library is
+> written, and a firmware update can change the protocol. Use the latest release of this library,
+> and update it often.
+
 ## Install
 
 ```sh
