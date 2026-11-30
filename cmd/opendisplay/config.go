@@ -104,8 +104,17 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 
 // confirm asks a yes or no question on stderr. Ctrl-C ends it.
 func confirm(ctx context.Context, q string) (bool, error) {
-	st.stage("")
-	fmt.Fprintf(stderr, "%s [y/N] ", q)
+	s, err := ask(ctx, q+" [y/N]")
+	s = strings.ToLower(s)
+	return s == "y" || s == "yes", err
+}
+
+// ask prints q on stderr, if not empty, and reads one line from stdin. Ctrl-C ends it.
+func ask(ctx context.Context, q string) (string, error) {
+	if q != "" {
+		st.stage("")
+		fmt.Fprintf(stderr, "%s ", q)
+	}
 	ans := make(chan string, 1)
 	go func() {
 		s, _ := bufio.NewReader(os.Stdin).ReadString('\n')
@@ -114,10 +123,9 @@ func confirm(ctx context.Context, q string) (bool, error) {
 	select {
 	case <-ctx.Done():
 		fmt.Fprintln(stderr)
-		return false, ctx.Err()
+		return "", ctx.Err()
 	case s := <-ans:
-		s = strings.ToLower(strings.TrimSpace(s))
-		return s == "y" || s == "yes", nil
+		return strings.TrimSpace(s), nil
 	}
 }
 

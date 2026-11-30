@@ -42,6 +42,8 @@ opendisplay buzz -melody "C6/8 E6/8 G6/8 R/16 C7/4"
 opendisplay volume -set 10                        # quieter buzzer (50 is the loudest); restarts the display
 opendisplay export-config config.json
 opendisplay write-config config.json
+opendisplay claim                                 # firmware 3.x: claim, type the code, save the key
+opendisplay rotate-key                            # firmware 3.x: a new key from the display
 opendisplay reboot
 opendisplay sleep -s 600
 opendisplay raw -cmd 0043
@@ -161,7 +163,7 @@ opendisplay upload photo.png
 Commands run one at a time, in the folder of the caller. Output, the status line and the exit
 code come back to the caller. Ctrl-C in the caller stops its command. Ctrl-C in serve stops
 serve. A lost link connects again before the next command, as in the shell. `shell` and
-`write-config` refuse to start while serve runs, because a second session breaks the session of
+`write-config`, `claim`, `rotate-key` and `unclaim` refuse to start while serve runs, because a second session breaks the session of
 serve.
 
 ### Shell completion
@@ -314,7 +316,8 @@ also stretches a short 0.5 s wait during the pipe upload.
 | Partial updates | `upload -state FILE`, `Device.Update` (pipe 0x80 only) |
 | ICC profile conversion | Ported for RGB matrix profiles (package `icc`); lookup table and CMYK profiles are skipped with a warning |
 | LAN transport (TCP, TLS-PSK) | Not yet |
-| Firmware 3.0: SEC2 claim and sessions, drive modes, migration, setup | Not yet |
+| Firmware 3.0: SEC2 sessions, claim, key rotation, unclaim | Ported, checked against the reference vectors only (no 3.0 device) |
+| Firmware 3.0: drive modes, migration, setup | Not yet |
 | Firmware updates (SMP, Silabs OTA) | Not yet |
 | NFC endpoint | Not yet |
 

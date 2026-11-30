@@ -36,15 +36,54 @@ func LoadKey(path, mac string) ([]byte, error) {
 		return nil, nil
 	}
 	if err != nil {
-		var pe *os.PathError
-		if errors.As(err, &pe) {
-			err = pe.Err
-		}
-		return nil, fmt.Errorf("cannot read the key file: %w", err)
+		return nil, fmt.Errorf("cannot read the key file: %w", bareErr(err))
 	}
 	key, err := hex.DecodeString(strings.TrimSpace(string(b)))
 	if err != nil || len(key) != 16 {
 		return nil, errors.New("the key file must hold 32 hex characters")
 	}
 	return key, nil
+}
+
+// SaveKey writes a 16-byte key as 32 hex characters, mode 0600. It writes a
+// temporary file and renames it, so the file holds the old key or the new
+// key, never a part. Errors do not name the file.
+func SaveKey(path string, key []byte) error {
+	if len(key) != 16 {
+		return fmt.Errorf("a key must be 16 bytes, got %d", len(key))
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("cannot make the key directory: %w", bareErr(err))
+	}
+	f, err := os.CreateTemp(dir, ".key-*") // mode 0600
+	if err != nil {
+		return fmt.Errorf("cannot write the key file: %w", bareErr(err))
+	}
+	_, err = f.WriteString(hex.EncodeToString(key) + "\n")
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return fmt.Errorf("cannot write the key file: %w", bareErr(err))
+	}
+	return nil
+}
+
+// bareErr drops the file names from err: a key path holds the device MAC.
+func bareErr(err error) error {
+	if pe, ok := errors.AsType[*os.PathError](err); ok {
+		return pe.Err
+	}
+	if le, ok := errors.AsType[*os.LinkError](err); ok {
+		return le.Err
+	}
+	return err
 }

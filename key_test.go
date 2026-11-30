@@ -41,3 +41,26 @@ func TestLoadKey(t *testing.T) {
 		t.Fatal("short key accepted")
 	}
 }
+
+// SaveKey makes the directory, writes mode 0600 and replaces a file at once.
+func TestSaveKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys", "AABBCCDDEEFF.key")
+	for _, key := range [][]byte{bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)} {
+		if err := SaveKey(path, key); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadKey(path, ""); err != nil || !bytes.Equal(got, key) {
+			t.Fatalf("read back %x, %v", got, err)
+		}
+	}
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, %v", fi.Mode(), err)
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(path)); len(ents) != 1 {
+		t.Fatalf("%d files, want no temp file left", len(ents))
+	}
+	if err := SaveKey(path, []byte{1}); err == nil {
+		t.Fatal("a short key was saved")
+	}
+}

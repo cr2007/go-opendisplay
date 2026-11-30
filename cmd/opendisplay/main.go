@@ -215,7 +215,7 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 		return body(ctx, fs.Args(), func(ctx context.Context) (_ *link, err error) {
 			l, err = d.connect(ctx)
 			if err == nil && l.dev.Unclaimed() {
-				st.println("warning: the display is unclaimed and open to all; the key is not in use")
+				st.println("warning: the display is unclaimed and open to all; the key is not in use. Run \"opendisplay claim\"")
 			}
 			return l, err
 		})
