@@ -224,7 +224,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, progress func(int, int)) (auto bool, err error) {
 	size := p.frame - protocol.PipeFrameOverhead
 	if d.sess != nil {
-		size = p.frame - protocol.EnvelopeOverhead - 1 // envelope + seq
+		size = p.frame - d.sess.overhead() - 1 // record + seq
 	}
 	if size < 1 {
 		return false, fmt.Errorf("negotiated pipe frame %d is too small", p.frame)

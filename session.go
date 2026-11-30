@@ -106,6 +106,43 @@ func (s *session) open(raw []byte) ([]byte, error) {
 	return append(append([]byte(nil), raw[:2]...), pt[1:1+pt[0]]...), nil
 }
 
+// sealer is a session as Device uses it: the 2.x session or SEC2.
+type sealer interface {
+	wrap(frame []byte) ([]byte, error) // seal, or the frame itself when it stays plaintext
+	isSealed(raw []byte) bool
+	open(raw []byte) ([]byte, error) // errDiscard: drop the frame and read on
+	acceptPlain(raw []byte) bool     // an unsealed frame that the session accepts
+	overhead() int                   // bytes of a sealed command, opcode included
+	since() time.Time
+	lifetime() time.Duration // from the handshake; 0: unknown
+}
+
+// wrap seals every command but AUTHENTICATE, also when a renew runs inside a session.
+func (s *session) wrap(frame []byte) ([]byte, error) {
+	if protocol.Code(frame) == protocol.CmdAuthenticate {
+		return frame, nil
+	}
+	if len(frame) < 2 || len(frame)-2 > 255 {
+		return nil, fmt.Errorf("sealed frame needs a 2-byte opcode and at most 255 payload bytes, got %d bytes", len(frame))
+	}
+	return s.seal(frame), nil
+}
+
+// isSealed: FIRMWARE_VERSION and AUTHENTICATE replies are always plaintext.
+func (s *session) isSealed(raw []byte) bool {
+	c := protocol.Code(raw)
+	return s.sealed(raw) && c != protocol.CmdFirmwareVersion && c != protocol.CmdAuthenticate
+}
+
+// acceptPlain: 2.x sends short replies in plaintext, but it seals every pipe
+// data ACK, so a plaintext one is forged. The pipe recovers from a lost ACK
+// (spec/tla/Pipe.tla).
+func (s *session) acceptPlain(raw []byte) bool { return protocol.ClassifyPipe(raw) != protocol.PipeACK }
+
+func (s *session) overhead() int           { return protocol.EnvelopeOverhead }
+func (s *session) since() time.Time        { return s.started }
+func (s *session) lifetime() time.Duration { return 0 }
+
 // authenticate runs the two-step 0x0050 handshake on a plaintext link and
 // checks the device proof, so a peer without the key cannot fake success.
 func authenticate(rw frameRW, master []byte) (*session, error) {

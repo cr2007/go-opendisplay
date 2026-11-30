@@ -20,7 +20,8 @@ type fakeFW struct {
 	key   []byte // nil: encryption off
 	notes chan []byte
 	sess  *session
-	sn    []byte // server nonce of the open challenge
+	sn    []byte    // server nonce of the open challenge
+	sec2  *fakeSec2 // set: firmware 3.x with SEC2 instead of the 2.x handshake
 
 	pipe             bool
 	maxWindow        byte
@@ -67,6 +68,10 @@ func (f *fakeFW) Close() error                 { return nil }
 // reply seals with the fake's own session, so the nonce is session_id ||
 // a reply counter from 0, as in firmware encryptResponse (encryption.cpp:810-814).
 func (f *fakeFW) reply(frame []byte) {
+	if f.sec2 != nil {
+		f.notes <- f.sec2.seal(frame)
+		return
+	}
 	code := protocol.Code(frame)
 	if f.sess != nil && code != protocol.CmdFirmwareVersion && code != protocol.CmdAuthenticate {
 		frame = f.sess.seal(frame)
@@ -86,7 +91,11 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.notes <- append(append([]byte{0x00, 0x50, protocol.AuthOK}, bytes.Repeat([]byte{0x5B}, 16)...), 0, 0, 0, 1)
 	}
 	op := protocol.Code(frame)
-	if f.sess != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
+	if f.sec2 != nil {
+		if frame = f.sec2.write(f.t, f.notes, frame); frame == nil {
+			return nil
+		}
+	} else if f.sess != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
 		pt, err := f.sess.open(frame)
 		if err != nil {
 			f.notes <- []byte{0x00, byte(op), 0xFF} // integrity failure, not executed

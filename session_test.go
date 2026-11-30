@@ -71,8 +71,8 @@ func TestReplayedReplyRejected(t *testing.T) {
 	d := openFake(t, fw)
 	old := fw.sess.seal([]byte{0x00, 0x70})
 	cur := fw.sess.seal([]byte{0x00, 0x70})
-	if !bytes.Equal(cur[2:10], d.sess.id) || binary.BigEndian.Uint64(cur[10:18]) != binary.BigEndian.Uint64(old[10:18])+1 {
-		t.Fatalf("fake nonce layout: % x, want session id % x and a counter one above the last", cur[2:18], d.sess.id)
+	if !bytes.Equal(cur[2:10], d.sess.(*session).id) || binary.BigEndian.Uint64(cur[10:18]) != binary.BigEndian.Uint64(old[10:18])+1 {
+		t.Fatalf("fake nonce layout: % x, want session id % x and a counter one above the last", cur[2:18], d.sess.(*session).id)
 	}
 	badID := fw.sess.seal([]byte{0x00, 0x70})
 	badID[2] ^= 1 // CCM uses nonce bytes 3..15, so only the id check sees this
@@ -100,7 +100,7 @@ func TestCommandAndReplyNoncesDiffer(t *testing.T) {
 	d := openFake(t, fw)
 	seen := map[string]string{}
 	for i := range 4 {
-		for who, raw := range map[string][]byte{"command": d.sess.seal([]byte{0x00, 0x70}), "reply": fw.sess.seal([]byte{0x00, 0x70})} {
+		for who, raw := range map[string][]byte{"command": d.sess.(*session).seal([]byte{0x00, 0x70}), "reply": fw.sess.seal([]byte{0x00, 0x70})} {
 			n := string(raw[5:18]) // the bytes CCM uses
 			if prev, ok := seen[n]; ok {
 				t.Fatalf("%s %d has the CCM nonce of a %s: % x", who, i, prev, raw[5:18])
@@ -108,7 +108,7 @@ func TestCommandAndReplyNoncesDiffer(t *testing.T) {
 			seen[n] = who
 		}
 	}
-	if _, err := fw.sess.open(d.sess.seal([]byte{0x00, 0x70})); err != nil {
+	if _, err := fw.sess.open(d.sess.(*session).seal([]byte{0x00, 0x70})); err != nil {
 		t.Fatalf("the firmware window must take the client counter: %v", err)
 	}
 }

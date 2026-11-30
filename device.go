@@ -5,6 +5,7 @@
 package opendisplay
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"time"
@@ -61,19 +62,22 @@ type frameRW interface {
 // commands share one reply channel.
 type Device struct {
 	t       Transport
-	sess    *session
+	sess    sealer
 	key     []byte
 	timeout time.Duration // session timeout reported by config, 0 if none
 
 	pipeProbed, pipeOK bool
+	sec2               bool // the display is firmware 3.x and asks for SEC2
+	renewing           bool
 }
 
-// Open wraps a connected transport. With a key it authenticates first.
+// Open wraps a connected transport. With a key it authenticates first: the
+// 2.x handshake, or SEC2 when a firmware 3.x display refuses it as claimed.
 // Without a key it works only with a device that has encryption off.
 func Open(t Transport, key []byte) (*Device, error) {
 	d := &Device{t: t, key: key}
 	if key != nil {
-		s, err := authenticate(d, key)
+		s, err := d.authenticate()
 		if err != nil {
 			return nil, err
 		}
@@ -82,10 +86,28 @@ func Open(t Transport, key []byte) (*Device, error) {
 	return d, nil
 }
 
+// authenticate opens a session of the kind the display asks for. On an
+// unclaimed 3.x display it returns nil: the display is open.
+func (d *Device) authenticate() (sealer, error) {
+	if !d.sec2 {
+		s, err := authenticate(d, d.key)
+		var ae *protocol.AuthError
+		if !errors.As(err, &ae) || ae.Status != protocol.AuthV2Required {
+			return s, err
+		}
+		d.sec2 = true
+	}
+	s, err := sec2Authenticate(d, d.key, d.t.MaxFrame())
+	if s == nil {
+		return nil, err // a nil *sec2Session in a sealer is not nil
+	}
+	return s, err
+}
+
 // Close ends the session and the link.
 func (d *Device) Close() error { return d.t.Close() }
 
-// Encrypted reports whether a 2.x session is active.
+// Encrypted reports whether a session (2.x or SEC2) is active.
 func (d *Device) Encrypted() bool { return d.sess != nil }
 
 // SetSessionTimeout makes the device re-authenticate at 90% of the given
@@ -107,12 +129,11 @@ func (d *Device) drain() (closed bool) {
 }
 
 func (d *Device) write(frame []byte, withResponse bool) error {
-	// AUTHENTICATE is always plaintext, also when a renew runs inside a session.
-	if d.sess != nil && protocol.Code(frame) != protocol.CmdAuthenticate {
-		if len(frame) < 2 || len(frame)-2 > 255 {
-			return fmt.Errorf("sealed frame needs a 2-byte opcode and at most 255 payload bytes, got %d bytes", len(frame))
+	if d.sess != nil {
+		var err error
+		if frame, err = d.sess.wrap(frame); err != nil {
+			return err
 		}
-		frame = d.sess.seal(frame)
 	}
 	return d.t.Write(frame, withResponse)
 }
@@ -126,14 +147,14 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 			if !ok {
 				return nil, ErrDisconnected
 			}
-			// FIRMWARE_VERSION and AUTHENTICATE replies are always plaintext.
-			plain := protocol.Code(raw) == protocol.CmdFirmwareVersion || protocol.Code(raw) == protocol.CmdAuthenticate
-			if d.sess != nil && d.sess.sealed(raw) && !plain {
-				return d.sess.open(raw)
+			if d.sess != nil && d.sess.isSealed(raw) {
+				pt, err := d.sess.open(raw)
+				if errors.Is(err, errDiscard) {
+					continue
+				}
+				return pt, err
 			}
-			// In a session the firmware seals every pipe data ACK, so a plaintext
-			// one is forged: drop it. The pipe recovers from a lost ACK (spec/tla/Pipe.tla).
-			if d.sess != nil && protocol.ClassifyPipe(raw) == protocol.PipeACK {
+			if d.sess != nil && !d.sess.acceptPlain(raw) {
 				continue
 			}
 			switch {
@@ -181,13 +202,19 @@ func (d *Device) dropped(err error) error {
 }
 
 func (d *Device) renew() error {
-	if d.sess == nil || d.timeout == 0 || time.Since(d.sess.started) < d.timeout*9/10 {
+	if d.sess == nil || d.renewing {
 		return nil
 	}
-	t := d.timeout
-	d.timeout = 0 // the roundTrips of the handshake must not start a second renew
-	defer func() { d.timeout = t }()
-	s, err := authenticate(d, d.key)
+	life := cmp.Or(d.timeout, d.sess.lifetime())
+	if life == 0 || time.Since(d.sess.since()) < life*9/10 {
+		return nil
+	}
+	d.renewing = true // the roundTrips of the handshake must not start a second renew
+	defer func() { d.renewing = false }()
+	s, err := d.authenticate()
+	if err == nil && s == nil {
+		err = errors.New("the display is no longer claimed")
+	}
 	if err != nil {
 		return fmt.Errorf("re-authenticate: %w", err) // keep the old session: never fall back to plaintext
 	}

@@ -16,7 +16,7 @@ func TestFailedRenewKeepsSession(t *testing.T) {
 	fw.key = bytes.Repeat([]byte{4}, 16)
 	d := openFake(t, fw)
 	d.SetSessionTimeout(time.Minute)
-	d.sess.started = time.Now().Add(-time.Hour)
+	d.sess.(*session).started = time.Now().Add(-time.Hour)
 	fw.authFails = 1
 	data := panel()
 	if err := d.Send(Frame{Data: data}, UploadOptions{}); err == nil {
