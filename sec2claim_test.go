@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"encoding/hex"
 	"encoding/json"
@@ -105,7 +106,20 @@ func TestSec2ClaimVectors(t *testing.T) {
 		if cl.code != c.Code {
 			t.Fatalf("frag_max %d: code %s, want %s", c.FragMax, cl.code, c.Code)
 		}
-		s, err := cl.confirm(c.Display) // as the display shows it, with a space
+		// The key must be saved before CONFIRM: once the display commits, a
+		// lost reply or a failed save would leave a key that nobody holds.
+		saved := false
+		save := func(k []byte) error {
+			if next := rw.writes[rw.n]; next[4:6] != "03" {
+				t.Fatalf("frag_max %d: save after frame %d; the next frame %s is not CONFIRM", c.FragMax, rw.n, next[:8])
+			}
+			saved = bytes.Equal(k, unhex(t, c.Inputs.KNew))
+			return nil
+		}
+		s, err := cl.confirm(c.Display, save) // as the display shows it, with a space
+		if !saved && err == nil {
+			t.Fatalf("frag_max %d: the new key was not saved", c.FragMax)
+		}
 		if err != nil {
 			t.Fatalf("frag_max %d: confirm: %v", c.FragMax, err)
 		}
@@ -171,9 +185,30 @@ func TestSec2ClaimWrongCode(t *testing.T) {
 		if err := cl.nonce(unhex(t, c.Inputs.Nc)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cl.confirm(typed); !errors.Is(err, ErrClaimCode) || rw.n != len(rw.writes) {
+		noSave := func([]byte) error { t.Fatal("a wrong code reached save"); return nil }
+		if _, err := cl.confirm(typed, noSave); !errors.Is(err, ErrClaimCode) || rw.n != len(rw.writes) {
 			t.Errorf("code %q: %v, %d of %d frames", typed, err, rw.n, len(rw.writes))
 		}
+	}
+}
+
+// A failed save aborts the claim: the display never gets CONFIRM.
+func TestSec2ClaimSaveFailsAborts(t *testing.T) {
+	c := loadClaimVectors(t).Claim[0]
+	rw := &scriptRW{t: t}
+	rw.step(c.Messages["BEGIN"].H2D, c.Messages["BEGIN"].D2H)
+	rw.step(c.Messages["NONCE"].H2D, c.Messages["NONCE"].D2H)
+	rw.step(abortStep, abortStep)
+	cl := &Claim{rw: rw, uid: unhex(t, c.Inputs.UID), fragMax: c.FragMax}
+	if err := cl.begin(claimKey(t, c.Inputs.Dc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.nonce(unhex(t, c.Inputs.Nc)); err != nil {
+		t.Fatal(err)
+	}
+	disk := errors.New("disk full")
+	if _, err := cl.confirm(c.Display, func([]byte) error { return disk }); !errors.Is(err, disk) || rw.n != len(rw.writes) {
+		t.Fatalf("%v, %d of %d frames (want BEGIN, NONCE, ABORT)", err, rw.n, len(rw.writes))
 	}
 }
 

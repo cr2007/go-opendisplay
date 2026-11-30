@@ -18,14 +18,21 @@ func TestClaimNeedsTerminal(t *testing.T) {
 	}
 }
 
-// The rotation keeps the old key as .key.old and writes the new key in its place.
-func TestRotateSave(t *testing.T) {
+// A rotation stages the new key as .key.new; the promote step then keeps
+// the old key as .key.old and puts the new key in the key file.
+func TestRotateStageAndPromote(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
 	oldKey, newKey := bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)
 	if err := opendisplay.SaveKey(path, oldKey); err != nil {
 		t.Fatal(err)
 	}
-	if err := rotateSave(path)(newKey); err != nil {
+	if err := stageKey(path)(newKey); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := opendisplay.LoadKey(path, ""); !bytes.Equal(got, oldKey) {
+		t.Fatal("staging changed the key file")
+	}
+	if err := promoteKey(path); err != nil {
 		t.Fatal(err)
 	}
 	for p, want := range map[string][]byte{path: newKey, path + ".old": oldKey} {
@@ -33,12 +40,41 @@ func TestRotateSave(t *testing.T) {
 			t.Fatalf("%s: %x, %v", filepath.Base(p), got, err)
 		}
 	}
-	// Without a key file (the key came from elsewhere), it only writes the new key.
-	other := filepath.Join(t.TempDir(), "k.key")
-	if err := rotateSave(other)(newKey); err != nil {
+	if _, err := os.Stat(path + ".new"); !os.IsNotExist(err) {
+		t.Fatalf("the .new file is still there: %v", err)
+	}
+}
+
+// When the display refuses the key and a staged key exists (a rotation whose
+// ROTATE_CONFIRM reply was lost), the staged key is tried and promoted.
+func TestOpenTriesStagedKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
+	oldKey, newKey := bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)
+	if err := opendisplay.SaveKey(path, oldKey); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(other + ".old"); !os.IsNotExist(err) {
-		t.Fatalf("an .old file without an old key: %v", err)
+	wrong := &opendisplay.Sec2Error{Sub: 2, Code: 7}
+	open := func(k []byte) error {
+		if bytes.Equal(k, newKey) {
+			return nil
+		}
+		return wrong
+	}
+	// No staged key: the refusal stays.
+	if ok, err := tryStaged(path, wrong, open); ok || err != wrong {
+		t.Fatalf("without .new: %v, %v", ok, err)
+	}
+	if err := stageKey(path)(newKey); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := tryStaged(path, wrong, open); !ok || err != nil {
+		t.Fatalf("with .new: %v, %v", ok, err)
+	}
+	if got, _ := opendisplay.LoadKey(path, ""); !bytes.Equal(got, newKey) {
+		t.Fatal("the staged key was not promoted")
+	}
+	// Another error never tries the staged key.
+	if ok, err := tryStaged(path, os.ErrClosed, open); ok || err != os.ErrClosed {
+		t.Fatalf("other error: %v, %v", ok, err)
 	}
 }

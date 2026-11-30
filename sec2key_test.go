@@ -83,16 +83,16 @@ func rotationDevice(t *testing.T, v *rotationVectors, l *vecLink) *Device {
 	return &Device{t: l, sess: s, sec2: true, key: bytes.Repeat([]byte{1}, 16)}
 }
 
-// ROTATE and ROTATE_CONFIRM go out byte for byte; the new key is saved after
-// the display confirmed it, before the client opens a session with it.
+// ROTATE and ROTATE_CONFIRM go out byte for byte. The new key is staged after
+// ROTATE and before ROTATE_CONFIRM, as in py-opendisplay.
 func TestSec2RotateVectors(t *testing.T) {
 	v := loadRotationVectors(t)
 	l := &vecLink{t: t, writes: []string{v.Sealed.Rotate, v.Sealed.Confirm}, replies: [][]byte{unhex(t, v.Sealed.RotateReply), unhex(t, v.Sealed.ConfirmReply)}}
 	d := rotationDevice(t, v, l)
 	var saved []byte
 	err := d.RotateKey(func(k []byte) error {
-		if l.n != 2 {
-			t.Fatal("key saved before ROTATE_CONFIRM")
+		if l.n != 1 {
+			t.Fatalf("key staged after %d frames, want 1 (after ROTATE, before ROTATE_CONFIRM)", l.n)
 		}
 		saved = k
 		return nil
@@ -141,14 +141,23 @@ func TestSec2RotateFake(t *testing.T) {
 }
 
 // A key that cannot be saved stops the rotation before a new session.
+// The new key is staged before ROTATE_CONFIRM. A failed save sends no
+// ROTATE_CONFIRM: the display keeps the old key and the session stays.
 func TestSec2RotateSaveFails(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
-	d, err := Open(sec2Fake(t, key, secClaimed), key)
+	fw := sec2Fake(t, key, secClaimed)
+	d, err := Open(fw, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.RotateKey(func([]byte) error { return os.ErrPermission }); !errors.Is(err, os.ErrPermission) || d.Encrypted() {
+	if err := d.RotateKey(func([]byte) error { return os.ErrPermission }); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("got %v", err)
+	}
+	if !bytes.Equal(fw.sec2.kDev, key) || !d.Encrypted() {
+		t.Fatal("the display took the new key, or the session ended")
+	}
+	if _, err := d.FirmwareVersion(); err != nil {
+		t.Fatalf("the old session no longer works: %v", err)
 	}
 }
 

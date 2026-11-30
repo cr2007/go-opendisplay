@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/subtle"
@@ -72,11 +73,13 @@ func (d *Device) BeginClaim() (*Claim, error) {
 	return c, nil
 }
 
-// Confirm checks the typed code ("123 456" or "123456") and sends CONFIRM.
-// It returns the new device key; the device then has a session with it. A
-// code that differs aborts the claim with ErrClaimCode.
-func (c *Claim) Confirm(typed string) ([]byte, error) {
-	s, err := c.confirm(typed)
+// Confirm checks the typed code ("123 456" or "123456"), saves the new device
+// key with save, and only then sends CONFIRM. Saved first, a lost reply never
+// leaves a claimed display with a key that nobody holds; a key file for a
+// display that stays unclaimed is harmless. A code that differs, or a failed
+// save, aborts the claim. On success the device has a session with the key.
+func (c *Claim) Confirm(typed string, save func(key []byte) error) ([]byte, error) {
+	s, err := c.confirm(typed, save)
 	if err != nil {
 		return nil, err
 	}
@@ -157,10 +160,13 @@ func (c *Claim) nonce(nc []byte) error {
 }
 
 // confirm sends CONFIRM when typed is the code, and checks the device proof.
-func (c *Claim) confirm(typed string) (*sec2Session, error) {
+func (c *Claim) confirm(typed string, save func([]byte) error) (*sec2Session, error) {
 	digits := strings.NewReplacer(" ", "", "-", "", ".", "").Replace(strings.TrimSpace(typed))
 	if c.kDev == nil || subtle.ConstantTimeCompare([]byte(digits), []byte(c.code)) != 1 {
 		return nil, c.abort(ErrClaimCode)
+	}
+	if err := save(bytes.Clone(c.kDev)); err != nil {
+		return nil, c.abort(fmt.Errorf("claim: the new key was not saved; the claim was aborted: %w", err))
 	}
 	kConf := sec2KDF(c.kDev, "OD2/k-conf", c.uid)
 	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimConfirm, sec2KDF(kConf, "OD2/claim-c", c.tc), 18, c.fragMax)

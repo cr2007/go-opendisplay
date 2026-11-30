@@ -214,9 +214,6 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 		}()
 		return body(ctx, fs.Args(), func(ctx context.Context) (_ *link, err error) {
 			l, err = d.connect(ctx)
-			if err == nil && l.dev.Unclaimed() {
-				st.println("warning: the display is unclaimed and open to all; the key is not in use. Run \"opendisplay claim\"")
-			}
 			return l, err
 		})
 	}, nil
@@ -474,8 +471,20 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	}
 	dev, err := opendisplay.Open(conn, key)
 	if err != nil {
-		_ = conn.Close()
-		return nil, err
+		var ok bool
+		if ok, err = tryStaged(cmp.Or(path, opendisplay.KeyPath(f.Address)), err, func(k []byte) (oerr error) {
+			dev, oerr = opendisplay.Open(conn, k)
+			return oerr
+		}); ok {
+			st.println("The display has the key of the last rotation; the key file now holds it.")
+		}
+		if err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	if dev.Unclaimed() {
+		st.println("warning: the display is unclaimed and open to all; the key is not in use. Run \"opendisplay claim\"")
 	}
 	a, err := advert.Parse(f.MSD)
 	return &link{dev: dev, conn: conn, f: f, rebooted: err == nil && a.RebootFlag}, nil

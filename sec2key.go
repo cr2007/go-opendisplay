@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"time"
@@ -37,10 +38,12 @@ func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
 	return resp[3:], nil
 }
 
-// RotateKey replaces the device key with a new key from the display: ROTATE,
-// then ROTATE_CONFIRM. After the display confirmed it, the display drops the
-// session, and save gets the new key. Then the device opens a session with it.
-// When save fails, the display still has the new key: the error says so.
+// RotateKey replaces the device key with a new key from the display. ROTATE
+// gives the new key; save stages it; only then does ROTATE_CONFIRM go out, as
+// in py-opendisplay. A failed save sends no ROTATE_CONFIRM, so the display
+// keeps the old key and the session. After ROTATE_CONFIRM the display drops
+// the session, and the device opens a new one with the new key. If that
+// fails, the staged key may be the one the display has: keep it.
 func (d *Device) RotateKey(save func(key []byte) error) error {
 	data, err := d.secKey(keyRotate)
 	if err != nil {
@@ -53,13 +56,13 @@ func (d *Device) RotateKey(save func(key []byte) error) error {
 	s := d.sess.(*sec2Session)
 	kConf := sec2KDF(kNew, "OD2/k-conf", s.uid)
 	tag := sec2KDF(kConf, "OD2/rotate-c", append(append([]byte(nil), s.uid...), s.sid...))
+	if err := save(bytes.Clone(kNew)); err != nil {
+		return fmt.Errorf("the new key was not saved, so the rotation stopped: %w", err)
+	}
 	if _, err := d.secKey(keyRotateConfirm, tag...); err != nil {
 		return err
 	}
 	d.sess, d.key = nil, kNew
-	if err := save(kNew); err != nil {
-		return fmt.Errorf("the display has a new key, but it was not saved: %w", err)
-	}
 	ns, err := d.authenticate()
 	if err == nil && ns == nil {
 		err = errors.New("the display is no longer claimed")
