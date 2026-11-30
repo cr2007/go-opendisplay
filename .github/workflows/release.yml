@@ -1,0 +1,96 @@
+name: release
+
+# Each push to main that passes the test workflow becomes a release: the next
+# patch version, or the version of a "Release-As: X.Y.Z" commit trailer
+# (scripts/release-version.sh). GoReleaser builds it on macOS, because the
+# darwin builds need cgo. The first tag, v0.0.1, was made by hand.
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: macos-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0 # svu needs the history and the tags
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: choose the version
+        id: version
+        shell: bash
+        run: |
+          if [ "$(git rev-parse origin/main)" != "$SHA" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$SHA is no longer the tip of main; the newer push releases it."
+            exit 0
+          fi
+          go install github.com/caarlos0/svu/v3@v3.4.4
+          v=$(SVU="$(go env GOPATH)/bin/svu" scripts/release-version.sh)
+          if [ "$(gh release view "$v" --json isDraft -q .isDraft 2>/dev/null)" = "false" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$v is released already."
+            exit 0
+          fi
+          git rev-parse -q --verify "refs/tags/$v" >/dev/null || git tag "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: goreleaser/goreleaser-action@v7
+        if: steps.version.outputs.skip != 'true'
+        with:
+          distribution: goreleaser
+          version: v2.20.2
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - uses: actions/attest@v4
+        if: steps.version.outputs.skip != 'true'
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: publish the release
+        if: steps.version.outputs.skip != 'true'
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: gh release edit "$V" --draft=false --latest
+
+      - name: ask the Go proxy for the new version
+        if: steps.version.outputs.skip != 'true'
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            curl -fsS "https://proxy.golang.org/github.com/cr2007/go-opendisplay/@v/$V.info" && exit 0
+            sleep 30
+          done
+          echo "::warning::The Go proxy does not serve $V yet."

@@ -1,0 +1,86 @@
+# GoReleaser v2 (https://goreleaser.com) configuration, checked with v2.20.2.
+# .github/workflows/release.yml runs it on macOS: the darwin builds need cgo
+# (CoreBluetooth through tinygo-org/cbgo), and the other targets need none.
+version: 2
+
+project_name: opendisplay
+
+builds:
+  - id: opendisplay
+    main: ./cmd/opendisplay
+    binary: opendisplay
+    env:
+      - CGO_ENABLED={{ if eq .Os "darwin" }}1{{ else }}0{{ end }}
+    goos: [linux, windows, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Tag }}
+    # Reproducible: the file times come from the commit, not the build time.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  # git, not github: the github format adds author names and logins.
+  use: git
+  format: "{{ .SHA }} {{ .Message }}"
+  abbrev: 7
+  sort: asc
+  groups:
+    - title: Breaking changes
+      regexp: '^[[:word:]]+(\([^)]*\))?!:'
+      order: 0
+    - title: Features
+      regexp: '^feat(\([^)]*\))?:'
+      order: 1
+    - title: Fixes
+      regexp: '^fix(\([^)]*\))?:'
+      order: 2
+    - title: Performance
+      regexp: '^perf(\([^)]*\))?:'
+      order: 3
+    - title: Documentation
+      regexp: '^docs(\([^)]*\))?:'
+      order: 4
+    - title: Tests
+      regexp: '^test(\([^)]*\))?:'
+      order: 5
+    - title: Other changes
+      order: 999
+
+release:
+  github:
+    owner: cr2007
+    name: go-opendisplay
+  # The workflow tags HEAD on the runner only, and GoReleaser makes a draft.
+  # The workflow publishes it after the attestation; only then does GitHub
+  # create the tag, at this commit. A failed run leaves no public tag.
+  target_commitish: "{{ .Commit }}"
+  draft: true
+  replace_existing_draft: true
+  prerelease: auto
+  make_latest: true
+  mode: keep-existing
+  footer: |
+    ## Install
+
+    ```sh
+    go install github.com/cr2007/go-opendisplay/cmd/opendisplay@{{ .Tag }}
+    ```
+
+    Or download a binary below. To check a download:
+    `gh attestation verify <file> --repo cr2007/go-opendisplay`.

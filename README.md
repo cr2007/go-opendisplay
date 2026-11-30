@@ -14,7 +14,21 @@ single static CLI for OpenDisplay e-paper displays over Bluetooth LE.
 go install github.com/cr2007/go-opendisplay/cmd/opendisplay@latest
 ```
 
-The binary has no runtime dependencies. On Linux it uses BlueZ over D-Bus.
+The binary has no runtime dependencies. On Linux it uses BlueZ over D-Bus. A build for macOS
+needs cgo (the Xcode command line tools). Each
+[release](https://github.com/cr2007/go-opendisplay/releases) also has binaries for Linux, macOS and
+Windows (amd64 and arm64), with `checksums.txt` and a build provenance attestation. To check a
+download: `gh attestation verify <file> --repo cr2007/go-opendisplay`.
+
+## Versions
+
+Each push to `main` that passes CI is a release, so the patch version goes up with each push:
+`v0.0.1`, `v0.0.2`, `v0.0.3`. A commit with the trailer `Release-As: 0.1.0` sets a higher version.
+The 0.y.z versions have no compatibility promise (the library is experimental).
+
+- `@latest` gives the newest release. `@main` gives the newest commit, also before its release.
+- `opendisplay version` prints the version of a binary.
+- A version tag never moves. A bad version gets a `retract` line in `go.mod` and a new version.
 
 ## CLI
 

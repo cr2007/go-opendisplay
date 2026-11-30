@@ -1,0 +1,11 @@
+# svu configuration (https://github.com/caarlos0/svu, v3.4.4). svu reads this
+# file from the repository root, and it overrides command-line flags.
+tag:
+  prefix: v
+  # Only canonical version tags. svu then fails, not counts from v0.0.0, when
+  # a checkout has no version tag (a shallow clone without tags).
+  pattern: "v*.*.*"
+  # Only tags merged into HEAD: a tag on another branch is not the base.
+  mode: current
+# A breaking change bumps the minor version while the version is 0.y.z.
+v0: true

@@ -30,6 +30,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y zsh
       - run: go test ./...
+      # The release job runs it on macOS, so test it there too (bash 3.2, BSD tools).
+      - name: release version script
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          go install github.com/caarlos0/svu/v3@v3.4.4
+          SVU="$(go env GOPATH)/bin/svu" scripts/release-version_test.sh
       # macOS needs cgo for CoreBluetooth; the other targets build static binaries.
       - name: build CLI
         shell: bash
