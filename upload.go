@@ -260,7 +260,8 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 	acked := make([]bool, n)
 	pending := map[int]int{} // hole -> ACKs seen since it was last sent
 	highest, base, next, retx, pto, stall, sent := -1, 0, 0, 0, 0, 0, 0
-	rewound := -1 // base of the last rewind: stale ACKs must not rewind again
+	rewound := -1    // base of the last rewind: stale ACKs must not rewind again
+	tailProbed := -1 // base of the last immediate tail probe
 
 	send := func(i int) error { return d.write(protocol.PipeData(byte(i%256), chunks[i]), false) }
 	spend := func() error {
@@ -284,7 +285,19 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 		}
 		wait := timeout
 		if explicitEnd && next >= n && n-base < p.ackEvery && highest < base {
-			wait = pipeTailFlush // a short tail never earns a cadence ACK: probe it
+			// A short tail never earns a cadence ACK. Probe it at once: the
+			// firmware ACKs a duplicate immediately. The timer only repeats a
+			// lost probe.
+			if tailProbed != base {
+				if err := send(base); err != nil {
+					return false, err
+				}
+				if err := spend(); err != nil {
+					return false, err
+				}
+				tailProbed = base
+			}
+			wait = pipeTailFlush
 		}
 		resp, err := d.read(wait)
 		if errors.Is(err, ErrTimeout) {

@@ -2,7 +2,9 @@ package opendisplay
 
 import (
 	"bytes"
+	"math/rand/v2"
 	"testing"
+	"time"
 
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -202,5 +204,29 @@ func TestFirmwareVersionIsPlaintextInSession(t *testing.T) {
 	}
 	if v.Major != 2 || v.Minor != 27 || v.Patch != 1 {
 		t.Fatalf("version %+v", v)
+	}
+}
+
+// A tail of fewer than ackEvery chunks earns no cadence ACK. The client
+// probes it at once (a duplicate draws an immediate ACK, firmware
+// display_service.cpp), not after the 500 ms pipeTailFlush wait.
+func TestPipeTailProbeNoIdleWait(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for i := range 8 {
+		fw := newFakeFW(t)
+		fw.pipe = true
+		d := openFake(t, fw)
+		data := make([]byte, 4000+i*231) // random: zlib cannot shrink it, so the chunk count steps by about one
+		for j := range data {
+			data[j] = byte(rng.Uint32())
+		}
+		start := time.Now()
+		if err := d.Send(Frame{Data: data, Compressed: imaging.Compress(data)}, UploadOptions{Pipe: true}); err != nil {
+			t.Fatal(err)
+		}
+		if el := time.Since(start); el > 300*time.Millisecond {
+			t.Fatalf("size %d: send took %v; the tail waited for the idle timer", len(data), el)
+		}
+		checkImage(t, fw, data)
 	}
 }
