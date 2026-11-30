@@ -28,16 +28,7 @@ type fakeSec2 struct {
 
 // split is the device's fragments of one handshake reply.
 func (s *fakeSec2) split(sub byte, body []byte) [][]byte {
-	chunk := s.fragMax - 4
-	var out [][]byte
-	for i := 0; i*chunk < len(body); i++ {
-		frag := byte(i)
-		if (i+1)*chunk >= len(body) {
-			frag |= sec2FragLast
-		}
-		out = append(out, append([]byte{0x00, 0x56, sub, frag}, body[i*chunk:min((i+1)*chunk, len(body))]...))
-	}
-	return out
+	return sec2Fragments(byte(cmdSecAuth), sub, body, s.fragMax)
 }
 
 // write handles a frame for a SEC2 fake. It returns the plaintext frame of a

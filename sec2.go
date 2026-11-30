@@ -70,6 +70,7 @@ type sec2Session struct {
 	kH2D, kD2H []byte
 	h2d, d2h   *aesmode.CCM
 	send, recv uint32
+	sid, uid   []byte // the session id binds SEC_KEY; never on the wire
 	failures   int
 	started    time.Time
 	life       time.Duration
@@ -160,12 +161,9 @@ func (s *sec2Session) lifetime() time.Duration { return s.life }
 // (section 4.3). A device that reports another uid still needs K_dev to pass
 // FINISH. Store it with the key when this client claims devices.
 func sec2Authenticate(rw frameRW, kDev []byte, fragMax int) (*sec2Session, error) {
-	st, err := rw.roundTrip(protocol.Frame(cmdSecStatus), sec2AuthTimeout)
+	st, err := sec2Status(rw)
 	if err != nil {
 		return nil, err
-	}
-	if len(st) < 19 || st[0] != 0x00 || st[1] != byte(cmdSecStatus) {
-		return nil, fmt.Errorf("SEC_STATUS: unexpected reply % x", st)
 	}
 	switch st[3] {
 	case secClaimed:
@@ -182,18 +180,31 @@ func sec2Authenticate(rw frameRW, kDev []byte, fragMax int) (*sec2Session, error
 	if _, err := rand.Read(nc); err != nil {
 		return nil, err
 	}
-	return sec2Handshake(rw, kDev, st[7:15], min(max(fragMax, sec2FragMin), sec2FragMax), priv, nc)
+	return sec2Handshake(rw, kDev, st[7:15], sec2Frag(fragMax), priv, nc)
 }
+
+// sec2Status reads SEC_STATUS: [00][54][ver][state][flags][window:2][uid:8]
+// [timeout:2][dflags][renders] (section 5.1).
+func sec2Status(rw frameRW) ([]byte, error) {
+	st, err := rw.roundTrip(protocol.Frame(cmdSecStatus), sec2AuthTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if len(st) < 19 || st[0] != 0x00 || st[1] != byte(cmdSecStatus) {
+		return nil, fmt.Errorf("SEC_STATUS: unexpected reply % x", st)
+	}
+	return st, nil
+}
+
+// sec2Frag is the frag_max for a link of maxFrame bytes.
+func sec2Frag(maxFrame int) int { return min(max(maxFrame, sec2FragMin), sec2FragMax) }
 
 // sec2Handshake runs HELLO and FINISH (section 9.2) with key pair priv and
 // client nonce nc.
 func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.PrivateKey, nc []byte) (*sec2Session, error) {
 	qc := priv.PublicKey().Bytes()[1:] // X || Y, without the SEC1 0x04
 	hello := append(append([]byte{sec2Version, byte(fragMax)}, qc...), nc...)
-	if err := sec2Send(rw, 0x01, hello, fragMax); err != nil {
-		return nil, err
-	}
-	reply, err := sec2Receive(rw, 0x01, 81, fragMax)
+	reply, err := sec2Exchange(rw, byte(cmdSecAuth), 0x01, hello, 81, fragMax)
 	if err != nil {
 		return nil, err
 	}
@@ -211,43 +222,52 @@ func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.Private
 		ta = append(ta, p...)
 	}
 	prk := cmac(sec2KDF(kDev, "OD2/k-ext", uid), z)
-	if err := sec2Send(rw, 0x02, sec2KDF(prk, "OD2/auth-c", ta), fragMax); err != nil {
-		return nil, err
-	}
-	fin, err := sec2Receive(rw, 0x02, 18, fragMax)
+	fin, err := sec2Exchange(rw, byte(cmdSecAuth), 0x02, sec2KDF(prk, "OD2/auth-c", ta), 18, fragMax)
 	if err != nil {
 		return nil, err
 	}
 	if subtle.ConstantTimeCompare(fin[:16], sec2KDF(prk, "OD2/auth-d", ta)) != 1 {
 		return nil, errors.New("device failed mutual authentication (SEC2 proof mismatch)")
 	}
-	life := time.Duration(binary.LittleEndian.Uint16(fin[16:18])) * time.Second
-	return newSec2Session(sec2KDF(prk, "OD2/h2d", ta), sec2KDF(prk, "OD2/d2h", ta), life)
+	return sec2NewSession(prk, ta, uid, fin[16:18])
 }
 
-// sec2Send writes one handshake message as [00][cmd_lo][sub][frag] fragments
-// of frag_max bytes, each with a write response (section 3.3).
-func sec2Send(rw frameRW, sub byte, body []byte, fragMax int) error {
+// sec2NewSession makes the session of a claim or handshake from its PRK and
+// transcript (section 9.3). timeout is the device's seconds, 2 bytes LE.
+func sec2NewSession(prk, transcript, uid, timeout []byte) (*sec2Session, error) {
+	life := time.Duration(binary.LittleEndian.Uint16(timeout)) * time.Second
+	s, err := newSec2Session(sec2KDF(prk, "OD2/h2d", transcript), sec2KDF(prk, "OD2/d2h", transcript), life)
+	if err != nil {
+		return nil, err
+	}
+	s.sid, s.uid = sec2KDF(prk, "OD2/sid", transcript), uid
+	return s, nil
+}
+
+// sec2Fragments splits one handshake message into [00][cmd_lo][sub][frag]
+// fragments of frag_max bytes. An empty body is one empty LAST fragment (section 3.3).
+func sec2Fragments(cmd, sub byte, body []byte, fragMax int) [][]byte {
 	chunk := fragMax - 4
-	for i := 0; ; i++ {
-		part := body[min(i*chunk, len(body)):min((i+1)*chunk, len(body))]
+	var out [][]byte
+	for i := 0; i == 0 || i*chunk < len(body); i++ {
 		frag := byte(i)
-		last := (i+1)*chunk >= len(body)
-		if last {
+		if (i+1)*chunk >= len(body) {
 			frag |= sec2FragLast
 		}
-		if err := rw.write(append([]byte{0x00, byte(cmdSecAuth), sub, frag}, part...), true); err != nil {
-			return err
-		}
-		if last {
-			return nil
-		}
+		out = append(out, append([]byte{0x00, cmd, sub, frag}, body[i*chunk:min((i+1)*chunk, len(body))]...))
 	}
+	return out
 }
 
-// sec2Receive joins one handshake reply of a fixed size. It skips frames of
-// other commands and keeps to the split the client asked for.
-func sec2Receive(rw frameRW, sub byte, size, fragMax int) ([]byte, error) {
+// sec2Exchange sends one handshake message, each fragment with a write
+// response, and joins the reply of a fixed size. It skips frames of other
+// commands and keeps to the split the client asked for.
+func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]byte, error) {
+	for _, f := range sec2Fragments(cmd, sub, msg, fragMax) {
+		if err := rw.write(f, true); err != nil {
+			return nil, err
+		}
+	}
 	chunk := fragMax - 4
 	var body []byte
 	for next := 0; ; {
@@ -255,10 +275,10 @@ func sec2Receive(rw frameRW, sub byte, size, fragMax int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(f) == 4 && f[0] == 0xFF && f[1] == byte(cmdSecAuth) {
+		if len(f) == 4 && f[0] == 0xFF && f[1] == cmd {
 			return nil, &Sec2Error{Sub: f[2], Code: f[3]}
 		}
-		if len(f) < 4 || f[0] != 0x00 || f[1] != byte(cmdSecAuth) {
+		if len(f) < 4 || f[0] != 0x00 || f[1] != cmd {
 			continue
 		}
 		data, last := f[4:], f[3]&sec2FragLast != 0
@@ -282,8 +302,20 @@ type Sec2Error struct{ Sub, Code byte }
 
 func (e *Sec2Error) Error() string {
 	switch e.Code {
+	case 0x03:
+		return "SEC2 refused: rate limited, wait before you try again"
+	case 0x04:
+		return "SEC2 refused: the display is not in claim mode"
+	case 0x05:
+		return "SEC2 refused: the display is already claimed"
+	case 0x06:
+		return "SEC2 refused: the display is not claimed"
 	case 0x07:
 		return "SEC2 authentication failed: wrong key"
+	case 0x0B:
+		return "SEC2 refused: the display could not store the key"
+	case 0x0D:
+		return "SEC2 refused: no claim attempts are left; the display ends claim mode"
 	}
 	return fmt.Sprintf("SEC2 refused: sub 0x%02x, error 0x%02x", e.Sub, e.Code)
 }

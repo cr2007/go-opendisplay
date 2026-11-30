@@ -37,6 +37,7 @@ type sec2Vectors struct {
 		} `json:"inputs"`
 		KH2D     string `json:"k_h2d"`
 		KD2H     string `json:"k_d2h"`
+		SID      string `json:"sid"`
 		Messages map[string]struct {
 			H2D []string `json:"h2d"`
 			D2H []string `json:"d2h"`
@@ -175,7 +176,7 @@ func TestSec2HandshakeVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("frag_max %d: %v", a.FragMax, err)
 		}
-		if hex.EncodeToString(s.kH2D) != a.KH2D || hex.EncodeToString(s.kD2H) != a.KD2H {
+		if hex.EncodeToString(s.kH2D) != a.KH2D || hex.EncodeToString(s.kD2H) != a.KD2H || hex.EncodeToString(s.sid) != a.SID {
 			t.Fatalf("frag_max %d: record keys differ", a.FragMax)
 		}
 		if s.lifetime() != time.Duration(a.Inputs.Timeout)*time.Second {
