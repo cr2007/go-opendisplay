@@ -33,6 +33,7 @@ type fakeFW struct {
 	authFails        int    // reject this many next handshakes (rate limited)
 	dropLink         bool   // the next write fails and the link closes
 	strayChallenge   bool   // a late step-1 challenge comes before the next reply
+	notConfig        bool   // encryption off: the handshake gets 00 50 03
 	// drop reports whether to lose a pipe data frame (abs index, attempt n).
 	drop     func(idx, attempt int) bool
 	attempts map[int]int
@@ -111,7 +112,11 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	switch op {
 	case protocol.CmdFirmwareVersion:
 		sha := []byte("0123456789abcdef0123456789abcdef01234567")
-		f.reply(append(append([]byte{0x00, 0x43, 2, 27, byte(len(sha))}, sha...), 1))
+		major := byte(2)
+		if f.sec2 != nil {
+			major = 3
+		}
+		f.reply(append(append([]byte{0x00, 0x43, major, 27, byte(len(sha))}, sha...), 1))
 	case protocol.CmdAuthenticate:
 		f.auth(p)
 	case protocol.CmdDirectWriteStart:
@@ -149,6 +154,10 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 }
 
 func (f *fakeFW) auth(p []byte) {
+	if f.notConfig {
+		f.reply([]byte{0x00, 0x50, protocol.AuthNotConfig})
+		return
+	}
 	if len(p) == 1 && f.authFails > 0 {
 		f.authFails--
 		f.reply([]byte{0x00, 0x50, protocol.AuthRateLimited})

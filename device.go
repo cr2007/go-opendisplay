@@ -92,8 +92,20 @@ func (d *Device) authenticate() (sealer, error) {
 	if !d.sec2 {
 		s, err := authenticate(d, d.key)
 		var ae *protocol.AuthError
-		if !errors.As(err, &ae) || ae.Status != protocol.AuthV2Required {
+		if !errors.As(err, &ae) {
 			return s, err
+		}
+		switch ae.Status {
+		case protocol.AuthV2Required:
+		case protocol.AuthNotConfig:
+			// 2.x without encryption and unclaimed 3.x give the same answer.
+			if v, verr := d.FirmwareVersion(); verr != nil || v.Major < 3 {
+				return nil, err
+			}
+			d.sec2 = true
+			return nil, nil
+		default:
+			return nil, err
 		}
 		d.sec2 = true
 	}
@@ -109,6 +121,10 @@ func (d *Device) Close() error { return d.t.Close() }
 
 // Encrypted reports whether a session (2.x or SEC2) is active.
 func (d *Device) Encrypted() bool { return d.sess != nil }
+
+// Unclaimed reports a firmware 3.x display that Open got a key for, but that
+// is not claimed: it is open to all, and the key is not in use.
+func (d *Device) Unclaimed() bool { return d.key != nil && d.sec2 && d.sess == nil }
 
 // SetSessionTimeout makes the device re-authenticate at 90% of the given
 // lifetime (the security config's session_timeout_seconds).

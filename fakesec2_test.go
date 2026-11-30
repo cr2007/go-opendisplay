@@ -185,3 +185,31 @@ func TestSec2WrongKey(t *testing.T) {
 		t.Fatalf("got %v, want the SEC2 wrong-key refusal", err)
 	}
 }
+
+// An unclaimed 3.x display answers the 2.x handshake with 00 50 03, as a 2.x
+// display without encryption does. The firmware version tells them apart:
+// the 3.x display opens without a session, and Unclaimed reports it.
+func TestSec2UnclaimedWithKey(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	d, err := Open(sec2Fake(t, key, 0), key)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if d.Encrypted() || !d.Unclaimed() {
+		t.Fatalf("encrypted %v, unclaimed %v; want an open, unclaimed display", d.Encrypted(), d.Unclaimed())
+	}
+	if d, err := Open(sec2Fake(t, key, 0), nil); err != nil || d.Unclaimed() {
+		t.Fatalf("without a key: %v", err)
+	}
+}
+
+// A 2.x display without encryption still refuses a key, as before.
+func TestNotConfigTwoX(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.notConfig = true
+	_, err := Open(fw, bytes.Repeat([]byte{7}, 16))
+	var ae *protocol.AuthError
+	if !errors.As(err, &ae) || ae.Status != protocol.AuthNotConfig {
+		t.Fatalf("got %v, want the not-configured refusal", err)
+	}
+}
