@@ -106,6 +106,26 @@ func TestUpdateUnchanged(t *testing.T) {
 	}
 }
 
+// After a reboot the panel shows the boot screen, so an unchanged frame
+// must go again (spec/tla/State.tla, State.cfg).
+func TestUpdateRebootedSendsUnchanged(t *testing.T) {
+	fw, d := pipeFake(t)
+	var s imaging.PartialState
+	p := monoFrame(image.Rect(10, 10, 50, 50))
+	if _, err := d.Update(p, frameOf(t, p), &s, monoOpts); err != nil {
+		t.Fatal(err)
+	}
+	fw.image, fw.etag = nil, nil // a boot: the boot screen, no etag
+	o := monoOpts
+	o.Rebooted = true
+	if res, err := d.Update(p, frameOf(t, p), &s, o); err != nil || res != UpdatedFull {
+		t.Fatalf("%v, %v; want a full frame", res, err)
+	}
+	if !bytes.Equal(fw.image, frameOf(t, p).Data) || binary.BigEndian.Uint32(fw.etag) != s.Etag {
+		t.Fatal("the frame or its etag did not reach the device")
+	}
+}
+
 // A display that shows another frame refuses the partial; the frame goes full.
 func TestUpdateEtagMismatchGoesFull(t *testing.T) {
 	fw, d := pipeFake(t)

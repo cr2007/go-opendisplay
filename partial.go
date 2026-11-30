@@ -33,7 +33,7 @@ func (r UpdateResult) String() string {
 // differs from the stale frame, the display catches it (etag mismatch) and
 // Update sends a full frame. When the new frame equals the stale frame,
 // Update sends nothing: the display has no command that reports its etag.
-// Invalidate state after such an upload.
+// Invalidate state after such an upload. After a reboot, set o.Rebooted.
 //
 // shortcut: partial updates use the pipe (0x80) only. A display without
 // pipe write gets full frames; add the 0x76 path if such a display needs it.
@@ -46,7 +46,9 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 	r, res := imaging.ComputePartialRegion(p, state, support, o.Scheme)
 	switch res {
 	case imaging.PartialNoChange:
-		return Unchanged, nil
+		if !o.Rebooted {
+			return Unchanged, nil
+		}
 	case imaging.PartialRegion:
 		ok, err := d.sendPartial(p, r, state, o)
 		if ok || err != nil {

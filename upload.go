@@ -32,6 +32,10 @@ type UploadOptions struct {
 	// refreshes in a row; 0 never does, as py-opendisplay. Partial refreshes
 	// leave a ghost and fade the black on e-paper.
 	FullAfter int
+	// Rebooted says the display restarted after state was saved (the advert
+	// reboot flag), so it shows the boot screen: Update sends an unchanged
+	// frame in full.
+	Rebooted bool
 }
 
 // Send uploads a frame and waits for the panel refresh. It uses the pipe
