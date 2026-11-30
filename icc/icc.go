@@ -310,24 +310,6 @@ func (p *Profile) ToSRGB(img *image.RGBA) {
 	})
 }
 
-func det2(a, b, c, d float64) float64 { return float64(a*d) - float64(b*c) }
-
-func invert3(m [9]float64) [9]float64 {
-	c := [9]float64{ // cofactors
-		det2(m[4], m[5], m[7], m[8]), -det2(m[3], m[5], m[6], m[8]), det2(m[3], m[4], m[6], m[7]),
-		-det2(m[1], m[2], m[7], m[8]), det2(m[0], m[2], m[6], m[8]), -det2(m[0], m[1], m[6], m[7]),
-		det2(m[1], m[2], m[4], m[5]), -det2(m[0], m[2], m[3], m[5]), det2(m[0], m[1], m[3], m[4]),
-	}
-	det := float64(m[0]*c[0]) + float64(m[1]*c[1]) + float64(m[2]*c[2])
-	var out [9]float64
-	for i := range 3 {
-		for j := range 3 {
-			out[3*i+j] = c[3*j+i] / det
-		}
-	}
-	return out
-}
-
 func mul3(a, b [9]float64) (o [9]float64) {
 	for i := range 3 {
 		for j := range 3 {
