@@ -133,88 +133,112 @@ func (s *dbsState) addKernels(mx, my int, a [3]float64) {
 
 var dbsNeighbours = [8][2]int{{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}
 
-func (s *dbsState) refineTile(x0, y0, x1, y1 int) int {
-	w, h, inks, idx, cpe := s.w, s.h, s.inks, s.idx, s.cpe
+type dbsCosts struct {
+	cpp0 [3]float64
+	cppN [8][3]float64
+}
+
+func (s *dbsState) costs() *dbsCosts {
 	cpp := [3]*kernel2D{s.cppLum, s.cppChroma, s.cppChroma}
-	cpp0 := [3]float64{s.cppLum.at(0, 0), s.cppChroma.at(0, 0), s.cppChroma.at(0, 0)}
-	var cppN [8][3]float64
+	c := &dbsCosts{cpp0: [3]float64{s.cppLum.at(0, 0), s.cppChroma.at(0, 0), s.cppChroma.at(0, 0)}}
 	for ni, nb := range dbsNeighbours {
 		for ch := range 3 {
-			cppN[ni][ch] = cpp0[ch] - cpp[ch].at(nb[0], nb[1])
+			c.cppN[ni][ch] = c.cpp0[ch] - cpp[ch].at(nb[0], nb[1])
 		}
 	}
+	return c
+}
+
+func (s *dbsState) refineTile(x0, y0, x1, y1 int) int {
+	c := s.costs()
 	accepted := 0
 	for y := y0; y < y1; y++ {
 		for x := x0; x < x1; x++ {
-			m := y*w + x
-			if s.pinned(m) {
-				continue
+			if !s.pinned(y*s.w+x) && s.refinePixel(x, y, c) {
+				accepted++
 			}
-			k := int(idx[m])
-			c := cpe[m]
-			ik := inks[k]
-			bestDE, toggle, swap := -dbsEps, -1, -1
-			for j, ij := range inks {
-				if j == k {
-					continue
-				}
-				de := 0.0
-				for ch := range 3 {
-					a := ij[ch] - ik[ch]
-					de += float64(float64(cpp0[ch]*a)*a) + float64(float64(2.0*a)*c[ch])
-				}
-				if de < bestDE {
-					bestDE, toggle = de, j
-				}
-			}
-			for ni, nb := range dbsNeighbours {
-				nx, ny := x+nb[0], y+nb[1]
-				if nx < 0 || nx >= w || ny < 0 || ny >= h {
-					continue
-				}
-				nm := ny*w + nx
-				kn := int(idx[nm])
-				if kn == k || s.pinned(nm) {
-					continue
-				}
-				ikn, cn := inks[kn], cpe[nm]
-				de := 0.0
-				for ch := range 3 {
-					a := ikn[ch] - ik[ch]
-					de += float64(float64(float64(2.0*a)*a)*cppN[ni][ch]) +
-						float64(float64(2.0*a)*(c[ch]-cn[ch]))
-				}
-				if de < bestDE {
-					bestDE, toggle, swap = de, -1, ni
-				}
-			}
-			switch {
-			case swap >= 0:
-				nx, ny := x+dbsNeighbours[swap][0], y+dbsNeighbours[swap][1]
-				nm := ny*w + nx
-				kn := idx[nm]
-				var a, na [3]float64
-				for ch := range 3 {
-					a[ch] = inks[kn][ch] - ik[ch]
-					na[ch] = -a[ch]
-				}
-				s.addKernels(x, y, a)
-				s.addKernels(nx, ny, na)
-				idx[m], idx[nm] = kn, idx[m]
-			case toggle >= 0:
-				var a [3]float64
-				for ch := range 3 {
-					a[ch] = inks[toggle][ch] - ik[ch]
-				}
-				s.addKernels(x, y, a)
-				idx[m] = uint8(toggle)
-			default:
-				continue
-			}
-			accepted++
 		}
 	}
 	return accepted
+}
+
+func (s *dbsState) refinePixel(x, y int, c *dbsCosts) bool {
+	m := y*s.w + x
+	ik := s.inks[s.idx[m]]
+	de, toggle := s.bestToggle(m, c)
+	if ni := s.bestSwap(x, y, c, de); ni >= 0 {
+		nx, ny := x+dbsNeighbours[ni][0], y+dbsNeighbours[ni][1]
+		nm := ny*s.w + nx
+		kn := s.idx[nm]
+		var a, na [3]float64
+		for ch := range 3 {
+			a[ch] = s.inks[kn][ch] - ik[ch]
+			na[ch] = -a[ch]
+		}
+		s.addKernels(x, y, a)
+		s.addKernels(nx, ny, na)
+		s.idx[m], s.idx[nm] = kn, s.idx[m]
+		return true
+	}
+	if toggle < 0 {
+		return false
+	}
+	var a [3]float64
+	for ch := range 3 {
+		a[ch] = s.inks[toggle][ch] - ik[ch]
+	}
+	s.addKernels(x, y, a)
+	s.idx[m] = uint8(toggle)
+	return true
+}
+
+func (s *dbsState) bestToggle(m int, c *dbsCosts) (bestDE float64, toggle int) {
+	k := int(s.idx[m])
+	ik, e := s.inks[k], s.cpe[m]
+	bestDE, toggle = -dbsEps, -1
+	for j, ij := range s.inks {
+		if j == k {
+			continue
+		}
+		de := 0.0
+		for ch := range 3 {
+			a := ij[ch] - ik[ch]
+			de += float64(float64(c.cpp0[ch]*a)*a) + float64(float64(2.0*a)*e[ch])
+		}
+		if de < bestDE {
+			bestDE, toggle = de, j
+		}
+	}
+	return bestDE, toggle
+}
+
+func (s *dbsState) bestSwap(x, y int, c *dbsCosts, bestDE float64) int {
+	m := y*s.w + x
+	k := s.idx[m]
+	ik, e := s.inks[k], s.cpe[m]
+	swap := -1
+	for ni, nb := range dbsNeighbours {
+		nx, ny := x+nb[0], y+nb[1]
+		if nx < 0 || nx >= s.w || ny < 0 || ny >= s.h {
+			continue
+		}
+		nm := ny*s.w + nx
+		kn := s.idx[nm]
+		if kn == k || s.pinned(nm) {
+			continue
+		}
+		ikn, en := s.inks[kn], s.cpe[nm]
+		de := 0.0
+		for ch := range 3 {
+			a := ikn[ch] - ik[ch]
+			de += float64(float64(float64(2.0*a)*a)*c.cppN[ni][ch]) +
+				float64(float64(2.0*a)*(e[ch]-en[ch]))
+		}
+		if de < bestDE {
+			bestDE, swap = de, ni
+		}
+	}
+	return swap
 }
 
 func dbsRefine(pix []byte, w, h int, pal [][3]uint8, idx []uint8, snap []uint16, d DBSParams) {
