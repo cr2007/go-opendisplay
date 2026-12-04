@@ -3,19 +3,36 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"image"
+	"image/draw"
 	"io"
 	"os"
 )
 
-func exifRotation(file string) int {
+func exifRotation(file string) (degrees int, mirrored bool) {
 	f, err := os.Open(file)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	defer f.Close()
 	head := make([]byte, 128<<10)
 	n, _ := io.ReadFull(f, head)
-	return map[uint16]int{3: 180, 6: 90, 8: 270}[orientation(head[:n])]
+	o := orientation(head[:n])
+	return map[uint16]int{3: 180, 4: 180, 5: 270, 6: 90, 7: 90, 8: 270}[o], o == 2 || o == 4 || o == 5 || o == 7
+}
+
+func mirror(src image.Image) *image.RGBA {
+	b := src.Bounds()
+	dst := image.NewRGBA(b)
+	draw.Draw(dst, b, src, b.Min, draw.Src)
+	for y := range b.Dy() {
+		row := dst.Pix[y*dst.Stride : y*dst.Stride+4*b.Dx()]
+		for i, j := 0, len(row)-4; i < j; i, j = i+4, j-4 {
+			a, b := (*[4]byte)(row[i:]), (*[4]byte)(row[j:])
+			*a, *b = *b, *a
+		}
+	}
+	return dst
 }
 
 func orientation(b []byte) uint16 {

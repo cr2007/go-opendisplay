@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"os"
 	"path/filepath"
@@ -40,18 +41,44 @@ func jpegWithOrientation(t *testing.T, o uint16, bo binary.AppendByteOrder) stri
 
 func TestExifRotation(t *testing.T) {
 	for _, c := range []struct {
-		o    uint16
-		bo   binary.AppendByteOrder
-		want int
-	}{{1, binary.LittleEndian, 0}, {3, binary.LittleEndian, 180}, {6, binary.LittleEndian, 90}, {8, binary.BigEndian, 270}, {5, binary.LittleEndian, 0}} {
-		if got := exifRotation(jpegWithOrientation(t, c.o, c.bo)); got != c.want {
-			t.Errorf("orientation %d: %d degrees, want %d", c.o, got, c.want)
+		o      uint16
+		bo     binary.AppendByteOrder
+		want   int
+		mirror bool
+	}{
+		{1, binary.LittleEndian, 0, false}, {2, binary.LittleEndian, 0, true},
+		{3, binary.LittleEndian, 180, false}, {4, binary.BigEndian, 180, true},
+		{5, binary.LittleEndian, 270, true}, {6, binary.LittleEndian, 90, false},
+		{7, binary.BigEndian, 90, true}, {8, binary.BigEndian, 270, false},
+	} {
+		if got, m := exifRotation(jpegWithOrientation(t, c.o, c.bo)); got != c.want || m != c.mirror {
+			t.Errorf("orientation %d: %d degrees, mirror %v; want %d, %v", c.o, got, m, c.want, c.mirror)
 		}
 	}
 	png := filepath.Join(t.TempDir(), "x.png")
 	_ = os.WriteFile(png, []byte("\x89PNG\r\n\x1a\nrest"), 0o644)
-	if got := exifRotation(png); got != 0 {
-		t.Errorf("PNG: %d degrees, want 0", got)
+	if got, m := exifRotation(png); got != 0 || m {
+		t.Errorf("PNG: %d degrees, mirror %v; want 0, false", got, m)
+	}
+}
+
+func TestMirror(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(5, 7, 8, 9))
+	for x := 5; x < 8; x++ {
+		for y := 7; y < 9; y++ {
+			src.Set(x, y, color.NRGBA{uint8(x), uint8(y), 0, 255})
+		}
+	}
+	got := mirror(src)
+	if got.Bounds() != src.Bounds() {
+		t.Fatalf("bounds %v, want %v", got.Bounds(), src.Bounds())
+	}
+	for x := 5; x < 8; x++ {
+		for y := 7; y < 9; y++ {
+			if r, g, _, _ := got.At(x, y).RGBA(); r>>8 != uint32(12-x) || g>>8 != uint32(y) {
+				t.Errorf("(%d,%d) = %d,%d; want %d,%d", x, y, r>>8, g>>8, 12-x, y)
+			}
+		}
 	}
 }
 

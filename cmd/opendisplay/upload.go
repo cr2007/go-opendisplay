@@ -65,9 +65,11 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		if *rotate%90 != 0 {
 			return usagef("-rotate must be a multiple of 90")
 		}
-		r := *rotate
+		r, mirrored := *rotate, false
 		if *exif && args[0] != "-" {
-			r += exifRotation(args[0])
+			var er int
+			er, mirrored = exifRotation(args[0])
+			r += er
 		}
 		o := opendisplay.PrepareOptions{Fit: fit, Rotate: ((r % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: *ideal}
 		var err error
@@ -93,6 +95,9 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		src, err := decodeImage(args[0])
 		if err != nil {
 			return err
+		}
+		if mirrored {
+			src = mirror(src)
 		}
 		l, err := open(ctx)
 		if err != nil {
