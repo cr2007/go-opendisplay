@@ -379,22 +379,26 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 			}
 			best, e := quantize(buf[3*i:3*i+3], plab, pal, mc)
 			out[i] = uint8(best)
-			for _, t := range kernel {
-				dx := t.dx
-				if reverse {
-					dx = -dx
-				}
-				nx, ny := x+dx, y+t.dy
-				if nx >= 0 && nx < w && ny < h {
-					n := 3 * (ny*w + nx)
-					for k := range e {
-						buf[n+k] += float64(e[k] * t.w)
-					}
-				}
-			}
+			diffuse(buf, w, h, x, y, kernel, reverse, e)
 		}
 	}
 	return out
+}
+
+func diffuse(buf []float64, w, h, x, y int, kernel []kernelTap, reverse bool, e [3]float64) {
+	for _, t := range kernel {
+		dx := t.dx
+		if reverse {
+			dx = -dx
+		}
+		nx, ny := x+dx, y+t.dy
+		if nx >= 0 && nx < w && ny < h {
+			n := 3 * (ny*w + nx)
+			for k := range e {
+				buf[n+k] += float64(e[k] * t.w)
+			}
+		}
+	}
 }
 
 var (
