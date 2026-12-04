@@ -15,15 +15,7 @@ func FuzzConfigReaderAnyOrder(f *testing.F) {
 			return
 		}
 		r := rand.New(rand.NewPCG(cut, order))
-		var frames [][]byte
-		for i, rest := 0, cfg; len(rest) > 0; i++ {
-			n := min(len(rest), 1+r.IntN(240))
-			f := binary.LittleEndian.AppendUint16([]byte{0x00, 0x40}, uint16(i))
-			if i == 0 {
-				f = binary.LittleEndian.AppendUint16(f, uint16(len(cfg)))
-			}
-			frames, rest = append(frames, append(f, rest[:n]...)), rest[n:]
-		}
+		frames := splitConfig(cfg, r)
 		if len(frames) > maxConfigChunks {
 			return
 		}
@@ -52,15 +44,7 @@ func FuzzConfigReaderStrayChunk(f *testing.F) {
 			return
 		}
 		r := rand.New(rand.NewPCG(cut, order))
-		var frames [][]byte
-		for i, rest := 0, cfg; len(rest) > 0; i++ {
-			n := min(len(rest), 1+r.IntN(240))
-			f := binary.LittleEndian.AppendUint16([]byte{0x00, 0x40}, uint16(i))
-			if i == 0 {
-				f = binary.LittleEndian.AppendUint16(f, uint16(len(cfg)))
-			}
-			frames, rest = append(frames, append(f, rest[:n]...)), rest[n:]
-		}
+		frames := splitConfig(cfg, r)
 		if len(frames)+8 > maxConfigChunks {
 			return
 		}
@@ -79,4 +63,17 @@ func FuzzConfigReaderStrayChunk(f *testing.F) {
 			}
 		}
 	})
+}
+
+func splitConfig(cfg []byte, r *rand.Rand) [][]byte {
+	var frames [][]byte
+	for i, rest := 0, cfg; len(rest) > 0; i++ {
+		n := min(len(rest), 1+r.IntN(240))
+		f := binary.LittleEndian.AppendUint16([]byte{0x00, 0x40}, uint16(i))
+		if i == 0 {
+			f = binary.LittleEndian.AppendUint16(f, uint16(len(cfg)))
+		}
+		frames, rest = append(frames, append(f, rest[:n]...)), rest[n:]
+	}
+	return frames
 }
