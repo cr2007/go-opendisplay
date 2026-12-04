@@ -102,41 +102,47 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 }
 
 func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.BuzzerActivateConfig, error) {
-	if repeat < 1 || repeat > 255 {
-		return payload.BuzzerActivateConfig{}, usagef("-repeat must be 1 to 255, got %d", repeat)
-	}
-	if ms < 5 || ms > 1275 {
-		return payload.BuzzerActivateConfig{}, usagef("-ms must be 5 to 1275, got %d", ms)
-	}
 	var c payload.BuzzerActivateConfig
-	if melody == "" {
-		if hz < minHz || hz > maxHz {
-			return c, usagef("-tone %d Hz is outside 400 to 12000 Hz, the range of the buzzer", hz)
+	var err error
+	switch {
+	case repeat < 1 || repeat > 255:
+		return c, usagef("-repeat must be 1 to 255, got %d", repeat)
+	case ms < 5 || ms > 1275:
+		return c, usagef("-ms must be 5 to 1275, got %d", ms)
+	case melody != "" && toneSet:
+		return c, usagef("-tone cannot go with -melody")
+	case melody != "":
+		if c, err = melodyConfig(melody, ms, repeat); err != nil {
+			return c, err
 		}
+	case hz < minHz || hz > maxHz:
+		return c, usagef("-tone %d Hz is outside 400 to 12000 Hz, the range of the buzzer", hz)
+	default:
 		c = payload.BuzzerSingleTone(hz, ms, repeat)
-	} else {
-		if toneSet {
-			return c, usagef("-tone cannot go with -melody")
-		}
-		o := payload.DefaultMelodyOptions()
-		o.Repeats, o.DefaultMS = repeat, ms
-		toks := strings.FieldsFunc(melody, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
-		for i := 0; i == 0 || i < len(toks); i += 120 {
-			part, err := payload.BuzzerMelody(strings.Join(toks[i:min(i+120, len(toks))], " "), o)
-			if err != nil {
-				return c, usagef("-melody: %s", strings.ReplaceAll(err.Error(), "payload: ", ""))
-			}
-			if i == 0 {
-				c = part
-			} else {
-				c.Patterns[0].Steps = append(c.Patterns[0].Steps, part.Patterns[0].Steps...)
-			}
-		}
 	}
 	for i, s := range c.Patterns[0].Steps {
 		if f := s.FrequencyIndex; f != 0 && (f < minIndex || f > maxIndex) {
 			return c, usagef("-melody: note %d is %.0f Hz, outside 400 to 12000 Hz, the range of the buzzer", i+1, indexHz(f))
 		}
+	}
+	return c, nil
+}
+
+func melodyConfig(melody string, ms, repeat int) (payload.BuzzerActivateConfig, error) {
+	o := payload.DefaultMelodyOptions()
+	o.Repeats, o.DefaultMS = repeat, ms
+	toks := strings.FieldsFunc(melody, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+	var c payload.BuzzerActivateConfig
+	for i := 0; i == 0 || i < len(toks); i += 120 {
+		part, err := payload.BuzzerMelody(strings.Join(toks[i:min(i+120, len(toks))], " "), o)
+		if err != nil {
+			return c, usagef("-melody: %s", strings.ReplaceAll(err.Error(), "payload: ", ""))
+		}
+		if i == 0 {
+			c = part
+			continue
+		}
+		c.Patterns[0].Steps = append(c.Patterns[0].Steps, part.Patterns[0].Steps...)
 	}
 	return c, nil
 }
