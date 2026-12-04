@@ -29,6 +29,7 @@ func TestSplitLine(t *testing.T) {
 		`raw -cmd ""`:                      {"raw", "-cmd", ""},
 		`x "it's" 'say "hi"'`:              {"x", "it's", `say "hi"`},
 		`upload -preview=out" "file.png a`: {"upload", "-preview=out file.png", "a"},
+		`play a\ b`:                        {"play", `a\`, "b"},
 	} {
 		got, err := splitLine(in)
 		if err != nil || !slices.Equal(got, want) {

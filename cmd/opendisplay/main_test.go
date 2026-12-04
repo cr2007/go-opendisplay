@@ -281,6 +281,17 @@ func TestDecodeImageRejectsHugeSize(t *testing.T) {
 	}
 }
 
+func TestOtherCharDeviceIsATerminal(t *testing.T) {
+	f, err := os.Open("/dev/zero")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer f.Close()
+	if !isTerminal(f) {
+		t.Fatal("/dev/zero no longer counts as a terminal: close the isTerminal issue")
+	}
+}
+
 func TestDevNullIsNotATerminal(t *testing.T) {
 	f, err := os.Open(os.DevNull)
 	if err != nil {

@@ -195,6 +195,7 @@ func TestLoadPaletteErrors(t *testing.T) {
 		`{"format":"epaper-palette","version":1,"entries":[{"appearance":[90,0,0],"name":"white","nominal":"#ffffff"},{"appearance":[0,0,0]}]}`,
 		`{"format":"epaper-palette","version":1,"entries":[{"appearance":[0,0,0],"name":"a","nominal":"#000000"},{"appearance":[9,0,0],"name":"a","nominal":"#010101"}]}`,
 		`{"format":"epaper-palette","version":1,"entries":[{"appearance":[0,0,0],"name":"a","nominal":"#000000"},{"appearance":[9,0,0],"name":"b","nominal":"#000000"}]}`,
+		`{"format":"epaper-palette","version":1,"entries":[{"appearance":[0,0,0],"name":"","nominal":"#000000"},{"appearance":[90,0,0]}]}`,
 	} {
 		if _, err := LoadPalette([]byte(doc)); err == nil {
 			t.Errorf("LoadPalette accepted %s", doc)
