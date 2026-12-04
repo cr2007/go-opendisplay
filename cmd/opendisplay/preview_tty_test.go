@@ -84,7 +84,7 @@ func kittyIDs(out string) (sent, deleted map[string]bool) {
 			continue
 		}
 		keys := map[string]string{}
-		for _, kv := range strings.Split(m[2], ",") {
+		for kv := range strings.SplitSeq(m[2], ",") {
 			k, v, _ := strings.Cut(kv, "=")
 			keys[k] = v
 		}

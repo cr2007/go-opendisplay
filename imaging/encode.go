@@ -180,7 +180,7 @@ func EncodeMultipass(p *image.Paletted, entryCodes []uint16, passes int) ([]byte
 	}
 	var out []byte
 	codes := image.NewPaletted(p.Rect, nil)
-	for pass := 0; pass < passes; pass++ {
+	for pass := range passes {
 		for y := p.Rect.Min.Y; y < p.Rect.Max.Y; y++ {
 			for x := p.Rect.Min.X; x < p.Rect.Max.X; x++ {
 				codes.SetColorIndex(x, y, uint8(entryCodes[p.ColorIndexAt(x, y)]>>(2*pass))&3)

@@ -50,7 +50,7 @@ func BoundingRect(old, new *image.Paletted) (r image.Rectangle, ok bool) {
 		return image.Rectangle{}, false
 	}
 	r = image.Rectangle{Min: image.Pt(w, h)}
-	for y := 0; y < h; y++ {
+	for y := range h {
 		o := old.Pix[old.PixOffset(old.Rect.Min.X, old.Rect.Min.Y+y):][:w]
 		n := new.Pix[new.PixOffset(new.Rect.Min.X, new.Rect.Min.Y+y):][:w]
 		for x := range n {

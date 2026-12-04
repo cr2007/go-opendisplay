@@ -290,7 +290,7 @@ func canonical(lengths []uint8) []uint32 {
 		c := next[l]
 		next[l]++
 		r := uint32(0)
-		for i := uint8(0); i < l; i++ {
+		for i := range l {
 			r = r<<1 | uint32(c>>i&1)
 		}
 		codes[s] = r

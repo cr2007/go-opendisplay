@@ -98,8 +98,8 @@ func Rotate(img *image.RGBA, r Rotation) (*image.RGBA, error) {
 		return nil, fmt.Errorf("imaging: unknown rotation %d", r)
 	}
 	ow, oh := out.Rect.Dx(), out.Rect.Dy()
-	for y := 0; y < oh; y++ {
-		for x := 0; x < ow; x++ {
+	for y := range oh {
+		for x := range ow {
 			sx, sy := at(x, y)
 			s := img.PixOffset(img.Rect.Min.X+sx, img.Rect.Min.Y+sy)
 			copy(out.Pix[out.PixOffset(x, y):][:4], img.Pix[s:s+4])
@@ -209,7 +209,7 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 		if hFirst {
 			yFirst = bv[0]
 			yLast = bv[h*2-2] + bv[h*2-1]
-			for i := 0; i < h; i++ {
+			for i := range h {
 				bv[i*2] -= yFirst
 			}
 		}
@@ -265,17 +265,17 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	kk := make([]int32, outSize*ksize)
 	k := make([]float64, ksize)
 	inv := 1.0 / filterscale
-	for xx := 0; xx < outSize; xx++ {
+	for xx := range outSize {
 		center := float64(in0) + float64((float64(xx)+0.5)*scale)
 		ww := 0.0
 		xmin := max(int(center-support+0.5), 0)
 		xmax := min(int(center+support+0.5), inSize) - xmin
-		for x := 0; x < xmax; x++ {
+		for x := range xmax {
 			wt := lanczos(float64(float64(x+xmin)-center+0.5) * inv)
 			k[x] = wt
 			ww += wt
 		}
-		for x := 0; x < xmax; x++ {
+		for x := range xmax {
 			if ww != 0 {
 				k[x] /= ww
 			}
@@ -308,7 +308,7 @@ func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *i
 		for yy := y0; yy < y1; yy++ {
 			line := in.Pix[(yy+offset)*in.Stride:]
 			dst := out.Pix[yy*out.Stride:][:4*w]
-			for xx := 0; xx < w; xx++ {
+			for xx := range w {
 				xmin, xmax := bounds[xx*2], bounds[xx*2+1]
 				k := kk[xx*ksize:][:xmax]
 				src := line[xmin*4:][:4*xmax]
