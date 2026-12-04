@@ -425,42 +425,46 @@ func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 	}
 	mask := uint64(1)<<bits - 1
 	for j := uint64(0); j <= mask; j++ {
-		q := j
-		for r := range dizzyOdd {
-			q = q * dizzyOdd[r] & mask
-			q ^= dizzyXor[r] & mask
-		}
-		i := int(q)
+		i := dizzyIndex(j, mask)
 		if i >= n || done[i] {
 			continue
 		}
 		best, e := quantize(buf[3*i:3*i+3], plab, pal, mc)
 		out[i], done[i] = uint8(best), true
-		x, y := i%w, i/w
-		inside := func(t kernelTap) (int, bool) {
-			nx, ny := x+t.dx, y+t.dy
-			if nx < 0 || nx >= w || ny < 0 || ny >= h || done[ny*w+nx] {
-				return 0, false
-			}
-			return ny*w + nx, true
+		dizzySpread(buf, done, w, h, i, e)
+	}
+	return out
+}
+
+func dizzyIndex(q, mask uint64) int {
+	for r := range dizzyOdd {
+		q = q * dizzyOdd[r] & mask
+		q ^= dizzyXor[r] & mask
+	}
+	return int(q)
+}
+
+func dizzySpread(buf []float64, done []bool, w, h, i int, e [3]float64) {
+	x, y := i%w, i/w
+	var near [len(dizzyNeighbours)]int
+	denom := 0.0
+	for k, t := range dizzyNeighbours {
+		nx, ny := x+t.dx, y+t.dy
+		near[k] = -1
+		if nx >= 0 && nx < w && ny >= 0 && ny < h && !done[ny*w+nx] {
+			near[k] = ny*w + nx
+			denom += t.w
 		}
-		denom := 0.0
-		for _, t := range dizzyNeighbours {
-			if _, ok := inside(t); ok {
-				denom += t.w
-			}
-		}
-		if denom == 0 {
-			continue
-		}
-		for _, t := range dizzyNeighbours {
-			if ni, ok := inside(t); ok {
-				share := t.w / denom
-				for k := range e {
-					buf[3*ni+k] += float64(e[k] * share)
-				}
+	}
+	if denom == 0 {
+		return
+	}
+	for k, t := range dizzyNeighbours {
+		if ni := near[k]; ni >= 0 {
+			share := t.w / denom
+			for c := range e {
+				buf[3*ni+c] += float64(e[c] * share)
 			}
 		}
 	}
-	return out
 }
