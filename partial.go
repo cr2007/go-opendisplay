@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"errors"
 	"image"
 
 	"github.com/cr2007/go-opendisplay/imaging"
@@ -25,6 +26,8 @@ func (r UpdateResult) String() string {
 // display shows and o allows it (pipe write, a mono panel, partial support),
 // it sends only the changed rectangle as a partial refresh: no full flash.
 // Else it sends f with a new etag, so that the next frame can be partial.
+// When the display refuses the partial stream, Update sends f in the same
+// call; a lost link or a lost session returns the error.
 // Update records the shown frame in state; persist state between runs with
 // its MarshalBinary.
 //
@@ -48,10 +51,11 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 		}
 	case imaging.PartialRegion:
 		ok, err := d.sendPartial(p, r, state, o)
-		if ok || err != nil {
-			if err == nil {
-				state.Partials = n + 1
-			}
+		if ok && err == nil {
+			state.Partials = n + 1
+			return UpdatedPartial, nil
+		}
+		if err != nil && (!ok || errors.Is(err, ErrDisconnected) || errors.Is(err, ErrSessionLost)) {
 			return UpdatedPartial, err
 		}
 	}

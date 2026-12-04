@@ -145,7 +145,10 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 			return err
 		}
 	}
-	return d.t.Write(frame, withResponse)
+	if err := d.t.Write(frame, withResponse); err != nil {
+		return d.dropped(err)
+	}
+	return nil
 }
 
 func (d *Device) read(timeout time.Duration) ([]byte, error) {
@@ -188,7 +191,7 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 		return nil, ErrDisconnected
 	}
 	if err := d.write(frame, true); err != nil {
-		return nil, d.dropped(err)
+		return nil, err
 	}
 	resp, err := d.read(timeout)
 	for range 2 {
@@ -345,10 +348,7 @@ func (d *Device) fireAndForget(frame []byte) error {
 	if d.drain() {
 		return ErrDisconnected
 	}
-	if err := d.write(frame, false); err != nil {
-		if err = d.dropped(err); err == ErrDisconnected {
-			return nil
-		}
+	if err := d.write(frame, false); err != ErrDisconnected {
 		return err
 	}
 	return nil

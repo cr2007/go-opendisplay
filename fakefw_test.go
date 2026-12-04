@@ -31,6 +31,7 @@ type fakeFW struct {
 	dropLink         bool
 	strayChallenge   bool
 	notConfig        bool
+	nackData         bool
 	drop             func(idx, attempt int) bool
 	attempts         map[int]int
 
@@ -232,6 +233,11 @@ func (f *fakeFW) pipeStart(p []byte) {
 }
 
 func (f *fakeFW) pipeData(p []byte) {
+	if f.nackData {
+		f.nackData, f.etag = false, nil
+		f.reply([]byte{0xFF, 0x81, 0x01, 0x00, 0, 0, 0, 0})
+		return
+	}
 	seq, data := int(p[0]), p[1:]
 	delta := (seq - f.nextIdx%256 + 256) % 256
 	if delta > 128 {

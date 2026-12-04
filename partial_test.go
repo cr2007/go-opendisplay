@@ -3,6 +3,7 @@ package opendisplay
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"slices"
@@ -177,5 +178,39 @@ func TestUpdateFullAfter(t *testing.T) {
 	}
 	if s.Partials != 2 {
 		t.Fatalf("state counts %d partials, want 2", s.Partials)
+	}
+}
+
+func TestUpdateFailedPartialStreamGoesFull(t *testing.T) {
+	fw, d := pipeFake(t)
+	var s imaging.PartialState
+	p1, p2 := monoFrame(image.Rect(10, 10, 50, 50)), monoFrame(image.Rect(10, 10, 60, 50))
+	if _, err := d.Update(p1, frameOf(t, p1), &s, monoOpts); err != nil {
+		t.Fatal(err)
+	}
+	fw.nackData = true
+	res, err := d.Update(p2, frameOf(t, p2), &s, monoOpts)
+	if err != nil || res != UpdatedFull {
+		t.Fatalf("%v, %v; want a full frame after the refused stream", res, err)
+	}
+	if fw.partials != 1 || !bytes.Equal(fw.image, frameOf(t, p2).Data) || binary.BigEndian.Uint32(fw.etag) != s.Etag {
+		t.Fatal("the full frame or its etag did not reach the device")
+	}
+}
+
+func TestUpdateLostLinkDoesNotGoFull(t *testing.T) {
+	fw, d := pipeFake(t)
+	var s imaging.PartialState
+	p1, p2 := monoFrame(image.Rect(10, 10, 50, 50)), monoFrame(image.Rect(10, 10, 60, 50))
+	if _, err := d.Update(p1, frameOf(t, p1), &s, monoOpts); err != nil {
+		t.Fatal(err)
+	}
+	starts := fw.pipeStarts + fw.directStarts
+	fw.drop = func(int, int) bool { fw.dropLink = true; return true }
+	if _, err := d.Update(p2, frameOf(t, p2), &s, monoOpts); !errors.Is(err, ErrDisconnected) {
+		t.Fatalf("error %v, want ErrDisconnected", err)
+	}
+	if n := fw.pipeStarts + fw.directStarts - starts; n != 1 || fw.partials != 1 || s.Etag != 0 {
+		t.Fatalf("%d more STARTs, %d partials, state etag %08x; want only the partial START and no state", n, fw.partials, s.Etag)
 	}
 }
