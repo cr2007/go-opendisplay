@@ -69,61 +69,74 @@ func (t token) size() int {
 	return int(t.length)
 }
 
+type matcher struct {
+	data       []byte
+	head, prev []int32
+	inserted   int
+}
+
+func newMatcher(data []byte) *matcher {
+	m := &matcher{data: data, head: make([]int32, 1<<hashBits), prev: make([]int32, len(data))}
+	for i := range m.head {
+		m.head[i] = -1
+	}
+	return m
+}
+
+func (m *matcher) hash(i int) int {
+	d := m.data
+	return int((uint32(d[i])<<16|uint32(d[i+1])<<8|uint32(d[i+2]))*2654435761) >> (32 - hashBits)
+}
+
+func (m *matcher) insertTo(end int) {
+	for ; m.inserted < end && m.inserted+minMatch <= len(m.data); m.inserted++ {
+		h := m.hash(m.inserted)
+		m.prev[m.inserted], m.head[h] = m.head[h], int32(m.inserted)
+	}
+}
+
+func (m *matcher) find(i, prevLen int) (int, int) {
+	data, n := m.data, len(m.data)
+	if i+minMatch > n {
+		return 0, 0
+	}
+	m.insertTo(i)
+	limit := min(maxMatch, n-i)
+	chain := maxChain
+	if prevLen >= goodMatch {
+		chain >>= 2
+	}
+	best, bestDist := 0, 0
+	for c := m.head[m.hash(i)]; c >= 0 && i-int(c) <= window && chain > 0; c, chain = m.prev[c], chain-1 {
+		j := int(c)
+		if data[j+best] != data[i+best] {
+			continue
+		}
+		l := 0
+		for l < limit && data[j+l] == data[i+l] {
+			l++
+		}
+		if l > best {
+			best, bestDist = l, i-j
+			if l >= niceMatch || l == limit {
+				break
+			}
+		}
+	}
+	if best < minMatch {
+		return 0, 0
+	}
+	return best, bestDist
+}
+
 func lz77(data []byte) []token {
+	m := newMatcher(data)
 	n := len(data)
-	head := make([]int32, 1<<hashBits)
-	for i := range head {
-		head[i] = -1
-	}
-	prev := make([]int32, n)
-	hash := func(i int) int {
-		return int((uint32(data[i])<<16|uint32(data[i+1])<<8|uint32(data[i+2]))*2654435761) >> (32 - hashBits)
-	}
-	inserted := 0
-	insertTo := func(end int) {
-		for ; inserted < end && inserted+minMatch <= n; inserted++ {
-			h := hash(inserted)
-			prev[inserted], head[h] = head[h], int32(inserted)
-		}
-	}
-	find := func(i, prevLen int) (int, int) {
-		best, bestDist := 0, 0
-		if i+minMatch > n {
-			return 0, 0
-		}
-		insertTo(i)
-		limit := min(maxMatch, n-i)
-		chain := maxChain
-		if prevLen >= goodMatch {
-			chain >>= 2
-		}
-		for c := head[hash(i)]; c >= 0 && i-int(c) <= window && chain > 0; c, chain = prev[c], chain-1 {
-			j := int(c)
-			if data[j+best] != data[i+best] {
-				continue
-			}
-			l := 0
-			for l < limit && data[j+l] == data[i+l] {
-				l++
-			}
-			if l > best {
-				best, bestDist = l, i-j
-				if l >= niceMatch || l == limit {
-					break
-				}
-			}
-		}
-		if best < minMatch {
-			return 0, 0
-		}
-		return best, bestDist
-	}
 	var toks []token
-	i := 0
-	for i < n {
-		l, d := find(i, 0)
+	for i := 0; i < n; {
+		l, d := m.find(i, 0)
 		for l > 0 && l < lazyLimit && i+1 < n {
-			l2, d2 := find(i+1, l)
+			l2, d2 := m.find(i+1, l)
 			if l2 <= l {
 				break
 			}
