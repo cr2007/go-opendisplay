@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -83,17 +84,8 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 			return err
 		}
 		st.stage("Buzzing")
-		for i, f := range fs {
-			sent := time.Now()
-			if err := dev.Buzzer(byte(*inst), f); err != nil {
-				return err
-			}
-			if i == len(fs)-1 {
-				break
-			}
-			if err := wait(ctx, time.Duration(playMS(f))*time.Millisecond-time.Since(sent)); err != nil {
-				return err
-			}
+		if err := play(ctx, dev, byte(*inst), fs); err != nil {
+			return err
 		}
 		st.stage("")
 		fmt.Fprintf(stdout, "Buzzer %d plays %s.\n", *inst, describe(cfg, *melody != ""))
@@ -178,6 +170,22 @@ func frameSteps(encrypted bool) int {
 }
 
 var wait = sleepCtx
+
+func play(ctx context.Context, dev *opendisplay.Device, inst byte, fs []payload.BuzzerActivateConfig) error {
+	for i, f := range fs {
+		sent := time.Now()
+		if err := dev.Buzzer(inst, f); err != nil {
+			return err
+		}
+		if i == len(fs)-1 {
+			return nil
+		}
+		if err := wait(ctx, time.Duration(playMS(f))*time.Millisecond-time.Since(sent)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(max(0, d))
