@@ -39,90 +39,110 @@ var directive = regexp.MustCompile(`^//(go:|line |export |extern |nolint|lint:)|
 // Scan returns every comment group of f. test is true for a _test.go file:
 // its docs are not API docs.
 func Scan(f *ast.File, test bool) []Comment {
-	api := !test && f.Name.Name != "main"
-	kind := map[*ast.CommentGroup]Comment{}
-	mark := func(cg *ast.CommentGroup, k Kind, exported bool, name string) {
-		if cg == nil {
-			return
-		}
-		if api && exported {
-			k = APIDoc
-		}
-		kind[cg] = Comment{cg, k, name}
-	}
-	type span struct {
-		body *ast.BlockStmt
-		name string
-	}
-	var bodies []span
-	var fn, typ string
-	ast.Inspect(f, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncDecl:
-			fn = n.Name.Name
-			exported := ast.IsExported(fn)
-			if n.Recv != nil && len(n.Recv.List) > 0 {
-				recv := recvName(n.Recv.List[0].Type)
-				fn = recv + "." + fn
-				exported = exported && ast.IsExported(recv)
-			}
-			mark(n.Doc, Doc, exported, fn)
-			if n.Body != nil {
-				bodies = append(bodies, span{n.Body, fn})
-			}
-		case *ast.FuncLit:
-			bodies = append(bodies, span{n.Body, fn})
-		case *ast.GenDecl:
-			name, exported := "", false
-			for _, s := range n.Specs {
-				for _, id := range specNames(s) {
-					if name == "" || ast.IsExported(id) && !exported {
-						name, exported = id, ast.IsExported(id)
-					}
-				}
-			}
-			mark(n.Doc, Doc, exported, name)
-		case *ast.TypeSpec:
-			typ = n.Name.Name
-			mark(n.Doc, Doc, ast.IsExported(typ), typ)
-			mark(n.Comment, Line, ast.IsExported(typ), typ)
-		case *ast.ValueSpec:
-			name := n.Names[0].Name
-			mark(n.Doc, Doc, ast.IsExported(name), name)
-			mark(n.Comment, Line, ast.IsExported(name), name)
-		case *ast.ImportSpec:
-			mark(n.Comment, Line, false, n.Path.Value)
-		case *ast.Field:
-			name := ""
-			if len(n.Names) > 0 {
-				name = n.Names[0].Name
-			}
-			exported := ast.IsExported(typ) && (name == "" || ast.IsExported(name))
-			mark(n.Doc, Doc, exported, typ+"."+name)
-			mark(n.Comment, Line, exported, typ+"."+name)
-		}
-		return true
-	})
+	s := &scanner{api: !test && f.Name.Name != "main", kind: map[*ast.CommentGroup]Comment{}}
+	ast.Inspect(f, s.visit)
 	out := make([]Comment, 0, len(f.Comments))
 	for _, cg := range f.Comments {
-		c, ok := kind[cg]
-		if !ok {
-			c = Comment{cg, Other, ""}
-		}
-		for _, b := range bodies {
-			if cg.Pos() > b.body.Lbrace && cg.End() < b.body.Rbrace {
-				c.Kind, c.Decl = Body, b.name
-			}
-		}
-		switch {
-		case allDirectives(cg):
-			c.Kind = Directive
-		case cg == f.Doc:
-			c.Kind = PackageDoc
-		}
-		out = append(out, c)
+		out = append(out, s.classify(cg, f.Doc))
 	}
 	return out
+}
+
+type span struct {
+	body *ast.BlockStmt
+	name string
+}
+
+type scanner struct {
+	api     bool
+	kind    map[*ast.CommentGroup]Comment
+	bodies  []span
+	fn, typ string
+}
+
+func (s *scanner) mark(cg *ast.CommentGroup, k Kind, exported bool, name string) {
+	if cg == nil {
+		return
+	}
+	if s.api && exported {
+		k = APIDoc
+	}
+	s.kind[cg] = Comment{cg, k, name}
+}
+
+func (s *scanner) visit(n ast.Node) bool {
+	switch n := n.(type) {
+	case *ast.FuncDecl:
+		var exported bool
+		s.fn, exported = funcName(n)
+		s.mark(n.Doc, Doc, exported, s.fn)
+		if n.Body != nil {
+			s.bodies = append(s.bodies, span{n.Body, s.fn})
+		}
+	case *ast.FuncLit:
+		s.bodies = append(s.bodies, span{n.Body, s.fn})
+	case *ast.GenDecl:
+		name, exported := genDeclName(n)
+		s.mark(n.Doc, Doc, exported, name)
+	case *ast.TypeSpec:
+		s.typ = n.Name.Name
+		s.mark(n.Doc, Doc, ast.IsExported(s.typ), s.typ)
+		s.mark(n.Comment, Line, ast.IsExported(s.typ), s.typ)
+	case *ast.ValueSpec:
+		name := n.Names[0].Name
+		s.mark(n.Doc, Doc, ast.IsExported(name), name)
+		s.mark(n.Comment, Line, ast.IsExported(name), name)
+	case *ast.ImportSpec:
+		s.mark(n.Comment, Line, false, n.Path.Value)
+	case *ast.Field:
+		name := ""
+		if len(n.Names) > 0 {
+			name = n.Names[0].Name
+		}
+		exported := ast.IsExported(s.typ) && (name == "" || ast.IsExported(name))
+		s.mark(n.Doc, Doc, exported, s.typ+"."+name)
+		s.mark(n.Comment, Line, exported, s.typ+"."+name)
+	}
+	return true
+}
+
+func (s *scanner) classify(cg, pkgDoc *ast.CommentGroup) Comment {
+	c, ok := s.kind[cg]
+	if !ok {
+		c = Comment{cg, Other, ""}
+	}
+	for _, b := range s.bodies {
+		if cg.Pos() > b.body.Lbrace && cg.End() < b.body.Rbrace {
+			c.Kind, c.Decl = Body, b.name
+		}
+	}
+	switch {
+	case allDirectives(cg):
+		c.Kind = Directive
+	case cg == pkgDoc:
+		c.Kind = PackageDoc
+	}
+	return c
+}
+
+func funcName(n *ast.FuncDecl) (string, bool) {
+	name := n.Name.Name
+	if n.Recv == nil || len(n.Recv.List) == 0 {
+		return name, ast.IsExported(name)
+	}
+	recv := recvName(n.Recv.List[0].Type)
+	return recv + "." + name, ast.IsExported(name) && ast.IsExported(recv)
+}
+
+func genDeclName(n *ast.GenDecl) (name string, exported bool) {
+	for _, s := range n.Specs {
+		for _, id := range specNames(s) {
+			if name == "" || ast.IsExported(id) && !exported {
+				name, exported = id, ast.IsExported(id)
+			}
+		}
+	}
+	return name, exported
 }
 
 // IsDirective reports whether the text of one comment is a tool directive.
