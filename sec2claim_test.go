@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdh"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -43,14 +41,7 @@ type claimVectors struct {
 
 func loadClaimVectors(t *testing.T) *claimVectors {
 	t.Helper()
-	b, err := os.ReadFile("testdata/sec2_vectors.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var v claimVectors
-	if err := json.Unmarshal(b, &v); err != nil {
-		t.Fatal(err)
-	}
+	v := readJSON[claimVectors](t, "testdata/sec2_vectors.json")
 	if len(v.Claim) == 0 {
 		t.Fatal("no claim vectors")
 	}

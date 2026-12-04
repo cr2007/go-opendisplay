@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -28,17 +27,9 @@ type rotationVectors struct {
 }
 
 func loadRotationVectors(t *testing.T) *rotationVectors {
-	t.Helper()
-	b, err := os.ReadFile("testdata/sec2_vectors.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var v struct {
+	v := readJSON[struct {
 		R rotationVectors `json:"V6_rotation"`
-	}
-	if err := json.Unmarshal(b, &v); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "testdata/sec2_vectors.json")
 	return &v.R
 }
 

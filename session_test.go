@@ -19,16 +19,21 @@ func unhex(t *testing.T, s string) []byte {
 	return b
 }
 
-func TestSessionCryptoGolden(t *testing.T) {
-	raw, err := os.ReadFile("testdata/crypto_golden.json")
+func readJSON[T any](t *testing.T, path string) T {
+	t.Helper()
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cases []map[string]any
-	if err := json.Unmarshal(raw, &cases); err != nil {
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	for i, c := range cases {
+	return v
+}
+
+func TestSessionCryptoGolden(t *testing.T) {
+	for i, c := range readJSON[[]map[string]any](t, "testdata/crypto_golden.json") {
 		s := func(k string) []byte { return unhex(t, c[k].(string)) }
 		key, cn, sn, dev := s("key"), s("client_nonce"), s("server_nonce"), s("device_id")
 		if got := cmac(key, sn, cn, dev); !bytes.Equal(got, s("challenge")) {

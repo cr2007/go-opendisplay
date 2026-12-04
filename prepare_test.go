@@ -2,7 +2,6 @@ package opendisplay
 
 import (
 	"bytes"
-	"encoding/json"
 	"image"
 	"os"
 	"testing"
@@ -39,11 +38,7 @@ func loadSource(t *testing.T, w, h int, mode, path string) image.Image {
 }
 
 func TestPrepareGolden(t *testing.T) {
-	raw, err := os.ReadFile("testdata/prepare/cases.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var g struct {
+	g := readJSON[struct {
 		Inputs map[string]struct {
 			Width, Height int
 			Mode, Raw     string
@@ -66,10 +61,7 @@ func TestPrepareGolden(t *testing.T) {
 			ImageData struct{ File string } `json:"image_data"`
 			Index     struct{ File string }
 		}
-	}
-	if err := json.Unmarshal(raw, &g); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "testdata/prepare/cases.json")
 	for _, c := range g.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			in := g.Inputs[c.Input]
@@ -116,11 +108,7 @@ func TestPrepareRejectsBadPanel(t *testing.T) {
 }
 
 func TestPreviewGolden(t *testing.T) {
-	raw, err := os.ReadFile("testdata/preview/cases.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var g struct {
+	g := readJSON[struct {
 		Cases []struct {
 			Name, Input     string
 			Width, Height   int
@@ -132,18 +120,11 @@ func TestPreviewGolden(t *testing.T) {
 				Width, Height int
 			}
 		}
-	}
-	if err := json.Unmarshal(raw, &g); err != nil {
-		t.Fatal(err)
-	}
-	var hdr struct {
+	}](t, "testdata/preview/cases.json")
+	hdr := readJSON[struct {
 		Width, Height int
 		Mode          string
-	}
-	h, _ := os.ReadFile("testdata/prepare/inputs/text.json")
-	if err := json.Unmarshal(h, &hdr); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "testdata/prepare/inputs/text.json")
 	src := loadSource(t, hdr.Width, hdr.Height, hdr.Mode, "inputs/text.raw")
 	for _, c := range g.Cases {
 		t.Run(c.Name, func(t *testing.T) {

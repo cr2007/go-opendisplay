@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdh"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"os"
 	"testing"
 	"time"
 )
@@ -69,15 +67,7 @@ type sec2Vectors struct {
 }
 
 func loadSec2Vectors(t *testing.T) *sec2Vectors {
-	t.Helper()
-	b, err := os.ReadFile("testdata/sec2_vectors.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var v sec2Vectors
-	if err := json.Unmarshal(b, &v); err != nil {
-		t.Fatal(err)
-	}
+	v := readJSON[sec2Vectors](t, "testdata/sec2_vectors.json")
 	return &v
 }
 
