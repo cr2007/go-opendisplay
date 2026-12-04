@@ -7,6 +7,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/subtle"
+	"encoding/binary"
 	"errors"
 )
 
@@ -148,8 +149,11 @@ func (c *CCM) mac(nonce, pt, aad []byte) []byte {
 		}
 	}
 	if len(aad) > 0 {
-		hdr := append([]byte{byte(len(aad) >> 8), byte(len(aad))}, aad...)
-		block(hdr)
+		hdr := binary.BigEndian.AppendUint16(nil, uint16(len(aad)))
+		if len(aad) >= 0xFF00 {
+			hdr = binary.BigEndian.AppendUint32([]byte{0xFF, 0xFE}, uint32(len(aad)))
+		}
+		block(append(hdr, aad...))
 	}
 	block(pt)
 	return append([]byte(nil), x[:]...)

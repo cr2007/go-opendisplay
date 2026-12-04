@@ -59,3 +59,25 @@ func TestCCMRFC3610(t *testing.T) {
 		t.Fatalf("tampered frame opened: %v", err)
 	}
 }
+
+func TestCCMLongAAD(t *testing.T) {
+	key := h("000102030405060708090a0b0c0d0e0f")
+	nonce := h("101112131415161718191a1b1c")
+	c, err := NewCCM(key, 13, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, want := range map[int]string{
+		0xFEFF:  "1391152fdc359da4d738318c2f3f4fe7f40dc59720c031",
+		0xFF00:  "1391152fdc359da4d738311f74c5b2a3179e38bf9031c2",
+		0x10005: "1391152fdc359da4d738310ee4aa7bb69cee028dd68698",
+	} {
+		aad := make([]byte, n)
+		for i := range aad {
+			aad[i] = byte(i % 251)
+		}
+		if got := c.Seal(nonce, []byte("opendisplay"), aad); !bytes.Equal(got, h(want)) {
+			t.Errorf("aad of %#x bytes: got %x want %s", n, got, want)
+		}
+	}
+}
