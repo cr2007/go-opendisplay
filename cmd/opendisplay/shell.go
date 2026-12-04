@@ -127,43 +127,46 @@ func (s *shell) run(in io.Reader) error {
 	signal.Notify(sigs, os.Interrupt)
 	defer signal.Stop(sigs)
 	for {
-		fmt.Fprint(stderr, s.prompt)
-		var line string
-		select {
-		case l, ok := <-lines:
-			if !ok {
-				if err := <-readErr; err != nil {
-					return fmt.Errorf("read the input: %w", err)
-				}
-				if s.tty {
-					fmt.Fprintln(stderr)
-				}
-				return nil
-			}
-			line = l
-			select {
-			case <-sigs:
-			default:
-			}
-		case <-sigs:
-			fmt.Fprintln(stderr)
-			continue
-		}
-		done, err := s.exec(line, sigs)
-		if done {
-			return nil
-		}
-		if err == nil {
-			continue
-		}
-		if !s.tty {
+		line, end, err := s.next(lines, readErr, sigs)
+		if end {
 			return err
 		}
-		if errors.Is(err, context.Canceled) {
+		done, err := s.exec(line, sigs)
+		switch {
+		case done:
+			return nil
+		case err == nil:
+		case !s.tty:
+			return err
+		case errors.Is(err, context.Canceled):
 			fmt.Fprintln(stderr, "interrupted")
-		} else {
+		default:
 			report(err)
 		}
+	}
+}
+
+func (s *shell) next(lines <-chan string, readErr <-chan error, sigs <-chan os.Signal) (line string, end bool, err error) {
+	fmt.Fprint(stderr, s.prompt)
+	select {
+	case l, ok := <-lines:
+		if !ok {
+			if err := <-readErr; err != nil {
+				return "", true, fmt.Errorf("read the input: %w", err)
+			}
+			if s.tty {
+				fmt.Fprintln(stderr)
+			}
+			return "", true, nil
+		}
+		select {
+		case <-sigs:
+		default:
+		}
+		return l, false, nil
+	case <-sigs:
+		fmt.Fprintln(stderr)
+		return "", false, nil
 	}
 }
 
