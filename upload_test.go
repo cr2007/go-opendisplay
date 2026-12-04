@@ -225,3 +225,66 @@ func TestPipeTailProbeNoIdleWait(t *testing.T) {
 		checkImage(t, fw, data)
 	}
 }
+
+func pipeRun(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool) (bool, error) {
+	t.Helper()
+	fw.pipe = true
+	d := openFake(t, fw)
+	p, _, err := d.negotiatePipe(false, total, withDefaults(UploadOptions{Pipe: true}), nil)
+	if err != nil || p == nil {
+		t.Fatalf("pipe start: %v, %v", p, err)
+	}
+	var chunks [][]byte
+	for size := p.frame - protocol.PipeFrameOverhead; len(data) > 0; data = data[min(size, len(data)):] {
+		chunks = append(chunks, data[:min(size, len(data))])
+	}
+	return d.sendPipe(chunks, *p, explicitEnd, 20*time.Millisecond, total, nil)
+}
+
+func TestPipeProbesAfterSilence(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.drop = func(idx, attempt int) bool { return attempt == 1 }
+	data := panel()[:1000]
+	if auto, err := pipeRun(t, fw, data, len(data), false); !auto || err != nil {
+		t.Fatalf("%v, %v; want auto-complete", auto, err)
+	}
+	checkImage(t, fw, data)
+}
+
+func TestPipeGivesUpAfterProbes(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.drop = func(idx, _ int) bool { return idx == 0 }
+	_, err := pipeRun(t, fw, panel()[:1000], 1000, false)
+	if err == nil || err.Error() != "pipe: no ACK progress after 3 probes" {
+		t.Fatalf("error %v", err)
+	}
+	if fw.attempts[0] != 4 {
+		t.Fatalf("chunk 0 sent %d times, want 4: the first send, one selective resend, two probes", fw.attempts[0])
+	}
+}
+
+func TestPipeMissingAutoCompleteEnd(t *testing.T) {
+	_, err := pipeRun(t, newFakeFW(t), panel()[:1000], 1001, false)
+	if err == nil || err.Error() != "pipe: auto-complete END ACK never arrived" {
+		t.Fatalf("error %v", err)
+	}
+}
+
+func TestPipeExplicitEndStopsAfterLastACK(t *testing.T) {
+	fw := newFakeFW(t)
+	if auto, err := pipeRun(t, fw, panel()[:1000], 1001, true); auto || err != nil {
+		t.Fatalf("%v, %v; want the caller to send END", auto, err)
+	}
+	if len(fw.raw) != 1000 {
+		t.Fatalf("device got %d bytes", len(fw.raw))
+	}
+}
+
+func TestPipeUnexpectedFrame(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.drop = func(int, int) bool { fw.reply([]byte{0x00, 0x99}); return true }
+	_, err := pipeRun(t, fw, panel()[:1000], 1000, false)
+	if err == nil || err.Error() != "pipe: unexpected frame 00 99" {
+		t.Fatalf("error %v", err)
+	}
+}
