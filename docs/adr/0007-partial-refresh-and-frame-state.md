@@ -1,0 +1,26 @@
+# 7. Partial refresh and frame state
+
+- Status: accepted
+- Date: 2026-12-04
+
+## Context
+
+A partial refresh sends only the changed rectangle. It is fast and has no full flash, but it needs to know what the panel shows now. The display keeps an etag of the frame that it shows. The client keeps the frame in a `PartialState`, also in the `-state` file between runs. Model: `spec/tla/State.tla`.
+
+## Decision
+
+1. **When partial.** The firmware allows a partial refresh only on a MONO panel, with the x edges on the 8-pixel grid. Without pipe write or on a colour panel, every frame goes full (`TestUpdateNoPartialSupport`). A display that needs the whole panel in a partial gets the whole panel (`TestUpdatePartialFullFrame`).
+2. **Two planes.** The partial stream holds the old plane, then the new one.
+3. **Etag rules of the firmware.** A frame without an etag clears the shown one. Every NACK clears it. A display that shows another frame refuses the partial START; nothing changed on the panel, and the client sends a full frame (`TestUpdateEtagMismatchGoesFull`). After an auto-complete or an error the display holds no etag for the frame, so the state is cleared.
+4. **Full after N partials.** With `FullAfter`, a chain of partial refreshes ends in a full one: partials leave a ghost and fade the black. The count is in the state (`TestUpdateFullAfter`).
+5. **Reboot.** A reset sets the reboot flag in the advert (firmware 2.27.1 `main.cpp:264`), and a connect clears it (`main.cpp:614`). So an advert with the flag comes from after the reset. After a reboot the panel shows the boot screen, and an unchanged frame must go again (`TestUpdateRebootedSendsUnchanged`). The CLI reads the flag at the connect (`link.rebooted`).
+6. **State file.**
+   - `PartialState.MarshalBinary` gives the same bytes as Python `to_bytes`. The `Partials` count goes in a trailer after the image, only when it is above 0. Python `from_bytes` checks only that the data is long enough, so it ignores the trailer. A file without it reads as 0 partials (`TestPartialStateCountTrailer`).
+   - The CLI empties the file before it sends, so a process that stops during the send leaves no state, not a stale one (`StateCrash.cfg`, `TestStateEmptyDuringSend`).
+   - `saveState` writes a temp file and renames it: a stop never leaves a file cut short.
+   - A missing or damaged file is no state. A damaged file gives a warning, and the next upload sends a full frame and writes a good file (`TestLoadStateDamaged`).
+
+## Consequences
+
+- An upload by another program makes the state stale. The API doc of `Update` says what follows from that.
+- See issues "Partial refresh needs pipe write" and "No full frame after a failed partial stream".

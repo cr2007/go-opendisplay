@@ -1,0 +1,31 @@
+# 6. Upload: direct write and pipe
+
+- Status: accepted
+- Date: 2026-12-04
+
+## Context
+
+A frame goes to the display in one of two ways. Direct write (0x70 to 0x72) sends the frame in order. The pipe (0x80 to 0x82) is a sliding window with selective repeat and selective ACKs (SACK). The firmware rules below are from firmware 2.27.1 `src/display_service.cpp`. The fake firmware (`fakefw_test.go`) follows them.
+
+## Decision
+
+### Direct write
+
+1. **No second START.** Any START error ends the upload: the client never sends a second START (`TestDirectWritePanelBusyDoesNotRetry`). `{FF FF}` or `{FF 70}` to a compressed START means that the display refuses compression (`errCompressionRefused`).
+2. **Auto-complete.** When its buffer is full, the device ends the transfer and refreshes by itself. It then did not get the etag of the frame, so `send` reports `auto`.
+
+### Pipe
+
+3. **Negotiation.** `negotiatePipe` sends 0x80, also for a partial update. Firmware without the pipe does not answer. A nil result with no error means: use direct write, or for a partial, send a full frame.
+4. **At least one frame.** The client sends one data frame also for empty data, so that the END checks run.
+5. **Auto-complete.** An uncompressed full frame always auto-completes, and then the client must not send END.
+6. **SACK.** A SACK names the highest index seen, and mask bit i stands for chunk highest-1-i. The firmware updates highest-seen also for a frame out of order. It buffers an out-of-order frame (when selective), sends a gap ACK when the gap opens, and then one per nEff later frames. Drained frames count toward that cadence. A duplicate of an old chunk gets an ACK at once.
+7. **Tail probe.** A tail shorter than the ACK cadence never earns a cadence ACK. The client resends the first frame of the tail at once, because a duplicate draws an immediate ACK. The 500 ms timer (`pipeTailFlush`) only repeats a lost probe (`TestPipeTailProbeNoIdleWait`).
+8. **Rewind once.** The client rewinds to the first hole and resends from there. It records the base of the last rewind, so stale ACKs cannot start the same rewind again.
+9. **Trust no ACK for frames not sent.** A stale or forged ACK can name frames that were not sent yet. The client ignores those bits, or it would never resend those frames when they get lost (`TestPipeIgnoresACKForUnsentFrames`). In a session a plaintext ACK is dropped (ADR 2).
+10. **End.** A tail-flush ACK can come before the END ACK.
+
+## Consequences
+
+- The upload time does not include the idle wait of the tail (measured: -10.4 % on a full frame).
+- Model: `spec/tla/Pipe.tla` checks loss, reordering and forged ACKs.

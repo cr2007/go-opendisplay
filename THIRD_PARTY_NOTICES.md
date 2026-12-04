@@ -8,7 +8,8 @@ go-opendisplay is a Go port. Parts of it are derived from these works.
 | [OpenDisplay/epaper-dithering](https://github.com/OpenDisplay/epaper-dithering) 7.0.1 | `dither` package | MIT, Copyright (c) 2026 OpenDisplay.org |
 | [OpenDisplay/opendisplay-protocol](https://github.com/OpenDisplay/opendisplay-protocol) | Wire constants in `protocol` (facts, not code) | No license file in the repository |
 | [Pillow](https://github.com/python-pillow/Pillow) 13.0.0, `Resample.c`, `ImageOps` | Lanczos resize and fit geometry in `imaging` | MIT-CMU (HPND) |
-| [CORE-MATH](https://core-math.gitlabpages.inria.fr/) `cbrt`, via Rust `compiler-builtins` | `dither/cbrt.go` | MIT, Copyright (c) 2021-2022 Alexei Sibidanov |
+| [OpenDithering](https://github.com/guysie/opendithering) `src/dithering/dbs.ts`, via epaper-dithering `dbs.rs` | Direct Binary Search refinement in `dither/dbs.go` | MIT, Copyright (c) 2026 Guy Sie |
+| [CORE-MATH](https://core-math.gitlabpages.inria.fr/) `cbrt`, via Rust `compiler-builtins` (Rust port by Trevor Gross) | `dither/cbrt.go` | MIT, Copyright (c) 2021-2022 Alexei Sibidanov |
 | [ARM optimized-routines](https://github.com/ARM-software/optimized-routines) `pow`, `exp` and tables | `dither/libm.go`, `dither/libm_tables.go` | MIT OR Apache-2.0 WITH LLVM-exception |
 | [usetrmnl/trmnl-framework](https://github.com/usetrmnl/trmnl-framework) v3.4.7 | Render rules, grey tiles and border art in `screen`; `screen/testdata/composition-1bit.png` | MIT, Copyright (c) 2026 TRMNL |
 | TRMNL12, TRMNL16, TRMNL21 fonts (from trmnl-framework v3.4.7) | `screen/fonts` | SIL OFL 1.1, Copyright © 2026 Heavyweight Digital Type Foundry s.r.o. |

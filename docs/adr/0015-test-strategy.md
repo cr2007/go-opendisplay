@@ -1,0 +1,53 @@
+# 15. Test strategy
+
+- Status: accepted
+- Date: 2026-12-04
+
+## Context
+
+The client must give the same bytes as py-opendisplay and must work on hardware that the CI does not have. Each test kind below answers one of those needs.
+
+## Decision
+
+### Goldens from the reference
+
+1. **Oracle scripts.** `tools/oracle` runs py-opendisplay and writes the goldens: `gen_advert.py` (py-opendisplay 8.2.0) for adverts and payloads, `gen_prepare.py` and `gen_preview.py` for `prepare_image` and `preview_image`, `gen_protocol.py` for frames (multi-part results joined with `|`), `gen_crypto.py` for the 2.x session, and `gen_icc.py` for ICC (LittleCMS through Pillow `ImageCms`). `WRITE_GO_Z=1` writes `imaging/testdata/zlib/*.go.z` for `uv run gen_imaging.py --verify`. `BenchmarkPrepare` uses the case names of the Python benchmark.
+2. **ICC profiles.** The test profiles are built in code, so no profile of unclear licence enters the repository. `icc/testdata/*.icc` holds the same bytes for the oracle; `WRITE_ICC=1` writes them, and `TestProfileFiles` checks them.
+3. **Standards.** `internal/aesmode` uses the vectors of RFC 4493 section 4 (CMAC) and RFC 3610 packet vector 1 (CCM). SEC2 uses the py-opendisplay vectors (ADR 3).
+
+### Fake firmware
+
+4. `fakefw_test.go` and `fakesec2_test.go` follow the firmware rules of ADR 2, 3, 6 and 7, so the unit tests run the real client code against them.
+
+### Property tests
+
+5. One fuzz property per bug class. A property counts only when it fails on the parent of its fix commit and passes on main.
+
+| Id | Test | Property | Bug |
+|----|------|----------|-----|
+| P1 | `FuzzConfigReaderAnyOrder` | A config cut into chunks of any size, read in any order, comes back whole. | a9ef4d2, f132767 |
+| P1b | `FuzzConfigReaderStrayChunk` | Stray chunks after the last one may be refused, but never give another config. | a9ef4d2 |
+| P2 | `FuzzFramesSplit` | A melody played once splits into frames of at most n steps and 30 s, and the frames join to the melody. | d4d8d29 |
+| P3 | `FuzzSessionOpen` | A reply is accepted only with a valid tag, the session id, and a counter above all accepted ones; a refusal changes nothing. | 929e60d |
+| P4 | `FuzzPreviewFits` | Every preview line fits the window, and the key facts stay on screen. | ab7c2e9 |
+| P5 | `FuzzSecretsRedacted` | No `fmt` verb prints a Wi-Fi password or a key. | 5b46f51 |
+| P6 | `FuzzExtractPNGHead` | A PNG head that reaches into the pixel data gives what the whole file gives. | a0ce0ce |
+| P7 | `FuzzSec2Exchange` | The requested split gives the reply body back; any other mix gives an error or a body of the fixed size, never a panic. | (no fix yet) |
+
+### Terminal tests
+
+6. **Real program.** The tuitest tests run the test binary as the program: `TestMain` sees `OD_TUI_FAKE` and runs the CLI on a fake display. The images are stripes, one per ink, so the dither has no error to spread and the goldens stay small.
+7. **steep.** `keepGlyphs` keeps block and shade glyphs in snapshots; steep writes "?" for them by default. Timings stay out of snapshots.
+8. **Silence is not a hang.** At 1 x 1 the screen shows one cell, so a key changes nothing on it; tuitest fuzz took that silence for a hang. Replay the tape by hand first.
+
+### Hardware tests
+
+9. `hwDial` tries 3 times, because BlueZ scans and service discovery fail at times. Text typed in the same millisecond as Ctrl-C can reach the shell before the signal, so the terminal test waits for the new prompt. The shell reads ahead, so a raw reboot waits for the upload before it is sent, and the test waits 3 s for the drop. `exec.Cmd.Wait` does not wait for a copy goroutine, so the test uses `StdinPipe`. On Windows there is no `/dev/fd` and no `ExtraFiles`, so the test uses a file in the test folder.
+
+### Platforms
+
+10. The completion tests need bash 4 or later (macOS has bash 3.2 in `/bin`). The zsh test replaces `compadd` and `_files` with stubs: a `zpty` test would need a pseudo-terminal, an interactive zsh and a capture harness. The socket path of the serve tests stays short for the macOS limit.
+
+## Consequences
+
+- A change to a reference library means new goldens, not new tolerances.

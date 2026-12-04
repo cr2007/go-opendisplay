@@ -1,0 +1,43 @@
+# 12. Command line: commands, serve and shell
+
+- Status: accepted
+- Date: 2026-12-04
+
+## Context
+
+`cmd/opendisplay` is a CLI for people and for scripts. Each BLE connect costs seconds, so `serve` and `shell` keep one link open for many commands.
+
+## Decision
+
+### Output and exit codes
+
+1. **Streams.** Results go to stdout, and status goes to stderr. The status line shows only on a terminal (`isTerminal`: a character device that is not the null device; see issue "cli: isTerminal counts any character device").
+2. **Exit codes.** A mistake on the command line (`usageError`) exits with 2. Ctrl-C during a send exits with 130 and prints "interrupted"; the next upload must succeed, so the firmware recovers from the dropped link (`TestHardwareUploadInterrupt`).
+3. **Usage errors first.** A command calls `opener` only after it checks its flags, so a usage error comes before the scan. `claim` with no terminal cannot ask for the code, so it stops before the scan (`TestClaimNeedsTerminal`).
+4. **Device choice.** `pickDevice` takes the display that the flags name. With no name it takes the only display in range, and several displays are a usage error.
+5. **Ctrl-C.** Ctrl-C closes the link, so a command that waits on the display returns at once.
+
+### serve
+
+6. **Socket.** `serve` listens on a Unix socket with mode 0600. A socket file that no serve answers on is left from a crash, so a new serve replaces it; a running serve keeps its socket. See issues "serve: socket open before chmod" and "serve: Chdir is process-wide".
+7. **Frames.** A frame from serve to the client is the type, a big-endian uint32 length and the data. The types are stdout, stderr, the exit code (the last frame), and "serve holds another display".
+8. **One client at a time.** A client that stops half way through its request must not block the others, so `handle` gives up at the request deadline.
+9. **One session per link.** A second session on the link breaks the session of serve. So the key commands (claim, rotate-key, unclaim) and the config write open a link of their own; they also change the key file. When BlueZ had the link before this command connected (`sharedLink`), another program such as serve may use it and read the replies of this one. An error then gets a hint.
+
+### shell
+
+10. **Piped and terminal.** With no terminal, the first error stops the shell, as a script expects (`TestShellPipedStopsAtError`). A line too long for the scanner is an error, not the end of the input. On a terminal, Ctrl-C at the prompt drops the typed text, and a Ctrl-C typed before a line belongs to the prompt, not to the command. Ctrl-C during an upload stops it and returns to the prompt; Ctrl-D exits 0.
+11. **Reconnect.** `reopen` connects again when the link is closed. After a reboot by `raw` the shell did not know of the drop, so the next command reconnects with one line; a planned reboot reconnects with no line. The shell uses the base context, because Ctrl-C ends the main context.
+12. **Quotes.** `splitLine` splits at spaces and tabs; single or double quotes keep spaces in an argument. See issue "shell: no backslash escapes".
+13. **Command list.** `shellCmd` refers to `commands`, so it joins the list in `init` (an initialization cycle otherwise).
+
+### Other
+
+14. **Secrets.** `config write` reads the JSON from a pipe, so the key never reaches the disk.
+15. **Input caps.** A small file can declare a huge image, and stdin has no size, so the CLI caps both.
+16. **Completion.** `completionCmd` is not in `commands`, so the help and the shell do not list it. The scripts follow the Bash manual (Programmable Completion Builtins, Bash Variables, bash-completion FAQ), the zsh manual (Completion System, Completion Widgets, Expansion), and the fish docs (completions, `complete`, wildcards). In fish single quotes, only `\` and `'` need a backslash. `COMP_WORDBREAKS` splits `AA:BB` into three words, and readline replaces only `BB`.
+17. **Version.** Release builds set `version` with `-ldflags "-X main.version=vX.Y.Z"`. Else the module version from the build info is used.
+
+## Consequences
+
+- Scripts can rely on the exit codes and on stdout that holds only results.

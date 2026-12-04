@@ -1,0 +1,36 @@
+# 13. Preview terminal UI
+
+- Status: accepted
+- Date: 2026-12-04
+
+## Context
+
+`opendisplay preview` shows the dithered frame in the terminal before it goes to the panel. It uses Bubble Tea v2 and Lip Gloss v2, and kitty graphics when the terminal has them.
+
+## Decision
+
+### Look
+
+1. **Ink on paper.** The styles use greys and weight only. The one hue is the colour ink of the panel, when it has one.
+2. **What the cells show.** In the fit view, `cellPixels` scales the frame to the cell grid (one pixel per half cell) and dithers it again with its mode and palette. Each pixel is then a panel ink, and the tones of the dither stay. The most common ink per cell made a 50 % grey all one ink (`TestCellPixelsKeepTone`). In the 1:1 zoom the cells show the frame pixels.
+3. **No colour.** A terminal with no colour gets shade glyphs. `luma` is the Rec. 709 luma in integers, so it is exact on every CPU.
+4. **Rows never wrap.** Each line is cut to the window, because a wider line wraps and breaks the screen. `visible` shows a control character as "?", as `ls` does: a newline, tab or carriage return in a file name or an error would break a row. The header keeps the display and the panel before the file name, which the user typed. `middle` cuts a file name in the middle, because file names differ most at the end. An error keeps its start, which says what is wrong.
+
+### Kitty graphics
+
+5. **When.** `kittyTerminal` reports a terminal that draws kitty Unicode placeholders. tuios sets `TERM_PROGRAM=ghostty` in a pane when its host draws them. The image id is the 256-colour foreground of the placeholder cells, so a terminal with fewer colours draws text instead (`useKitty`). Every cell carries the row and column marks, so a clipped cell keeps its part.
+6. **Free by id.** A delete of all placements (`d=A`) does not reach the virtual placements of Unicode placeholders (kitty graphics spec). So `free` deletes each image by id when its frame goes out of use (`TestPreviewKittyFreesImages`).
+7. **Free at quit.** The images are in the store of the alt screen. Bubble Tea v2 (v2.0.0 to v2.2.0) writes the output that waits at quit after it leaves the alt screen. So `freeAll` runs after the program ends, in a short visit to the alt screen that synchronized output hides.
+
+### Timing and state
+
+8. **Dither on rest.** A new dither starts once the controls are still for 90 ms. A late result of old settings does not replace the current frame (`TestPreviewDropsStaleFrames`). The busy mark shows only after 150 ms. With no motion, one redraw shows the busy text of a slow dither.
+9. **Springs.** The bars follow a critically damped spring in closed form, so a slow frame cannot overshoot.
+10. **One send at a time.** The state belongs to the sending goroutine until `sentMsg`.
+11. **Volume.** A volume change waits for enter, because it restarts the display (`TestPreviewVolumeWaits`). The test beep is 2.7 kHz, the loudest note of the tested piezo.
+12. **Startup.** The status line and the scan notes are off in the preview, because they would draw over the UI. Init asks for the cell size in pixels (`CSI 16 t`).
+13. **Unasked input.** Input the program did not ask for must not crash it. x/ansi v0.11.9 panicked on a CSI sequence with 33 or more parameters, which a terminal or a paste can send (found by tuitest fuzz, `TestPreviewSurvivesLongCSI`).
+
+## Consequences
+
+- A Bubble Tea upgrade needs a check of item 7 (`TestPreviewKittyFreesImages`).
