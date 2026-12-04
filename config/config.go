@@ -74,42 +74,38 @@ func ParseTLV(data []byte, version uint8, requireDisplay bool) (*Config, error) 
 		return nil, parseErr("TLV data too short: %d bytes (need at least 2)", len(data))
 	}
 	c := &Config{Version: version}
+	order, bodies, err := c.splitTLV(data)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range order {
+		c.addPacket(k.typ, bodies[k])
+	}
+	if m := c.missing(requireDisplay); len(m) > 0 {
+		return nil, parseErr("missing required packet(s): %s", strings.Join(m, ", "))
+	}
+	return c, nil
+}
+
+func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error) {
 	var order []packetKey
 	bodies := map[packetKey][]byte{}
-
-	off := 0
-	for off < len(data)-1 {
+	for off := 0; off < len(data)-1; {
 		num, typ := data[off], data[off+1]
 		if typ >= LengthPrefixedMinType {
-			start := off + lpHeaderSize
-			if start > len(data) {
-				c.UnparsedTail = clone(data[off:])
-				break
-			}
-			end := start + int(binary.LittleEndian.Uint16(data[off+2:start]))
-			if end > len(data) {
-				c.UnparsedTail = clone(data[off:])
-				break
-			}
-			c.LengthPrefixed = append(c.LengthPrefixed, LengthPrefixedPacket{num, typ, clone(data[start:end])})
-			off = end
+			off = c.readLengthPrefixed(data, off)
 			continue
 		}
-		off += 2
 		size, known := packetSizes[typ]
 		if !known {
-			c.UnparsedTail = clone(data[off-2:])
+			c.UnparsedTail = clone(data[off:])
 			break
 		}
-		if off+size > len(data) {
-			remaining := len(data) - off
-			if typ != PacketWifi || remaining != wifiLegacySize {
-				return nil, parseErr("packet type 0x%02x truncated: need %d bytes, have %d", typ, size, remaining)
-			}
-			size = wifiLegacySize
+		body, err := fixedBody(data[off+2:], typ, size)
+		if err != nil {
+			return nil, nil, err
 		}
-		body := data[off : off+size]
-		off += size
+		off += 2 + len(body)
 		if typ == PacketFindMy {
 			c.FindMyRaw = append(append(c.FindMyRaw, num, typ), body...)
 			continue
@@ -120,28 +116,45 @@ func ParseTLV(data []byte, version uint8, requireDisplay bool) (*Config, error) 
 		}
 		bodies[k] = body
 	}
+	return order, bodies, nil
+}
 
-	for _, k := range order {
-		c.addPacket(k.typ, bodies[k])
+func (c *Config) readLengthPrefixed(data []byte, off int) int {
+	if start := off + lpHeaderSize; start <= len(data) {
+		if end := start + int(binary.LittleEndian.Uint16(data[off+2:start])); end <= len(data) {
+			c.LengthPrefixed = append(c.LengthPrefixed, LengthPrefixedPacket{data[off], data[off+1], clone(data[start:end])})
+			return end
+		}
 	}
+	c.UnparsedTail = clone(data[off:])
+	return len(data)
+}
 
-	var missing []string
+func fixedBody(rest []byte, typ byte, size int) ([]byte, error) {
+	if size > len(rest) {
+		if typ != PacketWifi || len(rest) != wifiLegacySize {
+			return nil, parseErr("packet type 0x%02x truncated: need %d bytes, have %d", typ, size, len(rest))
+		}
+		size = wifiLegacySize
+	}
+	return rest[:size], nil
+}
+
+func (c *Config) missing(display bool) []string {
+	var m []string
 	if c.System == nil {
-		missing = append(missing, "system")
+		m = append(m, "system")
 	}
 	if c.Manufacturer == nil {
-		missing = append(missing, "manufacturer")
+		m = append(m, "manufacturer")
 	}
 	if c.Power == nil {
-		missing = append(missing, "power")
+		m = append(m, "power")
 	}
-	if requireDisplay && len(c.Displays) == 0 {
-		missing = append(missing, "display")
+	if display && len(c.Displays) == 0 {
+		m = append(m, "display")
 	}
-	if len(missing) > 0 {
-		return nil, parseErr("missing required packet(s): %s", strings.Join(missing, ", "))
-	}
-	return c, nil
+	return m
 }
 
 func decodeAs[T any](b []byte) T {
@@ -196,18 +209,8 @@ func (c *Config) addPacket(typ byte, b []byte) {
 
 // Validate applies the checks that write_config does before a write.
 func (c *Config) Validate() error {
-	var missing []string
-	if c.System == nil {
-		missing = append(missing, "system")
-	}
-	if c.Manufacturer == nil {
-		missing = append(missing, "manufacturer")
-	}
-	if c.Power == nil {
-		missing = append(missing, "power")
-	}
-	if len(missing) > 0 {
-		return fmt.Errorf("config missing required packets: %s", strings.Join(missing, ", "))
+	if m := c.missing(false); len(m) > 0 {
+		return fmt.Errorf("config missing required packets: %s", strings.Join(m, ", "))
 	}
 	if len(c.Displays) == 0 {
 		return errors.New("config must have at least one display")

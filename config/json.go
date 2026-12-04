@@ -352,8 +352,8 @@ func ImportJSON(data []byte) (*Config, error) {
 	if err := c.importPackets(top); err != nil {
 		return nil, err
 	}
-	if err := c.checkRequired(); err != nil {
-		return nil, err
+	if m := c.missing(true); len(m) > 0 {
+		return nil, fmt.Errorf("missing required packet(s): %s", strings.Join(m, ", "))
 	}
 	if err := c.importRaw(top); err != nil {
 		return nil, err
@@ -396,26 +396,6 @@ func (c *Config) importItem(item any) error {
 	r := &fieldReader{f: fields}
 	c.importPacket(id, r)
 	return r.err
-}
-
-func (c *Config) checkRequired() error {
-	var missing []string
-	if c.System == nil {
-		missing = append(missing, "system")
-	}
-	if c.Manufacturer == nil {
-		missing = append(missing, "manufacturer")
-	}
-	if c.Power == nil {
-		missing = append(missing, "power")
-	}
-	if len(c.Displays) == 0 {
-		missing = append(missing, "display")
-	}
-	if len(missing) > 0 {
-		return fmt.Errorf("missing required packet(s): %s", strings.Join(missing, ", "))
-	}
-	return nil
 }
 
 func (c *Config) importRaw(top map[string]json.RawMessage) (err error) {
