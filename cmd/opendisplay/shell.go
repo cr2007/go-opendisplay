@@ -20,7 +20,8 @@ var shellCmd = &command{
 	name: "shell", args: "[flags]",
 	summary: "Connect once and run commands on the same link.",
 	details: `Type a command with its flags, as after "opendisplay": upload, buzz,
-info, reboot, sleep, raw or export-config. Quotes keep spaces in an argument.
+info, reboot, sleep, raw or export-config. Quotes keep spaces in an
+argument. A backslash before a space or a quote keeps it as text.
 "help" lists the commands and "help COMMAND" shows one.
 "exit", "quit" or Ctrl-D ends the shell.
 Ctrl-C stops the command that runs. At the prompt, Ctrl-C clears the line.
@@ -250,7 +251,15 @@ func splitLine(s string) ([]string, error) {
 	var cur strings.Builder
 	var quote rune
 	inArg := false
-	for _, r := range s {
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if r == '\\' && i+1 < len(rs) && escaped(rs[i+1], quote) {
+			i++
+			cur.WriteRune(rs[i])
+			inArg = true
+			continue
+		}
 		switch {
 		case quote != 0 && r == quote:
 			quote = 0
@@ -275,4 +284,14 @@ func splitLine(s string) ([]string, error) {
 		out = append(out, cur.String())
 	}
 	return out, nil
+}
+
+func escaped(next, quote rune) bool {
+	switch quote {
+	case 0:
+		return strings.ContainsRune(" \t\"'", next)
+	case '"':
+		return next == '"'
+	}
+	return false
 }
