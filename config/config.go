@@ -163,16 +163,14 @@ func decodeAs[T any](b []byte) T {
 	return v
 }
 
-func ptr[T any](v T) *T { return &v }
-
 func (c *Config) addPacket(typ byte, b []byte) {
 	switch typ {
 	case PacketSystem:
-		c.System = ptr(decodeAs[SystemConfig](b))
+		c.System = new(decodeAs[SystemConfig](b))
 	case PacketManufacturer:
-		c.Manufacturer = ptr(decodeAs[ManufacturerData](b))
+		c.Manufacturer = new(decodeAs[ManufacturerData](b))
 	case PacketPower:
-		c.Power = ptr(decodeAs[PowerOption](b))
+		c.Power = new(decodeAs[PowerOption](b))
 	case PacketDisplay:
 		c.Displays = append(c.Displays, decodeAs[DisplayConfig](b))
 	case PacketLED:
@@ -190,10 +188,10 @@ func (c *Config) addPacket(typ byte, b []byte) {
 			copy(w.Password[:], b[32:64])
 			c.Wifi = &w
 		} else {
-			c.Wifi = ptr(decodeAs[WifiConfig](b))
+			c.Wifi = new(decodeAs[WifiConfig](b))
 		}
 	case PacketSecurity:
-		c.Security = ptr(decodeAs[SecurityConfig](b))
+		c.Security = new(decodeAs[SecurityConfig](b))
 	case PacketTouch:
 		c.TouchControllers = append(c.TouchControllers, decodeAs[TouchController](b))
 	case PacketPassiveBuzzer:
@@ -203,7 +201,7 @@ func (c *Config) addPacket(typ byte, b []byte) {
 	case PacketFlash:
 		c.Flash = append(c.Flash, decodeAs[FlashConfig](b))
 	case PacketDataExtended:
-		c.DataExtended = ptr(decodeAs[DataExtended](b))
+		c.DataExtended = new(decodeAs[DataExtended](b))
 	}
 }
 
