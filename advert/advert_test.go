@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// Golden data comes from tools/oracle/gen_advert.py (py-opendisplay 8.2.0).
-
 type goldenTouch struct {
 	ContactCount int    `json:"contact_count"`
 	TrackID      int    `json:"track_id"`
@@ -84,7 +82,6 @@ func unhex(t *testing.T, s string) []byte {
 	return b
 }
 
-// v1Bool maps a Go status flag to the Python value: None for legacy.
 func v1Bool(a Advertisement, v bool) *bool {
 	if a.Format != FormatV1 {
 		return nil
@@ -111,7 +108,6 @@ func toGolden(a Advertisement) goldenAdvert {
 		SHT40:               map[string]*goldenSHT{},
 	}
 	for _, e := range a.ButtonEvents() {
-		// JSON numbers decode as float64.
 		g.ButtonEvents = append(g.ButtonEvents, [4]any{float64(e.Raw), float64(e.ButtonID), float64(e.PressCount), e.Pressed})
 	}
 	for s := -1; s < 9; s++ {

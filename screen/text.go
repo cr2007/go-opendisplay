@@ -12,9 +12,6 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-// The font files come from public/fonts of the framework at v3.4.7. They are
-// under the SIL Open Font License 1.1; see fonts/OFL.txt and fonts/README.md.
-//
 //go:embed fonts/*.ttf
 var fontFiles embed.FS
 
@@ -84,10 +81,6 @@ func (st Style) Width(s string) int {
 	return pos[len(pos)-1].Round()
 }
 
-// layout returns the pen position before each rune of s and after the last
-// one, in 26.6 px from the start. It applies the font kerning (GPOS or kern
-// table), as Chromium does by default. It does not use the kerning of
-// opentype.Face: that one scales by the units per em, not by the size.
 func (st Style) layout(s string) []fixed.Int26_6 {
 	f := st.Font.load()
 	var buf sfnt.Buffer
@@ -122,7 +115,7 @@ func (st Style) Baseline() int {
 	m := st.face().Metrics()
 	asc, desc := m.Ascent.Round(), m.Descent.Round()
 	lead := st.LineHeight - asc - desc
-	return asc + lead>>1 // the shift rounds down, also when lead is negative
+	return asc + lead>>1
 }
 
 // Text draws s with its line box top-left at (x, top) in black (white when
@@ -158,11 +151,10 @@ func (c *Canvas) StrokedText(x, top int, st Style, s string) int {
 }
 
 var ringOffsets = []image.Point{
-	{1, 0}, {-1, 0}, {0, 1}, {0, -1}, // inner ring, radius 0.96
-	{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}, // outer ring, radius 1.75
+	{1, 0}, {-1, 0}, {0, 1}, {0, -1},
+	{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1},
 }
 
-// paintMask paints the set pixels of m.
 func (c *Canvas) paintMask(m *image.Alpha, ink bool) {
 	for y := m.Rect.Min.Y; y < m.Rect.Max.Y; y++ {
 		for x := m.Rect.Min.X; x < m.Rect.Max.X; x++ {
@@ -173,13 +165,6 @@ func (c *Canvas) paintMask(m *image.Alpha, ink bool) {
 	}
 }
 
-// mask rasterizes s and returns a 1-bit mask (0 or 0xff) in canvas
-// coordinates and the advance width.
-//
-// 1-bit rule: a pixel is ink when the glyph outline covers at least 50
-// percent of it (alpha >= 128). Pixel fonts drawn at their design size on
-// whole px have outlines on the pixel grid, so their coverage is 0 or 100
-// percent and the rule changes nothing.
 func (st Style) mask(x, top int, s string) (*image.Alpha, int) {
 	m, w := st.raster(x, top, s)
 	bounds := image.Rectangle{}
@@ -199,14 +184,12 @@ func (st Style) mask(x, top int, s string) (*image.Alpha, int) {
 	return out, w
 }
 
-// raster draws the antialiased coverage of s (0 to 255) and returns it with
-// the advance width.
 func (st Style) raster(x, top int, s string) (*image.Alpha, int) {
 	face := st.face()
 	base := top + st.Baseline()
 	pos := st.layout(s)
 	w := pos[len(pos)-1].Ceil()
-	pad := st.Size // room for side bearings, ascenders and descenders
+	pad := st.Size
 	m := image.NewAlpha(image.Rect(x-pad, base-2*pad, x+w+pad, base+pad))
 	for i, r := range []rune(s) {
 		dot := fixed.Point26_6{X: fixed.I(x) + pos[i], Y: fixed.I(base)}

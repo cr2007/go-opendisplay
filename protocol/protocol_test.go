@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// Golden frames from py-opendisplay builders (tools/oracle/gen_protocol.py).
-// Multi-part results are joined with '|' (0x7c), as the oracle writes them.
 func TestBuildersGolden(t *testing.T) {
 	raw, err := os.ReadFile("testdata/golden.json")
 	if err != nil {
@@ -111,9 +109,6 @@ func TestConfigReader(t *testing.T) {
 	}
 }
 
-// BlueZ notifications reach the client through godbus, which can reorder signals when the
-// reader is slow (godbus v5.1.0 default_handler.go:320-337). On hardware, chunk 6 came while
-// chunk 2 was due. The reader must join the chunks by number.
 func TestConfigReaderReordered(t *testing.T) {
 	want := []byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19}
 	frames := map[int][]byte{0: {0x00, 0x40, 0, 0, 10, 0, 10, 11}}

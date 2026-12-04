@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// P5: no fmt verb prints a Wi-Fi password or an encryption key, whatever
-// their bytes, through the field, its struct, a pointer or the whole config.
-// Bug of this class: 5b46f51 (the Wi-Fi password showed in fmt output).
 func FuzzSecretsRedacted(f *testing.F) {
 	f.Add("hunter22secret", []byte("0123456789abcdef"))
 	f.Add("Zq8!xT3#pL0@wE7$", []byte{0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})

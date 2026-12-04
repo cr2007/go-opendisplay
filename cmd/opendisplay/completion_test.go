@@ -19,13 +19,10 @@ func script(t *testing.T, shell string) string {
 	return out
 }
 
-// tokens splits a script at spaces and shell quotes and brackets.
 func tokens(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(" \t\n'\"()|", r) })
 }
 
-// TestCompletionDrift checks that every command, flag and value list in the
-// code appears in all three scripts.
 func TestCompletionDrift(t *testing.T) {
 	if len(ditherModes()) != 10 || !slices.Contains(ditherModes(), "floyd_steinberg") {
 		t.Errorf("ditherModes = %v", ditherModes())
@@ -79,7 +76,6 @@ func TestCompletionDrift(t *testing.T) {
 	}
 }
 
-// shellOrSkip returns the path of a shell, or skips the test.
 func shellOrSkip(t *testing.T, name string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -89,7 +85,6 @@ func shellOrSkip(t *testing.T, name string) string {
 	if err != nil {
 		t.Skipf("%s is not installed", name)
 	}
-	// The tests cover bash 4 and later. macOS has bash 3.2 in /bin.
 	if name == "bash" {
 		if out, _ := exec.Command(p, "-c", "echo $BASH_VERSINFO").Output(); string(out) < "4" {
 			t.Skip("bash is older than 4:", strings.TrimSpace(string(out)))
@@ -113,8 +108,6 @@ func TestCompletionSyntax(t *testing.T) {
 	}
 }
 
-// compCase is a command line, the words that its completion must offer and
-// a word that it must not offer.
 type compCase struct {
 	line      string
 	want      []string
@@ -131,8 +124,6 @@ var compCases = []compCase{
 	{"opendisplay upload -d ", []string{"AA:BB:CC:DD:EE:FF"}, ""},
 }
 
-// compDirs makes a work dir with an image and a text file, and a HOME with
-// a fake key file.
 func compDirs(t *testing.T, shell string) (dir, home, file string) {
 	t.Helper()
 	root := t.TempDir()
@@ -175,11 +166,8 @@ func checkCompletion(t *testing.T, tc compCase, cmd *exec.Cmd, home string) {
 	}
 }
 
-// shq quotes s for bash and zsh.
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// words splits a command line as readline does. A line that ends in a space
-// gets an empty last word.
 func words(line string) []string {
 	w := strings.Fields(line)
 	if strings.HasSuffix(line, " ") {
@@ -188,7 +176,6 @@ func words(line string) []string {
 	return w
 }
 
-// TestCompletionFish runs the fish completion engine with complete -C.
 func TestCompletionFish(t *testing.T) {
 	fish := shellOrSkip(t, "fish")
 	for _, tc := range append(compCases, compCase{"opendisplay upload -d AA:BB", []string{"AA:BB:CC:DD:EE:FF"}, ""}) {
@@ -199,11 +186,8 @@ func TestCompletionFish(t *testing.T) {
 	}
 }
 
-// TestCompletionBash calls the completion function with COMP_WORDS and
-// COMP_CWORD, as bash does on Tab, after bash-completion when present.
 func TestCompletionBash(t *testing.T) {
 	bash := shellOrSkip(t, "bash")
-	// COMP_WORDBREAKS splits AA:BB into three words, and readline replaces only BB.
 	colon := compCase{"opendisplay upload -d AA : BB", []string{"BB:CC:DD:EE:FF"}, "AA:BB:CC:DD:EE:FF"}
 	for _, tc := range append(compCases, colon) {
 		dir, home, file := compDirs(t, "bash")
@@ -226,12 +210,6 @@ printf '%s\n' "${COMPREPLY[@]}"`, "bash", file)
 	}
 }
 
-// TestCompletionZsh runs _opendisplay with words and CURRENT set and with
-// compadd and _files replaced by stubs that print their matches. A zpty test
-// would also run the zsh matcher, but it needs a pseudo-terminal, an
-// interactive zsh and a compadd capture harness. The stubs test the script
-// logic in a few lines. The _files stub expands the -g pattern in the work
-// dir, so the test checks which files the pattern selects.
 func TestCompletionZsh(t *testing.T) {
 	zsh := shellOrSkip(t, "zsh")
 	for _, tc := range compCases {

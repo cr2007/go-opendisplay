@@ -8,22 +8,13 @@ import (
 	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
-// Colour Direct Binary Search refinement, ported from dbs.rs (itself derived from
-// OpenDithering's dbs.ts by Guy Sie, MIT License).
-//
-// The Rust code runs the tiles of one checkerboard phase in parallel on private copies.
-// Tiles of one phase never touch each other's data, so this port runs them in parallel
-// on the shared buffers and gets the same result.
-
-// Kolpatzik and Bouman CSF decay constants for luminance and chrominance.
 const (
 	dbsAlphaLum    = 0.193
 	dbsAlphaChroma = 0.419
 	dbsTruncation  = 2.5
 	dbsMinTile     = 64
 	dbsEps         = 1e-9
-	// Rust f64::to_degrees multiplies by this literal.
-	radToDeg = 57.2957795130823208767981548141051703
+	radToDeg       = 57.2957795130823208767981548141051703
 )
 
 type kernel2D struct {
@@ -83,7 +74,6 @@ func eyeSigmaPx(alpha float64, d DBSParams) float64 {
 func correlate(e []float64, w, h int, c *kernel2D) []float64 {
 	r := c.radius
 	out := make([]float64, len(e))
-	// Rows are independent, so they run in parallel; each sum keeps its serial order.
 	par.For(h, func(y0, y1 int) {
 		for y := y0; y < y1; y++ {
 			for x := range w {
@@ -104,7 +94,6 @@ func correlate(e []float64, w, h int, c *kernel2D) []float64 {
 	return out
 }
 
-// dbsState holds the buffers that refineTile reads and writes.
 type dbsState struct {
 	w, h              int
 	inks              [][3]float64
@@ -116,8 +105,6 @@ type dbsState struct {
 
 func (s *dbsState) pinned(i int) bool { return s.snap != nil && s.snap[i] != 0 }
 
-// addKernels adds a[ch]*cpp_ch(. - m) to c_pe over the kernel footprints, clipped to
-// the image. Cx and Cz share the chrominance kernel, so one sweep updates both.
 func (s *dbsState) addKernels(mx, my int, a [3]float64) {
 	w, h := s.w, s.h
 	k := s.cppLum
@@ -125,7 +112,7 @@ func (s *dbsState) addKernels(mx, my int, a [3]float64) {
 	x0, x1 := max(0, mx-r), min(w-1, mx+r)
 	for y := max(0, my-r); y <= min(h-1, my+r); y++ {
 		krow := k.data[(y-my+r)*k.size+x0-mx+r:][:x1-x0+1]
-		row := s.cpe[y*w+x0:][:len(krow)] // same length as krow: no bounds checks below
+		row := s.cpe[y*w+x0:][:len(krow)]
 		for i, kv := range krow {
 			row[i][0] += float64(a[0] * kv)
 		}
@@ -135,7 +122,7 @@ func (s *dbsState) addKernels(mx, my int, a [3]float64) {
 	x0, x1 = max(0, mx-r), min(w-1, mx+r)
 	for y := max(0, my-r); y <= min(h-1, my+r); y++ {
 		krow := k.data[(y-my+r)*k.size+x0-mx+r:][:x1-x0+1]
-		row := s.cpe[y*w+x0:][:len(krow)] // same length as krow: no bounds checks below
+		row := s.cpe[y*w+x0:][:len(krow)]
 		for i, kv := range krow {
 			c := &row[i]
 			c[1] += float64(a[1] * kv)
@@ -146,13 +133,10 @@ func (s *dbsState) addKernels(mx, my int, a [3]float64) {
 
 var dbsNeighbours = [8][2]int{{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}
 
-// refineTile runs one raster pass of DBS over [x0, x1) x [y0, y1) and returns the number
-// of accepted moves.
 func (s *dbsState) refineTile(x0, y0, x1, y1 int) int {
 	w, h, inks, idx, cpe := s.w, s.h, s.inks, s.idx, s.cpe
 	cpp := [3]*kernel2D{s.cppLum, s.cppChroma, s.cppChroma}
 	cpp0 := [3]float64{s.cppLum.at(0, 0), s.cppChroma.at(0, 0), s.cppChroma.at(0, 0)}
-	// cppN[ni] holds cpp0 - cpp(neighbour offset) per channel, hoisted out of the pixel loop.
 	var cppN [8][3]float64
 	for ni, nb := range dbsNeighbours {
 		for ch := range 3 {
@@ -233,7 +217,6 @@ func (s *dbsState) refineTile(x0, y0, x1, y1 int) int {
 	return accepted
 }
 
-// dbsRefine refines idx in place. Pixels with a snap entry stay pinned.
 func dbsRefine(pix []byte, w, h int, pal [][3]uint8, idx []uint8, snap []uint16, d DBSParams) {
 	pinned := func(i int) bool { return snap != nil && snap[i] != 0 }
 	inks := make([][3]float64, len(pal))
@@ -271,8 +254,6 @@ func dbsRefine(pix []byte, w, h int, pal [][3]uint8, idx []uint8, snap []uint16,
 	for range d.MaxPasses {
 		var accepted atomic.Int64
 		for _, ph := range [4][2]int{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
-			// Tiles of one phase read and write disjoint areas (as in dbs.rs), so they run in
-			// parallel on the shared buffers. The phases stay in order.
 			var wg sync.WaitGroup
 			for ty := ph[1]; ty < rows; ty += 2 {
 				for tx := ph[0]; tx < cols; tx += 2 {

@@ -118,14 +118,12 @@ func runPrepare(args []string) error {
 	return nil
 }
 
-// event is one timestamped frame on the link.
 type event struct {
-	start, end time.Time // a notification has start == end (arrival)
-	op         uint16    // first two bytes; sealed frames keep the opcode in clear
+	start, end time.Time
+	op         uint16
 	n          int
 }
 
-// counter wraps a ble.Conn and timestamps every write and notification.
 type counter struct {
 	*ble.Conn
 	out    chan []byte
@@ -219,7 +217,7 @@ func runDevice(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close() // error paths only; a second Close is a no-op
+	defer conn.Close()
 	tAuth := time.Now()
 	ct := newCounter(conn)
 	dev, err := opendisplay.Open(ct, key)
@@ -245,7 +243,7 @@ func runDevice(args []string) error {
 		return err
 	}
 	t := opendisplay.TargetFor(caps)
-	opts := opendisplay.PrepareOptions{Fit: imaging.FitCover, Dither: dither.DefaultOptions()} // Burkes
+	opts := opendisplay.PrepareOptions{Fit: imaging.FitCover, Dither: dither.DefaultOptions()}
 
 	tPrep := time.Now()
 	data, _, err := opendisplay.Prepare(src, t, opts)
@@ -255,7 +253,7 @@ func runDevice(args []string) error {
 	tComp := time.Now()
 	disp := cfg.Displays[0]
 	f := opendisplay.Frame{Data: data, Refresh: protocol.RefreshFull}
-	if disp.SupportsZip() || disp.SupportsStreamingDecompression() { // same rule as the CLI
+	if disp.SupportsZip() || disp.SupportsStreamingDecompression() {
 		f.Compressed = imaging.Compress(data)
 	}
 	tUp := time.Now()
@@ -281,7 +279,7 @@ func runDevice(args []string) error {
 	}
 	for _, w := range ws {
 		r.Writes, r.WriteBytes = r.Writes+1, r.WriteBytes+w.n
-		switch w.op { // the last START wins, so a pipe-to-direct fallback reports direct
+		switch w.op {
 		case protocol.CmdPipeWriteStart:
 			r.Path = "pipe"
 		case protocol.CmdDirectWriteStart:

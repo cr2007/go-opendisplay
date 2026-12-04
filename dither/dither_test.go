@@ -98,7 +98,6 @@ func TestPalettePreviewAndInks(t *testing.T) {
 	}
 }
 
-// TestGolden runs every case from the Python oracle and requires identical bytes.
 func TestGolden(t *testing.T) {
 	g, blob := readGolden(t)
 	images := map[string]*image.RGBA{}
@@ -207,7 +206,6 @@ func TestAlphaOnWhite(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 3, 1))
 	copy(img.Pix, []byte{10, 20, 30, 255, 0, 0, 0, 0, 100, 0, 200, 128})
 	got := toRGB(img)
-	// c*a + 255*(1-a), rounded: a = 128/255.
 	want := []byte{10, 20, 30, 255, 255, 255, 177, 127, 227}
 	if !bytes.Equal(got, want) {
 		t.Errorf("toRGB = %v, want %v", got, want)

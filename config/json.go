@@ -13,9 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// This file ports models/config_json.py: the Open Display Config Builder JSON
-// format. ExportJSON writes the same text as Python json.dumps(indent=2).
-
 type field struct{ key, val string }
 
 type jsonPacket struct {
@@ -303,7 +300,6 @@ func ExportJSON(c *Config) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// pyQuote quotes s as Python json.dumps does with ensure_ascii=True.
 func pyQuote(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
@@ -634,7 +630,6 @@ func (c *Config) importPacket(id int64, r *fieldReader) {
 	}
 }
 
-// fieldReader reads packet fields with Python defaults. It keeps the first error.
 type fieldReader struct {
 	f   map[string]any
 	err error
@@ -661,7 +656,6 @@ func (r *fieldReader) int(key, def string) int64 {
 	return v
 }
 
-// bits reads an unsigned value that must fit in n bits, as struct.pack and int.to_bytes require.
 func (r *fieldReader) bits(key, def string, n uint) uint64 {
 	v := r.int(key, def)
 	if v < 0 || uint64(v) >= 1<<n {
@@ -682,7 +676,6 @@ func num[T uint8 | uint16 | uint32](r *fieldReader, key, def string) T {
 	return T(v)
 }
 
-// mask8 reads a value that Python masks with & 0xFF instead of a range check.
 func (r *fieldReader) mask8(key, def string) uint8 { return uint8(r.int(key, def)) }
 
 func (r *fieldReader) str(key string) string {
@@ -693,7 +686,6 @@ func (r *fieldReader) str(key string) string {
 	return s
 }
 
-// hexInto ports _parse_hex_bytes: a hex blob, truncated or zero-padded to len(dst).
 func (r *fieldReader) hexInto(dst []byte, key string) {
 	text, err := pyStr(r.get(key, "0x0"))
 	if err != nil {
@@ -706,7 +698,6 @@ func (r *fieldReader) hexInto(dst []byte, key string) {
 	}
 	raw, err := pyFromHex(text)
 	if err != nil {
-		// Python raises the bare fromhex message here.
 		if r.err == nil {
 			r.err = err
 		}
@@ -715,8 +706,6 @@ func (r *fieldReader) hexInto(dst []byte, key string) {
 	copy(dst, raw)
 }
 
-// key returns the encryption key bytes. A bad hex string gives an all-zero key,
-// as in Python. The error text never holds the key.
 func (r *fieldReader) key() []byte {
 	switch v := r.get("encryption_key", "").(type) {
 	case string:
@@ -743,13 +732,12 @@ func decodeAny(raw json.RawMessage) any {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	var v any
-	_ = d.Decode(&v) // raw came from a successful Unmarshal
+	_ = d.Decode(&v)
 	return v
 }
 
 func isNull(raw json.RawMessage) bool { return string(bytes.TrimSpace(raw)) == "null" }
 
-// pyInt ports _parse_int: an integer, or a string in decimal or 0x hex.
 func pyInt(v any) (int64, error) {
 	switch v := v.(type) {
 	case json.Number:
@@ -770,8 +758,6 @@ func pyInt(v any) (int64, error) {
 	return 0, fmt.Errorf("not an integer: %s", pyReprValue(v))
 }
 
-// pyIntID ports int(packet["id"]): Python int() of a number truncates, of a
-// string reads decimal only.
 func pyIntID(v any) (int64, error) {
 	if n, ok := v.(json.Number); ok {
 		if i, err := n.Int64(); err == nil {
@@ -789,7 +775,6 @@ func pyIntID(v any) (int64, error) {
 	return pyInt(v)
 }
 
-// pyStr ports str(value) for JSON scalars. Floats, lists, and objects are not supported.
 func pyStr(v any) (string, error) {
 	switch v := v.(type) {
 	case string:
@@ -819,8 +804,6 @@ func cutHexPrefix(s string) string {
 	return s
 }
 
-// pyFromHex ports bytes.fromhex: hex pairs with optional ASCII whitespace
-// between them. The error text matches CPython.
 func pyFromHex(s string) ([]byte, error) {
 	rs := []rune(s)
 	bad := func(i int) error {
@@ -935,7 +918,6 @@ func firstRunes(s string, n int) string {
 	return string(rs[:min(n, len(rs))])
 }
 
-// pyRepr formats s as Python repr(str).
 func pyRepr(s string) string {
 	q := '\''
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
@@ -973,8 +955,6 @@ func pyReprValue(v any) string {
 	return reprJSON(b)
 }
 
-// reprJSON formats a JSON value as Python repr of the json.loads result. It
-// walks tokens, so object keys keep their order.
 func reprJSON(raw []byte) string {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()

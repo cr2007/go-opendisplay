@@ -50,7 +50,6 @@ func cmac(b cipher.Block, msg []byte) []byte {
 	return x[:]
 }
 
-// dbl doubles in GF(2^128) with the CMAC polynomial.
 func dbl(dst, src []byte) {
 	carry := src[0] >> 7
 	for i := range bs - 1 {
@@ -107,7 +106,6 @@ func (c *CCM) Open(nonce, sealed, aad []byte) ([]byte, error) {
 	return pt, nil
 }
 
-// ctr runs CTR mode from counter 1 into dst and returns S0 (counter 0).
 func (c *CCM) ctr(nonce, dst, src []byte) [bs]byte {
 	q := 15 - c.nonceLen
 	var a, s [bs]byte
@@ -126,7 +124,6 @@ func (c *CCM) ctr(nonce, dst, src []byte) [bs]byte {
 	return s0
 }
 
-// mac computes the CBC-MAC T of RFC 3610 (not yet masked with S0).
 func (c *CCM) mac(nonce, pt, aad []byte) []byte {
 	q := 15 - c.nonceLen
 	var x [bs]byte
@@ -151,7 +148,6 @@ func (c *CCM) mac(nonce, pt, aad []byte) []byte {
 		}
 	}
 	if len(aad) > 0 {
-		// shortcut: 2-byte length prefix only, valid for aad < 0xFF00 bytes; the firmware AAD is 2 bytes
 		hdr := append([]byte{byte(len(aad) >> 8), byte(len(aad))}, aad...)
 		block(hdr)
 	}

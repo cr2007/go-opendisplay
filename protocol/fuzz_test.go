@@ -4,7 +4,6 @@ import (
 	"testing"
 )
 
-// pack joins frames as [length][frame]..., the input format of FuzzConfigReader.
 func pack(frames ...[]byte) []byte {
 	var out []byte
 	for _, fr := range frames {
@@ -15,7 +14,6 @@ func pack(frames ...[]byte) []byte {
 
 func FuzzConfigReader(f *testing.F) {
 	f.Add(pack([]byte{0x00, 0x40, 0, 0, 5, 0, 1, 2, 3}, []byte{0x00, 0x40, 1, 0, 4, 5}))
-	// The reordered sequence of TestConfigReaderReordered.
 	f.Add(pack(
 		[]byte{0x00, 0x40, 1, 0, 12, 13},
 		[]byte{0x00, 0x40, 0, 0, 10, 0, 10, 11},
@@ -70,7 +68,6 @@ func FuzzParsePipe(f *testing.F) {
 	f.Add([]byte{0x00, 0x82})
 	f.Fuzz(func(t *testing.T, frame []byte) {
 		ParsePipeStart(frame)
-		// ParsePipeACK and ParsePipeNACK need a frame that ClassifyPipe accepts.
 		switch ClassifyPipe(frame) {
 		case PipeACK:
 			h, m := ParsePipeACK(frame)

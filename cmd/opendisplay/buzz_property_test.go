@@ -7,9 +7,6 @@ import (
 	"github.com/cr2007/go-opendisplay/payload"
 )
 
-// P2: a melody played once splits into frames of at most n steps and at most
-// 30 s each, and the frames join to the melody. Bug of this class: d4d8d29 (a
-// melody over 30 s with few notes was refused).
 func FuzzFramesSplit(f *testing.F) {
 	f.Add([]byte{40, 255, 41, 255, 42, 255}, uint8(104))
 	f.Add([]byte{10, 1, 20, 1}, uint8(2))

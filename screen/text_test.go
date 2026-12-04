@@ -7,8 +7,6 @@ import (
 
 const sample = "The quick brown fox, 0123456789% (Pt=3.2)!"
 
-// A pixel font at its design size must raster with no grey at all, so the
-// 50 percent threshold changes nothing.
 func TestPixelFontsAreCrisp(t *testing.T) {
 	for _, st := range []Style{
 		{TRMNL12, 12, 12}, {TRMNL12Bold, 12, 12}, {TRMNL16, 16, 16},
@@ -31,7 +29,6 @@ func TestPixelFontsAreCrisp(t *testing.T) {
 	}
 }
 
-// The canvas holds only palette indices 0 and 1 after text, Inter included.
 func TestTextUsesTwoIndices(t *testing.T) {
 	c := New(false)
 	c.Text(10, 10, ValueLarge, "98%")
@@ -44,7 +41,6 @@ func TestTextUsesTwoIndices(t *testing.T) {
 }
 
 func TestKerningScalesWithSize(t *testing.T) {
-	// TRMNL12 kerns "Pa" by 86 font units: 1 px at 12 px (1032 units per em).
 	if w := Description.Width("Pa"); w != 13 {
 		t.Fatalf(`width of "Pa" = %d, want 7 + 7 - 1 = 13`, w)
 	}
@@ -69,7 +65,6 @@ func TestMashup2x2(t *testing.T) {
 	if cells != want {
 		t.Fatalf("cells %v, want %v", cells, want)
 	}
-	// Corner dots of the first cell (mixins/_outline-dots.scss).
 	for _, p := range []image.Point{{18, 10}, {14, 11}, {11, 14}, {10, 18}, {22, 10}, {394, 22}} {
 		if !c.ink(p.X, p.Y) {
 			t.Fatalf("no dot at %v", p)

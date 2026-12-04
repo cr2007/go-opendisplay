@@ -33,7 +33,6 @@ func FuzzLoadPalette(f *testing.F) {
 		if n := len(p.Preview()); n != p.Len() || n < 2 || n > 256 {
 			t.Fatalf("palette of %d entries, preview of %d", p.Len(), n)
 		}
-		// A palette file can hold any finite colour. Every mode must still finish.
 		o := DefaultOptions()
 		o.DBS = &DBSParams{ViewingDistanceCM: 40, PPI: 127, MaxPasses: 2}
 		for m := range modeNames {

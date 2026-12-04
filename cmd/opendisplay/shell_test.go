@@ -42,20 +42,18 @@ func TestSplitLine(t *testing.T) {
 	}
 }
 
-// fakeDisplay answers the config read, the firmware version and the buzzer
-// in plaintext, as a display with encryption off.
 type fakeDisplay struct {
 	notes       chan []byte
 	cfg         []byte
 	configReads int
 	buzzes      int
-	steps       []int // steps in each buzzer frame
+	steps       []int
 	written     []byte
 	wantWrite   int
 	reboots     int
-	image       []byte // the last frame of a direct write
-	out         string // a file that gets each frame, if set
-	onStart     func() // runs at each direct-write START, if set
+	image       []byte
+	out         string
+	onStart     func()
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -67,7 +65,6 @@ func newFakeDisplay(t *testing.T) *fakeDisplay {
 	return f
 }
 
-// fakeConfig is a config with a buzzer and no display.
 func fakeConfig() *config.Config {
 	return &config.Config{
 		System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{},
@@ -107,9 +104,9 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.reboots++
 	case protocol.CmdBuzzer:
 		f.buzzes++
-		f.steps = append(f.steps, int(frame[5])) // opcode (2), instance, repeats, patterns, then nsteps
+		f.steps = append(f.steps, int(frame[5]))
 		f.notes <- []byte{0x00, 0x77}
-	case protocol.CmdDirectWriteStart: // uncompressed only
+	case protocol.CmdDirectWriteStart:
 		if f.onStart != nil {
 			f.onStart()
 		}
@@ -125,7 +122,7 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 			}
 		}
 		f.notes <- []byte{0x00, 0x72}
-		f.notes <- []byte{0x00, 0x73} // the refresh is done
+		f.notes <- []byte{0x00, 0x73}
 	}
 	return nil
 }
@@ -134,8 +131,6 @@ func (f *fakeDisplay) Notifications() <-chan []byte { return f.notes }
 func (f *fakeDisplay) MaxFrame() int                { return protocol.DefaultMaxFrame }
 func (f *fakeDisplay) Close() error                 { return nil }
 
-// fakeShell is a shell with no terminal on one fake link. opens counts the
-// calls to open.
 func fakeShell(t *testing.T) (*shell, *fakeDisplay, *int, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
 	fd := newFakeDisplay(t)
@@ -152,7 +147,6 @@ func fakeShell(t *testing.T) (*shell, *fakeDisplay, *int, *bytes.Buffer, *bytes.
 	return s, fd, &opens, &o, &e
 }
 
-// Piped mode runs each line on the same link and reads the config once.
 func TestShellPiped(t *testing.T) {
 	s, fd, opens, out, errOut := fakeShell(t)
 	in := "buzz\n\ninfo -json\nbuzz -melody 'C6/8 E6/8'\nexit\nbuzz\n"
@@ -175,7 +169,6 @@ func TestShellPiped(t *testing.T) {
 	}
 }
 
-// With no terminal, the first error stops the shell, as a script expects.
 func TestShellPipedStopsAtError(t *testing.T) {
 	s, fd, _, _, _ := fakeShell(t)
 	err := s.run(strings.NewReader("buzz -tone 50\nbuzz\n"))
@@ -187,8 +180,6 @@ func TestShellPipedStopsAtError(t *testing.T) {
 	}
 }
 
-// A line that the reader cannot hold is an error, not the end of the input:
-// else a script stops early with exit status 0.
 func TestShellPipedLineTooLong(t *testing.T) {
 	s, fd, _, _, _ := fakeShell(t)
 	err := s.run(strings.NewReader("buzz\n" + strings.Repeat("x", 1<<17) + "\nbuzz\n"))
@@ -235,7 +226,7 @@ func TestShellUnknownCommand(t *testing.T) {
 	for line, hint := range map[string]string{
 		"uplaod":       "did you mean upload?",
 		"exti":         "did you mean exit?",
-		"scan":         `type "help" to list the commands`, // not on a shared link
+		"scan":         `type "help" to list the commands`,
 		"write-config": `type "help" to list the commands`,
 		"help bzz":     "did you mean buzz?",
 	} {
@@ -247,7 +238,6 @@ func TestShellUnknownCommand(t *testing.T) {
 	}
 }
 
-// A melody longer than one frame plays as several frames, each sent when the one before ends.
 func TestShellLongMelody(t *testing.T) {
 	s, fd, _, _, errOut := fakeShell(t)
 	var waits []time.Duration
@@ -265,7 +255,6 @@ func TestShellLongMelody(t *testing.T) {
 	}
 }
 
-// volume prints the buzzer duty; volume N writes it into the config and reboots.
 func TestShellVolume(t *testing.T) {
 	s, fd, _, out, errOut := fakeShell(t)
 	if err := s.run(strings.NewReader("volume\nvolume -set 10\n")); err != nil {

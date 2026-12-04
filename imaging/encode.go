@@ -27,10 +27,8 @@ const SchemeBWRY16 ColorScheme = 10
 // MaxPasses is the pass limit of a calibration entry's 16-bit code field.
 const MaxPasses = 8
 
-// bwgbryLUT maps Spectra 6 palette indices to firmware values (4 is skipped).
 var bwgbryLUT = [16]uint8{0, 1, 2, 3, 5, 6}
 
-// rows calls f for each row of palette indices in p.
 func rows(p *image.Paletted, f func(row []uint8)) {
 	w := p.Rect.Dx()
 	for y := p.Rect.Min.Y; y < p.Rect.Max.Y; y++ {
@@ -39,7 +37,6 @@ func rows(p *image.Paletted, f func(row []uint8)) {
 	}
 }
 
-// packBits packs one bit per pixel, MSB first, each row padded to a byte.
 func packBits(p *image.Paletted, bit func(v uint8) bool) []byte {
 	stride := (p.Rect.Dx() + 7) / 8
 	out := make([]byte, 0, stride*p.Rect.Dy())

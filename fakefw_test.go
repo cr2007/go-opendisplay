@@ -12,16 +12,13 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-// fakeFW emulates 2.x firmware on the far side of a Transport: the 0x0050
-// handshake, AES-CCM frames, direct write (0x70..0x72) and the pipe
-// (0x80..0x82) with SACKs, out-of-order buffering and auto-complete.
 type fakeFW struct {
 	t     *testing.T
-	key   []byte // nil: encryption off
+	key   []byte
 	notes chan []byte
 	sess  *session
-	sn    []byte    // server nonce of the open challenge
-	sec2  *fakeSec2 // set: firmware 3.x with SEC2 instead of the 2.x handshake
+	sn    []byte
+	sec2  *fakeSec2
 
 	pipe             bool
 	maxWindow        byte
@@ -29,30 +26,27 @@ type fakeFW struct {
 	maxFrame         uint16
 	selective        bool
 	refuseCompressed bool
-	startNACK        []byte // reply to every direct write START, if set
-	authFails        int    // reject this many next handshakes (rate limited)
-	dropLink         bool   // the next write fails and the link closes
-	strayChallenge   bool   // a late step-1 challenge comes before the next reply
-	notConfig        bool   // encryption off: the handshake gets 00 50 03
-	// drop reports whether to lose a pipe data frame (abs index, attempt n).
-	drop     func(idx, attempt int) bool
-	attempts map[int]int
+	startNACK        []byte
+	authFails        int
+	dropLink         bool
+	strayChallenge   bool
+	notConfig        bool
+	drop             func(idx, attempt int) bool
+	attempts         map[int]int
 
-	// received state
 	compressed   bool
 	total        int
-	raw          []byte // bytes as sent (zlib or panel bytes)
-	refresh      int    // last END refresh byte, -1 if auto-completed
+	raw          []byte
+	refresh      int
 	etag         []byte
-	image        []byte // decoded panel bytes of the last finished transfer
+	image        []byte
 	writes       int
-	plain        int // plaintext commands seen while a key is set
+	plain        int
 	pipeStarts   int
 	directStarts int
-	partials     int             // partial pipe STARTs accepted
-	partialRect  image.Rectangle // geometry of the last partial START
+	partials     int
+	partialRect  image.Rectangle
 
-	// pipe state
 	nEff, sinceACK, ooo, nextIdx, highest int
 	gapOpen                               bool
 	got                                   map[int][]byte
@@ -66,8 +60,6 @@ func (f *fakeFW) Notifications() <-chan []byte { return f.notes }
 func (f *fakeFW) MaxFrame() int                { return protocol.DefaultMaxFrame }
 func (f *fakeFW) Close() error                 { return nil }
 
-// reply seals with the fake's own session, so the nonce is session_id ||
-// a reply counter from 0, as in firmware encryptResponse (encryption.cpp:810-814).
 func (f *fakeFW) reply(frame []byte) {
 	if f.sec2 != nil {
 		f.notes <- f.sec2.seal(frame)
@@ -99,7 +91,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	} else if f.sess != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
 		pt, err := f.sess.open(frame)
 		if err != nil {
-			f.notes <- []byte{0x00, byte(op), 0xFF} // integrity failure, not executed
+			f.notes <- []byte{0x00, byte(op), 0xFF}
 			return nil
 		}
 		frame = pt
@@ -145,7 +137,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	case protocol.CmdPipeWriteData:
 		f.pipeData(p)
 	case protocol.CmdPipeWriteEnd:
-		f.ack() // tail flush
+		f.ack()
 		f.finish(p, 0x82)
 	default:
 		f.t.Errorf("fake firmware: unexpected opcode 0x%04x", op)
@@ -182,7 +174,6 @@ func (f *fakeFW) auth(p []byte) {
 	f.sess = s
 }
 
-// finish decodes the transfer and sends END ACK and the refresh notice.
 func (f *fakeFW) finish(end []byte, echo byte) {
 	data := f.raw
 	if f.compressed {
@@ -196,7 +187,7 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 		}
 	}
 	f.image = data
-	f.refresh, f.etag = -1, nil // a frame without an etag clears the displayed one
+	f.refresh, f.etag = -1, nil
 	if len(end) > 0 {
 		f.refresh = int(end[0])
 		if len(end) > 1 {
@@ -210,7 +201,7 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 func (f *fakeFW) pipeStart(p []byte) {
 	f.pipeStarts++
 	if !f.pipe {
-		return // firmware without pipe stays silent
+		return
 	}
 	flags, w, n := p[1], p[2], p[3]
 	f.compressed = flags&protocol.PipeFlagCompressed != 0
@@ -222,7 +213,7 @@ func (f *fakeFW) pipeStart(p []byte) {
 	if flags&protocol.PipeFlagPartial != 0 {
 		old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
 		if old == 0 || len(f.etag) != 4 || binary.BigEndian.Uint32(f.etag) != old {
-			f.etag = nil // every NACK clears the displayed etag
+			f.etag = nil
 			f.reply([]byte{0xFF, 0x80, protocol.PipeStartNACKEtag, 0x00})
 			return
 		}
@@ -244,7 +235,7 @@ func (f *fakeFW) pipeData(p []byte) {
 	seq, data := int(p[0]), p[1:]
 	delta := (seq - f.nextIdx%256 + 256) % 256
 	if delta > 128 {
-		f.ack() // duplicate of an old chunk: ACK at once
+		f.ack()
 		return
 	}
 	idx := f.nextIdx + delta
@@ -253,12 +244,10 @@ func (f *fakeFW) pipeData(p []byte) {
 		return
 	}
 	if idx != f.nextIdx {
-		// Out of order. Firmware rule: buffer it (if selective), then send a
-		// gap ACK when the gap opens and one per nEff later arrivals.
 		if _, dup := f.got[idx]; !dup && f.selective && idx < f.nextIdx+33 {
 			f.got[idx] = append([]byte(nil), data...)
 		}
-		f.highest = max(f.highest, idx) // firmware updates highest_seen either way
+		f.highest = max(f.highest, idx)
 		if !f.gapOpen {
 			f.gapOpen = true
 			f.ack()
@@ -277,7 +266,7 @@ func (f *fakeFW) pipeData(p []byte) {
 		f.raw = append(f.raw, c...)
 		delete(f.got, f.nextIdx)
 		f.nextIdx++
-		f.sinceACK++ // drained frames count toward the cadence
+		f.sinceACK++
 	}
 	if len(f.got) == 0 {
 		f.gapOpen = false
@@ -294,7 +283,6 @@ func (f *fakeFW) pipeData(p []byte) {
 	}
 }
 
-// ack sends a SACK: highest seen, and mask bit i for chunk highest-1-i.
 func (f *fakeFW) ack() {
 	if f.highest < 0 {
 		return

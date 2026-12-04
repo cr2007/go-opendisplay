@@ -11,8 +11,6 @@ import (
 
 var benchPhoto = sync.OnceValues(func() (image.Image, error) { return benchcase.Load(benchcase.Photo) })
 
-// BenchmarkPrepare times the full Prepare pipeline on the shared cases.
-// The Python benchmark runs the same case names.
 func BenchmarkPrepare(b *testing.B) {
 	src, err := benchPhoto()
 	if err != nil {

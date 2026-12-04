@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// A release build sets version with -ldflags "-X main.version=vX.Y.Z".
 func TestVersionFromLdflags(t *testing.T) {
 	old := version
 	version = "v0.0.9"
@@ -17,8 +16,6 @@ func TestVersionFromLdflags(t *testing.T) {
 	}
 }
 
-// Without -ldflags, the version comes from the build info: the module
-// version after "go install ...@vX.Y.Z", or (devel) in a test binary.
 func TestVersionFromBuildInfo(t *testing.T) {
 	code, out, _ := runCLI(t, "version")
 	if code != 0 || !strings.HasPrefix(out, "opendisplay ") || strings.Fields(out)[1] == "" {
@@ -26,7 +23,6 @@ func TestVersionFromBuildInfo(t *testing.T) {
 	}
 }
 
-// -short prints the version alone, for scripts.
 func TestVersionShort(t *testing.T) {
 	old := version
 	version = "v0.0.9"

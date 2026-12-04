@@ -1,7 +1,5 @@
 package main
 
-// The view of preview: the layout, the styles and the text rows.
-
 import (
 	"fmt"
 	"image"
@@ -24,12 +22,10 @@ const ctrlWidth = 34
 type placement struct {
 	f          *frame
 	cols, rows int
-	x, y       int             // top left cell inside the image area
-	crop       image.Rectangle // the part of the frame in the cells
+	x, y       int
+	crop       image.Rectangle
 }
 
-// look is how a frame is drawn: its cells, the part of the frame they show,
-// and the text mode (0 colour, 1 dark or 2 light background).
 type look struct {
 	cols, rows int
 	crop       image.Rectangle
@@ -38,11 +34,8 @@ type look struct {
 
 func (p placement) look(text int) look { return look{p.cols, p.rows, p.crop, text} }
 
-// area is the image area in cells: right of it the controls, above it the
-// header and a blank row, below it a blank row, the status and the hints.
 func (m *previewModel) area() (w, h int) { return m.w - ctrlWidth - 3, m.h - 5 }
 
-// placements lays the frames out in the image area.
 func (m *previewModel) placements() []placement {
 	aw, ah := m.area()
 	if aw < 10 || ah < 4 {
@@ -60,7 +53,7 @@ func (m *previewModel) placements() []placement {
 		}
 		return []placement{{m.cur, c, r, (aw - c) / 2, (ah - r) / 2, crop}}
 	}
-	cw, ch := (aw-2)/2, (ah-2)/2 // a gap column, and a label row under each
+	cw, ch := (aw-2)/2, (ah-2)/2
 	var out []placement
 	for i, f := range m.cmp {
 		b := f.view.Bounds()
@@ -70,29 +63,21 @@ func (m *previewModel) placements() []placement {
 	return out
 }
 
-// compareGrid is true when the four compare frames are on screen.
 func (m *previewModel) compareGrid() bool { return m.compare && len(m.cmp) == 4 }
 
-// zoomed is true when the single frame shows its panel pixels 1:1.
 func (m *previewModel) zoomed() bool { return m.zoom && !m.compareGrid() }
 
-// zoomCrop is the 1:1 window of the zoom in frame bounds b: one panel pixel
-// in each half cell of an aw x ah area, from the pan.
 func (m *previewModel) zoomCrop(b image.Rectangle, aw, ah int) (cols, rows int, crop image.Rectangle) {
 	cols, rows = min(aw, b.Dx()), min(ah, b.Dy()/2)
 	at := b.Min.Add(m.pan)
 	return cols, rows, image.Rectangle{at, at.Add(image.Pt(cols, 2*rows))}
 }
 
-// Styles: greys and weight only, like ink on paper. The one hue is the
-// panel's own colour ink, when it has one.
 var (
 	faint = lipgloss.NewStyle().Faint(true)
 	bold  = lipgloss.NewStyle().Bold(true)
 )
 
-// inkStyle is bold in the first colour ink of the panel, or bold only on a
-// panel with black and white only.
 func (m *previewModel) inkStyle() lipgloss.Style {
 	if m.cur != nil {
 		for _, c := range m.cur.idx.Palette {
@@ -118,11 +103,8 @@ func (m *previewModel) View() tea.View {
 	return v
 }
 
-// render lays the screen out as layers: the header, the image area with
-// its frames, the controls on the right, the status and the hints.
 func (m *previewModel) render() string {
 	if m.w < ctrlWidth+30 || m.h < 14 {
-		// One line, cut to the window: a wider line wraps and breaks the screen.
 		return ansi.Truncate(fmt.Sprintf("Make the window larger: %d x %d at least.", ctrlWidth+30, 14), max(m.w, 0), "")
 	}
 	aw, ah := m.area()
@@ -137,7 +119,7 @@ func (m *previewModel) render() string {
 	places := m.placements()
 	for i, p := range places {
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.cells(p), "\n")).X(p.x).Y(2+p.y))
-		if len(places) == 4 { // the compare grid; a single frame has no label row
+		if len(places) == 4 {
 			label := ansi.Truncate(fmt.Sprintf("%d %s", i+1, p.f.label), p.cols, "…")
 			if p.f.label == m.ctrls[0].value() {
 				label = m.ink(label)
@@ -153,8 +135,6 @@ func (m *previewModel) render() string {
 	return lipgloss.NewCanvas(m.w, m.h).Compose(lipgloss.NewCompositor(layers...)).Render()
 }
 
-// cells is the text of placement p: kitty placeholders, half blocks in
-// colour, or shade glyphs with no colour.
 func (m *previewModel) cells(p placement) []string {
 	if m.useKitty() {
 		return kittyCells(p.f.id, p.cols, p.rows)
@@ -175,7 +155,6 @@ func (m *previewModel) cells(p placement) []string {
 	return p.f.text
 }
 
-// textMode is 0 in colour, else 1 on a dark or 2 on a light background.
 func (m *previewModel) textMode() int {
 	switch {
 	case m.profile > colorprofile.ASCII:
@@ -195,7 +174,7 @@ func (m *previewModel) header() (left, right string) {
 	case m.spinning():
 		right = faint.Render("dithering " + m.spinner())
 	}
-	right = ansi.Truncate(right, m.w, "…") // the start of an error says what is wrong
+	right = ansi.Truncate(right, m.w, "…")
 	var rest string
 	if m.name != "" {
 		scheme := "mono"
@@ -207,12 +186,10 @@ func (m *previewModel) header() (left, right string) {
 			rest += faint.Render(fmt.Sprintf("  1:1 at %d,%d", m.pan.X, m.pan.Y))
 		}
 	}
-	// The display and the panel matter more than the file name, which the user typed.
 	fw := max(12, m.w-lipgloss.Width(rest)-lipgloss.Width(right)-1)
 	return faint.Render(middle(m.file, fw)) + rest, right
 }
 
-// middle cuts s to w cells in the middle: file names differ most at the end.
 func middle(s string, w int) string {
 	if ansi.StringWidth(s) <= w {
 		return s
@@ -229,13 +206,11 @@ func (m *previewModel) spinner() string {
 	return frames[m.spin%len(frames)]
 }
 
-// bar draws frac of w cells as a heavy line on a light one.
 func bar(frac float64, w int, fill lipgloss.Style) string {
 	n := int(math.Round(min(max(frac, 0), 1) * float64(w)))
 	return fill.Render(strings.Repeat("━", n)) + faint.Render(strings.Repeat("─", w-n))
 }
 
-// controls are the rows on the right, at most h of them.
 func (m *previewModel) controls(h int) string {
 	var out []string
 	for i, c := range m.ctrls {
@@ -286,8 +261,6 @@ func (m *previewModel) statusLine() string {
 	return m.status
 }
 
-// keys are the keys of the preview, in the order of the hints.
-// panSteps are the pan keys, as steps of a quarter of the image area.
 var panSteps = map[string]image.Point{
 	"shift+left": {-1, 0}, "H": {-1, 0}, "shift+right": {1, 0}, "L": {1, 0},
 	"shift+up": {0, -1}, "K": {0, -1}, "shift+down": {0, 1}, "J": {0, 1},
@@ -306,7 +279,6 @@ var keys = struct{ enter, pick, choose, change, pan, send, quit, compare, zoom, 
 	beep:    key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "beep")),
 }
 
-// hints lists the keys that work now. A narrow window drops the last ones.
 func (m *previewModel) hints() string {
 	h := help.New()
 	h.ShortSeparator = "   "

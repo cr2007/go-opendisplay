@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// seedHex adds each hex string to the corpus of f.
 func seedHex(f *testing.F, inputs ...string) {
 	f.Helper()
 	for _, s := range inputs {
@@ -52,7 +51,7 @@ func FuzzParseLedFlash(f *testing.F) {
 		}
 		out, err := c.Bytes()
 		if err != nil {
-			return // a parsed value can fail Validate
+			return
 		}
 		again, err := ParseLedFlash(out)
 		if err != nil || again != c {

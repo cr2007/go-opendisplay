@@ -11,9 +11,6 @@ import (
 	"testing"
 )
 
-// The goldens come from LittleCMS through Pillow ImageCms. See
-// testdata/README.md and tools/oracle/gen_icc.py.
-
 func readRGBA(t *testing.T, name string) *image.RGBA {
 	t.Helper()
 	f, err := os.Open(filepath.Join("testdata", name))
@@ -30,9 +27,6 @@ func readRGBA(t *testing.T, name string) *image.RGBA {
 	return out
 }
 
-// TestProfileFiles checks that testdata/*.icc holds the profiles that the
-// specs build, so that the oracle and the Go code read the same bytes.
-// WRITE_ICC=1 writes the files.
 func TestProfileFiles(t *testing.T) {
 	for _, s := range specs {
 		file := filepath.Join("testdata", s.name+".icc")
@@ -79,12 +73,9 @@ func TestParityWithLittleCMS(t *testing.T) {
 		p := mustParse(t, s.build())
 		got := &image.RGBA{Pix: append([]uint8(nil), lattice.Pix...), Stride: lattice.Stride, Rect: lattice.Rect}
 		p.ToSRGB(got)
-		// Pillow default flags: lcms rounds in 8-bit fixed point, which differs from float
-		// math by one code value. NOOPTIMIZE: lcms keeps its float pipeline, the same
-		// math as this package.
 		for _, ref := range []struct {
 			name   string
-			maxPct float64 // most pixels allowed to differ, in percent
+			maxPct float64
 		}{{"default", 100}, {"noopt", 0.1}} {
 			st := compare(got, readRGBA(t, s.name+"."+ref.name+".png"))
 			pct := 100 * float64(st.differing) / float64(st.pixels)
@@ -98,7 +89,6 @@ func TestParityWithLittleCMS(t *testing.T) {
 	}
 }
 
-// lab converts an sRGB pixel to CIE Lab, D65 white.
 func lab(px []uint8) [3]float64 {
 	var lin [3]float64
 	for c := range 3 {
@@ -121,9 +111,8 @@ func lab(px []uint8) [3]float64 {
 	return [3]float64{116*fy - 16, 500 * (fx - fy), 200 * (fy - fz)}
 }
 
-// deltaE2000 is CIEDE2000 (Sharma, Wu and Dalal, 2005).
 func deltaE2000(x, y [3]float64) float64 {
-	const p25 = 6103515625.0 // 25^7
+	const p25 = 6103515625.0
 	rad := func(d float64) float64 { return d * math.Pi / 180 }
 	sq := func(v float64) float64 { return v * v }
 	c1, c2 := math.Hypot(x[1], x[2]), math.Hypot(y[1], y[2])
@@ -171,7 +160,6 @@ func deltaE2000(x, y [3]float64) float64 {
 }
 
 func TestDeltaE2000(t *testing.T) {
-	// Pairs from the Sharma test data. scikit-image gives the same values.
 	for _, c := range []struct {
 		a, b [3]float64
 		want float64

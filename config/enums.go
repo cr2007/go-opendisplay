@@ -64,7 +64,6 @@ var manufacturerNames = map[BoardManufacturer]string{
 	ManufacturerSolum: "Solum", ManufacturerOpenDisplay: "OpenDisplay",
 }
 
-// boardTypeNames holds the board type names for each manufacturer, indexed by board type.
 var boardTypeNames = map[BoardManufacturer][]string{
 	ManufacturerDIY: {"Custom"},
 	ManufacturerSeeed: {"EE04", "EN04", "ESP32-S3", "ESP32-C6", "ESP32-C3", "NRF52840", "EE05", "EN05",

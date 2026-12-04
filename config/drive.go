@@ -121,7 +121,7 @@ func parseDisplayMode(b []byte) (DisplayMode, bool) {
 	var sb strings.Builder
 	for _, c := range name {
 		if c >= 0x80 {
-			sb.WriteRune('�') // ASCII decode with errors="replace"
+			sb.WriteRune('�')
 		} else {
 			sb.WriteByte(c)
 		}
@@ -165,7 +165,6 @@ func parseDisplayPanel(b []byte) (DisplayPanel, bool) {
 	}, true
 }
 
-// decodeAll decodes every packet of one type and skips malformed ones.
 func decodeAll[T any](c *Config, typ uint8, parse func([]byte) (T, bool)) []T {
 	var out []T
 	for _, p := range c.LengthPrefixed {

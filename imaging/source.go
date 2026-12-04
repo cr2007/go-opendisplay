@@ -44,7 +44,7 @@ const (
 // expose it. The upload command reads it with package icc before Prepare.
 func Normalize(src image.Image) *image.RGBA {
 	if r, ok := src.(*image.RGBA); ok && r.Rect.Min == (image.Point{}) && r.Opaque() {
-		return r // already normal; no later step writes to it, so a large photo is not copied
+		return r
 	}
 	b := src.Bounds()
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
@@ -63,7 +63,6 @@ func Normalize(src image.Image) *image.RGBA {
 	return out
 }
 
-// overWhite is one channel of ImagingAlphaComposite with an opaque white dst.
 func overWhite(s, a uint8) uint8 {
 	if a == 0 {
 		return 255
@@ -82,7 +81,7 @@ func overWhite(s, a uint8) uint8 {
 func Rotate(img *image.RGBA, r Rotation) (*image.RGBA, error) {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
 	var out *image.RGBA
-	var at func(x, y int) (int, int) // output pixel to source pixel
+	var at func(x, y int) (int, int)
 	switch r {
 	case Rotate0:
 		return img, nil
@@ -140,7 +139,6 @@ func whiteCanvas(w, h int) *image.RGBA {
 	return out
 }
 
-// pad is ImageOps.pad(img, size, LANCZOS, color=white): contain, then center.
 func pad(img *image.RGBA, w, h int) *image.RGBA {
 	sw, sh := img.Rect.Dx(), img.Rect.Dy()
 	rw, rh := w, h
@@ -154,7 +152,7 @@ func pad(img *image.RGBA, w, h int) *image.RGBA {
 	}
 	out := whiteCanvas(w, h)
 	if rw == 0 || rh == 0 {
-		return out // Pillow pastes an empty image here
+		return out
 	}
 	resized := resize(img, rw, rh, [4]float32{0, 0, float32(sw), float32(sh)})
 	var off image.Point
@@ -167,7 +165,6 @@ func pad(img *image.RGBA, w, h int) *image.RGBA {
 	return out
 }
 
-// cover is ImageOps.fit(img, size, LANCZOS) with bleed 0 and center (0.5, 0.5).
 func cover(img *image.RGBA, w, h int) *image.RGBA {
 	lw, lh := float64(img.Rect.Dx()), float64(img.Rect.Dy())
 	liveRatio, outRatio := lw/lh, float64(w)/float64(h)
@@ -180,12 +177,9 @@ func cover(img *image.RGBA, w, h int) *image.RGBA {
 		}
 	}
 	left, top := (lw-cw)*0.5, (lh-ch)*0.5
-	// Pillow parses the box as C float.
 	return resize(img, w, h, [4]float32{float32(left), float32(top), float32(left + cw), float32(top + ch)})
 }
 
-// resize is Pillow Image.resize(size, LANCZOS, box) for an RGB image
-// (_imaging.c _resize_impl and libImaging/Resample.c).
 func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 	in := img
 	if img.Rect.Min != (image.Point{}) {
@@ -193,7 +187,6 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 		draw.Draw(in, in.Rect, img, img.Rect.Min, draw.Src)
 	}
 	inW, inH := in.Rect.Dx(), in.Rect.Dy()
-	// Integer box of the output size: Pillow crops instead of resampling.
 	if box[0] == float32(int(box[0])) && box[2]-box[0] == float32(w) &&
 		box[1] == float32(int(box[1])) && box[3]-box[1] == float32(h) {
 		out := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -263,8 +256,6 @@ func sinc(x float64) float64 {
 	return math.Sin(x) / x
 }
 
-// coeffs is precompute_coeffs plus normalize_coeffs_8bpc for LANCZOS.
-// Explicit float64 conversions stop the compiler from fusing multiply-adds.
 func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	scale := float64(in1-in0) / float64(outSize)
 	filterscale := max(scale, 1.0)
@@ -311,9 +302,6 @@ func clip8(ss int32) uint8 {
 	return uint8(v)
 }
 
-// passH and passV run output rows in parallel. Every output byte is an integer sum of the
-// same terms as in Pillow, so neither the row split nor the summing order changes it.
-
 func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	par.For(h, func(y0, y1 int) {
@@ -342,7 +330,6 @@ func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *i
 func passV(in *image.RGBA, w, h, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	par.For(h, func(y0, y1 int) {
-		// One accumulator row per worker: the source rows are read in order, not by column.
 		acc := make([]int32, 3*w)
 		for yy := y0; yy < y1; yy++ {
 			ymin, ymax := bounds[yy*2], bounds[yy*2+1]

@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// P1: a config cut into chunks of any size, read in any order, comes back
-// whole: no error, done only with the last chunk, the same bytes. Bugs of this
-// class: a9ef4d2 (a gap after the first chunk) and f132767 (chunks out of order).
 func FuzzConfigReaderAnyOrder(f *testing.F) {
 	f.Add([]byte("0123456789abcdefghijklmnopqrstuvwxyz"), uint64(1), uint64(2))
 	f.Add(bytes.Repeat([]byte{7}, 900), uint64(3), uint64(4))
@@ -47,9 +44,6 @@ func FuzzConfigReaderAnyOrder(f *testing.F) {
 	})
 }
 
-// P1b: stray chunks, numbered just after the last one (with or without a
-// gap), may be refused, but the reader never reports a config other than the
-// one sent. Bug: a9ef4d2 joined a stray chunk that came after a gap.
 func FuzzConfigReaderStrayChunk(f *testing.F) {
 	f.Add([]byte("0123456789abcdefghijklmnopqrstuvwxyz"), uint64(1), uint64(2))
 	f.Add(bytes.Repeat([]byte{7}, 900), uint64(3), uint64(4))
@@ -78,7 +72,7 @@ func FuzzConfigReaderStrayChunk(f *testing.F) {
 		for _, f := range frames {
 			done, err := cr.Add(f)
 			if err != nil {
-				return // refusing the stray chunk is fine
+				return
 			}
 			if done && !bytes.Equal(cr.Bytes(), cfg) {
 				t.Fatalf("done with %d bytes, want the %d bytes sent", len(cr.Bytes()), len(cfg))

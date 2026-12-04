@@ -1,8 +1,5 @@
 package main
 
-// steep runs the preview model in a real tea.Program on the Ghostty VT
-// emulator: a second terminal next to the tuitest one.
-
 import (
 	"context"
 	"image/png"
@@ -16,8 +13,6 @@ import (
 	"getsteep.dev/steep/snapshot"
 )
 
-// steepPreview runs the preview of the bench photo on fake panel p.
-// With STEEP_STILLS set to a folder, each test saves a PNG of its last screen there.
 func steepPreview(t *testing.T, p panel, opts ...steep.Option) *steep.Harness {
 	t.Helper()
 	src, err := decodeImage("../../testdata/bench/photo.png")
@@ -46,13 +41,8 @@ func steepPreview(t *testing.T, p panel, opts ...steep.Option) *steep.Harness {
 	return h.Wait("OD000000").WaitNot("waiting for the display").WaitSettle()
 }
 
-// keepGlyphs keeps the block and shade glyphs in a snapshot. steep takes
-// them for spinner frames and writes "?" by default, but the screen of a
-// test is still when it is saved.
 var keepGlyphs = snapshot.WithSpinners(true)
 
-// The same screen at each colour level of the terminal: half blocks in
-// colour, shade glyphs with no colour.
 func TestSteepPreviewColourLevels(t *testing.T) {
 	for _, c := range []steep.ColorProfile{steep.ColorTrueColor, steep.ColorANSI256, steep.ColorANSI, steep.ColorASCII} {
 		t.Run(c.String(), func(t *testing.T) {
@@ -61,11 +51,10 @@ func TestSteepPreviewColourLevels(t *testing.T) {
 	}
 }
 
-// Zoom, pan and send on the second terminal.
 func TestSteepPreviewZoomAndSend(t *testing.T) {
 	steepPreview(t, panel{3, 800, 480}, steep.WithColor(steep.ColorTrueColor)).
 		Key("z").Wait("1:1 at 358,209").
 		Key("L").Wait("1:1 at 378,209").
 		AssertSnapshot(keepGlyphs).
-		Key("s").Wait("Full refresh in", steep.WithTimeout(time.Minute)) // the time in the text varies, so no snapshot here
+		Key("s").Wait("Full refresh in", steep.WithTimeout(time.Minute))
 }

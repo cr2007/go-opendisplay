@@ -12,7 +12,6 @@ import (
 	"github.com/cr2007/go-opendisplay/imaging"
 )
 
-// rotationVectors is V6_rotation of testdata/sec2_vectors.json.
 type rotationVectors struct {
 	UID    string `json:"uid"`
 	SID    string `json:"sid"`
@@ -43,8 +42,6 @@ func loadRotationVectors(t *testing.T) *rotationVectors {
 	return &v.R
 }
 
-// vecLink is a Transport that checks each write against the next expected
-// frame and then delivers the reply queued for it.
 type vecLink struct {
 	t       *testing.T
 	writes  []string
@@ -83,8 +80,6 @@ func rotationDevice(t *testing.T, v *rotationVectors, l *vecLink) *Device {
 	return &Device{t: l, sess: s, sec2: true, key: bytes.Repeat([]byte{1}, 16)}
 }
 
-// ROTATE and ROTATE_CONFIRM go out byte for byte. The new key is staged after
-// ROTATE and before ROTATE_CONFIRM, as in py-opendisplay.
 func TestSec2RotateVectors(t *testing.T) {
 	v := loadRotationVectors(t)
 	l := &vecLink{t: t, writes: []string{v.Sealed.Rotate, v.Sealed.Confirm}, replies: [][]byte{unhex(t, v.Sealed.RotateReply), unhex(t, v.Sealed.ConfirmReply)}}
@@ -100,7 +95,7 @@ func TestSec2RotateVectors(t *testing.T) {
 	if hex.EncodeToString(saved) != v.KNew {
 		t.Fatalf("saved %x, want %s", saved, v.KNew)
 	}
-	if err == nil || d.Encrypted() { // the scripted link has no SEC2 handshake
+	if err == nil || d.Encrypted() {
 		t.Fatalf("got %v, encrypted %v; want the new session to fail here", err, d.Encrypted())
 	}
 }
@@ -118,7 +113,6 @@ func TestSec2UnclaimVector(t *testing.T) {
 	}
 }
 
-// After a rotation the client opens a session with the new key and uploads.
 func TestSec2RotateFake(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
 	fw := sec2Fake(t, key, secClaimed)
@@ -140,9 +134,6 @@ func TestSec2RotateFake(t *testing.T) {
 	checkImage(t, fw, data)
 }
 
-// A key that cannot be saved stops the rotation before a new session.
-// The new key is staged before ROTATE_CONFIRM. A failed save sends no
-// ROTATE_CONFIRM: the display keeps the old key and the session stays.
 func TestSec2RotateSaveFails(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
 	fw := sec2Fake(t, key, secClaimed)
@@ -173,7 +164,6 @@ func TestSec2UnclaimFake(t *testing.T) {
 	}
 }
 
-// SEC_KEY needs a SEC2 session: a 2.x display gets nothing.
 func TestSec2KeyNeedsSession(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{7}, 16)

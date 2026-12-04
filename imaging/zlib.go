@@ -13,7 +13,7 @@ const (
 	window    = 1 << FirmwareWindowBits
 	minMatch  = 3
 	maxMatch  = 258
-	maxChain  = 128 // zlib level 6 values
+	maxChain  = 128
 	niceMatch = 128
 	lazyLimit = 16
 	goodMatch = 8
@@ -26,7 +26,6 @@ const (
 // compress_image_data(data, level=6, window_bits=9), which Go compress/zlib
 // cannot do because it always uses a 32 KB window.
 func Compress(data []byte) []byte {
-	// CMF: CM=8, CINFO=1 (512-byte window). FLG: FLEVEL=2, FCHECK makes it a multiple of 31.
 	cmf := byte((FirmwareWindowBits-8)<<4 | 8)
 	flg := byte(2 << 6)
 	flg += byte(31 - (uint(cmf)<<8|uint(flg))%31)
@@ -61,7 +60,6 @@ func ZlibWindowBits(data []byte) (bits int, ok bool) {
 	return bits, bits <= 15
 }
 
-// token is a literal (length 0, dist holds the byte) or a match.
 type token struct{ length, dist uint16 }
 
 func (t token) size() int {
@@ -71,7 +69,6 @@ func (t token) size() int {
 	return int(t.length)
 }
 
-// lz77 is a hash-chain matcher with lazy evaluation, like zlib deflate_slow.
 func lz77(data []byte) []token {
 	n := len(data)
 	head := make([]int32, 1<<hashBits)
@@ -83,7 +80,7 @@ func lz77(data []byte) []token {
 		return int((uint32(data[i])<<16|uint32(data[i+1])<<8|uint32(data[i+2]))*2654435761) >> (32 - hashBits)
 	}
 	inserted := 0
-	insertTo := func(end int) { // add positions [inserted, end) to the chains
+	insertTo := func(end int) {
 		for ; inserted < end && inserted+minMatch <= n; inserted++ {
 			h := hash(inserted)
 			prev[inserted], head[h] = head[h], int32(inserted)
@@ -125,7 +122,6 @@ func lz77(data []byte) []token {
 	i := 0
 	for i < n {
 		l, d := find(i, 0)
-		// Lazy step: a longer match at i+1 wins over this one.
 		for l > 0 && l < lazyLimit && i+1 < n {
 			l2, d2 := find(i+1, l)
 			if l2 <= l {
@@ -170,9 +166,8 @@ func (w *bitWriter) flush() {
 }
 
 var (
-	lenBase  = [29]uint16{3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258}
-	lenExtra = [29]uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0}
-	// Distance codes 0..17 cover distances up to 512.
+	lenBase   = [29]uint16{3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258}
+	lenExtra  = [29]uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0}
 	distBase  = [18]uint16{1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385}
 	distExtra = [18]uint8{0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7}
 	clOrder   = [19]int{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15}
@@ -188,8 +183,6 @@ func distCode(d uint16) int {
 	return sort.Search(18, func(i int) bool { return distBase[i] > d }) - 1
 }
 
-// huffLengths returns code lengths of at most limit bits. It keeps at least
-// two codes so that every tree is complete.
 func huffLengths(freq []int, limit int) []uint8 {
 	f := append([]int(nil), freq...)
 	used := 0
@@ -213,7 +206,7 @@ func huffLengths(freq []int, limit int) []uint8 {
 		if ok {
 			return lengths
 		}
-		for i := range f { // flatten the distribution and try again
+		for i := range f {
 			if f[i] > 0 {
 				f[i] = (f[i] + 1) / 2
 			}
@@ -221,11 +214,10 @@ func huffLengths(freq []int, limit int) []uint8 {
 	}
 }
 
-// huffBuild is plain Huffman code length construction.
 func huffBuild(f []int) []uint8 {
 	type node struct{ freq, parent int }
 	var nodes []node
-	var leaves []int // node index to symbol
+	var leaves []int
 	for s, v := range f {
 		if v > 0 {
 			nodes = append(nodes, node{v, -1})
@@ -237,7 +229,6 @@ func huffBuild(f []int) []uint8 {
 		order[i] = i
 	}
 	sort.SliceStable(order, func(a, b int) bool { return nodes[order[a]].freq < nodes[order[b]].freq })
-	// Two queues: sorted leaves and internal nodes (created in freq order).
 	q1, q2 := order, []int{}
 	pop := func() int {
 		if len(q2) == 0 || (len(q1) > 0 && nodes[q1[0]].freq <= nodes[q2[0]].freq) {
@@ -266,7 +257,6 @@ func huffBuild(f []int) []uint8 {
 	return out
 }
 
-// canonical returns bit-reversed canonical codes for the lengths.
 func canonical(lengths []uint8) []uint32 {
 	var count [16]int
 	for _, l := range lengths {
@@ -316,7 +306,6 @@ var fixedLit, fixedDist = func() ([]uint8, []uint8) {
 	return l, d
 }()
 
-// clTokens run-length encodes code lengths with symbols 16, 17 and 18.
 func clTokens(lengths []uint8) (syms []uint8, extra []uint8) {
 	for i := 0; i < len(lengths); {
 		v := lengths[i]
@@ -365,7 +354,6 @@ func bitsCost(lit, dist []uint8, litF, distF []int) int {
 	return n
 }
 
-// writeBlock writes toks as the cheapest of a stored, fixed or dynamic block.
 func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
 	litF, distF := make([]int, 286), make([]int, len(distBase))
 	for _, t := range toks {
@@ -407,7 +395,7 @@ func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
 	case storedCost < fixedCost && storedCost < dynCost+3:
 		for first := true; first || len(raw) > 0; first = false {
 			n := min(len(raw), 65535)
-			w.write(finalBit*uint32(btoi(n == len(raw))), 3) // BTYPE 00
+			w.write(finalBit*uint32(btoi(n == len(raw))), 3)
 			w.flush()
 			w.out = append(w.out, byte(n), byte(n>>8), ^byte(n), ^byte(n>>8))
 			w.out = append(w.out, raw[:n]...)

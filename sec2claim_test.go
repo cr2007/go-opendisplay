@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// claimVectors are the V3_claim and V7_negative client cases of testdata/sec2_vectors.json.
 type claimVectors struct {
 	Claim []struct {
 		FragMax int `json:"frag_max"`
@@ -58,7 +57,6 @@ func loadClaimVectors(t *testing.T) *claimVectors {
 	return &v
 }
 
-// step expects the frames h2d and queues d2h after the last one.
 func (s *scriptRW) step(h2d, d2h []string) {
 	for i, f := range h2d {
 		s.writes = append(s.writes, f)
@@ -89,8 +87,6 @@ func claimKey(t *testing.T, dc string) *ecdh.PrivateKey {
 
 var abortStep = []string{"00550480"}
 
-// The client sends BEGIN, NONCE and CONFIRM byte for byte, computes the
-// code, unwraps K_dev and derives the session of every V3_claim vector.
 func TestSec2ClaimVectors(t *testing.T) {
 	for _, c := range loadClaimVectors(t).Claim {
 		rw := &scriptRW{t: t}
@@ -107,8 +103,6 @@ func TestSec2ClaimVectors(t *testing.T) {
 		if cl.code != c.Code {
 			t.Fatalf("frag_max %d: code %s, want %s", c.FragMax, cl.code, c.Code)
 		}
-		// The key must be saved before CONFIRM: once the display commits, a
-		// lost reply or a failed save would leave a key that nobody holds.
 		saved := false
 		save := func(k []byte) error {
 			if next := rw.writes[rw.n]; next[4:6] != "03" {
@@ -117,7 +111,7 @@ func TestSec2ClaimVectors(t *testing.T) {
 			saved = bytes.Equal(k, unhex(t, c.Inputs.KNew))
 			return nil
 		}
-		s, err := cl.confirm(c.Display, save) // as the display shows it, with a space
+		s, err := cl.confirm(c.Display, save)
 		if !saved && err == nil {
 			t.Fatalf("frag_max %d: the new key was not saved", c.FragMax)
 		}
@@ -141,10 +135,9 @@ func TestSec2ClaimVectors(t *testing.T) {
 	}
 }
 
-// A device whose commitment or wrapped key fails gets ABORT, not CONFIRM.
 func TestSec2ClaimNegativeClient(t *testing.T) {
 	v := loadClaimVectors(t)
-	c := v.Claim[3] // fresh claim mode (dflags 09), frag_max 20, as the negative cases
+	c := v.Claim[3]
 	n := 0
 	for _, neg := range v.Negative {
 		if neg.Side != "client" || neg.BeginReply == "" {
@@ -171,7 +164,6 @@ func TestSec2ClaimNegativeClient(t *testing.T) {
 	}
 }
 
-// A typed code that differs is never sent: the claim is aborted.
 func TestSec2ClaimWrongCode(t *testing.T) {
 	c := loadClaimVectors(t).Claim[0]
 	for _, typed := range []string{"508278", "5082790", "508a79", ""} {
@@ -193,7 +185,6 @@ func TestSec2ClaimWrongCode(t *testing.T) {
 	}
 }
 
-// A failed save aborts the claim: the display never gets CONFIRM.
 func TestSec2ClaimSaveFailsAborts(t *testing.T) {
 	c := loadClaimVectors(t).Claim[0]
 	rw := &scriptRW{t: t}
@@ -213,11 +204,10 @@ func TestSec2ClaimSaveFailsAborts(t *testing.T) {
 	}
 }
 
-// A device key that is not on the curve ends the claim at BEGIN.
 func TestSec2ClaimBadDevicePoint(t *testing.T) {
 	c := loadClaimVectors(t).Claim[2]
 	body := unhex(t, c.Messages["BEGIN"].D2H[0])[4:]
-	body[64] ^= 1 // the last byte of the Y of Qd
+	body[64] ^= 1
 	rw := &scriptRW{t: t}
 	rw.step(c.Messages["BEGIN"].H2D, hexFrags(0x55, 1, body, c.FragMax))
 	rw.step(abortStep, abortStep)
@@ -236,10 +226,8 @@ func TestSec2ExitClaimMode(t *testing.T) {
 	}
 }
 
-// A 2.x display does not answer SEC_STATUS. BeginClaim reads the firmware
-// version first and stops at once, not after a timeout.
 func TestBeginClaimRefuses2x(t *testing.T) {
-	fw := newFakeFW(t) // 2.x; it fails the test on an unknown opcode such as 0x0054
+	fw := newFakeFW(t)
 	d := openFake(t, fw)
 	start := time.Now()
 	_, err := d.BeginClaim()

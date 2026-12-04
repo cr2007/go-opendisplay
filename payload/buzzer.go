@@ -16,7 +16,7 @@ const (
 	stepsPerOctave    = 24
 	c0Index           = 6
 	maxMelodySteps    = 120
-	maxNoteDurationMS = 1275 // one duration byte: 255 x 5 ms
+	maxNoteDurationMS = 1275
 )
 
 var noteSemitones = map[byte]int{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
@@ -239,7 +239,7 @@ func durationMS(marker string, o MelodyOptions) (float64, error) {
 		}
 		n, err := strconv.Atoi(marker[1:])
 		if err != nil {
-			n = math.MaxInt // too large: the range check below rejects it
+			n = math.MaxInt
 		}
 		if n < 1 {
 			return 0, fmt.Errorf("duration %q must be at least 1 ms", marker)

@@ -16,7 +16,6 @@ import (
 	"github.com/cr2007/go-opendisplay/icc"
 )
 
-// p3Profile is the Display P3 test profile of package icc.
 func p3Profile(t *testing.T) []byte {
 	t.Helper()
 	b, err := os.ReadFile("../../icc/testdata/displayp3.icc")
@@ -26,7 +25,6 @@ func p3Profile(t *testing.T) []byte {
 	return b
 }
 
-// pngFile writes a PNG of img to a temp file. A profile goes into an iCCP chunk after IHDR.
 func pngFile(t *testing.T, img image.Image, profile []byte) string {
 	t.Helper()
 	var b bytes.Buffer
@@ -92,8 +90,6 @@ func TestDecodeImageConvertsProfile(t *testing.T) {
 	}
 }
 
-// The profile is read from the head of the file only, so a large file is not
-// held in memory: a head that ends in the pixel data must give the same image.
 func TestDecodeImageProfileFromHead(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 64, 64))
 	for i := range src.Pix {
@@ -121,7 +117,6 @@ func TestDecodeImageProfileFromHead(t *testing.T) {
 }
 
 func TestDecodeImageFlattensBeforeConverting(t *testing.T) {
-	// py-opendisplay puts transparency on white, then converts.
 	img, _ := decodeWarnings(t, pngFile(t, onePixel(color.NRGBA{0, 0, 0, 0}), p3Profile(t)))
 	got := color.NRGBAModel.Convert(img.At(0, 0)).(color.NRGBA)
 	if got.A != 255 || got.R < 254 || got.G < 254 || got.B < 254 {

@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// A connect that BlueZ never answers ends at the deadline: the pending connect
-// is canceled, and a link that comes up late is closed again.
 func TestConnectWithin(t *testing.T) {
 	old := connectTimeout
 	connectTimeout = 20 * time.Millisecond
@@ -70,8 +68,6 @@ func TestConnectRetry(t *testing.T) {
 	}
 }
 
-// A scan that BlueZ stops under it, or refuses while the last discovery still
-// ends, starts again while its context runs.
 func TestScanRetry(t *testing.T) {
 	old := scanPause
 	scanPause = time.Millisecond

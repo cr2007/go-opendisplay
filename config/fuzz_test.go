@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// seedFiles adds every file that matches pattern to the corpus.
 func seedFiles(f *testing.F, pattern string, add func([]byte)) {
 	f.Helper()
 	names, err := filepath.Glob(pattern)
@@ -24,7 +23,6 @@ func seedFiles(f *testing.F, pattern string, add func([]byte)) {
 	}
 }
 
-// kept reports whether Serialize keeps every packet of c.
 func kept(c *Config) bool {
 	return len(c.Displays) <= maxInstances && len(c.LEDs) <= maxInstances &&
 		len(c.Sensors) <= maxInstances && len(c.DataBuses) <= maxInstances &&
@@ -32,12 +30,11 @@ func kept(c *Config) bool {
 		len(c.Buzzers) <= maxInstances && len(c.NFC) <= maxInstances && len(c.Flash) <= maxInstances
 }
 
-// checkRoundTrip checks that Serialize then Parse gives back the same config.
 func checkRoundTrip(t *testing.T, c *Config, requireDisplay bool) {
 	t.Helper()
 	out, err := Serialize(c)
 	if err != nil {
-		return // too large for the wire
+		return
 	}
 	again, err := Parse(out, requireDisplay)
 	if err != nil {
@@ -46,14 +43,12 @@ func checkRoundTrip(t *testing.T, c *Config, requireDisplay bool) {
 	if kept(c) && !reflect.DeepEqual(c, again) {
 		t.Fatalf("round trip differs:\n got %+v\nwant %+v", again, c)
 	}
-	// With more than 4 instances Serialize drops some, so only a second pass is stable.
 	out2, err := Serialize(again)
 	if err != nil || !bytes.Equal(out, out2) {
 		t.Fatalf("Serialize is not stable: %x, %x, %v", out, out2, err)
 	}
 }
 
-// touch calls every reader of a parsed config, to find a panic in a packet decoder.
 func touch(t *testing.T, c *Config) {
 	t.Helper()
 	c.DisplayModes()
@@ -109,6 +104,6 @@ func FuzzImportJSON(f *testing.F) {
 			return
 		}
 		touch(t, c)
-		Serialize(c) // an error is allowed, a panic is not
+		Serialize(c)
 	})
 }

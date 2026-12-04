@@ -32,11 +32,10 @@ var uploadCmd = &command{
 		"opendisplay upload -dry-run -preview preview.png photo.jpg",
 	},
 	link:  true,
-	exts:  []string{"png", "jpg", "jpeg", "gif", "PNG", "JPG", "JPEG", "GIF"}, // cameras often write uppercase
+	exts:  []string{"png", "jpg", "jpeg", "gif", "PNG", "JPG", "JPEG", "GIF"},
 	flags: uploadFlags,
 }
 
-// The values of -fit and -refresh. Completion offers them too.
 var (
 	fitModes     = map[string]imaging.FitMode{"contain": imaging.FitContain, "cover": imaging.FitCover, "stretch": imaging.FitStretch, "crop": imaging.FitCrop}
 	refreshModes = []string{"full", "fast"}
@@ -160,17 +159,15 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		if *stateFile == "" {
 			err = dev.Send(f, uo)
 		} else {
-			// Empty the file first: a process that stops during the send then
-			// leaves no state, not a stale one (spec/tla/State.tla).
 			if err := saveState(*stateFile, imaging.PartialState{}); err != nil {
 				return err
 			}
 			var res opendisplay.UpdateResult
 			res, err = dev.Update(idx, f, &state, uo)
 			if err == nil {
-				l.rebooted = false // this link has shown a frame since the boot
+				l.rebooted = false
 			}
-			if werr := saveState(*stateFile, state); err == nil { // also after an error: the state is then empty
+			if werr := saveState(*stateFile, state); err == nil {
 				err = werr
 			}
 			switch {
@@ -215,8 +212,6 @@ func doneText(total, connect, prepare, send, refresh time.Duration) string {
 	return fmt.Sprintf("Done in %s (connect %s, prepare %s, send %s, refresh %s)", secs(total), secs(connect), secs(prepare), secs(send), secs(refresh))
 }
 
-// writePreview writes the dithered image in the palette preview colors,
-// rotated back to the source orientation.
 func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate int) error {
 	img, err := opendisplay.Preview(idx, t, rotate)
 	if err != nil {
@@ -229,19 +224,13 @@ func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate
 	return os.WriteFile(file, b.Bytes(), 0o644)
 }
 
-// Input caps: a small file can declare a huge image, and stdin has no size.
 const (
 	maxImagePixels = 64 << 20
 	maxImageBytes  = 256 << 20
 )
 
-// profileHeadBytes is how much of a file the ICC profile reader gets. PNG and
-// JPEG keep the profile before the pixel data, so a large file is not held in
-// memory for it.
 var profileHeadBytes = 32 << 20
 
-// decodeImage decodes a PNG, JPEG or GIF file, or stdin for "-". It converts
-// the pixels to sRGB when the file embeds an ICC profile.
 func decodeImage(file string) (image.Image, error) {
 	if file != "-" {
 		f, err := os.Open(file)
@@ -259,12 +248,11 @@ func decodeImage(file string) (image.Image, error) {
 			}
 			return decodeFrom(f, head, file)
 		}
-		return readAndDecode(f, file) // a pipe or a device: it reads once only
+		return readAndDecode(f, file)
 	}
 	return readAndDecode(os.Stdin, "stdin")
 }
 
-// readAndDecode reads all of in, up to the byte cap, then decodes it.
 func readAndDecode(in io.Reader, name string) (image.Image, error) {
 	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
 	if err != nil {
@@ -276,8 +264,6 @@ func readAndDecode(in io.Reader, name string) (image.Image, error) {
 	return decodeFrom(bytes.NewReader(data), data, name)
 }
 
-// decodeFrom checks the size, then decodes r from its start. head is the start
-// of the file, for the ICC profile.
 func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -299,13 +285,9 @@ func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) 
 	return applyProfile(img, head, name), nil
 }
 
-// applyProfile converts img to sRGB when the file embeds an ICC profile, as
-// py-opendisplay does: it flattens transparency on white, then converts. A
-// profile never fails an upload. When the package icc does not support it, the
-// pixels stay as they are and one warning line goes to stderr.
 func applyProfile(img image.Image, file []byte, name string) image.Image {
 	switch img.(type) {
-	case *image.Gray, *image.Gray16: // py-opendisplay ignores a profile that is not RGB here
+	case *image.Gray, *image.Gray16:
 		return img
 	}
 	raw, err := icc.Extract(file)
@@ -323,13 +305,11 @@ func applyProfile(img image.Image, file []byte, name string) image.Image {
 	if p.IsSRGB() {
 		return img
 	}
-	rgba := imaging.Normalize(img) // can be img itself: img is not used again, so the conversion may write to it
+	rgba := imaging.Normalize(img)
 	p.ToSRGB(rgba)
 	return rgba
 }
 
-// checkExact refuses an image for -exact unless each pixel is opaque pure
-// black or white and the image fills the panel after the rotation.
 func checkExact(img image.Image, t opendisplay.Target, rotate int) error {
 	w, h := t.Width, t.Height
 	if (t.Rotation+rotate)%180 != 0 {
@@ -350,17 +330,12 @@ func checkExact(img image.Image, t opendisplay.Target, rotate int) error {
 	return nil
 }
 
-// exactOptions prepares a checked -exact image: no dither, and Snap gives
-// each pure black or white pixel its ink. The size already fits.
 func exactOptions(rotate int, ideal bool) opendisplay.PrepareOptions {
 	o := opendisplay.PrepareOptions{Rotate: rotate, Dither: dither.DefaultOptions(), Ideal: ideal}
 	o.Dither.Mode = dither.None
 	return o
 }
 
-// loadState reads the state file of -state. A missing file is no state. A
-// damaged file is no state too, with a warning: the next upload then sends a
-// full frame, and the file is good again after it.
 func loadState(file string) (imaging.PartialState, error) {
 	var s imaging.PartialState
 	b, err := os.ReadFile(file)
@@ -377,8 +352,6 @@ func loadState(file string) (imaging.PartialState, error) {
 	return s, nil
 }
 
-// saveState writes the state file in one step: a temp file, then a rename, so
-// a stop in the middle never leaves a file cut short.
 func saveState(file string, s imaging.PartialState) error {
 	b, err := s.MarshalBinary()
 	if err != nil {

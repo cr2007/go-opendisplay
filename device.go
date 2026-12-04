@@ -26,7 +26,6 @@ type Transport interface {
 	Close() error
 }
 
-// Timeouts (from py-opendisplay; the firmware can block SPI for ~60 s).
 const (
 	authTimeout      = 5 * time.Second
 	ackTimeout       = 5 * time.Second
@@ -51,7 +50,6 @@ var (
 	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
 )
 
-// frameRW is the frame-level I/O that the handshake and uploads use.
 type frameRW interface {
 	write(frame []byte, withResponse bool) error
 	read(timeout time.Duration) ([]byte, error)
@@ -64,10 +62,10 @@ type Device struct {
 	t       Transport
 	sess    sealer
 	key     []byte
-	timeout time.Duration // session timeout reported by config, 0 if none
+	timeout time.Duration
 
 	pipeProbed, pipeOK bool
-	sec2               bool // the display is firmware 3.x and asks for SEC2
+	sec2               bool
 	renewing           bool
 }
 
@@ -86,8 +84,6 @@ func Open(t Transport, key []byte) (*Device, error) {
 	return d, nil
 }
 
-// authenticate opens a session of the kind the display asks for. On an
-// unclaimed 3.x display it returns nil: the display is open.
 func (d *Device) authenticate() (sealer, error) {
 	if !d.sec2 {
 		s, err := authenticate(d, d.key)
@@ -98,7 +94,6 @@ func (d *Device) authenticate() (sealer, error) {
 		switch ae.Status {
 		case protocol.AuthV2Required:
 		case protocol.AuthNotConfig:
-			// 2.x without encryption and unclaimed 3.x give the same answer.
 			if v, verr := d.FirmwareVersion(); verr != nil || v.Major < 3 {
 				return nil, err
 			}
@@ -111,7 +106,7 @@ func (d *Device) authenticate() (sealer, error) {
 	}
 	s, err := sec2Authenticate(d, d.key, d.t.MaxFrame())
 	if s == nil {
-		return nil, err // a nil *sec2Session in a sealer is not nil
+		return nil, err
 	}
 	return s, err
 }
@@ -130,7 +125,6 @@ func (d *Device) Unclaimed() bool { return d.key != nil && d.sec2 && d.sess == n
 // lifetime (the security config's session_timeout_seconds).
 func (d *Device) SetSessionTimeout(t time.Duration) { d.timeout = t }
 
-// drain drops stale frames. It reports whether the link is closed.
 func (d *Device) drain() (closed bool) {
 	for {
 		select {
@@ -186,7 +180,6 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 	}
 }
 
-// roundTrip drops stale frames, renews an old session, writes and reads.
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
 	if err := d.renew(); err != nil {
 		return nil, err
@@ -198,7 +191,6 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 		return nil, d.dropped(err)
 	}
 	resp, err := d.read(timeout)
-	// A late repeat of the step-1 challenge is no reply to another command.
 	for range 2 {
 		if err != nil || protocol.Code(frame) == protocol.CmdAuthenticate || !protocol.IsAuthChallenge(resp) {
 			break
@@ -208,8 +200,6 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 	return resp, err
 }
 
-// dropped returns ErrDisconnected if the link closes within 1 s of the
-// failed write that gave err, else err.
 func (d *Device) dropped(err error) error {
 	if _, rerr := d.read(time.Second); errors.Is(rerr, ErrDisconnected) {
 		return ErrDisconnected
@@ -225,14 +215,14 @@ func (d *Device) renew() error {
 	if life == 0 || time.Since(d.sess.since()) < life*9/10 {
 		return nil
 	}
-	d.renewing = true // the roundTrips of the handshake must not start a second renew
+	d.renewing = true
 	defer func() { d.renewing = false }()
 	s, err := d.authenticate()
 	if err == nil && s == nil {
 		err = errors.New("the display is no longer claimed")
 	}
 	if err != nil {
-		return fmt.Errorf("re-authenticate: %w", err) // keep the old session: never fall back to plaintext
+		return fmt.Errorf("re-authenticate: %w", err)
 	}
 	d.sess = s
 	return nil
@@ -353,10 +343,9 @@ func (d *Device) PowerOff() error {
 
 func (d *Device) fireAndForget(frame []byte) error {
 	if d.drain() {
-		return ErrDisconnected // nothing was sent
+		return ErrDisconnected
 	}
 	if err := d.write(frame, false); err != nil {
-		// A link that drops during the write (Reboot, PowerOff) is success.
 		if err = d.dropped(err); err == ErrDisconnected {
 			return nil
 		}
@@ -371,7 +360,7 @@ func (d *Device) fireAndForgetNACK(frame []byte, op uint16, reasons map[byte]str
 	}
 	resp, err := d.read(2 * time.Second)
 	if err != nil {
-		return nil // silence or a dropped link means delivered
+		return nil
 	}
 	if code, ok := protocol.NACK(resp, op); ok {
 		if r, ok := reasons[code]; ok {

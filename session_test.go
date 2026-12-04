@@ -19,7 +19,6 @@ func unhex(t *testing.T, s string) []byte {
 	return b
 }
 
-// Golden vectors from py-opendisplay crypto.py (tools/oracle/gen_crypto.py).
 func TestSessionCryptoGolden(t *testing.T) {
 	raw, err := os.ReadFile("testdata/crypto_golden.json")
 	if err != nil {
@@ -52,7 +51,7 @@ func TestSessionCryptoGolden(t *testing.T) {
 			t.Errorf("%d sealed frame mismatch\n got %x\nwant %s", i, sealed, c["frame"])
 		}
 		if !sess.sealed(sealed) {
-			continue // too short to be sealed on the wire is impossible here
+			continue
 		}
 		back, err := sess.open(sealed)
 		if err != nil || !bytes.Equal(back, frame) {
@@ -61,10 +60,6 @@ func TestSessionCryptoGolden(t *testing.T) {
 	}
 }
 
-// Firmware seals each reply with the nonce session_id || counter, and the
-// counter starts at 0 per session and only grows (encryption.cpp:195-211,
-// 696, 810-814). The fake does the same, so Go must refuse a replayed reply,
-// an older reply, and a reply with a changed session id.
 func TestReplayedReplyRejected(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{3}, 16)
@@ -75,7 +70,7 @@ func TestReplayedReplyRejected(t *testing.T) {
 		t.Fatalf("fake nonce layout: % x, want session id % x and a counter one above the last", cur[2:18], d.sess.(*session).id)
 	}
 	badID := fw.sess.seal([]byte{0x00, 0x70})
-	badID[2] ^= 1 // CCM uses nonce bytes 3..15, so only the id check sees this
+	badID[2] ^= 1
 	next := fw.sess.seal([]byte{0x00, 0x70})
 	for _, c := range []struct {
 		name string
@@ -89,11 +84,6 @@ func TestReplayedReplyRejected(t *testing.T) {
 	}
 }
 
-// TestCommandAndReplyNoncesDiffer is the TLC counterexample of
-// spec/tla/Session.tla (SessionToday.cfg): the client seals counter 0 and the
-// device seals its reply under counter 0. One key serves both directions and
-// the firmware reply counter starts at 0 (encryption.cpp resetNonceState), so
-// equal counters give the same CCM (key, nonce): firmware finding H4.
 func TestCommandAndReplyNoncesDiffer(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{3}, 16)
@@ -101,7 +91,7 @@ func TestCommandAndReplyNoncesDiffer(t *testing.T) {
 	seen := map[string]string{}
 	for i := range 4 {
 		for who, raw := range map[string][]byte{"command": d.sess.(*session).seal([]byte{0x00, 0x70}), "reply": fw.sess.seal([]byte{0x00, 0x70})} {
-			n := string(raw[5:18]) // the bytes CCM uses
+			n := string(raw[5:18])
 			if prev, ok := seen[n]; ok {
 				t.Fatalf("%s %d has the CCM nonce of a %s: % x", who, i, prev, raw[5:18])
 			}
@@ -113,11 +103,6 @@ func TestCommandAndReplyNoncesDiffer(t *testing.T) {
 	}
 }
 
-// TestPlaintextPipeACKDropped is the TLC counterexample of spec/tla/Pipe.tla
-// (PipeForge.cfg): in an encrypted session the firmware seals every pipe ACK
-// (communication.cpp sendResponse), so a plaintext 00 81 ACK comes from
-// someone without the key. If read returned it, it would mark chunks as
-// received that the device never got.
 func TestPlaintextPipeACKDropped(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{3}, 16)

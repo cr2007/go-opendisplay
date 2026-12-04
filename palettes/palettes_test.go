@@ -34,7 +34,6 @@ type golden struct {
 	} `json:"measured_files"`
 }
 
-// panelOf maps Python None to -1.
 func panelOf(p *int) int {
 	if p == nil {
 		return -1

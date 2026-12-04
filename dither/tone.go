@@ -2,8 +2,6 @@ package dither
 
 import "math"
 
-// Pre-processing on linear RGB pixels, ported from tone_map.rs and anchor.rs.
-
 func luminance(c [3]float64) float64 {
 	y := srgbToXYZ[1]
 	return float64(float64(y[0]*c[0])+float64(y[1]*c[1])) + float64(y[2]*c[2])
@@ -55,7 +53,6 @@ func applyShadowsHighlights(px [][3]float64, shadows, highlights float64) {
 	}
 }
 
-// compressDynamicRange lifts the black point onto the palette's darkest entry (tone).
 func compressDynamicRange(px [][3]float64, pal [][3]float64, strength float64) {
 	if strength <= 0 {
 		return
@@ -86,7 +83,6 @@ func compressDynamicRange(px [][3]float64, pal [][3]float64, strength float64) {
 	}
 }
 
-// rustMin and rustMax ignore NaN like Rust f64::min and f64::max.
 func rustMin(a, b float64) float64 {
 	if a < b || math.IsNaN(b) {
 		return a
@@ -111,7 +107,6 @@ func dot3(a, b [3]float64) float64 {
 
 func sub3(a, b [3]float64) [3]float64 { return [3]float64{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
 
-// gamutCompress blends out-of-gamut pixels toward the nearest palette edge in OKLab.
 func gamutCompress(px [][3]float64, pal [][3]float64, strength float64) {
 	if strength <= 0 {
 		return
@@ -151,7 +146,6 @@ func gamutCompress(px [][3]float64, pal [][3]float64, strength float64) {
 	}
 }
 
-// Rust rounds these constant expressions step by step, so they are variables here.
 var (
 	gamutLo, gamutHi = 0.15, 0.45
 	snapDistance     = 1e-9
@@ -160,14 +154,12 @@ var (
 
 const localRadius = 25.0
 
-// anchor moves each named ink's nominal onto its appearance (anchor.rs).
 type anchor struct {
 	source   lab
 	residual [3]float64
 	target   [3]float64
 }
 
-// anchorMapping returns nil when no named ink's appearance differs from its nominal.
 func anchorMapping(p Palette) []anchor {
 	var locals []anchor
 	active := false

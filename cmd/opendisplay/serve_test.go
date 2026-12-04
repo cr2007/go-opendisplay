@@ -15,8 +15,6 @@ import (
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
-// served is a fake shell behind a socket. Its requests run on the test
-// goroutine, so the test reads the fake display with no race.
 type served struct {
 	s     *shell
 	fd    *fakeDisplay
@@ -24,8 +22,6 @@ type served struct {
 	conns chan net.Conn
 }
 
-// fakeServe listens on a new socket and points the clients at it. The
-// socket path stays short for the macOS limit.
 func fakeServe(t *testing.T) *served {
 	t.Helper()
 	s, fd, opens, _, _ := fakeShell(t)
@@ -55,7 +51,6 @@ func fakeServe(t *testing.T) *served {
 	return sv
 }
 
-// call runs one CLI command line as a client of serve.
 func (sv *served) call(t *testing.T, ctx context.Context, args ...string) (code int, ok bool, out, errOut string, err error) {
 	t.Helper()
 	c := commands[slices.IndexFunc(commands, func(c *command) bool { return c.name == args[0] })]
@@ -75,7 +70,6 @@ func (sv *served) call(t *testing.T, ctx context.Context, args ...string) (code 
 	}
 }
 
-// Commands from other processes run on the held link: one config read for all.
 func TestServeForwards(t *testing.T) {
 	sv := fakeServe(t)
 	fd, opens := sv.fd, sv.opens
@@ -93,7 +87,6 @@ func TestServeForwards(t *testing.T) {
 	}
 }
 
-// A usage error found by serve comes back with its hint and exit code 2.
 func TestServeUsageError(t *testing.T) {
 	sv := fakeServe(t)
 	code, ok, _, errOut, _ := sv.call(t, context.Background(), "buzz", "-tone", "50")
@@ -102,7 +95,6 @@ func TestServeUsageError(t *testing.T) {
 	}
 }
 
-// A flag error is found before the socket is used, so the command runs as usual.
 func TestServeLocalUsageError(t *testing.T) {
 	sv := fakeServe(t)
 	fd := sv.fd
@@ -114,7 +106,6 @@ func TestServeLocalUsageError(t *testing.T) {
 	}
 }
 
-// A relative file name means a file in the folder of the caller.
 func TestServeRelativePath(t *testing.T) {
 	sv := fakeServe(t)
 	caller := t.TempDir()
@@ -129,7 +120,6 @@ func TestServeRelativePath(t *testing.T) {
 	}
 }
 
-// A command that names another display does not use serve.
 func TestServeOtherDisplay(t *testing.T) {
 	sv := fakeServe(t)
 	fd := sv.fd
@@ -149,7 +139,6 @@ func TestServeOtherDisplay(t *testing.T) {
 	}
 }
 
-// With no serve, the command runs on its own link.
 func TestServeAbsent(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	var o, e bytes.Buffer
@@ -158,7 +147,6 @@ func TestServeAbsent(t *testing.T) {
 	}
 }
 
-// Ctrl-C in the caller stops the command in serve, and serve takes the next one.
 func TestServeCancel(t *testing.T) {
 	sv := fakeServe(t)
 	fd := sv.fd
@@ -184,8 +172,6 @@ func TestServeCancel(t *testing.T) {
 	}
 }
 
-// A second serve does not take over the socket of a running one, and a stale
-// socket file from a crash does not block a new serve.
 func TestListenSocket(t *testing.T) {
 	fakeServe(t)
 	if _, err := listenSocket(socketPath()); err == nil {
@@ -202,7 +188,7 @@ func TestListenSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	ln.(*net.UnixListener).SetUnlinkOnClose(false)
-	ln.Close() // the file stays, as after a crash
+	ln.Close()
 	ln, err = listenSocket(p)
 	if err != nil {
 		t.Fatalf("stale socket: %v", err)
@@ -210,8 +196,6 @@ func TestListenSocket(t *testing.T) {
 	ln.Close()
 }
 
-// A client that sends half a request must not block serve: the next client
-// waits behind it. handle gives up at the request deadline.
 func TestServeHalfRequest(t *testing.T) {
 	old := requestTimeout
 	requestTimeout = 50 * time.Millisecond

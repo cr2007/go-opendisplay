@@ -15,17 +15,11 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-// Buzzer limits of firmware 2.x, from src/buzzer_control.cpp: it plays 400 to
-// 12000 Hz (lines 13-14), table indexes 117 to 234 (77-78), and moves other
-// notes by octaves (82-97). Time counts in 5 ms units (15) of one byte, and
-// one play stops after 30 s (17, 168). config_parser.cpp:493 keeps 4 buzzers.
 const (
-	minHz, maxHz       = 400, 12000
-	minIndex, maxIndex = 117, 234
-	maxPlayMS          = 30000
-	maxBuzzers         = 4
-	// defaultHz is A5 (index 144, exact in the table), the note the firmware
-	// plays for its own button chirp (buzzer_control.cpp:407).
+	minHz, maxHz         = 400, 12000
+	minIndex, maxIndex   = 117, 234
+	maxPlayMS            = 30000
+	maxBuzzers           = 4
 	defaultHz, defaultMS = 880, 200
 )
 
@@ -97,9 +91,6 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 			if i == len(fs)-1 {
 				break
 			}
-			// The firmware starts a frame at once and stops the one before (buzzer_control.cpp:338):
-			// send the next frame one send-to-ACK time before this one ends. Measured gap at the
-			// boundary: 5 to 35 ms (docs/research.md, buzzer section).
 			if err := wait(ctx, time.Duration(playMS(f))*time.Millisecond-time.Since(sent)); err != nil {
 				return err
 			}
@@ -110,7 +101,6 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	}
 }
 
-// buzzConfig checks the buzz flags against the firmware limits and builds the command.
 func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.BuzzerActivateConfig, error) {
 	if repeat < 1 || repeat > 255 {
 		return payload.BuzzerActivateConfig{}, usagef("-repeat must be 1 to 255, got %d", repeat)
@@ -130,8 +120,6 @@ func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.Buzzer
 		}
 		o := payload.DefaultMelodyOptions()
 		o.Repeats, o.DefaultMS = repeat, ms
-		// payload.BuzzerMelody takes 120 notes, as py-opendisplay does; buzz splits a longer
-		// melody into frames, so parse it in groups and join the steps.
 		toks := strings.FieldsFunc(melody, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 		for i := 0; i == 0 || i < len(toks); i += 120 {
 			part, err := payload.BuzzerMelody(strings.Join(toks[i:min(i+120, len(toks))], " "), o)
@@ -153,10 +141,6 @@ func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.Buzzer
 	return c, nil
 }
 
-// frames splits a melody into frames of at most n steps and, when it plays once, at most 30 s.
-// Firmware 2.x stops each frame after 30 s (buzzer_control.cpp:17, 168) and starts the clock
-// again for a new frame (:351). A repeat cannot span frames, so a repeated frame above 30 s is
-// an error.
 func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConfig, error) {
 	steps := c.Patterns[0].Steps
 	if len(steps) > n && c.OuterRepeats > 1 {
@@ -179,9 +163,6 @@ func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConf
 	return out, nil
 }
 
-// frameSteps is the number of melody steps in one frame. Firmware 2.x drops a frame above 256
-// bytes (command_queue.cpp:55); the client limit is 244 (protocol.DefaultMaxFrame). A frame has
-// the opcode (2), instance, repeats, pattern count and step count (4), and 2 bytes per step.
 func frameSteps(encrypted bool) int {
 	over := 0
 	if encrypted {
@@ -190,7 +171,6 @@ func frameSteps(encrypted bool) int {
 	return (protocol.DefaultMaxFrame - over - 6) / 2
 }
 
-// wait pauses between frames. Tests replace it.
 var wait = sleepCtx
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -204,10 +184,8 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// indexHz is the frequency of a firmware note index: 13.75 Hz * 2^(i/24).
 func indexHz(i uint8) float64 { return 13.75 * math.Pow(2, float64(i)/24) }
 
-// checkBuzzer checks that buzzer inst exists in the config and has a drive pin.
 func checkBuzzer(c *config.Config, inst int) error {
 	switch n := len(c.Buzzers); {
 	case n == 0:
@@ -220,7 +198,6 @@ func checkBuzzer(c *config.Config, inst int) error {
 	return nil
 }
 
-// playMS is the length of one play of the pattern.
 func playMS(c payload.BuzzerActivateConfig) int {
 	ms := 0
 	for _, s := range c.Patterns[0].Steps {

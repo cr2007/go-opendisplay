@@ -14,10 +14,6 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-// SEC2: the session of firmware 3.x (Firmware_Unified docs/SECURITY_V2.md
-// revision 5, sections 2, 3.3, 5.1 and 9; py-opendisplay sec2). A display
-// migrated from 2.x keeps its 2.x key as the device key K_dev.
-
 const (
 	cmdSecStatus = 0x0054
 	cmdSecAuth   = 0x0056
@@ -25,8 +21,8 @@ const (
 	sec2Version   = 0x02
 	sec2SealedD2H = 0xE5
 	sec2CtrMax    = 0xFFFFFFFE
-	sec2Overhead  = 2 + 4 + 12 // opcode, counter, tag of a sealed command
-	sec2D2HMin    = 1 + 4 + 12 // 0xE5, counter, tag
+	sec2Overhead  = 2 + 4 + 12
+	sec2D2HMin    = 1 + 4 + 12
 	sec2FragLast  = 0x80
 	sec2FragMin   = 20
 	sec2FragMax   = 244
@@ -37,15 +33,12 @@ const (
 	sec2AuthTimeout = 5 * time.Second
 )
 
-// errDiscard marks a received frame that the session drops: a stale
-// counter or one bad tag. The read goes on.
 var errDiscard = errors.New("sec2: frame discarded")
 
 // ErrSessionLost is returned when a SEC2 session must be opened again: the
 // device dropped it, or three of its frames failed the integrity check.
 var ErrSessionLost = errors.New("opendisplay: SEC2 session lost")
 
-// sec2KDFInput is 0x01 || Label || 0x00 || Context || 0x00 0x80 (section 2.1).
 func sec2KDFInput(label string, ctx []byte) []byte {
 	b := append([]byte{0x01}, label...)
 	b = append(append(append(b, 0x00), ctx...), 0x00, 0x80)
@@ -54,7 +47,6 @@ func sec2KDFInput(label string, ctx []byte) []byte {
 
 func sec2KDF(k []byte, label string, ctx []byte) []byte { return cmac(k, sec2KDFInput(label, ctx)) }
 
-// sec2PlainSet are the opcodes that are never sealed (section 6 rule 1).
 func sec2PlainSet(op byte) bool {
 	switch op {
 	case 0x43, 0x44, 0x46, 0x50, 0x54, 0x55, 0x56:
@@ -63,14 +55,12 @@ func sec2PlainSet(op byte) bool {
 	return false
 }
 
-// sec2Session is the record layer: one AES-CCM key per direction, a strictly
-// increasing 32-bit counter per direction.
 type sec2Session struct {
-	mu         sync.Mutex // guards send: a repeated counter repeats a CCM nonce
+	mu         sync.Mutex
 	kH2D, kD2H []byte
 	h2d, d2h   *aesmode.CCM
 	send, recv uint32
-	sid, uid   []byte // the session id binds SEC_KEY; never on the wire
+	sid, uid   []byte
 	failures   int
 	started    time.Time
 	life       time.Duration
@@ -88,13 +78,10 @@ func newSec2Session(kH2D, kD2H []byte, life time.Duration) (*sec2Session, error)
 	return &sec2Session{kH2D: kH2D, kD2H: kD2H, h2d: h, d2h: d, started: time.Now(), life: life}, nil
 }
 
-// sec2Nonce is direction || counter:4 LE || 8 zero bytes (section 9.4).
 func sec2Nonce(dir byte, ctr uint32) []byte {
 	return append(binary.LittleEndian.AppendUint32([]byte{dir}, ctr), make([]byte, 8)...)
 }
 
-// wrap turns [cmd:2][payload] into [cmd:2][ctr:4 LE][ct][tag:12]. Each call
-// takes a new counter, so a resend is never a replay.
 func (s *sec2Session) wrap(frame []byte) ([]byte, error) {
 	if len(frame) < 2 {
 		return nil, errors.New("sealed frame needs a 2-byte opcode")
@@ -118,7 +105,6 @@ func (s *sec2Session) isSealed(raw []byte) bool {
 	return len(raw) >= sec2D2HMin && raw[0] == sec2SealedD2H
 }
 
-// open returns the plaintext reply frame of a sealed device frame.
 func (s *sec2Session) open(raw []byte) ([]byte, error) {
 	ctr := binary.LittleEndian.Uint32(raw[1:5])
 	if ctr <= s.recv || ctr > sec2CtrMax {
@@ -135,8 +121,6 @@ func (s *sec2Session) open(raw []byte) ([]byte, error) {
 	return pt, nil
 }
 
-// acceptPlain reports whether an unsealed frame is accepted in the session: the
-// session-gone frame [00][cmd][FE], a SEC error, or a plaintext-set reply.
 func (s *sec2Session) acceptPlain(raw []byte) bool {
 	switch {
 	case len(raw) < 2:
@@ -153,13 +137,6 @@ func (s *sec2Session) overhead() int           { return sec2Overhead }
 func (s *sec2Session) since() time.Time        { return s.started }
 func (s *sec2Session) lifetime() time.Duration { return s.life }
 
-// sec2Authenticate opens a session on a claimed display: SEC_STATUS for its
-// uid, then the HELLO and FINISH handshake. It returns nil and no error when
-// the display is not claimed: it is then open.
-//
-// shortcut: the uid comes from SEC_STATUS each time, not stored with the key
-// (section 4.3). A device that reports another uid still needs K_dev to pass
-// FINISH. Store it with the key when this client claims devices.
 func sec2Authenticate(rw frameRW, kDev []byte, fragMax int) (*sec2Session, error) {
 	st, err := sec2Status(rw)
 	if err != nil {
@@ -183,8 +160,6 @@ func sec2Authenticate(rw frameRW, kDev []byte, fragMax int) (*sec2Session, error
 	return sec2Handshake(rw, kDev, st[7:15], sec2Frag(fragMax), priv, nc)
 }
 
-// sec2Status reads SEC_STATUS: [00][54][ver][state][flags][window:2][uid:8]
-// [timeout:2][dflags][renders] (section 5.1).
 func sec2Status(rw frameRW) ([]byte, error) {
 	st, err := rw.roundTrip(protocol.Frame(cmdSecStatus), sec2AuthTimeout)
 	if err != nil {
@@ -196,20 +171,17 @@ func sec2Status(rw frameRW) ([]byte, error) {
 	return st, nil
 }
 
-// sec2Frag is the frag_max for a link of maxFrame bytes.
 func sec2Frag(maxFrame int) int { return min(max(maxFrame, sec2FragMin), sec2FragMax) }
 
-// sec2Handshake runs HELLO and FINISH (section 9.2) with key pair priv and
-// client nonce nc.
 func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.PrivateKey, nc []byte) (*sec2Session, error) {
-	qc := priv.PublicKey().Bytes()[1:] // X || Y, without the SEC1 0x04
+	qc := priv.PublicKey().Bytes()[1:]
 	hello := append(append([]byte{sec2Version, byte(fragMax)}, qc...), nc...)
 	reply, err := sec2Exchange(rw, byte(cmdSecAuth), 0x01, hello, 81, fragMax)
 	if err != nil {
 		return nil, err
 	}
 	dflags, qd, nd := reply[0], reply[1:65], reply[65:81]
-	peer, err := ecdh.P256().NewPublicKey(append([]byte{0x04}, qd...)) // checks that the point is on the curve
+	peer, err := ecdh.P256().NewPublicKey(append([]byte{0x04}, qd...))
 	if err != nil {
 		return nil, fmt.Errorf("SEC2 HELLO: bad device key: %w", err)
 	}
@@ -232,8 +204,6 @@ func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.Private
 	return sec2NewSession(prk, ta, uid, fin[16:18])
 }
 
-// sec2NewSession makes the session of a claim or handshake from its PRK and
-// transcript (section 9.3). timeout is the device's seconds, 2 bytes LE.
 func sec2NewSession(prk, transcript, uid, timeout []byte) (*sec2Session, error) {
 	life := time.Duration(binary.LittleEndian.Uint16(timeout)) * time.Second
 	s, err := newSec2Session(sec2KDF(prk, "OD2/h2d", transcript), sec2KDF(prk, "OD2/d2h", transcript), life)
@@ -244,8 +214,6 @@ func sec2NewSession(prk, transcript, uid, timeout []byte) (*sec2Session, error) 
 	return s, nil
 }
 
-// sec2Fragments splits one handshake message into [00][cmd_lo][sub][frag]
-// fragments of frag_max bytes. An empty body is one empty LAST fragment (section 3.3).
 func sec2Fragments(cmd, sub byte, body []byte, fragMax int) [][]byte {
 	chunk := fragMax - 4
 	var out [][]byte
@@ -259,9 +227,6 @@ func sec2Fragments(cmd, sub byte, body []byte, fragMax int) [][]byte {
 	return out
 }
 
-// sec2Exchange sends one handshake message, each fragment with a write
-// response, and joins the reply of a fixed size. It skips frames of other
-// commands and keeps to the split the client asked for.
 func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]byte, error) {
 	for _, f := range sec2Fragments(cmd, sub, msg, fragMax) {
 		if err := rw.write(f, true); err != nil {

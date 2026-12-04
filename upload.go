@@ -45,8 +45,6 @@ func (d *Device) Send(f Frame, o UploadOptions) error {
 	return err
 }
 
-// send is Send. auto is true when the device ended the transfer by itself,
-// so it did not get the etag of f.
 func (d *Device) send(f Frame, o UploadOptions) (auto bool, err error) {
 	o = withDefaults(o)
 	compressed := f.Compressed != nil && (o.StreamingDecompress || len(f.Compressed) < protocol.MaxCompressedSize)
@@ -104,7 +102,6 @@ func (d *Device) awaitRefresh() error {
 	return fmt.Errorf("waiting for refresh: unexpected reply % x", resp)
 }
 
-// errCompressionRefused is the {FF FF} or {FF 70} reply to a compressed START.
 var errCompressionRefused = errors.New("opendisplay: device refused compressed direct write")
 
 func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) {
@@ -159,7 +156,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		}
 		switch protocol.Code(resp) {
 		case protocol.CmdDirectWriteData:
-		case protocol.CmdDirectWriteEnd: // buffer full: the device refreshes by itself
+		case protocol.CmdDirectWriteEnd:
 			return true, d.awaitRefresh()
 		default:
 			return false, fmt.Errorf("direct write DATA: unexpected reply % x", resp)
@@ -178,21 +175,17 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	return false, d.awaitRefresh()
 }
 
-// pipeParams are the negotiated settings of the pipe (0x80..0x82), a sliding
-// window with selective repeat.
 type pipeParams struct {
 	window, ackEvery, frame int
 	selective               bool
 }
 
-// negotiatePipe sends 0x80, for a partial update when partial is set. A nil
-// result without error means: use direct write, or for a partial, a full frame.
 func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, partial *protocol.PipePartial) (*pipeParams, bool, error) {
 	maxFrame := d.t.MaxFrame()
 	for retry := true; ; retry = false {
 		resp, err := d.roundTrip(protocol.PipeStart(compressed, o.Window, o.ACKEvery, uint16(maxFrame), uint32(total), partial), pipeStartTimeout)
 		if errors.Is(err, ErrTimeout) {
-			return nil, false, nil // firmware without the pipe stays silent
+			return nil, false, nil
 		}
 		if err != nil {
 			return nil, false, err
@@ -224,12 +217,12 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, progress func(int, int)) (auto bool, err error) {
 	size := p.frame - protocol.PipeFrameOverhead
 	if d.sess != nil {
-		size = p.frame - d.sess.overhead() - 1 // record + seq
+		size = p.frame - d.sess.overhead() - 1
 	}
 	if size < 1 {
 		return false, fmt.Errorf("negotiated pipe frame %d is too small", p.frame)
 	}
-	chunks := [][]byte{nil} // one frame even for empty data, so END checks run
+	chunks := [][]byte{nil}
 	if len(data) > 0 {
 		chunks = chunks[:0]
 		for i := 0; i < len(data); i += size {
@@ -252,16 +245,14 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 	return auto, d.awaitRefresh()
 }
 
-// sendPipe streams chunks. It returns true when the device auto-completed;
-// uncompressed full frames always do, and then the caller must not send END.
 func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeout time.Duration, total int, progress func(int, int)) (bool, error) {
 	n := len(chunks)
 	maxRetx := max(3*p.window, int(math.Ceil(float64(n)*protocol.PipeMaxRetxFraction)))
 	acked := make([]bool, n)
-	pending := map[int]int{} // hole -> ACKs seen since it was last sent
+	pending := map[int]int{}
 	highest, base, next, retx, pto, stall, sent := -1, 0, 0, 0, 0, 0, 0
-	rewound := -1    // base of the last rewind: stale ACKs must not rewind again
-	tailProbed := -1 // base of the last immediate tail probe
+	rewound := -1
+	tailProbed := -1
 
 	send := func(i int) error { return d.write(protocol.PipeData(byte(i%256), chunks[i]), false) }
 	spend := func() error {
@@ -285,9 +276,6 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 		}
 		wait := timeout
 		if explicitEnd && next >= n && n-base < p.ackEvery && highest < base {
-			// A short tail never earns a cadence ACK. Probe it at once: the
-			// firmware ACKs a duplicate immediately. The timer only repeats a
-			// lost probe.
 			if tailProbed != base {
 				if err := send(base); err != nil {
 					return false, err
@@ -307,7 +295,7 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 			if pto++; pto >= protocol.PipeMaxPTO {
 				return false, fmt.Errorf("pipe: no ACK progress after %d probes", pto)
 			}
-			if err := send(base); err != nil { // a duplicate draws an immediate ACK
+			if err := send(base); err != nil {
 				return false, err
 			}
 			if err := spend(); err != nil {
@@ -331,7 +319,7 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 		pto = 0
 		hs, mask := protocol.ParsePipeACK(resp)
 		protocol.AckedIndexes(hs, mask, base, func(i int) {
-			if i < next { // a stale or forged ACK can name frames not yet sent
+			if i < next {
 				acked[i] = true
 				highest = max(highest, i)
 			}
@@ -360,7 +348,7 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 			if rewound == base {
 				continue
 			}
-			next, rewound = base, base // rewind and resend from the first hole
+			next, rewound = base, base
 			clear(pending)
 			if err := spend(); err != nil {
 				return false, err
@@ -403,7 +391,7 @@ func (d *Device) pipeEnd(f Frame) error {
 		case protocol.PipeNACK:
 			code, _, _ := protocol.ParsePipeNACK(resp)
 			return fmt.Errorf("pipe data NACK 0x%02x during END", code)
-		case protocol.PipeACK: // tail-flush ACK before the END ACK
+		case protocol.PipeACK:
 		default:
 			return fmt.Errorf("pipe END: unexpected frame % x", resp)
 		}

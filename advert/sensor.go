@@ -68,7 +68,6 @@ const (
 	ChemistrySeeedLiIon     = 5
 )
 
-// SOC tables: (millivolts, percent), sorted from high to low voltage.
 var socTables = map[int][][2]int{
 	ChemistryLiIon: {
 		{4200, 100}, {4150, 95}, {4110, 90}, {4080, 85}, {4020, 80}, {3980, 75}, {3950, 70},
@@ -105,7 +104,6 @@ func VoltageToPercent(mv, chemistry int) (int, bool) {
 		hi, lo := t[i], t[i+1]
 		if lo[0] <= mv && mv <= hi[0] {
 			ratio := float64(mv-lo[0]) / float64(hi[0]-lo[0])
-			// Python round() rounds half to even.
 			return int(math.RoundToEven(float64(lo[1]) + ratio*float64(hi[1]-lo[1]))), true
 		}
 	}

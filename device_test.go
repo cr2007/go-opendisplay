@@ -10,7 +10,6 @@ import (
 	"github.com/cr2007/go-opendisplay/imaging"
 )
 
-// Regression: a failed renew set the session to nil, so the next commands went out in plaintext.
 func TestFailedRenewKeepsSession(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{4}, 16)
@@ -53,7 +52,6 @@ func TestSealCounterIsUniqueAcrossGoroutines(t *testing.T) {
 	}
 }
 
-// Regression: any START error, not only a compression refusal, sent a second START.
 func TestDirectWritePanelBusyDoesNotRetry(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.startNACK = []byte{0xFF, 0x70, 0x09, 0x00}
@@ -68,17 +66,15 @@ func TestDirectWritePanelBusyDoesNotRetry(t *testing.T) {
 	}
 }
 
-// Regression: an ACK for frames not yet sent marked them received, so the
-// client never resent them when they were lost.
 func TestPipeIgnoresACKForUnsentFrames(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.pipe = true
-	forged := []byte{0x00, 0x81, 40, 0xFF, 0xFF, 0xFF, 0xFF} // highest 40, and 8..39 received
+	forged := []byte{0x00, 0x81, 40, 0xFF, 0xFF, 0xFF, 0xFF}
 	fw.drop = func(idx, attempt int) bool {
 		if idx == 0 && attempt == 1 {
 			fw.notes <- forged
 		}
-		return attempt == 1 && idx >= 32 && idx <= 40 // the forged ACK named these before they were sent
+		return attempt == 1 && idx >= 32 && idx <= 40
 	}
 	d := openFake(t, fw)
 	data := panel()
@@ -88,7 +84,6 @@ func TestPipeIgnoresACKForUnsentFrames(t *testing.T) {
 	checkImage(t, fw, data)
 }
 
-// Regression: Reboot returned the transport error when the link dropped during the write.
 func TestRebootOnDroppedLinkSucceeds(t *testing.T) {
 	fw := newFakeFW(t)
 	d := openFake(t, fw)
@@ -98,7 +93,6 @@ func TestRebootOnDroppedLinkSucceeds(t *testing.T) {
 	}
 }
 
-// Regression: seconds above 65535 wrapped to a short timer.
 func TestDeepSleepRejectsLongTimer(t *testing.T) {
 	fw := newFakeFW(t)
 	d := openFake(t, fw)
@@ -110,7 +104,6 @@ func TestDeepSleepRejectsLongTimer(t *testing.T) {
 	}
 }
 
-// Regression: the inner length byte wrapped for a sealed payload above 255 bytes.
 func TestSealedPayloadLimit(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{5}, 16)
@@ -124,8 +117,6 @@ func TestSealedPayloadLimit(t *testing.T) {
 	}
 }
 
-// A link that is already closed fails at once. Before, Reboot returned nil
-// and sent nothing, and a read wrote to the closed link.
 func TestClosedLinkReturnsDisconnected(t *testing.T) {
 	fw := newFakeFW(t)
 	d := openFake(t, fw)
@@ -141,8 +132,6 @@ func TestClosedLinkReturnsDisconnected(t *testing.T) {
 	}
 }
 
-// A link that drops during a command write gives ErrDisconnected, not the
-// transport error, so a caller can tell a drop apart.
 func TestDropDuringWriteReturnsDisconnected(t *testing.T) {
 	fw := newFakeFW(t)
 	d := openFake(t, fw)
@@ -152,8 +141,6 @@ func TestDropDuringWriteReturnsDisconnected(t *testing.T) {
 	}
 }
 
-// A display can send a step-1 challenge twice. The second one can come after
-// the handshake and the drain, so it is not the reply to the next command.
 func TestStrayChallengeIsSkipped(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{6}, 16)

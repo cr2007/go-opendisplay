@@ -9,7 +9,6 @@ import (
 	"runtime/debug"
 )
 
-// version is set by release builds: -ldflags "-X main.version=vX.Y.Z".
 var version string
 
 var versionCmd = &command{
@@ -31,8 +30,6 @@ var versionCmd = &command{
 
 func init() { commands = append(commands, versionCmd) }
 
-// clientVersion is the release version, else the module version from the
-// build info ("go install ...@vX.Y.Z" sets it; a local build gives (devel)).
 func clientVersion() string {
 	if version != "" {
 		return version

@@ -49,8 +49,6 @@ func hwTarget(t *testing.T) string {
 	return target
 }
 
-// hwDial finds, connects and authenticates. Cleanup closes the link. It
-// tries 3 times, because BlueZ scans and service discovery fail at times.
 func hwDial(t *testing.T) (*opendisplay.Device, *ble.Conn) {
 	target := hwTarget(t)
 	var err error
@@ -96,7 +94,6 @@ func hwOpen(t *testing.T) (*opendisplay.Device, *config.Config) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Serialize may reorder packets, so compare the parsed configs, not bytes.
 	back, err := config.Serialize(c)
 	if err != nil {
 		t.Fatal(err)
@@ -107,8 +104,6 @@ func hwOpen(t *testing.T) (*opendisplay.Device, *config.Config) {
 	return d, c
 }
 
-// pattern draws 8 vertical bands that alternate black and white, with a
-// checkerboard in the top quarter, as 1bpp MSB-first rows.
 func pattern(w, h int) []byte {
 	stride := (w + 7) / 8
 	b := make([]byte, stride*h)
@@ -146,7 +141,6 @@ func TestHardwareUploadPipeCompressed(t *testing.T) {
 	t.Logf("uploaded %d bytes (%d compressed) and refreshed in %s", len(data), len(imaging.Compress(data)), time.Since(start).Round(time.Millisecond))
 }
 
-// cli builds the opendisplay command into a temp dir.
 func cli(t *testing.T) string {
 	bin := filepath.Join(t.TempDir(), "opendisplay")
 	if out, err := exec.Command("go", "build", "-o", bin, "./cmd/opendisplay").CombinedOutput(); err != nil {
@@ -155,9 +149,6 @@ func cli(t *testing.T) string {
 	return bin
 }
 
-// advertAfter scans until the display advertises, up to t0+limit, and ok
-// says if an advert matches. It returns the time since t0, or false if none
-// came. Close the link first: a scan reports a connected device at once.
 func advertAfter(t *testing.T, t0 time.Time, limit time.Duration, ok func(ble.Found) bool) (time.Duration, bool) {
 	target := hwTarget(t)
 	ctx, cancel := context.WithDeadline(context.Background(), t0.Add(limit))
@@ -175,8 +166,6 @@ func advertAfter(t *testing.T, t0 time.Time, limit time.Duration, ok func(ble.Fo
 	return at, at != 0
 }
 
-// Ctrl-C during the send must exit 130 and print "interrupted". The next
-// upload must succeed, so the firmware recovers from the dropped link.
 func TestHardwareUploadInterrupt(t *testing.T) {
 	target, bin := hwTarget(t), cli(t)
 	upload := func() *steep.Harness {
@@ -199,10 +188,6 @@ func TestHardwareUploadInterrupt(t *testing.T) {
 	t.Logf("second upload: %s", strings.TrimSpace(h.View()))
 }
 
-// The firmware saves the bytes as they are, reloads them and clears the
-// session (communication.cpp:555-603, 204-213; config_parser.cpp:151-200).
-// So identical bytes give the same config, and the next command must
-// authenticate again.
 func TestHardwareWriteConfig(t *testing.T) {
 	target := hwTarget(t)
 	d, _ := hwDial(t)
@@ -227,7 +212,6 @@ func TestHardwareWriteConfig(t *testing.T) {
 		t.Fatalf("config changed after a write of identical bytes (%d bytes, now %d)", len(raw), len(got))
 	}
 
-	// The CLI reads the JSON from a pipe, so the key never reaches the disk.
 	c, err := config.Parse(raw, true)
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +222,7 @@ func TestHardwareWriteConfig(t *testing.T) {
 	}
 	bin := cli(t)
 	writeConfig := func(args ...string) *steep.Harness {
-		if runtime.GOOS == "windows" { // no /dev/fd and no ExtraFiles: a file in the test folder, which Go removes
+		if runtime.GOOS == "windows" {
 			f := filepath.Join(t.TempDir(), "config.json")
 			if err := os.WriteFile(f, js, 0o600); err != nil {
 				t.Fatal(err)
@@ -266,10 +250,6 @@ func TestHardwareWriteConfig(t *testing.T) {
 	h.Assert("not confirmed, nothing written")
 	t.Log("prompt, answer n: ok")
 
-	// -y writes what readConfigFile makes of the JSON: the same packets, but
-	// Serialize zeroes the length field and sorts the packets. The firmware
-	// skips bytes 0-1 and takes packets in any order (config_parser.cpp:367-376),
-	// so require the same parsed config, then put back the exact device bytes.
 	imp, err := config.ImportJSON(js)
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +280,6 @@ func TestHardwareWriteConfig(t *testing.T) {
 	}
 }
 
-// sameConfig reports whether two raw configs parse to the same JSON.
 func sameConfig(t *testing.T, a, b []byte) bool {
 	stamp := regexp.MustCompile(`"exported_at": "[^"]*"`)
 	var js [2][]byte
@@ -316,9 +295,6 @@ func sameConfig(t *testing.T, a, b []byte) bool {
 	return bytes.Equal(stamp.ReplaceAll(js[0], nil), stamp.ReplaceAll(js[1], nil))
 }
 
-// Reboot resets the device (communication.cpp:835-838). A reset sets the
-// advertised reboot flag (main.cpp:264), and a connect clears it
-// (main.cpp:614), so an advert with the flag comes from after the reset.
 func TestHardwareReboot(t *testing.T) {
 	d, _ := hwDial(t)
 	t0 := time.Now()
@@ -337,10 +313,6 @@ func TestHardwareReboot(t *testing.T) {
 	t.Logf("advertises again, with the reboot flag, %s after Reboot", at.Round(time.Millisecond))
 }
 
-// The display ends the link on a Reboot. The BlueZ watch in package ble
-// closes the Conn, so a read returns ErrDisconnected at once, not after the
-// 5 s reply timeout. A Reboot on the dropped link now fails, because nothing
-// is sent.
 func TestHardwareDropDetected(t *testing.T) {
 	d, conn := hwDial(t)
 	if err := d.Reboot(); err != nil {
@@ -349,7 +321,7 @@ func TestHardwareDropDetected(t *testing.T) {
 	t0 := time.Now()
 	var err error
 	for err == nil && time.Since(t0) < 3*time.Second {
-		_, err = d.FirmwareVersion() // it can answer before the reset
+		_, err = d.FirmwareVersion()
 	}
 	took := time.Since(t0)
 	if !errors.Is(err, opendisplay.ErrDisconnected) || took > 3*time.Second {
@@ -364,22 +336,19 @@ func TestHardwareDropDetected(t *testing.T) {
 	}
 }
 
-// One shell runs several commands on one link. The raw reboot ends the link
-// without the shell knowing, so the next command reconnects with one line.
-// A planned reboot reconnects with no line. The log gives each line's time.
 func TestHardwareShell(t *testing.T) {
 	target, bin := hwTarget(t), cli(t)
 	cmd := exec.Command(bin, "shell", "-d", target)
-	inW, err := cmd.StdinPipe() // Wait does not wait for a copy goroutine
+	inW, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	uploaded := make(chan struct{})
 	go func() {
 		io.WriteString(inW, "buzz\ninfo\nupload testdata/bench/photo.png\n")
-		<-uploaded // the shell reads ahead, so the raw reboot waits for the upload
+		<-uploaded
 		io.WriteString(inW, "raw -cmd 000f -wait 0\n")
-		time.Sleep(3 * time.Second) // let the drop land before the next command
+		time.Sleep(3 * time.Second)
 		io.WriteString(inW, "buzz\nreboot\nbuzz\n")
 		inW.Close()
 	}()
@@ -418,15 +387,10 @@ func TestHardwareShell(t *testing.T) {
 	}
 }
 
-// On a terminal: Ctrl-C at the prompt drops the typed text, Ctrl-C during an
-// upload stops it and returns to the prompt, the next command reconnects
-// with no "Link lost" line, and Ctrl-D exits 0.
 func TestHardwareShellTerminal(t *testing.T) {
 	target, bin := hwTarget(t), cli(t)
 	h := steep.NewExecHarness(t, exec.Command(bin, "shell", "-d", target), steep.WithTimeout(3*time.Minute))
 	h.Wait("> ").Type("buz").KeyCtrlC()
-	// A person types after the new prompt. Text typed in the same millisecond
-	// as Ctrl-C can reach the shell before the signal does.
 	for end := time.Now().Add(5 * time.Second); strings.Count(h.View(), "> ") < 2; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("no new prompt after Ctrl-C\n%s", h.View())
@@ -442,10 +406,6 @@ func TestHardwareShellTerminal(t *testing.T) {
 	}
 }
 
-// DeepSleep(60): the firmware floor for a host override is 60 s
-// (device_control.cpp:1005-1009). It refuses when power_mode is not battery
-// or deep_sleep_time_seconds is 0 (device_control.cpp:1010-1021). It stops
-// advertising and sleeps for the override (main.cpp:1243-1250).
 func TestHardwareDeepSleep(t *testing.T) {
 	d, _ := hwDial(t)
 	raw, err := d.ReadConfig()

@@ -10,7 +10,6 @@ import (
 // MaxConfigSize is the largest config the firmware accepts, wrapper and CRC included.
 const MaxConfigSize = 4096
 
-// maxInstances is the limit for each repeatable packet type on serialize.
 const maxInstances = 4
 
 // Config is a whole device configuration.
@@ -78,7 +77,6 @@ func ParseTLV(data []byte, version uint8, requireDisplay bool) (*Config, error) 
 	var order []packetKey
 	bodies := map[packetKey][]byte{}
 
-	// The loop ignores a single trailing byte, as the Python parser does.
 	off := 0
 	for off < len(data)-1 {
 		num, typ := data[off], data[off+1]

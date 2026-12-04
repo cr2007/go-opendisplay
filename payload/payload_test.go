@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// Golden data comes from tools/oracle/gen_advert.py (py-opendisplay 8.2.0).
-
 type ledSpec struct {
 	Mode         int      `json:"mode"`
 	Brightness   int      `json:"brightness"`
@@ -103,7 +101,6 @@ func unhex(t *testing.T, s string) []byte {
 	return b
 }
 
-// checkErr reports a mismatch in the error state and returns true when the case is done.
 func checkErr(t *testing.T, name string, err error, want bool) bool {
 	t.Helper()
 	if (err != nil) != want {
@@ -185,7 +182,7 @@ func TestGoldenBuzzer(t *testing.T) {
 			case "default_length":
 				o.DefaultLength = v
 				if v == 0 {
-					o.DefaultLength = -1 // Python 0 is an invalid fraction, not "not set"
+					o.DefaultLength = -1
 				}
 			}
 		}

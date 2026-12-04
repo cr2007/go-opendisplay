@@ -2,10 +2,6 @@
 
 package main
 
-// These tests run the real program on a pseudo-terminal (tuitest) with a
-// fake display. The test binary starts itself as the program: TestMain sees
-// OD_TUI_FAKE and runs the CLI instead of the tests.
-
 import (
 	"bytes"
 	"context"
@@ -33,8 +29,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// previewChild runs the CLI on the fake display that spec names: "SCHEME WxH",
-// or "fail:TEXT" for a display that does not connect.
 func previewChild(spec string) int {
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
 		if msg, ok := strings.CutPrefix(spec, "fail:"); ok {
@@ -49,13 +43,11 @@ func previewChild(spec string) int {
 	return run(context.Background(), os.Args[1:])
 }
 
-// startPreview runs "preview -image blocks -no-motion img" on fake.
 func startPreview(t *testing.T, fake string, cols, rows int, img string, opts ...tuitest.Option) *tuitest.Terminal {
 	t.Helper()
 	return startPreviewMode(t, "blocks", fake, cols, rows, img, opts...)
 }
 
-// startPreviewMode runs "preview -image mode -no-motion img" on fake.
 func startPreviewMode(t *testing.T, mode, fake string, cols, rows int, img string, opts ...tuitest.Option) *tuitest.Terminal {
 	t.Helper()
 	opts = append([]tuitest.Option{
@@ -66,7 +58,6 @@ func startPreviewMode(t *testing.T, mode, fake string, cols, rows int, img strin
 	return tuitest.StartT(t, []string{os.Args[0], "preview", "-image", mode, "-no-motion", img}, opts...)
 }
 
-// lockedBuffer keeps what the program writes; the output pump writes from its own goroutine.
 type lockedBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -84,10 +75,6 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// kittyIDs reads the kitty graphics commands in out: the ids it sends, and
-// the ids it deletes by id while the alt screen is active. Each screen has
-// its own image store (kitty spec, Ghostty), so a delete written after the
-// alt screen exit does not free an image that the preview sent.
 func kittyIDs(out string) (sent, deleted map[string]bool) {
 	sent, deleted = map[string]bool{}, map[string]bool{}
 	alt := false
@@ -111,7 +98,6 @@ func kittyIDs(out string) (sent, deleted map[string]bool) {
 	return sent, deleted
 }
 
-// ready waits for the first frame: the display is linked and the area shows no wait text.
 func ready(t *testing.T, term *tuitest.Terminal) {
 	t.Helper()
 	err := term.WaitForStable(func(s tuitest.Screen) bool {
@@ -124,7 +110,6 @@ func ready(t *testing.T, term *tuitest.Terminal) {
 	}
 }
 
-// quit presses q and checks a clean exit.
 func quit(t *testing.T, term *tuitest.Terminal) {
 	t.Helper()
 	if err := term.SendKeys("q"); err != nil {
@@ -141,19 +126,16 @@ func quit(t *testing.T, term *tuitest.Terminal) {
 
 var mono = panel{0, 800, 480}
 
-// Colour levels of the terminal.
 var levels = []struct {
 	name string
 	opts []tuitest.Option
 }{
 	{"truecolor", []tuitest.Option{tuitest.WithTrueColor()}},
-	{"256", nil}, // TERM=xterm-256color
+	{"256", nil},
 	{"16", []tuitest.Option{tuitest.WithTerm("xterm")}},
 	{"nocolor", []tuitest.Option{tuitest.WithEnv("NO_COLOR=1")}},
 }
 
-// Golden screens: the mono panel at four window sizes and four colour
-// levels, and every colour scheme.
 func TestPreviewScreens(t *testing.T) {
 	type tc struct {
 		name       string
@@ -192,8 +174,6 @@ func TestPreviewScreens(t *testing.T) {
 	}
 }
 
-// The frame the fake display gets is the frame that Prepare makes:
-// the screen and the panel agree.
 func TestPreviewSendsThePreparedFrame(t *testing.T) {
 	img := stripes(t, mono, "stripes.png")
 	sent := filepath.Join(t.TempDir(), "sent.bin")
@@ -224,11 +204,10 @@ func TestPreviewSendsThePreparedFrame(t *testing.T) {
 	quit(t, term)
 }
 
-// The volume waits for enter, then writes the config and restarts the display.
 func TestPreviewVolumeOnTerminal(t *testing.T) {
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
 	ready(t, term)
-	if err := term.SendKeys(tuitest.Up, tuitest.Left); err != nil { // up wraps to the volume, at its maximum
+	if err := term.SendKeys(tuitest.Up, tuitest.Left); err != nil {
 		t.Fatal(err)
 	}
 	if err := term.WaitForText("enter set volume", 5*time.Second); err != nil {
@@ -243,8 +222,6 @@ func TestPreviewVolumeOnTerminal(t *testing.T) {
 	quit(t, term)
 }
 
-// A display that does not connect: the error shows, the program quits
-// clean, and the shell gets the full error and exit code 1.
 func TestPreviewLinkError(t *testing.T) {
 	term := startPreview(t, "fail:no display in range", 120, 36, stripes(t, mono, "s.png"))
 	if err := term.WaitForText("not connected: no display in range", 10*time.Second); err != nil {
@@ -254,7 +231,6 @@ func TestPreviewLinkError(t *testing.T) {
 	quitWith(t, term, 1, "error: no display in range")
 }
 
-// quitWith presses q and checks a clean exit with code, and text on the screen after it.
 func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {
 	t.Helper()
 	if err := term.SendKeys("q"); err != nil {
@@ -272,30 +248,23 @@ func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {
 	}
 }
 
-// Worst-case values that a real user can give: each one through the same
-// boundary as real data (the file name, the display config, the link error).
 func TestPreviewWorstCase(t *testing.T) {
 	longErr := "scan: no display in range after 5 s; is Bluetooth on? (org.bluez.Error.NotReady: Resource Not Ready)"
 	cases := []struct {
 		name, fake, file string
 		cols, rows       int
 		keys             []any
-		wait             string // text that shows the case is on screen
+		wait             string
 		want, not        []string
 	}{
-		// A camera file name: the header must still name the display and the panel.
 		{"long file name", mono.String(), "IMG_20250914_183022_HDR_portrait_edited_edited_final_v12.png", 64, 14, nil,
 			"OD000000", []string{"IMG_2", "v12.png", "800 × 480"}, nil},
-		// Linux allows a newline and a tab in a file name; the header is one row.
 		{"control characters in the file name", mono.String(), "line one\nline\ttwo.png", 80, 24, nil,
 			"OD000000", []string{"line one?line?two.png"}, nil},
-		// The start of a long error says what is wrong; the end is the detail.
 		{"long link error", "fail:" + longErr, "a.png", 64, 14, nil,
 			"not connected", []string{"not connected: scan: no display"}, []string{"Resource Not Ready)"}},
-		// A config with no panel size: an error, not an empty screen.
 		{"panel of 0 x 0", panel{0, 0, 0}.String(), "a.png", 120, 36, nil,
 			"(any key)", []string{"0x0"}, nil},
-		// Compare at the smallest window: a label stays under its frame.
 		{"compare labels at 64 columns", mono.String(), "a.png", 64, 14, []any{"c"},
 			"1 burkes", []string{"2 floyd_ste…"}, []string{"floyd_steinberg"}},
 	}
@@ -331,7 +300,6 @@ func TestPreviewWorstCase(t *testing.T) {
 	}
 }
 
-// The window shrinks below the minimum and grows again.
 func TestPreviewResize(t *testing.T) {
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "stripes.png"), tuitest.WithTrueColor())
 	ready(t, term)
@@ -350,11 +318,10 @@ func TestPreviewResize(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready(t, term)
-	term.AssertGoldenStyled(t, "preview-mono-120x36") // the same screen as before the resize
+	term.AssertGoldenStyled(t, "preview-mono-120x36")
 	quit(t, term)
 }
 
-// Compare mode shows four labelled frames.
 func TestPreviewCompareOnTerminal(t *testing.T) {
 	term := startPreview(t, mono.String(), 200, 60, stripes(t, mono, "s.png"))
 	ready(t, term)
@@ -371,8 +338,6 @@ func TestPreviewCompareOnTerminal(t *testing.T) {
 	quit(t, term)
 }
 
-// keyBytes reports the bytes the program writes for each key, with no motion.
-// A move of the focus redraws two rows; it must not redraw the screen.
 func TestPreviewKeyBytes(t *testing.T) {
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
 	ready(t, term)
@@ -403,16 +368,12 @@ func TestPreviewKeyBytes(t *testing.T) {
 	quit(t, term)
 }
 
-// Every kitty image the program sends is deleted again by its id, on the
-// alt screen: when its frame goes out of use, or on quit. The kitty spec
-// says that a delete of all placements (d=A) does not reach the virtual
-// placements of Unicode placeholders, so only a delete by id frees them.
 func TestPreviewKittyFreesImages(t *testing.T) {
 	var out lockedBuffer
 	term := startPreviewMode(t, "kitty", mono.String(), 120, 36, stripes(t, mono, "s.png"),
 		tuitest.WithOutputMirror(&out))
 	ready(t, term)
-	for _, k := range []any{tuitest.Right, tuitest.Right, "c", "c"} { // two dither modes, compare on and off
+	for _, k := range []any{tuitest.Right, tuitest.Right, "c", "c"} {
 		sent, _ := kittyIDs(out.String())
 		if err := term.SendKeys(k); err != nil {
 			t.Fatal(err)
@@ -438,8 +399,6 @@ func TestPreviewKittyFreesImages(t *testing.T) {
 	}
 }
 
-// Kitty cells carry the image id in a 256-colour code. A terminal with
-// fewer colours loses the id, so the preview draws text there.
 func TestPreviewKittyNeeds256Colours(t *testing.T) {
 	for _, l := range levels {
 		t.Run(l.name, func(t *testing.T) {
@@ -456,7 +415,6 @@ func TestPreviewKittyNeeds256Colours(t *testing.T) {
 	}
 }
 
-// At the smallest window, with a volume change pending, the hints still show how to quit.
 func TestPreviewHintsKeepQuit(t *testing.T) {
 	term := startPreview(t, mono.String(), 64, 14, stripes(t, mono, "s.png"))
 	ready(t, term)
@@ -472,9 +430,6 @@ func TestPreviewHintsKeepQuit(t *testing.T) {
 	quit(t, term)
 }
 
-// Input the program did not ask for must not crash it: a terminal or a
-// paste can send a CSI sequence with more parameters than the parser keeps.
-// x/ansi v0.11.9 panicked on 33 or more (found by tuitest fuzz).
 func TestPreviewSurvivesLongCSI(t *testing.T) {
 	term := startPreview(t, mono.String(), 80, 24, stripes(t, mono, "s.png"))
 	ready(t, term)
@@ -484,9 +439,6 @@ func TestPreviewSurvivesLongCSI(t *testing.T) {
 	quit(t, term)
 }
 
-// At 1x1 the screen shows one cell, so keys change nothing on it; the
-// program still answers once the window grows (tuitest fuzz took the
-// silence for a hang).
 func TestPreviewAnswersAfterTinyWindow(t *testing.T) {
 	term := startPreview(t, mono.String(), 80, 24, stripes(t, mono, "s.png"), tuitest.WithEnv("NO_COLOR=1"))
 	ready(t, term)
@@ -499,14 +451,12 @@ func TestPreviewAnswersAfterTinyWindow(t *testing.T) {
 	if err := term.Resize(80, 24); err != nil {
 		t.Fatal(err)
 	}
-	if err := term.WaitForText("‹ dizzy ›", 5*time.Second); err != nil { // h wraps the dither to the last mode
+	if err := term.WaitForText("‹ dizzy ›", 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	quit(t, term)
 }
 
-// Text cells show only the inks of the panel: the dither the panel gets,
-// not a blend that it cannot show.
 func TestPreviewDrawsOnlyPanelInks(t *testing.T) {
 	bwry := panel{3, 800, 480}
 	tg := bwry.target(t)
@@ -537,7 +487,7 @@ func TestPreviewDrawsOnlyPanelInks(t *testing.T) {
 		}
 		s, bad, n := term.Screen(), 0, 0
 		for row := 2; row < 33; row++ {
-			for col := range 83 { // the image area
+			for col := range 83 {
 				for _, c := range []tuitest.Color{s.Cell(col, row).Fg, s.Cell(col, row).Bg} {
 					if c.Kind != tuitest.ColorRGB {
 						continue
@@ -556,8 +506,6 @@ func TestPreviewDrawsOnlyPanelInks(t *testing.T) {
 	}
 }
 
-// The zoom on the real terminal: 1:1 pixels from the middle of the frame,
-// where the black and the white stripe meet; L pans right.
 func TestPreviewZoomOnTerminal(t *testing.T) {
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "stripes.png"), tuitest.WithTrueColor())
 	ready(t, term)

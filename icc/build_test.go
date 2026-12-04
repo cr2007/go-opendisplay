@@ -6,18 +6,15 @@ import (
 	"math"
 )
 
-// The test profiles are built here, so no profile file of unclear license
-// enters the repository. testdata/*.icc holds the same bytes for the oracle.
-
 type profileSpec struct {
-	name  string        // file name in testdata
-	desc  string        // profile description
-	v4    bool          // a version 4 header and an mluc description
-	prim  [3][2]float64 // chromaticity of red, green and blue
-	white [3]float64    // XYZ of the device white
-	trc   []byte        // curv or para tag data, used for all three channels
-	extra []tag         // more tags, for example a LUT
-	pad   int           // size of a filler tag, to make a long profile
+	name  string
+	desc  string
+	v4    bool
+	prim  [3][2]float64
+	white [3]float64
+	trc   []byte
+	extra []tag
+	pad   int
 }
 
 type tag struct {
@@ -59,8 +56,6 @@ var (
 
 func xy(x, y float64) [3]float64 { return [3]float64{x / y, 1, (1 - x - y) / y} }
 
-// colorants returns the PCS (D50) colorant matrix of a device: the columns
-// are rXYZ, gXYZ and bXYZ. Bradford adapts the device white to D50.
 func colorants(prim [3][2]float64, white [3]float64) [9]float64 {
 	var cols [9]float64
 	for c, p := range prim {
@@ -118,12 +113,11 @@ func paraTag(kind uint16, params ...float64) []byte {
 	return b
 }
 
-// descTag makes a v2 textDescription or a v4 mluc description.
 func descTag(s string, v4 bool) []byte {
 	if !v4 {
 		b := binary.BigEndian.AppendUint32([]byte("desc\x00\x00\x00\x00"), uint32(len(s)+1))
 		b = append(append(b, s...), 0)
-		return append(b, make([]byte, 4+4+2+1+67)...) // empty Unicode and ScriptCode parts
+		return append(b, make([]byte, 4+4+2+1+67)...)
 	}
 	var u []byte
 	for _, r := range s {
@@ -179,11 +173,10 @@ func assemble(tags []tag, v4 bool) []byte {
 	return append(append(h, dir...), body...)
 }
 
-// det2 and invert3 serve only the tests (moved from icc.go, unchanged).
 func det2(a, b, c, d float64) float64 { return float64(a*d) - float64(b*c) }
 
 func invert3(m [9]float64) [9]float64 {
-	c := [9]float64{ // cofactors
+	c := [9]float64{
 		det2(m[4], m[5], m[7], m[8]), -det2(m[3], m[5], m[6], m[8]), det2(m[3], m[4], m[6], m[7]),
 		-det2(m[1], m[2], m[7], m[8]), det2(m[0], m[2], m[6], m[8]), -det2(m[0], m[1], m[6], m[7]),
 		det2(m[1], m[2], m[4], m[5]), -det2(m[0], m[2], m[3], m[5]), det2(m[0], m[1], m[3], m[4]),

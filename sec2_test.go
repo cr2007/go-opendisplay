@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// testdata/sec2_vectors.json is py-opendisplay v8.6.0 tests/fixtures/sec2_vectors.json (MIT),
-// the SECURITY_V2.md reference vectors. Firmware_Unified tests against the same file.
 type sec2Vectors struct {
 	KDF []struct {
 		KIn       string `json:"k_in"`
@@ -104,12 +102,10 @@ func TestSec2KDFVectors(t *testing.T) {
 	}
 }
 
-// scriptRW is a frameRW that checks each write against the next expected
-// frame and answers with the frames the script gives for it.
 type scriptRW struct {
 	t      *testing.T
-	writes []string   // expected writes, in order
-	after  [][]string // replies queued after each write
+	writes []string
+	after  [][]string
 	n      int
 	queue  [][]byte
 }
@@ -145,8 +141,6 @@ func (s *scriptRW) roundTrip(frame []byte, timeout time.Duration) ([]byte, error
 	return s.read(timeout)
 }
 
-// The client sends every HELLO and FINISH fragment byte for byte and
-// derives the vector's record keys.
 func TestSec2HandshakeVectors(t *testing.T) {
 	v := loadSec2Vectors(t)
 	for _, a := range v.Auth {
@@ -188,14 +182,13 @@ func TestSec2HandshakeVectors(t *testing.T) {
 	}
 }
 
-// A device proof that does not match means a wrong device: no session.
 func TestSec2HandshakeBadDeviceProof(t *testing.T) {
 	v := loadSec2Vectors(t)
 	a := v.Auth[2]
 	hello, finish := a.Messages["HELLO"], a.Messages["FINISH"]
 	bad := append([]string(nil), finish.D2H...)
 	b := unhex(t, bad[0])
-	b[4] ^= 1 // the first byte of the device proof
+	b[4] ^= 1
 	bad[0] = hex.EncodeToString(b)
 	rw := &scriptRW{t: t, writes: append(append([]string(nil), hello.H2D...), finish.H2D...)}
 	for range hello.H2D[1:] {
@@ -252,14 +245,13 @@ func TestSec2RecordVectors(t *testing.T) {
 			continue
 		}
 		s := recordSession(t, v)
-		s.recv = 7 // "D->H repeated counter" repeats counter 7
+		s.recv = 7
 		if _, err := s.open(unhex(t, n.Frame)); !errors.Is(err, errDiscard) {
 			t.Errorf("%s: %v, want a discard", n.Case, err)
 		}
 	}
 }
 
-// Plaintext-set commands stay plaintext; the counter does not move.
 func TestSec2PlaintextSet(t *testing.T) {
 	s := recordSession(t, loadSec2Vectors(t))
 	for _, op := range []byte{0x43, 0x44, 0x46, 0x50, 0x54, 0x55, 0x56} {
@@ -276,7 +268,6 @@ func TestSec2PlaintextSet(t *testing.T) {
 	}
 }
 
-// Three frames with a bad tag end the session.
 func TestSec2ThreeBadTagsEndSession(t *testing.T) {
 	v := loadSec2Vectors(t)
 	s := recordSession(t, v)

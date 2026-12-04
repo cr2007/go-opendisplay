@@ -122,14 +122,12 @@ func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
 	return out, nil
 }
 
-// toRGB flattens img to RGB bytes, compositing alpha onto white like composite.rs.
 func toRGB(img image.Image) []byte {
 	b := img.Bounds()
 	pix := make([]byte, 0, b.Dx()*b.Dy()*3)
 	rgba, _ := img.(*image.RGBA)
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
-			// Fast path: an opaque RGBA pixel converts to itself, and At would allocate.
 			if rgba != nil {
 				if p := rgba.Pix[rgba.PixOffset(x, y):][:4]; p[3] == 0xff {
 					pix = append(pix, p[0], p[1], p[2])
@@ -156,8 +154,6 @@ func needsPreprocess(o Options) bool {
 		o.Shadows > 0 || o.Highlights > 0 || o.Tone > 0 || o.Gamut > 0
 }
 
-// snapMask returns, per pixel, the ink index plus one when the pixel equals that ink's
-// nominal, else 0. It returns nil when the palette has no inks.
 func snapMask(pix []byte, p Palette) []uint16 {
 	type ink struct {
 		i       int
@@ -214,7 +210,6 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 		}
 		lin := make([][3]float64, w*h)
 		out := make([]byte, 3*w*h)
-		// Every step maps each pixel on its own, so chunks of pixels run in parallel.
 		par.For(w*h, func(lo, hi int) {
 			lin := lin[lo:hi]
 			for i := range lin {
@@ -263,7 +258,6 @@ func paletteLab(pal [][3]uint8) []oklab {
 	return out
 }
 
-// bayer4 holds zero-mean 4x4 Bayer thresholds, indexed [y%4][x%4].
 var bayer4 = [4][4]float64{
 	{-0.46875, 0.03125, -0.34375, 0.15625},
 	{0.28125, -0.21875, 0.40625, -0.09375},
@@ -271,8 +265,6 @@ var bayer4 = [4][4]float64{
 	{0.46875, -0.03125, 0.34375, -0.15625},
 }
 
-// orderedDither is ordered Bayer dithering, or plain nearest-colour mapping when bayer is
-// false (direct_map in algorithms.rs).
 func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16, bayer bool) []uint8 {
 	plab := paletteLab(pal)
 	luts := [][256]float64{srgbLUT}
@@ -330,11 +322,8 @@ var kernels = map[Mode][]kernelTap{
 		{0, 2, 5.0 / 48}, {1, 2, 3.0 / 48}, {2, 2, 1.0 / 48}},
 }
 
-// matchCache remembers the nearest palette index of recently matched sRGB bytes. The
-// match is a pure function of the three rounded bytes, so a hit returns the exact result
-// and skips three cube roots. It is direct-mapped: a new key replaces the old one.
 type matchCache struct {
-	keys [1 << matchCacheBits]uint32 // rgb24 | 1<<24, or 0 when empty
+	keys [1 << matchCacheBits]uint32
 	vals [1 << matchCacheBits]uint8
 }
 
@@ -351,7 +340,6 @@ func (m *matchCache) nearest(rgb [3]uint8, plab []oklab) int {
 	return best
 }
 
-// quantize matches one working-buffer pixel and returns its index and its error in sRGB.
 func quantize(buf []float64, plab []oklab, pal [][3]uint8, mc *matchCache) (int, [3]float64) {
 	var s [3]float64
 	var rgb [3]uint8
@@ -409,7 +397,6 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 	return out
 }
 
-// Dizzy traversal tables. Frozen: changing them changes every image this mode produces.
 var (
 	dizzyOdd = [5]uint64{0x2545_F491, 0x9E37_79B1, 0x85EB_CA6B, 0xC2B2_AE35, 0x27D4_EB2F}
 	dizzyXor = [5]uint64{0x1656_67B1, 0xD3A2_646C, 0xFD70_46C5, 0xB55A_4F09, 0x1B87_3593}
@@ -464,7 +451,7 @@ func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 			}
 		}
 		if denom == 0 {
-			continue // every neighbour is done, so the error is dropped (as in Rust)
+			continue
 		}
 		for _, t := range dizzyNeighbours {
 			if ni, ok := inside(t); ok {

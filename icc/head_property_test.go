@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// P6: the caller may pass only the head of a large file. Any head that reaches
-// into the pixel data gives what the whole file gives, and no error: the
-// profile, if any, comes before IDAT. Bug of this class: a0ce0ce (a head cut
-// in the pixel data gave "PNG chunk is cut").
 func FuzzExtractPNGHead(f *testing.F) {
 	f.Add(true, uint16(0))
 	f.Add(false, uint16(9))
@@ -23,7 +19,7 @@ func FuzzExtractPNGHead(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		idat := bytes.Index(file, []byte("IDAT")) - 4 // the chunk starts with its length
+		idat := bytes.Index(file, []byte("IDAT")) - 4
 		k := idat + 1 + int(cut)%(len(file)-idat)
 		if got, err := Extract(file[:k]); err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("head of %d of %d bytes (IDAT at %d): %d bytes, %v; want %d bytes, no error", k, len(file), idat, len(got), err, len(want))

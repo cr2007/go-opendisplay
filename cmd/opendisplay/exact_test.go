@@ -51,8 +51,6 @@ func TestCheckExact(t *testing.T) {
 	}
 }
 
-// With exactOptions, Prepare gives every black source pixel one ink and every
-// white one another, for each colour scheme.
 func TestExactKeepsPixels(t *testing.T) {
 	src := bwImage(80, 48)
 	for scheme := range 8 {

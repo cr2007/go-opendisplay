@@ -16,19 +16,13 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
-// P4: for any window size, file name, display name and link error, every line
-// of the view fits the window, the view has no more lines than the window, and
-// in a window of the minimum size or more the key facts stay on screen: the
-// display name and the panel size, or the start of the error. Bugs of this
-// class: ab7c2e9 (a long file name pushed the display name out; a long error
-// showed only its end).
 func FuzzPreviewFits(f *testing.F) {
 	f.Add("photo.png", "OD000000", "", uint8(120), uint8(36))
 	f.Add("IMG_20250914_183022_HDR_portrait_edited_final_v12.png", "OD000000", "scan: no display in range after 5 s; is Bluetooth on?", uint8(64), uint8(14))
 	f.Fuzz(func(t *testing.T, file, name, linkErr string, w, h uint8) {
 		printable := func(s string) bool { return utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl) }
 		if !printable(file) || !printable(name) || len(file) > 300 || len(name) > 64 || len(linkErr) > 400 {
-			return // the CLI replaces control characters in the file name before the model sees it
+			return
 		}
 		W, H := int(w)%250+1, int(h)%80+1
 		m := newPreview(context.Background(), file, image.NewRGBA(image.Rect(0, 0, 40, 24)), false, false)

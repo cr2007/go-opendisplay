@@ -11,7 +11,6 @@ const (
 	responseAckBit     = 0x8000
 )
 
-// echoIs reports a big-endian command echo of cmd, with or without the ACK bit.
 func echoIs(data []byte, cmd uint16) bool {
 	if len(data) < 2 {
 		return false

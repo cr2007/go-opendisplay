@@ -31,7 +31,6 @@ func readGolden(t *testing.T, name string) []byte {
 	return b
 }
 
-// checkErr compares a Go error with the Python message. Go errors start in lower case.
 func checkErr(t *testing.T, err error, want string) {
 	t.Helper()
 	if err == nil {
@@ -184,7 +183,6 @@ func TestCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Display 0 matches the second 0xB1 packet (instance 0).
 	if caps.Width != 800 || caps.Height != 480 || caps.ColorScheme != ColorBWRY || caps.PanelICType != 0x1D ||
 		caps.Rotation != 0 || caps.BWRYCodes == nil || *caps.BWRYCodes != [4]uint8{0, 1, 3, 2} {
 		t.Fatalf("got %+v codes %v", caps, caps.BWRYCodes)
@@ -198,7 +196,7 @@ func TestCapabilities(t *testing.T) {
 	if err != nil || caps.Rotation != 90 || caps.BWRYCodes != nil || caps.ColorScheme.String() != "BWRY" {
 		t.Fatalf("got %+v, %v", caps, err)
 	}
-	d := c.Displays[0] // transmission_modes 0x13, partial_update_support 1
+	d := c.Displays[0]
 	if !d.SupportsStreamingDecompression() || !d.SupportsZip() || !d.SupportsPipeWrite() || d.PartialUpdate() != PartialRegion {
 		t.Fatalf("display flags: %+v", d)
 	}
@@ -227,8 +225,8 @@ func TestNames(t *testing.T) {
 
 func TestCString(t *testing.T) {
 	for in, want := range map[string]string{
-		"\xe2\x98":      "�",   // truncated sequence is one subpart
-		"\xed\xa0\x80":  "���", // encoded surrogate
+		"\xe2\x98":      "�",
+		"\xed\xa0\x80":  "���",
 		"\xf0\x9f\x98x": "�x",
 		"a\xffb\x00c":   "a�b",
 		"\xef\xbf\xbd":  "�",

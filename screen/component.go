@@ -62,13 +62,10 @@ func (c *Canvas) Quadrant(cell image.Rectangle, title, instance string) image.Re
 	return cell.Inset(Gap)
 }
 
-// titleBar paints a title bar in bar, clipped to clip with radius. The text
-// is TRMNL16 Bold with 1 px top padding, centred in the height, with the
-// contrast stroke.
 func (c *Canvas) titleBar(bar image.Rectangle, title, instance string, clip image.Rectangle, radius int) {
 	c.paint(bar, Gray70, bar.Min, clip, radius)
 	st := TitleBarText
-	top := bar.Min.Y + (bar.Dy()-st.LineHeight)/2 + 1 // (h-17)/2 rounded up, then the padding
+	top := bar.Min.Y + (bar.Dy()-st.LineHeight)/2 + 1
 	if title != "" {
 		c.StrokedText(bar.Min.X+Gap, top, st, title)
 	}
@@ -97,7 +94,7 @@ func Columns(r image.Rectangle, n, gap int) []image.Rectangle {
 func (c *Canvas) Item(x, y int, emphasis int, index, title, desc string) int {
 	h := TitleSmall.LineHeight
 	if desc != "" {
-		h += 1 + Description.LineHeight // .description has 1 px top padding in an item
+		h += 1 + Description.LineHeight
 	}
 	chip := Gray70
 	switch emphasis {
@@ -112,7 +109,6 @@ func (c *Canvas) Item(x, y int, emphasis int, index, title, desc string) int {
 		c.StrokedText(x+(10-st.Width(index))/2, y+(h-st.LineHeight)/2, st, index)
 	}
 	tx := x + 10 + GapSmall + 2
-	// .content hides its overflow: descenders below the last line box clip.
 	c.clip = image.Rect(tx, y, Width, y+h)
 	defer func() { c.clip = image.Rectangle{} }()
 	c.Text(tx, y, TitleSmall, title)
@@ -134,8 +130,6 @@ func (c *Canvas) ProgressBar(x, y, w int, label, value string, pct, emphasis int
 	}
 	track := image.Rect(x, y+LabelBase.LineHeight+5, x+w, y+LabelBase.LineHeight+5+24)
 	inner := track.Inset(1)
-	// The background paints under the border; its tile starts at the
-	// padding box.
 	c.paint(track, Gray70, inner.Min, track, 10)
 	bar := Gray40
 	switch emphasis {
@@ -145,7 +139,7 @@ func (c *Canvas) ProgressBar(x, y, w int, label, value string, pct, emphasis int
 		bar = Gray10
 	}
 	fill := inner
-	fill.Max.X = inner.Min.X + (max(0, min(pct, 100))*inner.Dx()+50)/100 // a px with half coverage or more paints
+	fill.Max.X = inner.Min.X + (max(0, min(pct, 100))*inner.Dx()+50)/100
 	c.paint(fill, bar, fill.Min, inner, 9)
 	c.StrokeRounded(track, 10)
 	return track.Max.Y - y

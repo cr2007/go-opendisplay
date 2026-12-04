@@ -71,7 +71,6 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		name := visible(filepath.Base(args[0]))
 		m := newPreview(ctx, name, src, useKitty, !*still)
 		m.connect = func() tea.Msg { return connectPreview(ctx, d) }
-		// The status line and scan notes would draw over the UI.
 		oldErr, oldTTY := stderr, st.tty
 		stderr, st.tty = io.Discard, false
 		defer func() { stderr, st.tty = oldErr, oldTTY }()
@@ -83,14 +82,12 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 			m.sh.l.dev.Close()
 		}
 		if err == nil {
-			err = m.linkErr // the shell gets the full text of a link that failed
+			err = m.linkErr
 		}
 		return err
 	}
 }
 
-// visible shows a control character as "?", as ls does: a file name or an
-// error can hold a newline, a tab or a carriage return, which would break a row.
 func visible(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -100,17 +97,13 @@ func visible(s string) string {
 	}, s)
 }
 
-// kittyTerminal reports a terminal that draws kitty Unicode placeholders.
-// tuios sets TERM_PROGRAM=ghostty in a pane when its host draws them.
 func kittyTerminal() bool {
 	p := os.Getenv("TERM_PROGRAM")
 	return p == "ghostty" || p == "WezTerm" || os.Getenv("KITTY_WINDOW_ID") != ""
 }
 
-// previewShell opens the link of the preview; the terminal tests replace it.
 var previewShell = connectShell
 
-// connectPreview connects and reads what the preview needs from the config.
 func connectPreview(ctx context.Context, d *devFlags) linkMsg {
 	sh, err := previewShell(ctx, d)
 	if err != nil {
@@ -133,7 +126,6 @@ func connectPreview(ctx context.Context, d *devFlags) linkMsg {
 	return m
 }
 
-// Messages.
 type (
 	linkMsg struct {
 		sh     *shell
@@ -141,7 +133,7 @@ type (
 		uo     opendisplay.UploadOptions
 		zip    bool
 		name   string
-		volume int // -1: no buzzer
+		volume int
 		err    error
 	}
 	ditherMsg struct {
@@ -150,7 +142,7 @@ type (
 		cmp []*frame
 		err error
 	}
-	settleMsg struct{ gen int } // the controls were still for a moment
+	settleMsg struct{ gen int }
 	progMsg   struct{ n, total int }
 	sentMsg   struct {
 		res opendisplay.UpdateResult
@@ -160,34 +152,32 @@ type (
 	doneMsg struct {
 		text string
 		err  error
-	} // volume or beep
-	frameMsg time.Time // an animation frame
+	}
+	frameMsg time.Time
 	clearMsg struct{ at time.Time }
 )
 
-// frame is one dithered result.
 type frame struct {
 	opts  opendisplay.PrepareOptions
 	data  []byte
 	idx   *image.Paletted
-	view  *image.RGBA // palette colours, in the orientation of the source
+	view  *image.RGBA
 	label string
 
-	id       int // the kitty image, sent for idLook
+	id       int
 	idLook   look
-	text     []string // the image as text, drawn for textLook
+	text     []string
 	textLook look
 }
 
-// control is one row on the right.
 type control struct {
 	name, section string
-	opts          []string // a choice; nil for a number
+	opts          []string
 	i             int
 	v, lo, hi     float64
 	step          float64
 	unit          string
-	pending       bool // the value waits for enter
+	pending       bool
 	bar           spring
 }
 
@@ -203,7 +193,6 @@ func (c *control) value() string {
 
 func (c *control) frac() float64 { return (c.v - c.lo) / (c.hi - c.lo) }
 
-// change moves the value one step; choices wrap, numbers stop at the ends.
 func (c *control) change(dir int) bool {
 	if c.opts != nil {
 		c.i = (c.i + dir + len(c.opts)) % len(c.opts)
@@ -226,7 +215,7 @@ type previewModel struct {
 	motion  bool
 	connect tea.Cmd
 	post    func(tea.Msg)
-	after   func(time.Duration, tea.Msg) tea.Cmd // a timer; tests replace it
+	after   func(time.Duration, tea.Msg) tea.Cmd
 
 	sh      *shell
 	t       opendisplay.Target
@@ -240,25 +229,25 @@ type previewModel struct {
 	gen     int
 	cur     *frame
 	compare bool
-	zoom    bool        // panel pixels 1:1
-	pan     image.Point // the top left panel pixel of the zoom
+	zoom    bool
+	pan     image.Point
 	cmp     []*frame
-	busy    time.Time // a dither runs since then
+	busy    time.Time
 	state   imaging.PartialState
 
 	sending  bool
 	sendBar  spring
 	sendFrac float64
-	acting   bool // a volume write or a beep runs
+	acting   bool
 	status   string
 	bad      bool
 
 	w, h      int
-	profile   colorprofile.Profile // the colours of the terminal
-	light     bool                 // the terminal background is light
-	aspect    float64              // cell height over cell width
+	profile   colorprofile.Profile
+	light     bool
+	aspect    float64
 	nextID    int
-	sentIDs   [255]bool // the kitty ids that this run sent
+	sentIDs   [255]bool
 	animating bool
 	spin      int
 	lastFrame time.Time
@@ -286,10 +275,9 @@ func newPreview(ctx context.Context, file string, src image.Image, kitty, motion
 }
 
 func (m *previewModel) Init() tea.Cmd {
-	return tea.Batch(m.connect, tea.Raw("\x1b[16t"), tea.RequestBackgroundColor) // 16t asks for the cell size in pixels
+	return tea.Batch(m.connect, tea.Raw("\x1b[16t"), tea.RequestBackgroundColor)
 }
 
-// options are the prepare options of the controls.
 func (m *previewModel) options() opendisplay.PrepareOptions {
 	o := opendisplay.PrepareOptions{Dither: dither.DefaultOptions()}
 	o.Dither.Mode, _ = dither.ParseMode(m.ctrls[0].value())
@@ -301,7 +289,6 @@ func (m *previewModel) options() opendisplay.PrepareOptions {
 	return o
 }
 
-// redither starts a new dither once the controls are still for 90 ms.
 func (m *previewModel) redither() tea.Cmd {
 	if m.sh == nil && m.t.Width == 0 {
 		return nil
@@ -311,7 +298,7 @@ func (m *previewModel) redither() tea.Cmd {
 		m.busy = time.Now()
 	}
 	settle := m.after(90*time.Millisecond, settleMsg{m.gen})
-	if !m.motion { // no frame ticks: one redraw shows the busy text of a slow dither
+	if !m.motion {
 		return tea.Batch(settle, m.after(160*time.Millisecond, frameMsg(time.Now())))
 	}
 	return settle
@@ -352,7 +339,6 @@ func prepareFrame(src image.Image, t opendisplay.Target, o opendisplay.PrepareOp
 	return &frame{opts: o, data: data, idx: idx, view: view, label: o.Dither.Mode.String()}, nil
 }
 
-// compareModes is the current mode and three others that look different.
 func compareModes(cur string) []string {
 	out := []string{cur}
 	for _, m := range []string{"burkes", "floyd_steinberg", "atkinson", "ordered", "sierra"} {
@@ -394,7 +380,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case ditherMsg:
 		if msg.gen != m.gen {
-			break // settings changed since
+			break
 		}
 		m.busy = time.Time{}
 		if msg.err != nil {
@@ -447,7 +433,7 @@ func (m *previewModel) say(text string, bad bool) { m.status, m.bad = text, bad 
 
 func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.bad && !key.Matches(k, keys.quit) {
-		m.status, m.bad = "", false // a key dismisses an error
+		m.status, m.bad = "", false
 	}
 	c := m.ctrls[m.focus]
 	dir := 1
@@ -456,7 +442,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch {
 	case key.Matches(k, keys.quit):
-		return tea.Quit // previewFlags frees the kitty images after the program ends
+		return tea.Quit
 	case key.Matches(k, keys.choose):
 		m.focus = (m.focus + dir + len(m.ctrls)) % len(m.ctrls)
 	case key.Matches(k, keys.change):
@@ -475,13 +461,13 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 				if err := setVolume(l, int(c.v)); err != nil {
 					return "", err
 				}
-				m.sh.planned = true // the display restarts; connect again next time
+				m.sh.planned = true
 				return fmt.Sprintf("Volume %.0f%%. The display restarts.", c.v), nil
 			})
 		}
 	case key.Matches(k, keys.zoom):
 		m.zoom = !m.zoom
-		if m.zoom && m.cur != nil { // start in the middle of the frame
+		if m.zoom && m.cur != nil {
 			aw, ah := m.area()
 			m.pan = image.Pt(m.cur.view.Bounds().Dx()-aw, m.cur.view.Bounds().Dy()-2*ah).Div(2)
 			m.clampPan()
@@ -504,7 +490,6 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 		}
 	case key.Matches(k, keys.beep):
 		return m.withLink("Beeping", func(l *link) (string, error) {
-			// 2.7 kHz: the loudest note of the tested piezo.
 			return "Beep.", l.dev.Buzzer(0, payload.BuzzerSingleTone(2700, 80, 1))
 		})
 	case key.Matches(k, keys.send):
@@ -513,7 +498,6 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// withLink runs fn on the link in the background and reports its text.
 func (m *previewModel) withLink(doing string, fn func(*link) (string, error)) tea.Cmd {
 	if m.sh == nil || m.acting || m.sending {
 		return nil
@@ -558,7 +542,6 @@ func (m *previewModel) send() tea.Cmd {
 			return sentMsg{err: err}
 		}
 		defer sh.stop()
-		// state belongs to this goroutine until sentMsg: one send at a time.
 		uo.Rebooted = l.rebooted
 		res, err := l.dev.Update(f.idx, fr, state, uo)
 		if err == nil {
@@ -568,10 +551,9 @@ func (m *previewModel) send() tea.Cmd {
 	}
 }
 
-// animate steps the springs and asks for the next frame while one moves.
 func (m *previewModel) animate() tea.Cmd {
 	now := time.Now()
-	dt := min(now.Sub(m.lastFrame).Seconds(), 1.0/30) // a stall must not jump
+	dt := min(now.Sub(m.lastFrame).Seconds(), 1.0/30)
 	m.lastFrame = now
 	moving := false
 	for _, c := range m.ctrls {
@@ -599,8 +581,6 @@ func (m *previewModel) animate() tea.Cmd {
 	return m.after(time.Second/60, frameMsg(now))
 }
 
-// clampPan keeps the zoom window inside the frame. It runs when the pan,
-// the window or the frame changes.
 func (m *previewModel) clampPan() {
 	if m.cur == nil {
 		return
@@ -611,7 +591,6 @@ func (m *previewModel) clampPan() {
 	m.pan.Y = min(max(m.pan.Y, 0), b.Dy()-2*min(ah, b.Dy()/2))
 }
 
-// spinning is true once a dither or a link takes longer than 150 ms.
 func (m *previewModel) spinning() bool {
 	return !m.busy.IsZero() && time.Since(m.busy) > 150*time.Millisecond
 }

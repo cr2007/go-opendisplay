@@ -12,7 +12,6 @@ import (
 	"github.com/cr2007/go-opendisplay/dither"
 )
 
-// A critically damped spring reaches its target without overshoot.
 func TestSpringSettles(t *testing.T) {
 	var s spring
 	steps, peak, at95 := 0, 0.0, 0
@@ -37,8 +36,8 @@ func TestFitCells(t *testing.T) {
 		aspect           float64
 		cols, rows       int
 	}{
-		{800, 480, 100, 100, 2, 100, 30}, // width limits: 480/800*100/2
-		{800, 480, 200, 30, 2, 100, 30},  // height limits
+		{800, 480, 100, 100, 2, 100, 30},
+		{800, 480, 200, 30, 2, 100, 30},
 		{480, 800, 100, 40, 2, 48, 40},
 		{800, 480, 0, 10, 2, 0, 0},
 	} {
@@ -49,7 +48,6 @@ func TestFitCells(t *testing.T) {
 	}
 }
 
-// One cell shows two pixels: the top one in the foreground, the bottom one in the background.
 func TestHalfBlocks(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 1, 2))
 	img.Set(0, 0, color.Black)
@@ -61,9 +59,6 @@ func TestHalfBlocks(t *testing.T) {
 	}
 }
 
-// The fit view keeps the tone of the frame: a 50% grey stays about half
-// black and half white at cell size, in panel inks only. Taking the most
-// common ink of each cell made it all one ink.
 func TestCellPixelsKeepTone(t *testing.T) {
 	grey := image.NewRGBA(image.Rect(0, 0, 800, 480))
 	for i := range grey.Pix {
@@ -104,7 +99,6 @@ func TestCellPixelsKeepTone(t *testing.T) {
 	}
 }
 
-// Every placeholder cell carries the row and the column marks, so a clipped cell keeps its part.
 func TestKittyCells(t *testing.T) {
 	lines := kittyCells(7, 3, 2)
 	if len(lines) != 2 {

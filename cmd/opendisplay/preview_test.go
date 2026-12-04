@@ -15,8 +15,6 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
-// testPreview is a preview with a gradient source, text blocks, no motion,
-// and a mono 800x480 display that answered.
 func testPreview(t *testing.T) *previewModel {
 	t.Helper()
 	src := image.NewRGBA(image.Rect(0, 0, 400, 240))
@@ -27,7 +25,6 @@ func testPreview(t *testing.T) *previewModel {
 		}
 	}
 	m := newPreview(context.Background(), "photo.png", src, false, false)
-	// Ticks fire at once; the long status timer never fires.
 	m.after = func(d time.Duration, msg tea.Msg) tea.Cmd {
 		if d > time.Second {
 			return nil
@@ -40,7 +37,6 @@ func testPreview(t *testing.T) *previewModel {
 	return m
 }
 
-// drive feeds msg to m and runs the commands it returns, as the program does.
 func drive(m *previewModel, msg tea.Msg) {
 	queue := []tea.Msg{msg}
 	for n := 0; len(queue) > 0 && n < 200; n++ {
@@ -91,25 +87,24 @@ func TestPreviewDithersWhenLinked(t *testing.T) {
 	}
 }
 
-// Arrows move the focus and change the value; a change dithers again.
 func TestPreviewControls(t *testing.T) {
 	m := testPreview(t)
 	first := m.cur
-	drive(m, press("right")) // dither is first: the next mode
+	drive(m, press("right"))
 	if got := m.ctrls[0].value(); got != m.ctrls[0].opts[1] {
 		t.Fatalf("dither %q, want %q", got, m.ctrls[0].opts[1])
 	}
 	if m.cur == first || m.cur.opts.Dither.Mode.String() != m.ctrls[0].opts[1] {
 		t.Fatal("the change did not dither again")
 	}
-	drive(m, press("up")) // wraps to the last control
+	drive(m, press("up"))
 	if m.focus != len(m.ctrls)-1 {
 		t.Fatalf("focus %d after up from the top", m.focus)
 	}
 	drive(m, press("down"))
-	drive(m, press("down")) // fit
-	drive(m, press("down")) // rotate
-	drive(m, press("down")) // exposure
+	drive(m, press("down"))
+	drive(m, press("down"))
+	drive(m, press("down"))
 	exp := m.ctrls[m.focus]
 	if exp.name != "exposure" {
 		t.Fatalf("focus on %s, want exposure", exp.name)
@@ -122,7 +117,6 @@ func TestPreviewControls(t *testing.T) {
 	}
 }
 
-// A late result of old settings does not replace the current frame.
 func TestPreviewDropsStaleFrames(t *testing.T) {
 	m := testPreview(t)
 	cur := m.cur
@@ -151,7 +145,6 @@ func TestPreviewCompare(t *testing.T) {
 	}
 }
 
-// The volume waits for enter: it restarts the display.
 func TestPreviewVolumeWaits(t *testing.T) {
 	m := testPreview(t)
 	m.focus = len(m.ctrls) - 1
@@ -165,18 +158,15 @@ func TestPreviewVolumeWaits(t *testing.T) {
 	}
 }
 
-// Compare mode before its four frames arrive still draws the single frame,
-// which can fill the whole area: it has no label row.
 func TestPreviewCompareBeforeFrames(t *testing.T) {
 	m := testPreview(t)
-	drive(m, tea.WindowSizeMsg{Width: 200, Height: 30}) // the frame fills the height
+	drive(m, tea.WindowSizeMsg{Width: 200, Height: 30})
 	m.compare, m.cmp = true, nil
 	if v := plain(m); !strings.Contains(v, "compare") {
 		t.Fatalf("%s", v)
 	}
 }
 
-// With -no-motion, a slow dither still shows a busy text that does not move.
 func TestPreviewStillBusyText(t *testing.T) {
 	m := testPreview(t)
 	var waits []time.Duration
@@ -184,17 +174,14 @@ func TestPreviewStillBusyText(t *testing.T) {
 		waits = append(waits, d)
 		return nil
 	}
-	drive(m, press("right")) // a new dither mode starts a dither
+	drive(m, press("right"))
 	if !slices.ContainsFunc(waits, func(d time.Duration) bool { return d > 150*time.Millisecond && d < time.Second }) {
 		t.Fatalf("no redraw is due after the busy delay: %v", waits)
 	}
 }
 
-// z shows the panel pixels 1:1, one pixel in each half cell, from the
-// middle of the frame; shift with an arrow (or H J K L) pans and stops at
-// the edges; z again fits the whole frame.
 func TestPreviewZoom(t *testing.T) {
-	m := testPreview(t) // 120 x 36 window: an 83 x 31 cell image area
+	m := testPreview(t)
 	drive(m, press("z"))
 	p := m.placements()
 	if len(p) != 1 || p[0].cols != 83 || p[0].rows != 31 || p[0].crop != image.Rect(358, 209, 441, 271) {
@@ -220,8 +207,6 @@ func TestPreviewZoom(t *testing.T) {
 	}
 }
 
-// The compare grid fits its four frames, so with the zoom on it shows no
-// zoom mark and no pan hint, and a pan key does nothing.
 func TestPreviewCompareHidesZoom(t *testing.T) {
 	m := testPreview(t)
 	drive(m, press("z"))

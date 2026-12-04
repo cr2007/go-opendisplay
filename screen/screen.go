@@ -38,9 +38,6 @@ const (
 	Checker
 )
 
-// tiles holds the 1-bit tile of each grey: one uint16 per row, bit 15 is x=0,
-// a set bit is black. Source: $dither-tile-assets in
-// config/_tokens_colors_generated.scss of the framework.
 var tiles = [...][16]uint16{
 	Gray10:  {0xEEEE, 0xFFFF, 0xFFFF, 0xFFFF, 0xEEEE, 0xFFFF, 0xFFFF, 0xFFFF, 0xEEEE, 0xFFFF, 0xFFFF, 0xFFFF, 0xEEEE, 0xFFFF, 0xFFFF, 0xFFFF},
 	Gray15:  {0xEEEE, 0xFFFF, 0xBBBB, 0xFFFF, 0xEEEE, 0xFFFF, 0xBBBB, 0xFFFF, 0xEEEE, 0xFFFF, 0xBBBB, 0xFFFF, 0xEEEE, 0xFFFF, 0xBBBB, 0xFFFF},
@@ -91,11 +88,10 @@ type Canvas struct {
 	*image.Paletted
 	Dark bool
 
-	clip  image.Rectangle // when not empty, paint only inside it (CSS overflow: hidden)
-	marks *[]mark         // when not nil, records what was painted where (for the reference test)
+	clip  image.Rectangle
+	marks *[]mark
 }
 
-// kind is the class of a painted area, for the reference test.
 type kind uint8
 
 const (
@@ -131,7 +127,6 @@ func New(dark bool) *Canvas {
 	return c
 }
 
-// set paints one pixel black (ink) or white, in the light scheme.
 func (c *Canvas) set(x, y int, ink bool) {
 	if p := (image.Point{x, y}); !p.In(c.Rect) || !c.clip.Empty() && !p.In(c.clip) {
 		return
@@ -143,7 +138,6 @@ func (c *Canvas) set(x, y int, ink bool) {
 	c.Pix[c.PixOffset(x, y)] = v
 }
 
-// ink reads one pixel in the light scheme.
 func (c *Canvas) ink(x, y int) bool {
 	return (c.Pix[c.PixOffset(x, y)] == 1) != c.Dark
 }
@@ -154,8 +148,6 @@ func (c *Canvas) Fill(r image.Rectangle, g Gray, radius int) {
 	c.paint(r, g, r.Min, r, radius)
 }
 
-// paint fills area with g, the tile starting at origin, clipped to the
-// rectangle clip with its corners rounded by radius.
 func (c *Canvas) paint(area image.Rectangle, g Gray, origin image.Point, clip image.Rectangle, radius int) {
 	c.mark(area, kindTile)
 	for y := area.Min.Y; y < area.Max.Y; y++ {
@@ -167,10 +159,6 @@ func (c *Canvas) paint(area image.Rectangle, g Gray, origin image.Point, clip im
 	}
 }
 
-// inRounded tells if pixel (x, y) is in r with its corners rounded by
-// radius. The browser antialiases the curve; the 1-bit rule keeps a pixel
-// when the curve covers at least 50 percent of it. Coverage is counted on a
-// 16x16 grid of sample points, in integers.
 func inRounded(r image.Rectangle, radius, x, y int) bool {
 	if !(image.Point{x, y}.In(r)) {
 		return false
@@ -179,7 +167,6 @@ func inRounded(r image.Rectangle, radius, x, y int) bool {
 	if radius <= 0 {
 		return true
 	}
-	// Centre of the corner circle that is nearest to the pixel, if any.
 	cx, cy := 0, 0
 	switch {
 	case x < r.Min.X+radius:
@@ -200,9 +187,6 @@ func inRounded(r image.Rectangle, radius, x, y int) bool {
 	return coverage(x, y, cx, cy, radius, 0) >= 128
 }
 
-// coverage counts the samples of pixel (x, y), of 256, that are inside the
-// circle of radius rad around (cx, cy) and outside the circle of radius
-// hole. Units: 1/32 px, so a sample centre is odd.
 func coverage(x, y, cx, cy, rad, hole int) int {
 	n := 0
 	r2, h2 := (rad*32)*(rad*32), (hole*32)*(hole*32)

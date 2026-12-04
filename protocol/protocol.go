@@ -288,7 +288,6 @@ type ConfigReader struct {
 	buf    []byte
 }
 
-// maxConfigChunks bounds the chunks held while one is missing.
 const maxConfigChunks = 256
 
 // Add consumes one frame. It returns true when the config is complete.
@@ -321,7 +320,6 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 	if _, ok := r.chunks[0]; !ok {
 		return false, nil
 	}
-	// run is the count of chunks from 0 with no gap. A chunk after a gap waits for the missing one.
 	n, run := 0, 0
 	for ; ; run++ {
 		c, ok := r.chunks[run]

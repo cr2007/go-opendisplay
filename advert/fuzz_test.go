@@ -37,7 +37,6 @@ func FuzzParse(f *testing.F) {
 		if len(a.Raw) != wantRaw || len(a.DynamicData) != wantDyn {
 			t.Fatalf("%s: Raw %d bytes, DynamicData %d bytes", a.Format, len(a.Raw), len(a.DynamicData))
 		}
-		// Every reader of the parsed value must hold for any start byte.
 		a.AwaitingClaim()
 		a.Unconfigured()
 		a.ButtonEvents()

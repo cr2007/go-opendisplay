@@ -1,14 +1,1 @@
-. 235
-advert 6
-cmd/opendisplay 391
-config 41
-dither 61
-icc 48
-imaging 48
-internal/aesmode 6
-palettes 20
-payload 9
-protocol 10
-screen 42
-tools/bench/odbench 8
-transport/ble 39
+

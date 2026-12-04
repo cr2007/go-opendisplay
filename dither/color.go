@@ -2,19 +2,12 @@ package dither
 
 import "math"
 
-// Colour space math, ported from color_space.rs, lab.rs and color_space_lab.rs.
-//
-// Floating point follows the Rust core step by step. Each product that feeds an add is
-// wrapped in float64(...) so that the Go compiler cannot fuse it into an FMA. Constant
-// expressions that Rust rounds at each step are computed at run time for the same reason.
-
 var (
 	gamma    = 2.4
 	invGamma = 1 / gamma
 )
 
 func clamp(v, lo, hi float64) float64 {
-	// Same as Rust f64::clamp: NaN passes through.
 	if v < lo {
 		return lo
 	}
@@ -24,7 +17,6 @@ func clamp(v, lo, hi float64) float64 {
 	return v
 }
 
-// toByte is Rust `v.round() as u8`: round half away from zero, saturate, NaN to 0.
 func toByte(v float64) uint8 {
 	switch {
 	case !(v > 0):
@@ -51,7 +43,6 @@ func linearFractionToSrgb(l float64) float64 {
 
 func linearToByte(l float64) uint8 { return toByte(float64(linearFractionToSrgb(l) * 255.0)) }
 
-// srgbLUT maps an sRGB byte to linear light.
 var srgbLUT = func() (t [256]float64) {
 	for v := range t {
 		t[v] = srgbFractionToLinear(float64(v) / 255.0)
@@ -85,8 +76,6 @@ func (m *mat3) invert() mat3 {
 		{p(d, h, e, g) / det, p(b, g, a, h) / det, p(a, e, b, d) / det},
 	}
 }
-
-// CIELAB, D65.
 
 type lab struct{ l, a, b float64 }
 
@@ -149,8 +138,6 @@ func deltaE76(x, y lab) float64 {
 	return math.Sqrt(float64(float64(sq(x.l-y.l))+float64(sq(x.a-y.a))) + float64(sq(x.b-y.b)))
 }
 
-// OKLab.
-
 type oklab struct{ l, a, b float64 }
 
 var (
@@ -176,7 +163,6 @@ var (
 	}
 )
 
-// wab is the chromatic axes weight for matching (WAB in color_space_lab.rs).
 const wab = 1.5
 
 func rgbToOklab(c [3]float64) oklab {
@@ -185,7 +171,6 @@ func rgbToOklab(c [3]float64) oklab {
 	return oklab{r[0], r[1], r[2]}
 }
 
-// oklabToRGB returns linear RGB clamped to [0, 1].
 func oklabToRGB(c oklab) [3]float64 {
 	q := mLabToLMS.mul([3]float64{c.l, c.a, c.b})
 	for i, v := range q {
@@ -195,7 +180,6 @@ func oklabToRGB(c oklab) [3]float64 {
 	return [3]float64{clamp(r[0], 0, 1), clamp(r[1], 0, 1), clamp(r[2], 0, 1)}
 }
 
-// nearest returns the index of the closest palette colour by weighted OKLab distance.
 func nearest(px oklab, pal []oklab) int {
 	best, bestDist := 0, math.Inf(1)
 	const wabSq = wab * wab

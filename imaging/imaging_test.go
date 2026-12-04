@@ -14,7 +14,6 @@ import (
 	"testing"
 )
 
-// golden is the layout of testdata/cases.json. See testdata/README.md.
 type golden struct {
 	Fit []struct {
 		Name, Src           string
@@ -73,7 +72,6 @@ func readPNG(t *testing.T, path string) image.Image {
 	return img
 }
 
-// diffRGB returns a message for the first pixel where got and want differ.
 func diffRGB(got *image.RGBA, want image.Image) string {
 	if got.Rect.Size() != want.Bounds().Size() {
 		return fmt.Sprintf("size %v, want %v", got.Rect.Size(), want.Bounds().Size())
@@ -116,8 +114,6 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-// An opaque RGBA image at the origin is already normal: Normalize keeps it, so
-// a large photo is not copied. Other images get a new one.
 func TestNormalizeKeepsOpaqueRGBA(t *testing.T) {
 	opaque := image.NewRGBA(image.Rect(0, 0, 4, 3))
 	for i := range opaque.Pix {
@@ -126,7 +122,7 @@ func TestNormalizeKeepsOpaqueRGBA(t *testing.T) {
 	if Normalize(opaque) != opaque {
 		t.Error("an opaque RGBA image is copied")
 	}
-	clear := image.NewRGBA(image.Rect(0, 0, 4, 3)) // alpha 0: composited on white
+	clear := image.NewRGBA(image.Rect(0, 0, 4, 3))
 	if got := Normalize(clear); got == clear || got.Pix[3] != 0xff {
 		t.Error("an RGBA image with alpha is not composited into a new image")
 	}
@@ -258,7 +254,6 @@ func TestPartial(t *testing.T) {
 			bbox, ok := BoundingRect(paletted(c.W, c.H, c.Old), paletted(c.W, c.H, c.New))
 			if ok {
 				got = []int{bbox.Min.X, bbox.Min.Y, bbox.Max.X, bbox.Max.Y}
-				// Python align_rect returns x, y, width, height.
 				if a, ok := AlignRect(bbox, c.W, 8); ok {
 					got = append(got, a.Min.X, a.Min.Y, a.Dx(), a.Dy())
 				}
@@ -331,8 +326,6 @@ func TestPartialState(t *testing.T) {
 	}
 }
 
-// maxDistance decodes the DEFLATE data of a zlib stream and returns the
-// largest match distance. It is a small inflater for test use only.
 func maxDistance(t *testing.T, z []byte) int {
 	t.Helper()
 	br := &bitReader{data: z[2:]}
@@ -397,7 +390,7 @@ func (r *bitReader) bits(n uint) int {
 
 func (r *bitReader) align() { r.acc, r.nbits = 0, 0 }
 
-type decoder struct{ codes map[[2]int]int } // {length, code} to symbol
+type decoder struct{ codes map[[2]int]int }
 
 func newDecoder(lengths []uint8) decoder {
 	d := decoder{map[[2]int]int{}}
@@ -457,8 +450,6 @@ func readDynamic(r *bitReader) (lit, dist []uint8) {
 	return lengths[:hlit], lengths[hlit:]
 }
 
-// TestCompress checks Go Compress on the golden inputs. Set WRITE_GO_Z=1 to
-// write testdata/zlib/*.go.z for `uv run gen_imaging.py --verify`.
 func TestCompress(t *testing.T) {
 	g := loadGolden(t)
 	write := os.Getenv("WRITE_GO_Z") == "1"
@@ -534,9 +525,6 @@ func TestEncodeFrame(t *testing.T) {
 	}
 }
 
-// Partials is stored after the image, in a trailer that py-opendisplay's
-// from_bytes ignores: it checks only that the data is long enough. A file
-// without the trailer, as Python writes it, reads as 0 partials.
 func TestPartialStateCountTrailer(t *testing.T) {
 	var s PartialState
 	s.Commit(7, image.NewPaletted(image.Rect(0, 0, 8, 2), color.Palette{color.Black, color.White}))
@@ -549,7 +537,7 @@ func TestPartialStateCountTrailer(t *testing.T) {
 	if err := r.UnmarshalBinary(b); err != nil || r.Partials != 3 || r.Etag != 7 {
 		t.Fatalf("round trip: %v, %d partials, etag %d", err, r.Partials, r.Etag)
 	}
-	py := b[:len(b)-8] // the same state without the trailer
+	py := b[:len(b)-8]
 	if err := r.UnmarshalBinary(py); err != nil || r.Partials != 0 || r.Etag != 7 {
 		t.Fatalf("Python bytes: %v, %d partials, etag %d", err, r.Partials, r.Etag)
 	}

@@ -38,7 +38,6 @@ func loadSource(t *testing.T, w, h int, mode, path string) image.Image {
 	return img
 }
 
-// Golden cases from py-opendisplay prepare_image (tools/oracle/gen_prepare.py).
 func TestPrepareGolden(t *testing.T) {
 	raw, err := os.ReadFile("testdata/prepare/cases.json")
 	if err != nil {
@@ -107,7 +106,6 @@ func TestPrepareGolden(t *testing.T) {
 	}
 }
 
-// A huge panel, and a config with no panel size, are refused: no frame.
 func TestPrepareRejectsBadPanel(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 1, 1))
 	for _, tg := range []Target{{Width: 65535, Height: 65535}, {Width: 0, Height: 0}, {Width: 800, Height: 0}, {Width: 0, Height: 480}} {
@@ -117,7 +115,6 @@ func TestPrepareRejectsBadPanel(t *testing.T) {
 	}
 }
 
-// Golden cases from py-opendisplay preview_image (tools/oracle/gen_preview.py).
 func TestPreviewGolden(t *testing.T) {
 	raw, err := os.ReadFile("testdata/preview/cases.json")
 	if err != nil {

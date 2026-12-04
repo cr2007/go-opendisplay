@@ -30,7 +30,6 @@ func unsupported(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrUnsupported, fmt.Sprintf(format, a...))
 }
 
-// maxProfile bounds the inflated size of a PNG profile.
 const maxProfile = 16 << 20
 
 var be = binary.BigEndian
@@ -47,12 +46,10 @@ func Extract(file []byte) ([]byte, error) {
 	return nil, nil
 }
 
-// fromPNG reads the iCCP chunk: a name, a NUL, a method byte (0) and a zlib
-// stream. The chunk comes before the first IDAT.
 func fromPNG(b []byte) ([]byte, error) {
 	for len(b) >= 12 {
 		n, typ := uint64(be.Uint32(b)), string(b[4:8])
-		if typ == "IDAT" || typ == "IEND" { // before the length check: the caller may pass only the head
+		if typ == "IDAT" || typ == "IEND" {
 			return nil, nil
 		}
 		if n > uint64(len(b)-12) {
@@ -80,19 +77,18 @@ func fromPNG(b []byte) ([]byte, error) {
 	return nil, nil
 }
 
-// fromJPEG joins the APP2 "ICC_PROFILE" segments by their sequence number.
 func fromJPEG(b []byte) ([]byte, error) {
 	var parts [][]byte
 	for len(b) >= 2 && b[0] == 0xFF {
 		m := b[1]
 		switch {
-		case m == 0xFF: // fill byte
+		case m == 0xFF:
 			b = b[1:]
 			continue
-		case m == 0xDA || m == 0xD9: // scan or end of image
+		case m == 0xDA || m == 0xD9:
 			b = nil
 			continue
-		case m == 0x01 || (m >= 0xD0 && m <= 0xD8): // no length
+		case m == 0x01 || (m >= 0xD0 && m <= 0xD8):
 			b = b[2:]
 			continue
 		}
@@ -129,8 +125,8 @@ func fromJPEG(b []byte) ([]byte, error) {
 // Profile is an RGB matrix and tone curve profile, ready to convert to sRGB.
 type Profile struct {
 	srgb bool
-	trc  [3][256]float64 // linear light of each 8-bit code
-	m    [9]float64      // linear device RGB to linear sRGB, row major
+	trc  [3][256]float64
+	m    [9]float64
 }
 
 // Parse reads the colorants and tone curves of an RGB matrix profile.
@@ -159,7 +155,7 @@ func Parse(b []byte) (*Profile, error) {
 			return nil, unsupported("lookup table profile")
 		}
 	}
-	var colorants [9]float64 // the columns are rXYZ, gXYZ and bXYZ
+	var colorants [9]float64
 	for c, s := range []string{"rXYZ", "gXYZ", "bXYZ"} {
 		t := tags[s]
 		if len(t) < 20 || string(t[:4]) != "XYZ " {
@@ -184,12 +180,6 @@ func Parse(b []byte) (*Profile, error) {
 // should skip the conversion then, as py-opendisplay does.
 func (p *Profile) IsSRGB() bool { return p.srgb }
 
-// describesSRGB is the test of py-opendisplay: the description holds "srgb",
-// in any case. Dropping the NUL bytes reads both a v2 desc (ASCII) and a v4
-// mluc (UTF-16) text.
-//
-// shortcut: the name decides, not the colorants. A wide gamut profile with
-// "sRGB" in its name is skipped, as in py-opendisplay.
 func describesSRGB(desc []byte) bool {
 	if len(desc) < 8 {
 		return false
@@ -197,8 +187,6 @@ func describesSRGB(desc []byte) bool {
 	return bytes.Contains(bytes.ToLower(bytes.ReplaceAll(desc[8:], []byte{0}, nil)), []byte("srgb"))
 }
 
-// curve evaluates a curv or para tag at the 256 values of an 8-bit channel.
-// ICC.1:2022 describes both in 10.6 and 10.18.
 func curve(t []byte) (*[256]float64, error) {
 	if len(t) < 12 {
 		return nil, unsupported("short curve")
@@ -213,8 +201,6 @@ func curve(t []byte) (*[256]float64, error) {
 			g := float64(be.Uint16(t[12:])) / 256
 			f = func(x float64) float64 { return math.Pow(x, g) }
 		case n > 1 && n <= uint64(len(t)-12)/2:
-			// LittleCMS interpolates a table with 16-bit integers (cmsintrp.c,
-			// LinLerp1D). This does the same, so that the codes match it.
 			f = func(x float64) float64 {
 				pos := int(math.Round(x*65535)) * int(n-1)
 				pos += (pos + 0x7fff) / 0xffff
@@ -237,7 +223,6 @@ func curve(t []byte) (*[256]float64, error) {
 		for i := range [...]int{1, 3, 4, 5, 7}[kind] {
 			q[i] = float64(int32(be.Uint32(t[12+4*i:]))) / 65536
 		}
-		// Every kind is the 7 parameter form: y = (ax+b)^g + e above d, else cx+f.
 		g, a, b := q[0], q[1], q[2]
 		c, d, e, ff := 0.0, -b/a, 0.0, 0.0
 		switch kind {
@@ -266,20 +251,12 @@ func curve(t []byte) (*[256]float64, error) {
 	return &out, nil
 }
 
-// xyzToSRGB maps PCS XYZ (D50) to linear sRGB. It is the inverse of the
-// colorants of the LittleCMS sRGB profile: Rec. 709 primaries, D65 white at
-// x 0.3127 y 0.3290, Bradford adaptation to D50. LittleCMS keeps them as
-// doubles in memory. The s15Fixed16 values in a saved profile are not the
-// same, and they change the code of 0.5% of the pixels. TestSRGBMatrix
-// derives the numbers.
 var xyzToSRGB = [9]float64{
 	3.1341863642368195, -1.6172089589982743, -0.49069406400638382,
 	-0.97874850419069392, 1.9161300967735859, 0.033433399159995547,
 	0.071963927802246752, -0.22899387345320316, 1.4057537328964433,
 }
 
-// codeAbove[k] is the linear light above which the sRGB code is more than k.
-// A search in it rounds, clips and encodes in one step, without a pow call.
 var codeAbove = func() (t [255]float64) {
 	for k := range t {
 		y := (float64(k) + 0.5) / 255

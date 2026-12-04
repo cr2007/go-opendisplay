@@ -10,7 +10,6 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-// panel returns a deterministic 800x480 1bpp frame with long runs and noise.
 func panel() []byte {
 	b := make([]byte, 800*480/8)
 	for i := range b {
@@ -193,7 +192,6 @@ func TestNoKeyOnEncryptedDeviceReportsAuthRequired(t *testing.T) {
 	}
 }
 
-// Regression: the 46-byte plaintext version reply looked sealed by length.
 func TestFirmwareVersionIsPlaintextInSession(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{3}, 16)
@@ -207,16 +205,13 @@ func TestFirmwareVersionIsPlaintextInSession(t *testing.T) {
 	}
 }
 
-// A tail of fewer than ackEvery chunks earns no cadence ACK. The client
-// probes it at once (a duplicate draws an immediate ACK, firmware
-// display_service.cpp), not after the 500 ms pipeTailFlush wait.
 func TestPipeTailProbeNoIdleWait(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	for i := range 8 {
 		fw := newFakeFW(t)
 		fw.pipe = true
 		d := openFake(t, fw)
-		data := make([]byte, 4000+i*231) // random: zlib cannot shrink it, so the chunk count steps by about one
+		data := make([]byte, 4000+i*231)
 		for j := range data {
 			data[j] = byte(rng.Uint32())
 		}

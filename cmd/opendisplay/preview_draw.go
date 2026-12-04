@@ -14,12 +14,8 @@ import (
 	"github.com/cr2007/go-opendisplay/imaging"
 )
 
-// spring is a critically damped spring: it reaches its target with no
-// overshoot. Bars in the preview follow it.
 type spring struct{ x, v float64 }
 
-// step moves s toward target by dt seconds (closed form, so a slow frame
-// cannot overshoot). It reports false once s is at rest on target.
 func (s *spring) step(target, omega, dt float64) bool {
 	d := s.x - target
 	if math.Abs(d) < 1e-3 && math.Abs(s.v) < 1e-2 {
@@ -33,8 +29,6 @@ func (s *spring) step(target, omega, dt float64) bool {
 	return true
 }
 
-// fitCells is the largest cols x rows box with the aspect of a w x h image,
-// for cells aspect times as high as wide.
 func fitCells(w, h, maxCols, maxRows int, aspect float64) (cols, rows int) {
 	if w <= 0 || h <= 0 || maxCols <= 0 || maxRows <= 0 {
 		return 0, 0
@@ -48,10 +42,6 @@ func fitCells(w, h, maxCols, maxRows int, aspect float64) (cols, rows int) {
 	return cols, rows
 }
 
-// cellPixels is the part crop of frame f as cols x 2*rows pixels: one pixel
-// for each half cell. In the 1:1 zoom they are the frame pixels. Else the
-// frame is scaled to that size and dithered again with its mode and palette,
-// so each pixel is a panel ink and the tones of the dither stay.
 func cellPixels(f *frame, t opendisplay.Target, crop image.Rectangle, cols, rows int) (*image.RGBA, error) {
 	img := f.view.SubImage(crop).(*image.RGBA)
 	if crop.Dx() == cols && crop.Dy() == 2*rows {
@@ -67,8 +57,6 @@ func cellPixels(f *frame, t opendisplay.Target, crop image.Rectangle, cols, rows
 	return opendisplay.Preview(idx, t, 0)
 }
 
-// halfBlocks draws img, one pixel for each half cell. A cell is "▀" with
-// the upper pixel as foreground and the lower one as background.
 func halfBlocks(img *image.RGBA) []string {
 	b := img.Bounds()
 	lines := make([]string, b.Dy()/2)
@@ -85,10 +73,6 @@ func halfBlocks(img *image.RGBA) []string {
 	return lines
 }
 
-// shades draws img in shade glyphs, for a terminal with no colour, one cell
-// for each two pixels of a column. The glyph follows the light of the two
-// pixels: on a dark background a light cell is a dense glyph, on a light
-// background a sparse one.
 func shades(img *image.RGBA, light bool) []string {
 	ramp := []rune(" ░▒▓█")
 	b := img.Bounds()
@@ -96,7 +80,7 @@ func shades(img *image.RGBA, light bool) []string {
 	for y := range lines {
 		line := make([]rune, 0, b.Dx())
 		for x := b.Min.X; x < b.Max.X; x++ {
-			l := luma(img.RGBAAt(x, b.Min.Y+2*y)) + luma(img.RGBAAt(x, b.Min.Y+2*y+1)) // 0..510
+			l := luma(img.RGBAAt(x, b.Min.Y+2*y)) + luma(img.RGBAAt(x, b.Min.Y+2*y+1))
 			i := (l*4 + 255) / 510
 			if light {
 				i = 4 - i
@@ -108,5 +92,4 @@ func shades(img *image.RGBA, light bool) []string {
 	return lines
 }
 
-// luma is the Rec. 709 luma of c, 0..255; integers keep it exact on every CPU.
 func luma(c color.RGBA) int { return (2126*int(c.R) + 7152*int(c.G) + 722*int(c.B)) / 10000 }

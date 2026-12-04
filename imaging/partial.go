@@ -49,7 +49,7 @@ func BoundingRect(old, new *image.Paletted) (r image.Rectangle, ok bool) {
 	if old.Rect.Size() != new.Rect.Size() {
 		return image.Rectangle{}, false
 	}
-	r = image.Rectangle{Min: image.Pt(w, h)} // image.Rect would swap an empty start box
+	r = image.Rectangle{Min: image.Pt(w, h)}
 	for y := 0; y < h; y++ {
 		o := old.Pix[old.PixOffset(old.Rect.Min.X, old.Rect.Min.Y+y):][:w]
 		n := new.Pix[new.PixOffset(new.Rect.Min.X, new.Rect.Min.Y+y):][:w]
@@ -89,7 +89,6 @@ const (
 func ComputePartialRegion(p *image.Paletted, state *PartialState,
 	support PartialUpdateSupport, scheme ColorScheme) (image.Rectangle, PartialResult) {
 	width, height := p.Rect.Dx(), p.Rect.Dy()
-	// Firmware allows partial refresh only for MONO, with 8-pixel x alignment.
 	if support == PartialNone || scheme != SchemeMono {
 		return image.Rectangle{}, PartialFallbackFull
 	}
@@ -150,7 +149,7 @@ func EncodeSegmentWire(p *image.Paletted, r image.Rectangle, scheme ColorScheme)
 func GenerateEtag() uint32 {
 	var b [4]byte
 	for {
-		_, _ = rand.Read(b[:]) // crypto/rand.Read never fails
+		_, _ = rand.Read(b[:])
 		if v := binary.BigEndian.Uint32(b[:]); v != 0 {
 			return v
 		}
@@ -162,7 +161,7 @@ func GenerateEtag() uint32 {
 // MarshalBinary and UnmarshalBinary.
 type PartialState struct {
 	Etag          uint32
-	lastImage     []byte // one palette index per pixel, row by row
+	lastImage     []byte
 	width, height uint32
 	bytesPerPixel uint32
 	// Partials counts the partial refreshes since the last full one.
@@ -171,9 +170,7 @@ type PartialState struct {
 
 var (
 	partialMagic = []byte("PDST")
-	// countMagic starts a trailer after the image with Partials. Python
-	// from_bytes reads only up to the image, so it ignores the trailer.
-	countMagic = []byte("NPRT")
+	countMagic   = []byte("NPRT")
 )
 
 const (
@@ -213,7 +210,7 @@ func (s *PartialState) MarshalBinary() ([]byte, error) {
 		out = binary.BigEndian.AppendUint32(out, v)
 	}
 	out = append(out, s.lastImage...)
-	if s.Partials == 0 { // the same bytes as Python to_bytes
+	if s.Partials == 0 {
 		return out, nil
 	}
 	return binary.BigEndian.AppendUint32(append(out, countMagic...), s.Partials), nil

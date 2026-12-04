@@ -17,14 +17,12 @@ import (
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
-// runCLI runs the CLI with captured output. It never reaches BLE for the
-// arguments the tests pass: they fail or print help first.
 func runCLI(t *testing.T, args ...string) (code int, out, errOut string) {
 	t.Helper()
 	var o, e bytes.Buffer
 	stdout, stderr, st.tty = &o, &e, false
 	t.Cleanup(func() { stdout, stderr = os.Stdout, os.Stderr })
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // never reach a real serve
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	code = run(context.Background(), args)
 	return code, o.String(), e.String()
 }
@@ -273,7 +271,6 @@ func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 }
 
 func TestDecodeImageRejectsHugeSize(t *testing.T) {
-	// A 13-byte GIF header that declares 65535x65535 pixels.
 	gif := []byte{'G', 'I', 'F', '8', '9', 'a', 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0}
 	file := filepath.Join(t.TempDir(), "huge.gif")
 	if err := os.WriteFile(file, gif, 0o600); err != nil {
@@ -295,8 +292,6 @@ func TestDevNullIsNotATerminal(t *testing.T) {
 	}
 }
 
-// A key file that other users can read gets a warning, as ssh gives. The
-// warning does not name the file: the default path holds the device MAC.
 func TestWarnOpenKey(t *testing.T) {
 	var e bytes.Buffer
 	stderr = &e
@@ -314,15 +309,13 @@ func TestWarnOpenKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		warnOpenKey(f)
-		want := c.warn && runtime.GOOS != "windows" // Windows has no Unix mode bits
+		want := c.warn && runtime.GOOS != "windows"
 		if got := e.Len() > 0; got != want || strings.Contains(e.String(), f) {
 			t.Errorf("mode %o: warning %q", c.mode, e.String())
 		}
 	}
 }
 
-// When the display was connected before this command, an error gets a hint:
-// another program, such as serve, may use the same link.
 func TestSharedLinkHint(t *testing.T) {
 	t.Cleanup(func() { sharedLink = false })
 	err := errors.New("decrypt response 0x0040: replayed or stale counter")

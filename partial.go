@@ -34,9 +34,6 @@ func (r UpdateResult) String() string {
 // Update sends a full frame. When the new frame equals the stale frame,
 // Update sends nothing: the display has no command that reports its etag.
 // Invalidate state after such an upload. After a reboot, set o.Rebooted.
-//
-// shortcut: partial updates use the pipe (0x80) only. A display without
-// pipe write gets full frames; add the 0x76 path if such a display needs it.
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {
 	support := o.Partial
 	n := state.Partials
@@ -62,7 +59,7 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 	f.Etag = &etag
 	auto, err := d.send(f, o)
 	switch {
-	case err != nil, auto: // the display holds no etag for this frame
+	case err != nil, auto:
 		state.Invalidate()
 	default:
 		state.Commit(etag, p)
@@ -70,9 +67,6 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 	return UpdatedFull, err
 }
 
-// sendPartial sends rectangle r of p as a partial refresh against the
-// frame in state. ok is false when the display refused the partial START;
-// then nothing changed on the panel, and the caller sends a full frame.
 func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imaging.PartialState, o UploadOptions) (ok bool, err error) {
 	o = withDefaults(o)
 	oldSeg, err := imaging.EncodeSegmentWire(state.Last(), r, o.Scheme)
@@ -83,13 +77,13 @@ func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imagin
 	if err != nil {
 		return false, err
 	}
-	stream := append(oldSeg, newSeg...) // the firmware wants the old plane, then the new one
+	stream := append(oldSeg, newSeg...)
 	compressed := imaging.Compress(stream)
 	useCompr := len(compressed) < len(stream)
 	geo := &protocol.PipePartial{OldEtag: state.Etag, X: uint16(r.Min.X), Y: uint16(r.Min.Y), W: uint16(r.Dx()), H: uint16(r.Dy())}
 	params, useCompr, err := d.negotiatePipe(useCompr, len(stream), o, geo)
 	if err != nil || params == nil {
-		state.Invalidate() // a NACK clears the etag on the display
+		state.Invalidate()
 		return false, err
 	}
 	data := stream
@@ -100,8 +94,6 @@ func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imagin
 	auto, err := d.runPipe(data, *params, useCompr, Frame{Refresh: protocol.RefreshPartial, Etag: &etag}, o.Progress)
 	switch {
 	case err != nil, auto:
-		// shortcut: no automatic full frame after a failure in the stream; the
-		// next Update sends one, because the state is now empty.
 		state.Invalidate()
 	default:
 		state.Commit(etag, p)

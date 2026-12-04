@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// queueRW accepts every write and reads the queued frames, then times out.
 type queueRW struct{ frames [][]byte }
 
 func (q *queueRW) write([]byte, bool) error { return nil }
@@ -20,10 +19,6 @@ func (q *queueRW) read(time.Duration) ([]byte, error) {
 }
 func (q *queueRW) roundTrip(f []byte, d time.Duration) ([]byte, error) { return q.read(d) }
 
-// P4: sec2Exchange joins a handshake reply from the display, which is
-// untrusted input. The split the client asked for gives back the body
-// exactly. Any other mix of frames gives an error or a body of the fixed
-// size, never a panic.
 func FuzzSec2Exchange(f *testing.F) {
 	f.Add(uint8(0), uint8(81), []byte("qd and nd"), []byte{4, 0, 0x55, 1, 0x80}, uint8(0))
 	f.Add(uint8(224), uint8(18), []byte{1, 2, 3}, []byte{3, 0xFF, 0x55, 1}, uint8(1))
@@ -39,7 +34,6 @@ func FuzzSec2Exchange(f *testing.F) {
 			t.Fatalf("honest split: %x, %v; want %x", got, err, body)
 		}
 
-		// The fuzzer's frames (each a length byte, then the frame), put in among the honest ones.
 		var extra [][]byte
 		for len(junk) > 0 {
 			n := min(int(junk[0]), len(junk)-1)

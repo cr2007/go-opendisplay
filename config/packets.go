@@ -37,17 +37,12 @@ const FindMyPacketSize = 130
 
 const wifiLegacySize = 65
 
-// packetSizes holds the fixed body size of each legacy packet type.
 var packetSizes = map[byte]int{
 	PacketSystem: 22, PacketManufacturer: 22, PacketPower: 30, PacketDisplay: 46,
 	PacketLED: 22, PacketSensor: 30, PacketDataBus: 30, PacketBinaryInput: 30,
 	PacketWifi: 160, PacketSecurity: 64, PacketTouch: 32, PacketPassiveBuzzer: 32,
 	PacketNFC: 32, PacketFlash: 32, PacketDataExtended: 288, PacketFindMy: FindMyPacketSize - 2,
 }
-
-// The structs below mirror the packed little-endian firmware layouts field by
-// field, so encoding/binary reads and writes them directly. Exceptions use the
-// wireCodec interface.
 
 // SystemConfig is packet 0x01.
 type SystemConfig struct {
@@ -320,7 +315,6 @@ type DataExtended struct {
 	CustomString3    [32]byte
 }
 
-// wireCodec is for packets whose Go fields differ from the wire layout.
 type wireCodec interface {
 	toWire() []byte
 	fromWire(b []byte)
@@ -370,12 +364,11 @@ func (c *WifiConfig) fromWire(b []byte) {
 func encodeLE(v any) []byte {
 	var buf bytes.Buffer
 	if err := binary.Write(&buf, binary.LittleEndian, v); err != nil {
-		panic(err) // only fixed-size types reach here
+		panic(err)
 	}
 	return buf.Bytes()
 }
 
-// decodeLE reads v from b. The caller has checked len(b) >= binary.Size(v).
 func decodeLE(b []byte, v any) {
 	if err := binary.Read(bytes.NewReader(b), binary.LittleEndian, v); err != nil {
 		panic(err)
@@ -397,8 +390,6 @@ func decodePacket(b []byte, v any) {
 	decodeLE(b, v)
 }
 
-// cString decodes a NUL-padded buffer up to the first NUL, as Python
-// decode("utf-8", errors="replace"): each maximal invalid subpart becomes one U+FFFD.
 func cString(b []byte) string {
 	if i := bytes.IndexByte(b, 0); i >= 0 {
 		b = b[:i]
@@ -415,8 +406,6 @@ func cString(b []byte) string {
 	return sb.String()
 }
 
-// invalidPrefixLen returns the length of the maximal subpart of an ill-formed
-// UTF-8 sequence at the start of b (Unicode 3.9, as CPython uses).
 func invalidPrefixLen(b []byte) int {
 	lo, hi, need := byte(0x80), byte(0xBF), 0
 	switch c := b[0]; {
@@ -445,7 +434,6 @@ func invalidPrefixLen(b []byte) int {
 	return n
 }
 
-// putCString copies the UTF-8 bytes of s into dst, truncated or NUL-padded.
 func putCString(dst []byte, s string) {
 	clear(dst)
 	copy(dst, s)

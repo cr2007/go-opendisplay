@@ -25,7 +25,6 @@ var infoCmd = &command{
 	flags:    infoFlags,
 }
 
-// Type names from include/opendisplay_structs.h of the firmware.
 var (
 	powerModes  = map[int]string{1: "battery", 2: "USB", 3: "solar"}
 	ledTypes    = map[int]string{0: "RGB", 1: "single", 2: "red/yellow", 3: "four separate"}
@@ -40,8 +39,6 @@ func typeName(names map[int]string, v int) string {
 	return fmt.Sprintf("type %d", v)
 }
 
-// info holds only the fields that info prints. It never holds the key or the
-// Wi-Fi password.
 type info struct {
 	Device struct {
 		Name        string `json:"name"`
@@ -105,7 +102,7 @@ func buildInfo(f ble.Found, v payload.FirmwareVersion, encrypted bool, c *config
 	for _, s := range c.Sensors {
 		hw.Sensors = append(hw.Sensors, typeName(sensorTypes, int(s.SensorType)))
 	}
-	for _, b := range c.BinaryInputs { // InputFlags is pins_used: one bit per input pin
+	for _, b := range c.BinaryInputs {
 		for range bits.OnesCount8(b.InputFlags) {
 			hw.Buttons = append(hw.Buttons, typeName(inputTypes, int(b.InputType)))
 		}
@@ -113,7 +110,6 @@ func buildInfo(f ble.Found, v payload.FirmwareVersion, encrypted bool, c *config
 	return in
 }
 
-// count returns "none", or the count and the distinct types.
 func count(types []string) string {
 	if len(types) == 0 {
 		return "none"

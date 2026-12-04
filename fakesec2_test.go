@@ -12,28 +12,24 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-// fakeSec2 is the device side of a firmware 3.x SEC2 display, for fakeFW.
 type fakeSec2 struct {
 	kDev, uid []byte
-	kNew      []byte // the key that ROTATE sent, until ROTATE_CONFIRM
-	state     byte   // secClaimed, or 0: unclaimed
+	kNew      []byte
+	state     byte
 
 	fragMax         int
 	body            []byte
 	priv            *ecdh.PrivateKey
 	ta, prk         []byte
-	sess            *sec2Session // the keys; the device opens h2d and seals d2h
+	sess            *sec2Session
 	devSend, devRec uint32
-	refused         int // gated commands refused for want of a session
+	refused         int
 }
 
-// split is the device's fragments of one handshake reply.
 func (s *fakeSec2) split(sub byte, body []byte) [][]byte {
 	return sec2Fragments(byte(cmdSecAuth), sub, body, s.fragMax)
 }
 
-// write handles a frame for a SEC2 fake. It returns the plaintext frame of a
-// gated command to run, or nil when it handled the frame itself.
 func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	switch op := protocol.Code(frame); op {
 	case protocol.CmdAuthenticate:
@@ -107,7 +103,7 @@ func (s *fakeSec2) hello(t *testing.T, notes chan []byte, body []byte) {
 
 func (s *fakeSec2) finish(t *testing.T, notes chan []byte, tag []byte) {
 	if !bytes.Equal(tag, sec2KDF(s.prk, "OD2/auth-c", s.ta)) {
-		notes <- []byte{0xFF, 0x56, 0x02, 0x07} // AUTH_FAILED
+		notes <- []byte{0xFF, 0x56, 0x02, 0x07}
 		return
 	}
 	var err error
@@ -120,8 +116,6 @@ func (s *fakeSec2) finish(t *testing.T, notes chan []byte, tag []byte) {
 	}
 }
 
-// secKey runs a SEC_KEY command [sub][body] (section 11). The device drops
-// the session after ROTATE_CONFIRM and UNCLAIM.
 func (s *fakeSec2) secKey(notes chan []byte, pt []byte) {
 	sub, body := pt[0], pt[1:]
 	switch {
@@ -139,7 +133,6 @@ func (s *fakeSec2) secKey(notes chan []byte, pt []byte) {
 	}
 }
 
-// seal is the device's sealed reply [E5][ctr:4 LE][ct][tag].
 func (s *fakeSec2) seal(frame []byte) []byte {
 	if s.sess == nil || frame[0] == 0x00 && sec2PlainSet(frame[1]) {
 		return frame
@@ -155,8 +148,6 @@ func sec2Fake(t *testing.T, key []byte, state byte) *fakeFW {
 	return fw
 }
 
-// A claimed 3.x display refuses the 2.x handshake (00 50 05); the client
-// opens a SEC2 session with the same key and uploads through it.
 func TestSec2PipeUpload(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
 	fw := sec2Fake(t, key, secClaimed)
@@ -201,9 +192,6 @@ func TestSec2WrongKey(t *testing.T) {
 	}
 }
 
-// An unclaimed 3.x display answers the 2.x handshake with 00 50 03, as a 2.x
-// display without encryption does. The firmware version tells them apart:
-// the 3.x display opens without a session, and Unclaimed reports it.
 func TestSec2UnclaimedWithKey(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
 	d, err := Open(sec2Fake(t, key, 0), key)
@@ -218,7 +206,6 @@ func TestSec2UnclaimedWithKey(t *testing.T) {
 	}
 }
 
-// A 2.x display without encryption still refuses a key, as before.
 func TestNotConfigTwoX(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.notConfig = true

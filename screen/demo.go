@@ -15,7 +15,6 @@ func Demo(dark bool) *Canvas {
 func demo(c *Canvas) {
 	lay := c.FullView("Framework readiness", "Local verification")
 
-	// Row 1: three stat cards, grid of 3 with a 16 px gap, padding 12.
 	cards := Columns(image.Rect(lay.Min.X, 58, lay.Max.X, 167), 3, GapMedium)
 	stats := []struct {
 		bg           Gray
@@ -29,13 +28,11 @@ func demo(c *Canvas) {
 			c.Fill(r, s.bg, 10)
 		}
 		c.Text(r.Min.X+12, r.Min.Y+12, ValueLarge, s.value)
-		// .label--small: 1 px padding, plus 2 px top padding in an item.
 		c.Text(r.Min.X+12, r.Max.Y-12-1-LabelSmall.LineHeight, LabelSmall, s.label)
 	}
 
 	c.Divider(lay.Min.X, 214, lay.Dx())
 
-	// Row 2: two columns, 20 px gap.
 	cols := Columns(image.Rect(lay.Min.X, 263, lay.Max.X, lay.Max.Y), 2, GapLarge)
 	y := cols[0].Min.Y
 	y += c.Item(cols[0].Min.X, y, 1, "", "Runtime suite", "Behavioral coverage in Chromium") + GapMedium

@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// jpegWithOrientation writes a small JPEG with an EXIF orientation tag.
 func jpegWithOrientation(t *testing.T, o uint16, bo binary.AppendByteOrder) string {
 	t.Helper()
 	var j bytes.Buffer
@@ -21,14 +20,14 @@ func jpegWithOrientation(t *testing.T, o uint16, bo binary.AppendByteOrder) stri
 	if bo == binary.BigEndian {
 		tiff = []byte("MM\x00*")
 	}
-	tiff = bo.AppendUint32(tiff, 8)     // IFD0 offset
-	tiff = bo.AppendUint16(tiff, 1)     // one entry
-	tiff = bo.AppendUint16(tiff, 0x112) // Orientation
-	tiff = bo.AppendUint16(tiff, 3)     // SHORT
+	tiff = bo.AppendUint32(tiff, 8)
+	tiff = bo.AppendUint16(tiff, 1)
+	tiff = bo.AppendUint16(tiff, 0x112)
+	tiff = bo.AppendUint16(tiff, 3)
 	tiff = bo.AppendUint32(tiff, 1)
 	tiff = bo.AppendUint16(tiff, o)
 	tiff = bo.AppendUint16(tiff, 0)
-	tiff = bo.AppendUint32(tiff, 0) // no next IFD
+	tiff = bo.AppendUint32(tiff, 0)
 	app1 := append([]byte("Exif\x00\x00"), tiff...)
 	f := append([]byte{0xFF, 0xD8, 0xFF, 0xE1}, binary.BigEndian.AppendUint16(nil, uint16(len(app1)+2))...)
 	f = append(append(f, app1...), j.Bytes()[2:]...)
@@ -56,7 +55,6 @@ func TestExifRotation(t *testing.T) {
 	}
 }
 
-// orientation reads untrusted file bytes: it must not panic on any input.
 func FuzzOrientation(f *testing.F) {
 	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 8, 0, 0, 0})
 	f.Add([]byte{0xFF, 0xD8})

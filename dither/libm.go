@@ -2,13 +2,6 @@ package dither
 
 import "math"
 
-// The Rust core calls the system libm for pow and exp (cbrt comes from compiler-builtins,
-// see cbrt.go). The golden files come from glibc 2.43 on x86-64 with FMA, so this file
-// ports the glibc pow and exp exactly. glibc uses the ARM optimized-routines code
-// (e_pow.c, e_exp.c, MIT License) and selects its FMA build on CPUs with FMA, where GCC
-// contracts a*b+c. math.FMA marks each contracted step; float64(...) marks each step
-// that GCC rounds separately.
-
 const (
 	expTableBits = 7
 	expN         = 1 << expTableBits
@@ -36,7 +29,6 @@ var powA = [7]float64{
 	-0x1.0002b8b263fc3p-3 * -8,
 }
 
-// powLog returns log(x) as hi + lo, for the bit pattern ix of a normal positive x.
 func powLog(ix uint64) (hi, lo float64) {
 	tmp := ix - powOff
 	i := (tmp >> (52 - 7)) % 128
@@ -62,7 +54,6 @@ func powLog(ix uint64) (hi, lo float64) {
 	return y, h - y + l
 }
 
-// expCore returns e^(x + xtail) for |x| in [2^-54, 512).
 func expCore(x, xtail float64) float64 {
 	kd := math.FMA(expInvLn2N, x, expShift)
 	ki := math.Float64bits(kd)
@@ -86,18 +77,15 @@ func libmExp(x float64) float64 {
 		return 1.0 + x
 	}
 	if !inExpRange(x) {
-		return math.Exp(x) // shortcut: glibc special cases not ported; this package never needs |x| >= 512.
+		return math.Exp(x)
 	}
 	return expCore(x, 0)
 }
 
-// libmPow returns x**y like glibc pow for finite x > 0.
 func libmPow(x, y float64) float64 {
 	ix, iy := math.Float64bits(x), math.Float64bits(y)
 	topx, topy := ix>>52, (iy>>52)&0x7ff
 	if topx-1 >= 0x7ff-1 || topy-0x3be >= 0x43e-0x3be || x == 1 {
-		// shortcut: zero, negative, subnormal or non-finite x, and tiny or huge y, use Go.
-		// glibc gives the same exact results for the cases this package hits (0 and 1).
 		return math.Pow(x, y)
 	}
 	hi, lo := powLog(ix)
@@ -107,7 +95,7 @@ func libmPow(x, y float64) float64 {
 		return 1.0 + ehi
 	}
 	if !inExpRange(ehi) {
-		return math.Exp(ehi) // shortcut: glibc special cases for results below 2^-738 not ported.
+		return math.Exp(ehi)
 	}
 	return expCore(ehi, elo)
 }

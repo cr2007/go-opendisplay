@@ -32,7 +32,6 @@ prompt and stops at the first error. For example:
 	flags:    shellFlags,
 }
 
-// shellCmd refers to commands, so it joins the list here, not in its initializer.
 func init() { commands = append(commands, shellCmd) }
 
 func shellFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
@@ -53,9 +52,7 @@ func shellFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 	}
 }
 
-// connectShell finds the display, opens the link and reads the config.
 func connectShell(ctx context.Context, d *devFlags) (*shell, error) {
-	// Ctrl-C ends the main ctx, so the link and the commands use base.
 	s := &shell{d: d, base: context.WithoutCancel(ctx)}
 	s.open = s.reopen
 	f, err := d.find(ctx)
@@ -66,34 +63,31 @@ func connectShell(ctx context.Context, d *devFlags) (*shell, error) {
 		return nil, err
 	}
 	if _, err = s.l.config(); err == nil {
-		err = ctx.Err() // Ctrl-C during the handshake
+		err = ctx.Err()
 	}
 	if err != nil {
 		s.l.dev.Close()
 		return nil, err
 	}
-	d.target = f.Address // a reconnect finds the same display
+	d.target = f.Address
 	st.stage("")
 	return s, nil
 }
 
-// shell runs command lines on one link.
 type shell struct {
 	d      *devFlags
 	base   context.Context
 	l      *link
 	tty    bool
 	prompt string
-	open   opener // gives the link to each command; tests replace it
+	open   opener
 
-	served  bool        // serve runs the commands for other calls
-	held    ble.Found   // the display of serve
-	planned bool        // the last command ended the link on purpose
-	stop    func() bool // ends the Ctrl-C hook of the running command
+	served  bool
+	held    ble.Found
+	planned bool
+	stop    func() bool
 }
 
-// reopen returns the link, and connects again if it is closed. Ctrl-C
-// during the command closes the link, so the command returns at once.
 func (s *shell) reopen(ctx context.Context) (*link, error) {
 	if s.planned || s.l.conn.Closed() {
 		if !s.planned {
@@ -109,7 +103,7 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 			return nil, err
 		}
 		l.cfg, s.l, s.planned = s.l.cfg, l, false
-		if _, err := l.config(); err != nil { // applies the session timeout again
+		if _, err := l.config(); err != nil {
 			return nil, err
 		}
 	}
@@ -118,7 +112,6 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 	return l, nil
 }
 
-// run reads command lines from in until exit or the end of the input.
 func (s *shell) run(in io.Reader) error {
 	lines, readErr := make(chan string), make(chan error, 1)
 	go func() {
@@ -126,7 +119,7 @@ func (s *shell) run(in io.Reader) error {
 		for sc.Scan() {
 			lines <- sc.Text()
 		}
-		readErr <- sc.Err() // a line too long for the scanner is an error, not the end
+		readErr <- sc.Err()
 		close(lines)
 	}()
 	sigs := make(chan os.Signal, 1)
@@ -147,13 +140,12 @@ func (s *shell) run(in io.Reader) error {
 				return nil
 			}
 			line = l
-			// A Ctrl-C typed before this line belongs to the prompt, not to the command.
 			select {
 			case <-sigs:
 			default:
 			}
 		case <-sigs:
-			fmt.Fprintln(stderr) // the terminal drops the typed text
+			fmt.Fprintln(stderr)
 			continue
 		}
 		done, err := s.exec(line, sigs)
@@ -174,7 +166,6 @@ func (s *shell) run(in io.Reader) error {
 	}
 }
 
-// exec runs one command line. done is true for exit and quit.
 func (s *shell) exec(line string, sigs <-chan os.Signal) (done bool, err error) {
 	args, err := splitLine(line)
 	if err != nil || len(args) == 0 {
@@ -183,7 +174,6 @@ func (s *shell) exec(line string, sigs <-chan os.Signal) (done bool, err error) 
 	return s.execArgs(args, sigs)
 }
 
-// execArgs runs one command line, split into its arguments.
 func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err error) {
 	name, rest := args[0], args[1:]
 	switch {
@@ -226,7 +216,6 @@ func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err e
 	return false, err
 }
 
-// runBody runs a command. Ctrl-C cancels it and closes the link.
 func (s *shell) runBody(c *command, body func(context.Context) error, sigs <-chan os.Signal) error {
 	ctx, cancel := context.WithCancel(s.base)
 	defer cancel()
@@ -256,9 +245,6 @@ func (s *shell) runBody(c *command, body func(context.Context) error, sigs <-cha
 	return err
 }
 
-// splitLine splits a command line at spaces and tabs. Single or double
-// quotes keep spaces in an argument, as in "C6/8 E6/8".
-// shortcut: no backslash escapes; add them if a file name needs a quote.
 func splitLine(s string) ([]string, error) {
 	var out []string
 	var cur strings.Builder

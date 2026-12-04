@@ -5,9 +5,6 @@ import (
 	"math/bits"
 )
 
-// libmCbrt is the correctly rounded cube root that Rust links from compiler-builtins:
-// a port of CORE-MATH binary64 cbrt (Copyright (c) 2021-2022 Alexei Sibidanov, MIT
-// License), as ported to Rust by Trevor Gross. Only rounding to nearest is kept.
 func libmCbrt(x float64) float64 {
 	escale := [3]float64{1.0, 0x1.428a2f98d728bp+0, 0x1.965fea53d6e3dp+0}
 	const (
@@ -30,7 +27,7 @@ func libmCbrt(x float64) float64 {
 		if e == 0x7ff || ix == 0 {
 			return x + x
 		}
-		nz := uint32(bits.LeadingZeros64(ix)) - 11 // subnormal
+		nz := uint32(bits.LeadingZeros64(ix)) - 11
 		mant <<= nz
 		mant &= 1<<52 - 1
 		e -= nz - 1
@@ -38,7 +35,6 @@ func libmCbrt(x float64) float64 {
 	e += 3072
 	cvt1 := mant | 0x3ff<<52
 	et, it := e/3, e%3
-	// 2^(3k+it) <= x < 2^(3k+it+1)
 	zz := math.Float64frombits((cvt1 + uint64(it)<<52) | sign<<63)
 	isc := math.Float64frombits(math.Float64bits(escale[it]) | sign<<63)
 	z := math.Float64frombits(cvt1)
@@ -54,11 +50,8 @@ func libmCbrt(x float64) float64 {
 	y -= float64(float64(h*y) * (u0 - float64(u1*h)))
 	y = float64(y * isc)
 
-	// One more Newton step with y^3 to about 106 bits.
 	y2 = y * y
 	y2l := math.FMA(y, y, -y2)
-	// float64() on a product stops the arm64 compiler from fusing it into a later add or
-	// subtract (one FMA rounding instead of two); CORE-MATH needs both roundings.
 	y3 := float64(y2 * y)
 	y3l := math.FMA(y, y2, -y3) + float64(y*y2l)
 	h = float64(((y3 - zz) + y3l) * rr)

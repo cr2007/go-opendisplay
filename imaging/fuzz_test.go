@@ -34,7 +34,6 @@ func FuzzPartialStateUnmarshal(f *testing.F) {
 		if err := s.UnmarshalBinary(data); err != nil {
 			return
 		}
-		// A state from a file can name any size. Use must fall back, not panic.
 		ComputePartialRegion(paletted(16, 2, nil), &s, PartialRegions, SchemeMono)
 		ComputePartialRegion(paletted(16, 2, nil), &s, PartialFullFrame, SchemeMono)
 		out, err := s.MarshalBinary()

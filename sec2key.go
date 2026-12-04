@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-// Key rotation and unclaim of a claimed firmware 3.x display (SECURITY_V2.md
-// section 11; py-opendisplay sec2/keys.py). CMD_SEC_KEY is sealed only. The
-// display stores the change first and then replies.
-
 const (
 	cmdSecKey = 0x0057
 
@@ -21,7 +17,6 @@ const (
 	secKeyTimeout = 10 * time.Second
 )
 
-// secKey sends one sealed SEC_KEY [sub][body] and returns the data of the reply.
 func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
 	if _, ok := d.sess.(*sec2Session); !ok {
 		return nil, errors.New("this needs a SEC2 session: a claimed firmware 3.x display and its key")
@@ -76,7 +71,7 @@ func (d *Device) RotateKey(save func(key []byte) error) error {
 
 // Unclaim removes the device key. The display is then unclaimed and open to all.
 func (d *Device) Unclaim() error {
-	if _, err := d.secKey(keyUnclaim, 0xA5, 0x5A); err != nil { // A5 5A guards against a stray command
+	if _, err := d.secKey(keyUnclaim, 0xA5, 0x5A); err != nil {
 		return err
 	}
 	d.sess, d.key = nil, nil

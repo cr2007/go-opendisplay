@@ -31,7 +31,6 @@ func pixel(p *Profile, r, g, b uint8) [4]uint8 {
 }
 
 func TestAdobeRGBKnownValue(t *testing.T) {
-	// py-opendisplay tests the same pixel: Adobe RGB (120,160,100) is sRGB (99,161,96).
 	got := pixel(mustParse(t, specs[1].build()), 120, 160, 100)
 	if got != [4]uint8{99, 161, 96, 200} {
 		t.Fatalf("got %v, want [99 161 96 200] (alpha stays)", got)
@@ -93,7 +92,7 @@ func TestParseUnsupported(t *testing.T) {
 	shortCurve := srgbSpec
 	shortCurve.trc = srgbCurve[:20]
 	badOffset := slices.Clone(good)
-	binary.BigEndian.PutUint32(badOffset[132+4:], 1<<30) // first tag starts beyond the data
+	binary.BigEndian.PutUint32(badOffset[132+4:], 1<<30)
 	cases := map[string][]byte{
 		"LUT":              lut.build(),
 		"missing tag":      patched(good, bytes.Index(good, []byte("gTRC")), "xTRC"),
@@ -115,8 +114,6 @@ func TestParseUnsupported(t *testing.T) {
 }
 
 func TestCurve(t *testing.T) {
-	// Each case gives the linear value at three 8-bit codes: 0, 51 (0.2) and 255.
-	// The formulas are in ICC.1:2022, 10.6 (curv) and 10.18 (para).
 	for name, c := range map[string]struct {
 		tag  []byte
 		want [3]float64
@@ -143,8 +140,6 @@ func TestCurve(t *testing.T) {
 	}
 }
 
-// ---- extraction ----
-
 func chunk(typ string, data []byte) []byte {
 	b := binary.BigEndian.AppendUint32(nil, uint32(len(data)))
 	b = append(append(b, typ...), data...)
@@ -167,7 +162,6 @@ func testImage() *image.RGBA {
 	return img
 }
 
-// pngWith returns a PNG file with extra chunks after IHDR.
 func pngWith(t *testing.T, chunks ...[]byte) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -189,7 +183,6 @@ func app2(seq, total int, part []byte) []byte {
 	return append(append(b, "ICC_PROFILE\x00"...), append([]byte{byte(seq), byte(total)}, part...)...)
 }
 
-// jpegWith returns a JPEG file with extra segments after SOI.
 func jpegWith(t *testing.T, segs ...[]byte) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -212,15 +205,13 @@ func TestExtractPNG(t *testing.T) {
 	}
 }
 
-// The caller can pass only the head of a large file. A head that ends inside
-// the pixel data has no profile and is no error: the profile comes first.
 func TestExtractPNGHeadCutInPixels(t *testing.T) {
 	file := pngWith(t, chunk("gAMA", []byte{0, 1, 2, 3}))
 	i := bytes.Index(file, []byte("IDAT"))
 	if i < 0 {
 		t.Fatal("no IDAT in the test PNG")
 	}
-	if got, err := Extract(file[:i+8]); got != nil || err != nil { // the chunk header, and part of its data
+	if got, err := Extract(file[:i+8]); got != nil || err != nil {
 		t.Fatalf("got %d bytes, err %v; want no profile and no error", len(got), err)
 	}
 }

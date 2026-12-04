@@ -6,11 +6,6 @@ import (
 	"testing"
 )
 
-// P3: the client session accepts a reply only when its tag is valid, its
-// session id is the session's, and its counter is above every counter it has
-// accepted; a refused reply never changes that. The fuzzer picks the order of
-// the replies and which are forged. Bug of this class: 929e60d (replayed,
-// stale and foreign replies were accepted).
 func FuzzSessionOpen(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 3, 4, 5}, []byte{1, 0, 2, 2, 0, 3, 5})
 	f.Add([]byte{9, 9, 9}, []byte{0, 0, 0})
@@ -33,7 +28,7 @@ func FuzzSessionOpen(f *testing.F) {
 		var any bool
 		for i, op := range ops {
 			raw := bytes.Clone(replies[int(op)%len(replies)])
-			kind := op / 64 // 0, 1: as sent; 2: forged byte; 3: wrong session id
+			kind := op / 64
 			switch kind {
 			case 2:
 				raw[18+int(op)%(len(raw)-18)] ^= 0x80

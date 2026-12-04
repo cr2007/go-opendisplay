@@ -2,10 +2,6 @@ package screen
 
 import "image"
 
-// levelArt is the 1-bit art of border levels 2 to 6: two rows of one tile,
-// '#' black, '.' white, '_' transparent. Source: $border-level-lines-1bit in
-// config/_tokens_colors_generated.scss and the mixin in
-// base/_screen-mode-vars.scss. Level 1 is solid black, level 7 solid white.
 var levelArt = map[int][2]string{
 	2: {".####_.####_", "##_.####_.##"},
 	3: {".##_.##_", "_.##_.##"},

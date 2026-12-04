@@ -28,7 +28,6 @@ const (
 	BWGBRYSplit = 8 // same inks as BWGBRY; only the plane packing differs
 )
 
-// idealFiles maps each colour scheme to its idealised palette.
 var idealFiles = map[int]string{
 	Mono:        "ideal_mono.json",
 	BWR:         "ideal_bwr.json",
@@ -41,13 +40,10 @@ var idealFiles = map[int]string{
 	Grayscale16: "ideal_grayscale_16.json",
 }
 
-// measuredFiles maps [panel IC type, colour scheme] to a measured palette.
 var measuredFiles = map[[2]int]string{
-	{35, BWGBRY}: "spectra6_7in3_v2.json", // Spectra 6 7.3" (ep73_spectra_800x480)
-	// Spectra 6 13.3" dual controller (T133A01). Firmware needs scheme 8 for split
-	// panels; it borrows the 7.3" measurement until the T133A01 is measured.
+	{35, BWGBRY}:      "spectra6_7in3_v2.json",
 	{66, BWGBRYSplit}: "spectra6_7in3_v2.json",
-	{55, BWRY}:        "ep397yr_bwry.json", // 3.97" BWRY (ep397yr_800x480)
+	{55, BWRY}:        "ep397yr_bwry.json",
 }
 
 // Load parses one of the embedded palette files, for example "ideal_bwr.json".
@@ -59,7 +55,6 @@ func Load(name string) (dither.Palette, error) {
 	return dither.LoadPalette(data)
 }
 
-// fileFor returns the palette file name that ForDisplay loads.
 func fileFor(panel, scheme int, useMeasured bool) (string, error) {
 	ideal, ok := idealFiles[scheme]
 	if !ok {
@@ -82,20 +77,19 @@ func ForDisplay(panel, scheme int, useMeasured bool) (dither.Palette, error) {
 	return Load(name)
 }
 
-// panels4Gray holds the panel IC types that support 4-gray mode (firmware mapEpd).
 var panels4Gray = map[int]bool{
-	0x0008: true, // EP295_128x296_4GRAY
-	0x0015: true, // EP75_800x480_4GRAY
-	0x0016: true, // EP75_800x480_4GRAY_V2
-	0x0018: true, // EP29_128x296_4GRAY
-	0x0028: true, // EP426_800x480_4GRAY
-	0x002F: true, // EP29Z_128x296_4GRAY
-	0x0031: true, // EP213Z_122x250_4GRAY
-	0x003C: true, // EP75_800x480_4GRAY_GEN2
+	0x0008: true,
+	0x0015: true,
+	0x0016: true,
+	0x0018: true,
+	0x0028: true,
+	0x002F: true,
+	0x0031: true,
+	0x003C: true,
 	0x0043: true,
 	0x0044: true,
 	0x0046: true,
-	0x0048: true, // EP368_792x528_4GRAY
+	0x0048: true,
 	0x004C: true,
 }
 
@@ -107,10 +101,10 @@ func Supports4Gray(panel int) bool { return panels4Gray[panel] }
 // two controller planes (plane0 = bit 0, plane1 = bit 1).
 func Gray4Codes(panel int) [4]int {
 	switch panel {
-	case 0x0028, 0x0048: // EP426_800x480_4GRAY, EP368_792x528_4GRAY: u8Colors_4gray_v2
+	case 0x0028, 0x0048:
 		return [4]int{3, 2, 1, 0}
 	}
-	return [4]int{3, 1, 2, 0} // u8Colors_4gray
+	return [4]int{3, 1, 2, 0}
 }
 
 // BWRYCodes returns the BWRY palette index to stored nibble table for a panel. The dither
@@ -121,5 +115,5 @@ func BWRYCodes(panel int) [4]int {
 	if panel == 0x001D {
 		return [4]int{0, 1, 3, 2}
 	}
-	return [4]int{0, 1, 2, 3} // u8Colors_4clr_v2
+	return [4]int{0, 1, 2, 3}
 }

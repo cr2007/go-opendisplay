@@ -58,7 +58,6 @@ func (c LedFlashConfig) Validate() error {
 	if err := checkRange("brightness", c.Brightness, 1, 16); err != nil {
 		return err
 	}
-	// Raw 0xFE is the firmware's infinite sentinel, so 255 finite repeats would loop forever.
 	if c.GroupRepeats != LedRepeatForever {
 		if err := checkRange("group_repeats", c.GroupRepeats, 1, 254); err != nil {
 			return err

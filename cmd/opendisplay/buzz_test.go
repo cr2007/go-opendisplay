@@ -15,7 +15,7 @@ func TestBuzzConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := payload.BuzzerStep{FrequencyIndex: 144, DurationUnits: 40} // A5 = 880 Hz, 200 ms
+	want := payload.BuzzerStep{FrequencyIndex: 144, DurationUnits: 40}
 	if len(c.Patterns) != 1 || len(c.Patterns[0].Steps) != 1 || c.Patterns[0].Steps[0] != want || c.OuterRepeats != 1 {
 		t.Fatalf("default beep = %+v, want one step %+v", c, want)
 	}
@@ -23,7 +23,7 @@ func TestBuzzConfig(t *testing.T) {
 		hz, ms, repeat int
 		melody         string
 		toneSet        bool
-		bad            string // "" when the flags are valid
+		bad            string
 	}{
 		{400, 200, 1, "", false, ""},
 		{12000, 200, 1, "", false, ""},
@@ -35,7 +35,7 @@ func TestBuzzConfig(t *testing.T) {
 		{880, 200, 256, "", false, "-repeat"},
 		{880, 1000, 30, "", false, ""},
 		{880, 1000, 31, "", false, "30 s"},
-		{880, 1000, 1, strings.Repeat("A5 ", 31), false, ""}, // two frames
+		{880, 1000, 1, strings.Repeat("A5 ", 31), false, ""},
 		{880, 200, 1, "C6 E6", true, "-tone"},
 		{880, 200, 1, "C6 E6", false, ""},
 		{880, 200, 1, "C6 C4", false, "note 2"},
@@ -106,7 +106,6 @@ func TestCheckBuzzer(t *testing.T) {
 }
 
 func TestFrameSteps(t *testing.T) {
-	// Firmware 2.x takes 244-byte frames: 104 steps sealed, 119 in plaintext.
 	if a, b := frameSteps(true), frameSteps(false); a != 104 || b != 119 {
 		t.Errorf("frameSteps = %d sealed, %d plain; want 104 and 119", a, b)
 	}
@@ -134,8 +133,6 @@ func TestFramesSplit(t *testing.T) {
 	}
 }
 
-// A melody longer than 30 s splits into frames of at most 30 s each, also when
-// it has fewer notes than one frame holds: the firmware stops a frame after 30 s.
 func TestFramesSplitByTime(t *testing.T) {
 	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1275 ", 30), false)
 	if err != nil {

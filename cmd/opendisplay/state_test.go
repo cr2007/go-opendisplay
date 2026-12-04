@@ -13,8 +13,6 @@ import (
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
-// A damaged state file must not stop every later upload: it counts as no
-// state, so the next upload sends a full frame.
 func TestLoadStateDamaged(t *testing.T) {
 	var errOut bytes.Buffer
 	stderr = &errOut
@@ -35,7 +33,6 @@ func TestLoadStateDamaged(t *testing.T) {
 	}
 }
 
-// saveState replaces the file in one step and leaves no temp file.
 func TestSaveStateReplaces(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "state.bin")
@@ -64,9 +61,6 @@ func mustMarshal(t *testing.T, s imaging.PartialState) []byte {
 	return b
 }
 
-// The state file is empty while a frame goes out, so a process that stops
-// before the save leaves no state, not a stale one (spec/tla/State.tla,
-// StateCrash.cfg).
 func TestStateEmptyDuringSend(t *testing.T) {
 	p := panel{0, 400, 300}
 	fd, err := fakeDisplayWith(p.config())

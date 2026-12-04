@@ -56,7 +56,7 @@ func SaveKey(path string, key []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("cannot make the key directory: %w", bareErr(err))
 	}
-	f, err := os.CreateTemp(dir, ".key-*") // mode 0600
+	f, err := os.CreateTemp(dir, ".key-*")
 	if err != nil {
 		return fmt.Errorf("cannot write the key file: %w", bareErr(err))
 	}
@@ -77,7 +77,6 @@ func SaveKey(path string, key []byte) error {
 	return nil
 }
 
-// bareErr drops the file names from err: a key path holds the device MAC.
 func bareErr(err error) error {
 	if pe, ok := errors.AsType[*os.PathError](err); ok {
 		return pe.Err

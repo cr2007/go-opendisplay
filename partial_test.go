@@ -12,7 +12,6 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-// monoFrame returns an 800x480 two-colour frame with a black box at box.
 func monoFrame(box image.Rectangle) *image.Paletted {
 	p := image.NewPaletted(image.Rect(0, 0, 800, 480), color.Palette{color.White, color.Black})
 	for y := box.Min.Y; y < box.Max.Y; y++ {
@@ -40,7 +39,6 @@ func pipeFake(t *testing.T) (*fakeFW, *Device) {
 
 var monoOpts = UploadOptions{Pipe: true, Partial: imaging.PartialRegions, Scheme: imaging.SchemeMono}
 
-// The first frame goes full with an etag; the next one goes partial against it.
 func TestUpdateFullThenPartial(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState
@@ -57,7 +55,7 @@ func TestUpdateFullThenPartial(t *testing.T) {
 	if err != nil || res != UpdatedPartial {
 		t.Fatalf("second update: %v, %v; want partial", res, err)
 	}
-	want := image.Rect(48, 10, 64, 50) // the change is x 50 to 60, widened to the 8-pixel grid
+	want := image.Rect(48, 10, 64, 50)
 	if fw.partialRect != want {
 		t.Fatalf("partial rect %v, want %v", fw.partialRect, want)
 	}
@@ -71,7 +69,6 @@ func TestUpdateFullThenPartial(t *testing.T) {
 	}
 }
 
-// A display that needs the whole panel in a partial gets the whole panel.
 func TestUpdatePartialFullFrame(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState
@@ -89,7 +86,6 @@ func TestUpdatePartialFullFrame(t *testing.T) {
 	}
 }
 
-// The same frame again sends nothing.
 func TestUpdateUnchanged(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState
@@ -106,8 +102,6 @@ func TestUpdateUnchanged(t *testing.T) {
 	}
 }
 
-// After a reboot the panel shows the boot screen, so an unchanged frame
-// must go again (spec/tla/State.tla, State.cfg).
 func TestUpdateRebootedSendsUnchanged(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState
@@ -115,7 +109,7 @@ func TestUpdateRebootedSendsUnchanged(t *testing.T) {
 	if _, err := d.Update(p, frameOf(t, p), &s, monoOpts); err != nil {
 		t.Fatal(err)
 	}
-	fw.image, fw.etag = nil, nil // a boot: the boot screen, no etag
+	fw.image, fw.etag = nil, nil
 	o := monoOpts
 	o.Rebooted = true
 	if res, err := d.Update(p, frameOf(t, p), &s, o); err != nil || res != UpdatedFull {
@@ -126,7 +120,6 @@ func TestUpdateRebootedSendsUnchanged(t *testing.T) {
 	}
 }
 
-// A display that shows another frame refuses the partial; the frame goes full.
 func TestUpdateEtagMismatchGoesFull(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState
@@ -134,7 +127,7 @@ func TestUpdateEtagMismatchGoesFull(t *testing.T) {
 	if _, err := d.Update(p1, frameOf(t, p1), &s, monoOpts); err != nil {
 		t.Fatal(err)
 	}
-	fw.etag = []byte{1, 2, 3, 4} // another client changed the panel
+	fw.etag = []byte{1, 2, 3, 4}
 	res, err := d.Update(p2, frameOf(t, p2), &s, monoOpts)
 	if err != nil || res != UpdatedFull {
 		t.Fatalf("%v, %v; want a full frame", res, err)
@@ -144,7 +137,6 @@ func TestUpdateEtagMismatchGoesFull(t *testing.T) {
 	}
 }
 
-// Without pipe write or on a colour panel, every frame goes full.
 func TestUpdateNoPartialSupport(t *testing.T) {
 	for _, o := range []UploadOptions{
 		{Partial: imaging.PartialRegions, Scheme: imaging.SchemeMono},
@@ -165,8 +157,6 @@ func TestUpdateNoPartialSupport(t *testing.T) {
 	}
 }
 
-// With FullAfter, a chain of partial refreshes ends in a full one: partials
-// leave a ghost and fade the black on e-paper. The count lives in the state.
 func TestUpdateFullAfter(t *testing.T) {
 	_, d := pipeFake(t)
 	var s imaging.PartialState

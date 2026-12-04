@@ -9,10 +9,6 @@ import (
 	"testing"
 )
 
-// The reference is the framework's Chromium baseline
-// test/visual/__screenshots__/linux/compositions.spec/composition-1bit.png
-// at v3.4.7. It is not strict 1 bit (Inter text carries antialiasing), so
-// the test thresholds it at 50 percent luma.
 func loadReference(t *testing.T) [][]bool {
 	t.Helper()
 	f, err := os.Open("testdata/composition-1bit.png")
@@ -38,15 +34,11 @@ func loadReference(t *testing.T) [][]bool {
 	return ink
 }
 
-// omitted is the box of the progress dots, which this package does not draw.
 var omitted = image.Rect(405, 350, 500, 378)
 
 var kindNames = map[kind]string{0: "background", kindTile: "tile fills", kindBorder: "borders and dotted frames",
 	kindPixelText: "pixel-font text", kindInterText: "Inter text", 255: "omitted (progress dots)"}
 
-// TestReferenceComposition rebuilds the composition and counts the pixels
-// that differ from the reference, by the kind of the element that covers
-// them. Text wins over borders, borders over tiles.
 func TestReferenceComposition(t *testing.T) {
 	ref := loadReference(t)
 	c := New(false)
@@ -82,9 +74,9 @@ func TestReferenceComposition(t *testing.T) {
 			k := kindAt(x, y)
 			counts[k]++
 			if got {
-				diff.SetColorIndex(x, y, 2) // extra ink
+				diff.SetColorIndex(x, y, 2)
 			} else {
-				diff.SetColorIndex(x, y, 3) // missing ink
+				diff.SetColorIndex(x, y, 3)
 			}
 			if k != 255 {
 				bad = append(bad, image.Pt(x, y))
@@ -121,7 +113,6 @@ type cluster struct {
 	n int
 }
 
-// clusters groups points that lie within dist px of each other.
 func clusters(pts []image.Point, dist int) []cluster {
 	var out []cluster
 	for _, p := range pts {

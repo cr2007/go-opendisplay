@@ -43,7 +43,6 @@ func TestLoadKey(t *testing.T) {
 	}
 }
 
-// SaveKey makes the directory, writes mode 0600 and replaces a file at once.
 func TestSaveKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys", "AABBCCDDEEFF.key")
 	for _, key := range [][]byte{bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)} {
@@ -55,7 +54,7 @@ func TestSaveKey(t *testing.T) {
 		}
 	}
 	fi, err := os.Stat(path)
-	if err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 { // Windows has no Unix mode bits
+	if err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v, %v", fi.Mode(), err)
 	}
 	if ents, _ := os.ReadDir(filepath.Dir(path)); len(ents) != 1 {

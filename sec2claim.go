@@ -13,11 +13,6 @@ import (
 	"github.com/cr2007/go-opendisplay/internal/aesmode"
 )
 
-// The claim of an unclaimed firmware 3.x display (SECURITY_V2.md section 8;
-// py-opendisplay sec2/claim.py). The display makes the device key K_dev and
-// sends it wrapped. Both sides show the same 6-digit code; the user types the
-// code that the display shows, and the client confirms only when it matches.
-
 const (
 	cmdSecClaim = 0x0055
 
@@ -43,7 +38,7 @@ type Claim struct {
 	dflags     byte
 	qc, qd, cd []byte
 	tc, prk    []byte
-	code       string // six digits
+	code       string
 	kDev       []byte
 }
 
@@ -51,7 +46,6 @@ type Claim struct {
 // The display then shows a 6-digit code. Pass the code the user types to
 // Confirm.
 func (d *Device) BeginClaim() (*Claim, error) {
-	// 2.x never answers SEC_STATUS; the plaintext version read tells at once.
 	v, err := d.FirmwareVersion()
 	if err != nil {
 		return nil, err
@@ -111,13 +105,11 @@ func exitClaimMode(rw frameRW, fragMax int) error {
 	return err
 }
 
-// abort sends ABORT after a failed step and returns err.
 func (c *Claim) abort(err error) error {
-	_ = c.Abort() // err is the cause; a lost ABORT reply changes nothing
+	_ = c.Abort()
 	return err
 }
 
-// begin sends Qc and receives dflags, Qd and the commitment Cd.
 func (c *Claim) begin(priv *ecdh.PrivateKey) error {
 	c.priv, c.qc = priv, priv.PublicKey().Bytes()[1:]
 	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimBegin, append([]byte{sec2Version, byte(c.fragMax)}, c.qc...), 81, c.fragMax)
@@ -131,8 +123,6 @@ func (c *Claim) begin(priv *ecdh.PrivateKey) error {
 	return nil
 }
 
-// nonce reveals Nc and receives Nd and the wrapped key W. It checks the
-// commitment, unwraps K_dev and computes the code.
 func (c *Claim) nonce(nc []byte) error {
 	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimNonce, nc, 44, c.fragMax)
 	if err != nil {
@@ -142,7 +132,7 @@ func (c *Claim) nonce(nc []byte) error {
 	if subtle.ConstantTimeCompare(c.cd, cmac(nd, []byte("OD2/commit"), c.uid, c.qd, c.qc)) != 1 {
 		return c.abort(errors.New("claim: the display commitment does not match; someone may interfere. The claim was aborted"))
 	}
-	peer, _ := ecdh.P256().NewPublicKey(append([]byte{0x04}, c.qd...)) // begin checked it
+	peer, _ := ecdh.P256().NewPublicKey(append([]byte{0x04}, c.qd...))
 	z, err := c.priv.ECDH(peer)
 	if err != nil {
 		return c.abort(err)
@@ -167,7 +157,6 @@ func (c *Claim) nonce(nc []byte) error {
 	return nil
 }
 
-// confirm sends CONFIRM when typed is the code, and checks the device proof.
 func (c *Claim) confirm(typed string, save func([]byte) error) (*sec2Session, error) {
 	digits := strings.NewReplacer(" ", "", "-", "", ".", "").Replace(strings.TrimSpace(typed))
 	if c.kDev == nil || subtle.ConstantTimeCompare([]byte(digits), []byte(c.code)) != 1 {

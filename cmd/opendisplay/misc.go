@@ -43,7 +43,7 @@ var sleepCmd = &command{
 			if *secs < 0 || *secs > 0xFFFF {
 				return usagef("-s must be 0 to 65535, got %d", *secs)
 			}
-			if *secs > 0 && *secs < 60 { // device_control.cpp:1005-1009 raises it
+			if *secs > 0 && *secs < 60 {
 				st.println("note: firmware 2.x raises a timer below 60 s to 60 s")
 			}
 			l, err := open(ctx)

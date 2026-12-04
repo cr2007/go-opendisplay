@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// tilesJSON reads the tiles extracted from the framework SCSS at v3.4.7.
 func tilesJSON(t *testing.T) map[string][]string {
 	t.Helper()
 	b, err := os.ReadFile("testdata/tiles.json")
@@ -66,7 +65,6 @@ func TestDarkTileIsInvert(t *testing.T) {
 			}
 		}
 	}
-	// A dark canvas paints the inverted pixel of a light one.
 	light, dark := New(false), New(true)
 	r := image.Rect(3, 5, 60, 40)
 	light.Fill(r, Gray30, 10)
@@ -97,7 +95,6 @@ func TestTilePhaseStartsAtElement(t *testing.T) {
 func TestRoundedCorner(t *testing.T) {
 	c := New(false)
 	c.Fill(image.Rect(0, 0, 40, 40), Black, 10)
-	// Pixel coverage below 50 percent stays white.
 	if c.ink(0, 0) || c.ink(1, 1) || !c.ink(3, 3) || !c.ink(10, 0) || !c.ink(20, 20) {
 		t.Fatal("corner mask is wrong")
 	}

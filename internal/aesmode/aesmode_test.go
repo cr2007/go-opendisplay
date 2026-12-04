@@ -14,7 +14,6 @@ func h(s string) []byte {
 	return b
 }
 
-// RFC 4493 section 4 test vectors.
 func TestCMACRFC4493(t *testing.T) {
 	key := h("2b7e151628aed2a6abf7158809cf4f3c")
 	msg := h("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710")
@@ -37,7 +36,6 @@ func TestCMACRFC4493(t *testing.T) {
 	}
 }
 
-// RFC 3610 packet vector #1 (13-byte nonce, 8-byte tag, 8-byte AAD).
 func TestCCMRFC3610(t *testing.T) {
 	key := h("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf")
 	nonce := h("00000003020100a0a1a2a3a4a5")

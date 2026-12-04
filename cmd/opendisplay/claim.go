@@ -11,9 +11,6 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
-// The key commands of firmware 3.x displays. They change the key file, so
-// they do not run through serve or the shell: each opens its own link.
-
 var claimCmd = &command{
 	name: "claim", args: "[flags]",
 	summary: "Claim a firmware 3.x display in claim mode and save its new key.",
@@ -45,7 +42,6 @@ var claimCmd = &command{
 			if err != nil {
 				return err
 			}
-			// The key is saved before CONFIRM goes out (see Claim.Confirm).
 			if _, err := c.Confirm(typed, func(key []byte) error { return opendisplay.SaveKey(path, key) }); err != nil {
 				return err
 			}
@@ -128,9 +124,8 @@ var unclaimCmd = &command{
 
 func init() { commands = append(commands, claimCmd, rotateCmd, unclaimCmd) }
 
-// openKeyed opens the display on a link of its own and returns its key file.
 func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
-	if serving() { // a second session on the link breaks the session of serve
+	if serving() {
 		return nil, "", usagef("serve runs: stop it first")
 	}
 	f, err := d.find(ctx)
@@ -145,13 +140,10 @@ func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
 	return l, path, err
 }
 
-// stageKey writes a new key next to the key file, as path.new. The key
-// file itself changes only in promoteKey, after the new key opened a session.
 func stageKey(path string) func([]byte) error {
 	return func(key []byte) error { return opendisplay.SaveKey(path+".new", key) }
 }
 
-// promoteKey keeps the old key file as path.old and moves path.new in its place.
 func promoteKey(path string) error {
 	if err := os.Rename(path, path+".old"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot keep the old key file")
@@ -162,9 +154,6 @@ func promoteKey(path string) error {
 	return nil
 }
 
-// tryStaged handles a refused key. When the display says the key is wrong and
-// a staged key exists (a rotation whose ROTATE_CONFIRM reply was lost), it
-// opens with the staged key and promotes it. Else it returns refusal.
 func tryStaged(path string, refusal error, open func(key []byte) error) (bool, error) {
 	var se *opendisplay.Sec2Error
 	if !errors.As(refusal, &se) || se.Code != 0x07 {
@@ -172,7 +161,7 @@ func tryStaged(path string, refusal error, open func(key []byte) error) (bool, e
 	}
 	key, err := opendisplay.LoadKey(path+".new", "")
 	if err != nil {
-		return false, refusal // no staged key
+		return false, refusal
 	}
 	if err := open(key); err != nil {
 		return false, refusal

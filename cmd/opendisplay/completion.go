@@ -13,7 +13,6 @@ import (
 	"github.com/cr2007/go-opendisplay/dither"
 )
 
-// completionCmd is not in commands, so the main help and the shell do not list it.
 const completionSummary = "Print a shell completion script."
 
 var completionCmd = &command{
@@ -46,7 +45,6 @@ image and JSON files, and the addresses of the key files. Install it:
 	},
 }
 
-// flagValues are the values that a flag takes, from the code that checks them.
 var flagValues = map[string][]string{
 	"dither":   ditherModes(),
 	"fit":      slices.Sorted(maps.Keys(fitModes)),
@@ -55,7 +53,6 @@ var flagValues = map[string][]string{
 	"rotate":   steps(0, 360, 90),
 }
 
-// ditherModes returns the names that dither.ParseMode accepts.
 func ditherModes() []string {
 	var names []string
 	for m := dither.Mode(0); ; m++ {
@@ -74,14 +71,12 @@ func steps(from, to, step int) []string {
 	return s
 }
 
-// compFlag is a flag and the way its value completes.
 type compFlag struct {
 	name, desc string
-	kind       string   // "bool" (no value), "list", "file", "device" or "text"
-	values     []string // for "list"
+	kind       string
+	values     []string
 }
 
-// compFlags returns the flags of c, as parse defines them.
 func compFlags(c *command) []compFlag {
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	if c.link {
@@ -107,8 +102,6 @@ func compFlags(c *command) []compFlag {
 	return out
 }
 
-// argExts returns the extensions for the argument of c as "png|jpg", "" for
-// any file, or "-" when c takes no argument.
 func argExts(c *command) string {
 	if c.nargs == 0 {
 		return "-"
@@ -124,8 +117,6 @@ func flagNames(c *command) string {
 	return strings.Join(s, " ")
 }
 
-// valueCases groups the "COMMAND -FLAG" pairs that take a value by the code
-// that completes the value. action returns that code for a flag.
 func valueCases(action func(compFlag) string) (order []string, pairs map[string][]string) {
 	pairs = map[string][]string{}
 	for _, c := range commands {
@@ -145,12 +136,6 @@ func valueCases(action func(compFlag) string) (order []string, pairs map[string]
 
 var shells = "bash zsh fish"
 
-// Bash: complete -F, compgen and compopt are in the Bash manual,
-// https://www.gnu.org/software/bash/manual/html_node/Programmable-Completion-Builtins.html
-// COMP_WORDS, COMP_CWORD and COMP_WORDBREAKS are in
-// https://www.gnu.org/software/bash/manual/html_node/Bash-Variables.html
-// The user directory and the opendisplay.bash name are in the bash-completion FAQ,
-// https://github.com/scop/bash-completion/blob/main/README.md#faq
 const bashHead = `# bash completion for opendisplay.
 # Install for one user. bash-completion loads the file on demand:
 #   dir=${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions
@@ -255,12 +240,6 @@ complete -F _opendisplay opendisplay
 	return b.String()
 }
 
-// Zsh: #compdef, fpath, compinit and _files -g are in
-// https://zsh.sourceforge.io/Doc/Release/Completion-System.html
-// words, CURRENT and compadd are in
-// https://zsh.sourceforge.io/Doc/Release/Completion-Widgets.html
-// The (N) qualifier and the :t and :r modifiers are in
-// https://zsh.sourceforge.io/Doc/Release/Expansion.html
 const zshHead = `#compdef opendisplay
 # zsh completion for opendisplay.
 # Install: put the file in a directory of $fpath, then run compinit. For example:
@@ -340,12 +319,6 @@ fi
 	return b.String()
 }
 
-// Fish: the completions directory is in
-// https://fishshell.com/docs/current/completions.html
-// complete -c -n -o -a -d -f -F -r -x and -C are in
-// https://fishshell.com/docs/current/cmds/complete.html
-// A glob that matches nothing in a for loop gives no words, see
-// https://fishshell.com/docs/current/language.html#wildcards-globbing
 const fishHead = `# fish completion for opendisplay.
 # Install: opendisplay completion fish > ~/.config/fish/completions/opendisplay.fish
 
@@ -408,7 +381,6 @@ func fishScript() string {
 	return b.String()
 }
 
-// fishQuote quotes s for fish: in single quotes only \ and ' need a backslash.
 func fishQuote(s string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(cmp.Or(s, " ")) + "'"
 }

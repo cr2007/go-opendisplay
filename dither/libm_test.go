@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Values from glibc 2.43 pow and exp (x86-64, FMA build), read through ctypes. The
-// powHardVectors are inputs where glibc is not correctly rounded.
 var powVectors = [][3]float64{
 	{0x1.cbb6c48dcbce0p-12, 0x1.3333333333333p+1, 0x1.2ba06d4c66f13p-27},
 	{0x1.97939c8faa42dp-10, 0x1.aaaaaaaaaaaabp-2, 0x1.14d5f37ebfcbap-4},
@@ -36,7 +34,7 @@ var powVectors = [][3]float64{
 	{0x1.29f9ca7fa21b4p-10, 0x1.4cccccccccccdp+0, 0x1.37dcceebecc3ap-13},
 }
 
-var powHardVectors = [][2]float64{ // x, glibc pow(x, 1/2.4)
+var powHardVectors = [][2]float64{
 	{0x1.b2b92974b3abep-19, 0x1.522e1148c3f31p-8},
 	{0x1.859334317533ep-11, 0x1.970d0ac6b95fbp-5},
 	{0x1.0a4bb40453162p-11, 0x1.5b6128ababcd3p-5},
@@ -80,8 +78,6 @@ func TestLibmPowExp(t *testing.T) {
 	}
 }
 
-// TestCbrtCorrectlyRounded checks libmCbrt against exact arithmetic: the result y is
-// correct when x lies between the cubes of the midpoints next to y.
 func TestCbrtCorrectlyRounded(t *testing.T) {
 	cube := func(v float64) *big.Float {
 		f := new(big.Float).SetPrec(512).SetFloat64(v)
@@ -96,7 +92,6 @@ func TestCbrtCorrectlyRounded(t *testing.T) {
 		y := libmCbrt(x)
 		lo := new(big.Float).SetPrec(512).SetFloat64(y)
 		hi := new(big.Float).Set(lo)
-		// The cube is monotonic, so lo^3 < hi^3 for either sign.
 		half := new(big.Float).SetPrec(512).SetFloat64((math.Nextafter(math.Abs(y), math.Inf(1)) - math.Abs(y)) / 2)
 		lo.Sub(lo, half)
 		hi.Add(hi, half)

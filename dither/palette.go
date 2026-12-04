@@ -21,13 +21,12 @@ type Palette struct {
 
 type paletteEntry struct {
 	appearance lab
-	name       string // empty for an entry that is not a named ink
+	name       string
 	nominal    [3]uint8
 }
 
 func (e paletteEntry) isInk() bool { return e.name != "" }
 
-// whiteTolerance is the largest ΔE76 of a "white" ink from L* 100, a* = b* = 0.
 const whiteTolerance = 0.5
 
 // LoadPalette parses an "epaper-palette" version 1 JSON document. Unknown keys are ignored.
@@ -73,7 +72,6 @@ func LoadPalette(data []byte) (Palette, error) {
 			return Palette{}, fmt.Errorf("invalid palette file: entry %d needs both a name and a nominal, or neither", i)
 		case e.Name != nil:
 			if *e.Name == "" {
-				// shortcut: Rust accepts an empty ink name; this port uses "" for "no ink".
 				return Palette{}, fmt.Errorf("invalid palette file: entry %d has an empty name", i)
 			}
 			nominal, err := parseNominal(*e.Nominal)
