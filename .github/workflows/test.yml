@@ -24,6 +24,9 @@ jobs:
       - name: gofmt
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
+      - name: cognitive complexity ratchet
+        if: runner.os == 'Linux'
+        run: scripts/cognit-ratchet.sh
       - run: go vet ./...
       # The completion tests skip a missing shell. macOS has zsh already.
       - name: install zsh
