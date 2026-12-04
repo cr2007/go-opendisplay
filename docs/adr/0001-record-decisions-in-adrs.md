@@ -22,4 +22,5 @@ The code had 964 comments outside the API docs. 572 said what the code already s
 
 - A reader finds the reasons in `docs/adr`, by package or by test name.
 - A new limit is an issue, not a comment.
+- Of the 15 limits found on 2026-12-04, 7 are fixed. The other 8 are decisions in ADR 3, 7, 9 and 12, with their reasons.
 - An ADR names symbols and tests, not line numbers, so it stays true while the code moves.
