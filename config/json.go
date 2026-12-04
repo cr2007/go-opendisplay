@@ -349,36 +349,56 @@ func ImportJSON(data []byte) (*Config, error) {
 		}
 		c.Version = uint8(v)
 	}
-	var packets []any
-	if raw, ok := top["packets"]; ok {
-		list, ok := decodeAny(raw).([]any)
-		if !ok {
-			return nil, errors.New("packets is not a list")
-		}
-		packets = list
+	if err := c.importPackets(top); err != nil {
+		return nil, err
+	}
+	if err := c.checkRequired(); err != nil {
+		return nil, err
+	}
+	if err := c.importRaw(top); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Config) importPackets(top map[string]json.RawMessage) error {
+	raw, ok := top["packets"]
+	if !ok {
+		return nil
+	}
+	packets, ok := decodeAny(raw).([]any)
+	if !ok {
+		return errors.New("packets is not a list")
 	}
 	for _, item := range packets {
-		pkt, ok := item.(map[string]any)
-		if !ok {
-			return nil, errors.New("packet is not an object")
-		}
-		id, err := pyIntID(pkt["id"])
-		if err != nil {
-			return nil, err
-		}
-		fields := map[string]any{}
-		if f, present := pkt["fields"]; present {
-			if fields, ok = f.(map[string]any); !ok {
-				return nil, fmt.Errorf("packet %d: fields is not an object", id)
-			}
-		}
-		r := &fieldReader{f: fields}
-		c.importPacket(id, r)
-		if r.err != nil {
-			return nil, r.err
+		if err := c.importItem(item); err != nil {
+			return err
 		}
 	}
+	return nil
+}
 
+func (c *Config) importItem(item any) error {
+	pkt, ok := item.(map[string]any)
+	if !ok {
+		return errors.New("packet is not an object")
+	}
+	id, err := pyIntID(pkt["id"])
+	if err != nil {
+		return err
+	}
+	fields := map[string]any{}
+	if f, present := pkt["fields"]; present {
+		if fields, ok = f.(map[string]any); !ok {
+			return fmt.Errorf("packet %d: fields is not an object", id)
+		}
+	}
+	r := &fieldReader{f: fields}
+	c.importPacket(id, r)
+	return r.err
+}
+
+func (c *Config) checkRequired() error {
 	var missing []string
 	if c.System == nil {
 		missing = append(missing, "system")
@@ -393,31 +413,39 @@ func ImportJSON(data []byte) (*Config, error) {
 		missing = append(missing, "display")
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("missing required packet(s): %s", strings.Join(missing, ", "))
+		return fmt.Errorf("missing required packet(s): %s", strings.Join(missing, ", "))
 	}
+	return nil
+}
 
-	var err error
+func (c *Config) importRaw(top map[string]json.RawMessage) (err error) {
 	if raw, ok := top["findmy_config_raw"]; ok && !isNull(raw) {
 		if c.FindMyRaw, err = parseFindMyRaw(decodeAny(raw)); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if raw, ok := top["length_prefixed_packets"]; ok && !isNull(raw) {
 		if c.LengthPrefixed, err = parseLengthPrefixed(raw); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if raw, ok := top["unparsed_tail"]; ok && !isNull(raw) {
-		text, err := pyStr(decodeAny(raw))
-		if err != nil {
-			return nil, err
-		}
-		text = strings.TrimSpace(text)
-		if c.UnparsedTail, err = pyFromHex(cutHexPrefix(text)); err != nil {
-			return nil, fmt.Errorf("unparsed_tail is not a hex string: %s", pyRepr(firstRunes(text, 32)))
-		}
+		c.UnparsedTail, err = parseTail(raw)
 	}
-	return c, nil
+	return err
+}
+
+func parseTail(raw json.RawMessage) ([]byte, error) {
+	text, err := pyStr(decodeAny(raw))
+	if err != nil {
+		return nil, err
+	}
+	text = strings.TrimSpace(text)
+	tail, err := pyFromHex(cutHexPrefix(text))
+	if err != nil {
+		return nil, fmt.Errorf("unparsed_tail is not a hex string: %s", pyRepr(firstRunes(text, 32)))
+	}
+	return tail, nil
 }
 
 func (c *Config) importPacket(id int64, r *fieldReader) {
