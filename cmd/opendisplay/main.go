@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/charmbracelet/x/term"
 	"io"
 	"maps"
 	"os"
@@ -299,14 +300,7 @@ type status struct {
 	text string
 }
 
-func isTerminal(f *os.File) bool {
-	fi, err := f.Stat()
-	if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
-		return false
-	}
-	null, err := os.Stat(os.DevNull)
-	return err != nil || !os.SameFile(fi, null)
-}
+func isTerminal(f *os.File) bool { return term.IsTerminal(f.Fd()) }
 
 var st = &status{tty: isTerminal(os.Stderr)}
 
