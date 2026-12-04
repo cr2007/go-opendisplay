@@ -78,7 +78,7 @@ func serving() bool {
 }
 
 func listenSocket(path string) (net.Listener, error) {
-	ln, err := net.Listen("unix", path)
+	ln, err := listenPrivate(path)
 	if err != nil {
 		fi, serr := os.Lstat(path)
 		if serr != nil || fi.Mode().Type() != os.ModeSocket {
@@ -91,13 +91,9 @@ func listenSocket(path string) (net.Listener, error) {
 		if err := os.Remove(path); err != nil {
 			return nil, err
 		}
-		if ln, err = net.Listen("unix", path); err != nil {
+		if ln, err = listenPrivate(path); err != nil {
 			return nil, err
 		}
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		ln.Close()
-		return nil, err
 	}
 	return ln, nil
 }
