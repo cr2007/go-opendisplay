@@ -48,6 +48,11 @@ The client must give the same bytes as py-opendisplay and must work on hardware 
 
 10. The completion tests need bash 4 or later (macOS has bash 3.2 in `/bin`). The zsh test replaces `compadd` and `_files` with stubs: a `zpty` test would need a pseudo-terminal, an interactive zsh and a capture harness. The socket path of the serve tests stays short for the macOS limit.
 
+### Cognitive complexity
+
+11. `scripts/cognit-ratchet.sh` runs gocognit v1.3.0 in CI and holds each function above 15 at its score in `scripts/cognit-baseline.txt`. A function gets simpler only where a step removes nesting or a repeated rule, never into shallow helpers. `ExportJSON` stays at 34: it is a flat field table with no nesting deeper than two. `resize` stays at 26: it follows Pillow `ImagingResampleInner` step for step, so its parity is easy to check against that source.
+12. A split of a hot loop keeps every float expression as it was, so the goldens stay byte-exact, and an A B B A benchmark checks the speed. Before a split, tests cover the paths that move: `TestPipeProbesAfterSilence` and the other pipe tests for `sendPipe`, `TestUploadOnFake` for the upload command.
+
 ## Consequences
 
 - A change to a reference library means new goldens, not new tolerances.
