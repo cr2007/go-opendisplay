@@ -245,133 +245,179 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 	return auto, d.awaitRefresh()
 }
 
+type pipeSender struct {
+	d           *Device
+	chunks      [][]byte
+	p           pipeParams
+	explicitEnd bool
+	timeout     time.Duration
+	total       int
+	progress    func(int, int)
+
+	acked                                    []bool
+	pending                                  map[int]int
+	maxRetx, retx, pto, stall, sent          int
+	base, next, highest, rewound, tailProbed int
+}
+
 func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeout time.Duration, total int, progress func(int, int)) (bool, error) {
 	n := len(chunks)
-	maxRetx := max(3*p.window, int(math.Ceil(float64(n)*protocol.PipeMaxRetxFraction)))
-	acked := make([]bool, n)
-	pending := map[int]int{}
-	highest, base, next, retx, pto, stall, sent := -1, 0, 0, 0, 0, 0, 0
-	rewound := -1
-	tailProbed := -1
-
-	send := func(i int) error { return d.write(protocol.PipeData(byte(i%256), chunks[i]), false) }
-	spend := func() error {
-		if retx++; retx > maxRetx {
-			return fmt.Errorf("pipe: retransmit budget %d exceeded", maxRetx)
-		}
-		return nil
+	s := &pipeSender{
+		d: d, chunks: chunks, p: p, explicitEnd: explicitEnd, timeout: timeout, total: total, progress: progress,
+		acked: make([]bool, n), pending: map[int]int{}, highest: -1, rewound: -1, tailProbed: -1,
+		maxRetx: max(3*p.window, int(math.Ceil(float64(n)*protocol.PipeMaxRetxFraction))),
 	}
 	for {
-		for next < n && next-base < p.window {
-			if err := send(next); err != nil {
-				return false, err
-			}
-			if sent += len(chunks[next]); progress != nil {
-				progress(min(sent, total), total)
-			}
-			next++
+		if err := s.fill(); err != nil {
+			return false, err
 		}
-		if base >= n && explicitEnd {
+		if s.base >= n && explicitEnd {
 			return false, nil
 		}
-		wait := timeout
-		if explicitEnd && next >= n && n-base < p.ackEvery && highest < base {
-			if tailProbed != base {
-				if err := send(base); err != nil {
-					return false, err
-				}
-				if err := spend(); err != nil {
-					return false, err
-				}
-				tailProbed = base
-			}
-			wait = pipeTailFlush
+		wait, err := s.wait()
+		if err != nil {
+			return false, err
 		}
 		resp, err := d.read(wait)
 		if errors.Is(err, ErrTimeout) {
-			if base >= n {
-				return false, errors.New("pipe: auto-complete END ACK never arrived")
+			err = s.probe()
+		} else if err == nil {
+			var ended bool
+			if ended, err = s.receive(resp); ended {
+				return true, nil
 			}
-			if pto++; pto >= protocol.PipeMaxPTO {
-				return false, fmt.Errorf("pipe: no ACK progress after %d probes", pto)
-			}
-			if err := send(base); err != nil {
-				return false, err
-			}
-			if err := spend(); err != nil {
-				return false, err
-			}
-			continue
 		}
 		if err != nil {
 			return false, err
 		}
-		switch protocol.ClassifyPipe(resp) {
-		case protocol.PipeNACK:
-			code, _, _ := protocol.ParsePipeNACK(resp)
-			return false, fmt.Errorf("pipe: data NACK 0x%02x (fatal)", code)
-		case protocol.PipeEndACK:
-			return true, nil
-		case protocol.PipeACK:
-		default:
-			return false, fmt.Errorf("pipe: unexpected frame % x", resp)
+	}
+}
+
+func (s *pipeSender) send(i int) error {
+	return s.d.write(protocol.PipeData(byte(i%256), s.chunks[i]), false)
+}
+
+func (s *pipeSender) spend() error {
+	if s.retx++; s.retx > s.maxRetx {
+		return fmt.Errorf("pipe: retransmit budget %d exceeded", s.maxRetx)
+	}
+	return nil
+}
+
+func (s *pipeSender) resend(i int) error {
+	if err := s.send(i); err != nil {
+		return err
+	}
+	return s.spend()
+}
+
+func (s *pipeSender) fill() error {
+	for ; s.next < len(s.chunks) && s.next-s.base < s.p.window; s.next++ {
+		if err := s.send(s.next); err != nil {
+			return err
 		}
-		pto = 0
-		hs, mask := protocol.ParsePipeACK(resp)
-		protocol.AckedIndexes(hs, mask, base, func(i int) {
-			if i < next {
-				acked[i] = true
-				highest = max(highest, i)
-			}
-		})
-		prev := base
-		for base < n && acked[base] {
-			delete(pending, base)
-			base++
-		}
-		if base > prev {
-			stall = 0
-		}
-		var missing []int
-		for i := base; i < min(highest, next); i++ {
-			if !acked[i] {
-				missing = append(missing, i)
-			}
-		}
-		if base >= n || len(missing) == 0 {
-			if stall++; stall > maxRetx {
-				return false, fmt.Errorf("pipe: %d ACKs without progress", stall)
-			}
-			continue
-		}
-		if !p.selective {
-			if rewound == base {
-				continue
-			}
-			next, rewound = base, base
-			clear(pending)
-			if err := spend(); err != nil {
-				return false, err
-			}
-			continue
-		}
-		for _, m := range missing {
-			seen, ok := pending[m]
-			if ok {
-				seen++
-				pending[m] = seen
-			}
-			if !ok || seen >= protocol.PipeRetxACKSpacing {
-				if err := send(m); err != nil {
-					return false, err
-				}
-				pending[m] = 0
-				if err := spend(); err != nil {
-					return false, err
-				}
-			}
+		if s.sent += len(s.chunks[s.next]); s.progress != nil {
+			s.progress(min(s.sent, s.total), s.total)
 		}
 	}
+	return nil
+}
+
+func (s *pipeSender) wait() (time.Duration, error) {
+	n := len(s.chunks)
+	if !s.explicitEnd || s.next < n || n-s.base >= s.p.ackEvery || s.highest >= s.base {
+		return s.timeout, nil
+	}
+	if s.tailProbed != s.base {
+		s.tailProbed = s.base
+		if err := s.resend(s.base); err != nil {
+			return 0, err
+		}
+	}
+	return pipeTailFlush, nil
+}
+
+func (s *pipeSender) probe() error {
+	if s.base >= len(s.chunks) {
+		return errors.New("pipe: auto-complete END ACK never arrived")
+	}
+	if s.pto++; s.pto >= protocol.PipeMaxPTO {
+		return fmt.Errorf("pipe: no ACK progress after %d probes", s.pto)
+	}
+	return s.resend(s.base)
+}
+
+func (s *pipeSender) receive(resp []byte) (ended bool, err error) {
+	switch protocol.ClassifyPipe(resp) {
+	case protocol.PipeNACK:
+		code, _, _ := protocol.ParsePipeNACK(resp)
+		return false, fmt.Errorf("pipe: data NACK 0x%02x (fatal)", code)
+	case protocol.PipeEndACK:
+		return true, nil
+	case protocol.PipeACK:
+	default:
+		return false, fmt.Errorf("pipe: unexpected frame % x", resp)
+	}
+	s.pto = 0
+	s.ack(resp)
+	missing := s.missing()
+	if len(missing) == 0 {
+		if s.stall++; s.stall > s.maxRetx {
+			return false, fmt.Errorf("pipe: %d ACKs without progress", s.stall)
+		}
+		return false, nil
+	}
+	return false, s.repair(missing)
+}
+
+func (s *pipeSender) ack(resp []byte) {
+	hs, mask := protocol.ParsePipeACK(resp)
+	protocol.AckedIndexes(hs, mask, s.base, func(i int) {
+		if i < s.next {
+			s.acked[i] = true
+			s.highest = max(s.highest, i)
+		}
+	})
+	prev := s.base
+	for s.base < len(s.chunks) && s.acked[s.base] {
+		delete(s.pending, s.base)
+		s.base++
+	}
+	if s.base > prev {
+		s.stall = 0
+	}
+}
+
+func (s *pipeSender) missing() []int {
+	var m []int
+	for i := s.base; i < min(s.highest, s.next); i++ {
+		if !s.acked[i] {
+			m = append(m, i)
+		}
+	}
+	return m
+}
+
+func (s *pipeSender) repair(missing []int) error {
+	if !s.p.selective {
+		if s.rewound == s.base {
+			return nil
+		}
+		s.next, s.rewound = s.base, s.base
+		clear(s.pending)
+		return s.spend()
+	}
+	for _, m := range missing {
+		if seen, ok := s.pending[m]; ok && seen+1 < protocol.PipeRetxACKSpacing {
+			s.pending[m] = seen + 1
+			continue
+		}
+		if err := s.resend(m); err != nil {
+			return err
+		}
+		s.pending[m] = 0
+	}
+	return nil
 }
 
 func (d *Device) pipeEnd(f Frame) error {
