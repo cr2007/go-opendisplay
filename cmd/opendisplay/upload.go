@@ -16,6 +16,7 @@ import (
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/icc"
 	"github.com/cr2007/go-opendisplay/imaging"
@@ -41,163 +42,187 @@ var (
 	refreshModes = []string{"full", "fast"}
 )
 
+type uploadArgs struct {
+	fitName, ditherName, refresh, preview, stateFile string
+	rotate, fullAfter                                int
+	tone, gamut                                      float64
+	ideal, noCompress, dryRun, exact, exif           bool
+}
+
 func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
-	fitName := fs.String("fit", "contain", "fit `MODE`: contain, cover, stretch or crop")
-	rotate := fs.Int("rotate", 0, "rotate the image clockwise by `DEGREES`: 0, 90, 180 or 270")
-	ditherName := fs.String("dither", "burkes", "dither `MODE`: burkes, floyd_steinberg, atkinson, stucki, sierra,\nsierra_lite, jarvis_judice_ninke, ordered, none or dizzy")
-	refresh := fs.String("refresh", "full", "refresh `MODE`: full or fast")
-	tone := fs.Float64("tone", 0, "lift the black point by `AMOUNT`, 0 to 1")
-	gamut := fs.Float64("gamut", 0, "compress the gamut by `AMOUNT`, 0 to 1")
-	ideal := fs.Bool("ideal", false, "use the ideal palettes, not the measured ones")
-	noCompress := fs.Bool("no-compress", false, "send raw panel bytes")
-	preview := fs.String("preview", "", "write the dithered image to `FILE.png`")
-	dryRun := fs.Bool("dry-run", false, "connect, read the config and prepare, but send nothing")
-	exact := fs.Bool("exact", false, "send the pixels as they are: the image must be pure black and white at the\npanel size; no fit, resize or dither")
-	fullAfter := fs.Int("full-after", 5, "with -state, send a full frame after `N` partial refreshes in a row; 0 never does.\nPartial refreshes fade the black and leave a ghost")
-	exif := fs.Bool("exif", false, "turn a JPEG upright as its EXIF orientation tag says (py-opendisplay does not)")
-	stateFile := fs.String("state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
-	return func(ctx context.Context, args []string, open opener) error {
-		start := time.Now()
-		fit, ok := fitModes[*fitName]
-		if !ok {
-			return usagef("unknown -fit mode %q", *fitName)
-		}
-		if *rotate%90 != 0 {
-			return usagef("-rotate must be a multiple of 90")
-		}
-		r, mirrored := *rotate, false
-		if *exif && args[0] != "-" {
-			var er int
-			er, mirrored = exifRotation(args[0])
-			r += er
-		}
-		o := opendisplay.PrepareOptions{Fit: fit, Rotate: ((r % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: *ideal}
-		var err error
-		if o.Dither.Mode, err = dither.ParseMode(*ditherName); err != nil {
-			return usagef("%v", err)
-		}
-		o.Dither.Tone, o.Dither.Gamut = *tone, *gamut
-		if !slices.Contains(refreshModes, *refresh) {
-			return usagef("-refresh must be full or fast")
-		}
-		if *fullAfter < 0 {
-			return usagef("-full-after must be 0 or more")
-		}
-		if *stateFile != "" && *noCompress {
-			return usagef("-state cannot go with -no-compress: a raw frame ends without its etag")
-		}
-		var state imaging.PartialState
-		if *stateFile != "" {
-			if state, err = loadState(*stateFile); err != nil {
-				return err
-			}
-		}
-		src, err := decodeImage(args[0])
-		if err != nil {
+	a := &uploadArgs{}
+	fs.StringVar(&a.fitName, "fit", "contain", "fit `MODE`: contain, cover, stretch or crop")
+	fs.IntVar(&a.rotate, "rotate", 0, "rotate the image clockwise by `DEGREES`: 0, 90, 180 or 270")
+	fs.StringVar(&a.ditherName, "dither", "burkes", "dither `MODE`: burkes, floyd_steinberg, atkinson, stucki, sierra,\nsierra_lite, jarvis_judice_ninke, ordered, none or dizzy")
+	fs.StringVar(&a.refresh, "refresh", "full", "refresh `MODE`: full or fast")
+	fs.Float64Var(&a.tone, "tone", 0, "lift the black point by `AMOUNT`, 0 to 1")
+	fs.Float64Var(&a.gamut, "gamut", 0, "compress the gamut by `AMOUNT`, 0 to 1")
+	fs.BoolVar(&a.ideal, "ideal", false, "use the ideal palettes, not the measured ones")
+	fs.BoolVar(&a.noCompress, "no-compress", false, "send raw panel bytes")
+	fs.StringVar(&a.preview, "preview", "", "write the dithered image to `FILE.png`")
+	fs.BoolVar(&a.dryRun, "dry-run", false, "connect, read the config and prepare, but send nothing")
+	fs.BoolVar(&a.exact, "exact", false, "send the pixels as they are: the image must be pure black and white at the\npanel size; no fit, resize or dither")
+	fs.IntVar(&a.fullAfter, "full-after", 5, "with -state, send a full frame after `N` partial refreshes in a row; 0 never does.\nPartial refreshes fade the black and leave a ghost")
+	fs.BoolVar(&a.exif, "exif", false, "turn a JPEG upright as its EXIF orientation tag says (py-opendisplay does not)")
+	fs.StringVar(&a.stateFile, "state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
+	return a.run
+}
+
+func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error {
+	start := time.Now()
+	o, mirrored, err := a.options(args[0])
+	if err != nil {
+		return err
+	}
+	var state imaging.PartialState
+	if a.stateFile != "" {
+		if state, err = loadState(a.stateFile); err != nil {
 			return err
 		}
-		if mirrored {
-			src = mirror(src)
-		}
-		l, err := open(ctx)
-		if err != nil {
-			return err
-		}
-		dev := l.dev
-		c, err := l.config()
-		if err != nil {
-			return err
-		}
-		caps, err := c.Capabilities()
-		if err != nil {
-			return err
-		}
-		connected := time.Now()
-		st.stage("Preparing")
-		target := opendisplay.TargetFor(caps)
-		if *exact {
-			if err := checkExact(src, target, o.Rotate); err != nil {
-				return err
-			}
-			o = exactOptions(o.Rotate, o.Ideal)
-		}
-		data, idx, err := opendisplay.Prepare(src, target, o)
-		if err != nil {
-			return err
-		}
-		f := opendisplay.Frame{Data: data}
-		if *refresh == "fast" {
-			f.Refresh = protocol.RefreshFast
-		}
-		disp := c.Displays[0]
-		if !*noCompress && (disp.SupportsZip() || disp.SupportsStreamingDecompression()) {
-			f.Compressed = imaging.Compress(data)
-		}
-		if *preview != "" {
-			if err := writePreview(*preview, idx, target, o.Rotate); err != nil {
-				return err
-			}
-		}
-		prepared := time.Now()
-		if *dryRun {
-			st.stage("")
-			size := kb(len(data))
-			if f.Compressed != nil {
-				size += ", " + kb(len(f.Compressed)) + " compressed"
-			}
-			fmt.Fprintf(stderr, "Dry run: frame %s, prepare %s. Nothing sent.\n", size, secs(prepared.Sub(connected)))
-			return nil
-		}
-		var sent time.Time
-		uo := opendisplay.UploadOptions{
-			Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
-			Partial: imaging.PartialUpdateSupport(disp.PartialUpdateSupport), Scheme: imaging.ColorScheme(target.ColorScheme),
-			FullAfter: *fullAfter, Rebooted: l.rebooted,
-			Progress: func(n, total int) {
-				st.stage(sendingText(n, total))
-				if n >= total && sent.IsZero() {
-					sent = time.Now()
-					st.stage("Refreshing panel")
-				}
-			},
-		}
-		if *stateFile == "" {
-			err = dev.Send(f, uo)
-		} else {
-			if err := saveState(*stateFile, imaging.PartialState{}); err != nil {
-				return err
-			}
-			var res opendisplay.UpdateResult
-			res, err = dev.Update(idx, f, &state, uo)
-			if err == nil {
-				l.rebooted = false
-			}
-			if werr := saveState(*stateFile, state); err == nil {
-				err = werr
-			}
-			switch {
-			case err != nil:
-			case res == opendisplay.Unchanged:
-				st.stage("")
-				fmt.Fprintln(stderr, "No pixel changed. Nothing sent.")
-				return nil
-			case res == opendisplay.UpdatedPartial:
-				st.stage("")
-				fmt.Fprintf(stderr, "Partial refresh in %s.\n", secs(time.Since(start)))
-				return nil
-			}
-		}
-		if err != nil {
-			return err
-		}
-		end := time.Now()
-		if sent.IsZero() {
-			sent = end
-		}
+	}
+	src, err := decodeImage(args[0])
+	if err != nil {
+		return err
+	}
+	if mirrored {
+		src = mirror(src)
+	}
+	l, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	caps, err := c.Capabilities()
+	if err != nil {
+		return err
+	}
+	connected := time.Now()
+	st.stage("Preparing")
+	target := opendisplay.TargetFor(caps)
+	disp := c.Displays[0]
+	f, idx, err := a.frame(src, target, o, disp)
+	if err != nil {
+		return err
+	}
+	prepared := time.Now()
+	if a.dryRun {
 		st.stage("")
-		fmt.Fprintln(stderr, doneText(end.Sub(start), connected.Sub(start), prepared.Sub(connected), sent.Sub(prepared), end.Sub(sent)))
+		size := kb(len(f.Data))
+		if f.Compressed != nil {
+			size += ", " + kb(len(f.Compressed)) + " compressed"
+		}
+		fmt.Fprintf(stderr, "Dry run: frame %s, prepare %s. Nothing sent.\n", size, secs(prepared.Sub(connected)))
 		return nil
 	}
+	var sent time.Time
+	uo := opendisplay.UploadOptions{
+		Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
+		Partial: imaging.PartialUpdateSupport(disp.PartialUpdateSupport), Scheme: imaging.ColorScheme(target.ColorScheme),
+		FullAfter: a.fullAfter, Rebooted: l.rebooted,
+		Progress: func(n, total int) {
+			st.stage(sendingText(n, total))
+			if n >= total && sent.IsZero() {
+				sent = time.Now()
+				st.stage("Refreshing panel")
+			}
+		},
+	}
+	res, err := a.send(l, f, idx, &state, uo)
+	if err != nil {
+		return err
+	}
+	end := time.Now()
+	st.stage("")
+	switch res {
+	case opendisplay.Unchanged:
+		fmt.Fprintln(stderr, "No pixel changed. Nothing sent.")
+		return nil
+	case opendisplay.UpdatedPartial:
+		fmt.Fprintf(stderr, "Partial refresh in %s.\n", secs(time.Since(start)))
+		return nil
+	}
+	if sent.IsZero() {
+		sent = end
+	}
+	fmt.Fprintln(stderr, doneText(end.Sub(start), connected.Sub(start), prepared.Sub(connected), sent.Sub(prepared), end.Sub(sent)))
+	return nil
+}
+
+func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrored bool, err error) {
+	fit, ok := fitModes[a.fitName]
+	mode, derr := dither.ParseMode(a.ditherName)
+	switch {
+	case !ok:
+		err = usagef("unknown -fit mode %q", a.fitName)
+	case a.rotate%90 != 0:
+		err = usagef("-rotate must be a multiple of 90")
+	case derr != nil:
+		err = usagef("%v", derr)
+	case !slices.Contains(refreshModes, a.refresh):
+		err = usagef("-refresh must be full or fast")
+	case a.fullAfter < 0:
+		err = usagef("-full-after must be 0 or more")
+	case a.stateFile != "" && a.noCompress:
+		err = usagef("-state cannot go with -no-compress: a raw frame ends without its etag")
+	}
+	if err != nil {
+		return o, false, err
+	}
+	r := a.rotate
+	if a.exif && file != "-" {
+		var er int
+		er, mirrored = exifRotation(file)
+		r += er
+	}
+	o = opendisplay.PrepareOptions{Fit: fit, Rotate: ((r % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: a.ideal}
+	o.Dither.Mode, o.Dither.Tone, o.Dither.Gamut = mode, a.tone, a.gamut
+	return o, mirrored, nil
+}
+
+func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendisplay.PrepareOptions, disp config.DisplayConfig) (opendisplay.Frame, *image.Paletted, error) {
+	if a.exact {
+		if err := checkExact(src, target, o.Rotate); err != nil {
+			return opendisplay.Frame{}, nil, err
+		}
+		o = exactOptions(o.Rotate, o.Ideal)
+	}
+	data, idx, err := opendisplay.Prepare(src, target, o)
+	if err != nil {
+		return opendisplay.Frame{}, nil, err
+	}
+	f := opendisplay.Frame{Data: data}
+	if a.refresh == "fast" {
+		f.Refresh = protocol.RefreshFast
+	}
+	if !a.noCompress && (disp.SupportsZip() || disp.SupportsStreamingDecompression()) {
+		f.Compressed = imaging.Compress(data)
+	}
+	if a.preview != "" {
+		if err := writePreview(a.preview, idx, target, o.Rotate); err != nil {
+			return opendisplay.Frame{}, nil, err
+		}
+	}
+	return f, idx, nil
+}
+
+func (a *uploadArgs) send(l *link, f opendisplay.Frame, idx *image.Paletted, state *imaging.PartialState, uo opendisplay.UploadOptions) (opendisplay.UpdateResult, error) {
+	if a.stateFile == "" {
+		return opendisplay.UpdatedFull, l.dev.Send(f, uo)
+	}
+	if err := saveState(a.stateFile, imaging.PartialState{}); err != nil {
+		return 0, err
+	}
+	res, err := l.dev.Update(idx, f, state, uo)
+	if err == nil {
+		l.rebooted = false
+	}
+	if werr := saveState(a.stateFile, *state); err == nil {
+		err = werr
+	}
+	return res, err
 }
 
 func kb(n int) string { return fmt.Sprintf("%.1f kB", float64(n)/1000) }
