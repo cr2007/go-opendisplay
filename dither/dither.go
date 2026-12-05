@@ -246,9 +246,9 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 func dispatch(pix []byte, w, h int, pal [][3]uint8, snap []uint16, o Options) []uint8 {
 	switch o.Mode {
 	case None:
-		return orderedDither(pix, w, pal, snap, false)
+		return directMatch(pix, pal, snap)
 	case Ordered:
-		return orderedDither(pix, w, pal, snap, true)
+		return orderedDither(pix, w, pal, snap)
 	case Dizzy:
 		return dizzyDither(pix, w, h, pal, snap)
 	}
@@ -270,24 +270,35 @@ var bayer4 = [4][4]float64{
 	{0.46875, -0.03125, 0.34375, -0.15625},
 }
 
-func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16, bayer bool) []uint8 {
+func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
+	out := make([]uint8, len(pix)/3)
+	m := newMatcher(paletteLab(pal), len(out))
+	for i := range out {
+		if snap != nil && snap[i] != 0 {
+			out[i] = uint8(snap[i] - 1)
+			continue
+		}
+		p := pix[3*i:][:3]
+		out[i] = uint8(m.nearest([3]uint8{p[0], p[1], p[2]}))
+	}
+	return out
+}
+
+func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16) []uint8 {
 	plab := paletteLab(pal)
-	luts := [][256]float64{srgbLUT}
-	if bayer {
-		spread := 1.0
-		gray := len(pal) >= 3
-		for _, c := range pal {
-			gray = gray && c[0] == c[1] && c[1] == c[2]
-		}
-		if gray {
-			spread = 1.0 / float64(len(pal)-1)
-		}
-		luts = make([][256]float64, 16)
-		for t := range luts {
-			th := float64(bayer4[t/4][t%4] * spread)
-			for v := range luts[t] {
-				luts[t][v] = srgbFractionToLinear(clamp(float64(v)/255.0+th, 0, 1))
-			}
+	spread := 1.0
+	gray := len(pal) >= 3
+	for _, c := range pal {
+		gray = gray && c[0] == c[1] && c[1] == c[2]
+	}
+	if gray {
+		spread = 1.0 / float64(len(pal)-1)
+	}
+	luts := make([][256]float64, 16)
+	for t := range luts {
+		th := float64(bayer4[t/4][t%4] * spread)
+		for v := range luts[t] {
+			luts[t][v] = srgbFractionToLinear(clamp(float64(v)/255.0+th, 0, 1))
 		}
 	}
 	out := make([]uint8, len(pix)/3)
@@ -296,10 +307,7 @@ func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16, bayer bool)
 			out[i] = uint8(snap[i] - 1)
 			continue
 		}
-		lut := &luts[0]
-		if bayer {
-			lut = &luts[(i/w%4)*4+i%w%4]
-		}
+		lut := &luts[(i/w%4)*4+i%w%4]
 		c := [3]float64{lut[pix[3*i]], lut[pix[3*i+1]], lut[pix[3*i+2]]}
 		out[i] = uint8(nearest(rgbToOklab(c), plab))
 	}
