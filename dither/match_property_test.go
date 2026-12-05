@@ -77,3 +77,36 @@ func FuzzMatcherRandomPalette(f *testing.F) {
 		}
 	})
 }
+
+func FuzzMatcherLinearInput(f *testing.F) {
+	f.Add(uint64(1), uint8(2))
+	f.Add(uint64(5), uint8(16))
+	f.Add(uint64(8), uint8(60))
+	f.Fuzz(func(t *testing.T, seed uint64, k uint8) {
+		r := rand.New(rand.NewPCG(seed, uint64(k)))
+		pal := make([][3]uint8, 2+int(k)%63)
+		for i := range pal {
+			pal[i] = [3]uint8{uint8(r.IntN(256)), uint8(r.IntN(256)), uint8(r.IntN(256))}
+		}
+		plab := paletteLab(pal)
+		value := func() float64 {
+			switch r.IntN(3) {
+			case 0:
+				return r.Float64()
+			case 1:
+				return srgbLUT[gridByte(r.IntN(blockSide+1))]
+			}
+			return srgbFractionToLinear(clamp(float64(r.IntN(256))/255.0+bayer4[r.IntN(4)][r.IntN(4)], 0, 1))
+		}
+		for _, pixels := range []int{0, 1 << 24} {
+			m := newMatcher(plab, pixels)
+			for range 1 << 12 {
+				c := [3]float64{value(), value(), value()}
+				got := m.nearestAt(c[0], c[1], c[2], int(linearBlock(c[0])), int(linearBlock(c[1])), int(linearBlock(c[2])))
+				if want := nearest(rgbToOklab(c), plab); got != want {
+					t.Fatalf("palette %v, %d pixels, linear %v: matcher %d, full search %d", pal, pixels, c, got, want)
+				}
+			}
+		}
+	})
+}

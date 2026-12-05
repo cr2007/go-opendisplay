@@ -285,7 +285,6 @@ func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
 }
 
 func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16) []uint8 {
-	plab := paletteLab(pal)
 	spread := 1.0
 	gray := len(pal) >= 3
 	for _, c := range pal {
@@ -295,21 +294,24 @@ func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16) []uint8 {
 		spread = 1.0 / float64(len(pal)-1)
 	}
 	luts := make([][256]float64, 16)
+	blocks := make([][256]uint8, 16)
 	for t := range luts {
 		th := float64(bayer4[t/4][t%4] * spread)
 		for v := range luts[t] {
 			luts[t][v] = srgbFractionToLinear(clamp(float64(v)/255.0+th, 0, 1))
+			blocks[t][v] = linearBlock(luts[t][v])
 		}
 	}
 	out := make([]uint8, len(pix)/3)
+	m := newMatcher(paletteLab(pal), len(out))
 	for i := range out {
 		if snap != nil && snap[i] != 0 {
 			out[i] = uint8(snap[i] - 1)
 			continue
 		}
-		lut := &luts[(i/w%4)*4+i%w%4]
-		c := [3]float64{lut[pix[3*i]], lut[pix[3*i+1]], lut[pix[3*i+2]]}
-		out[i] = uint8(nearest(rgbToOklab(c), plab))
+		t := (i/w%4)*4 + i%w%4
+		lut, blk, p := &luts[t], &blocks[t], pix[3*i:][:3]
+		out[i] = uint8(m.nearestAt(lut[p[0]], lut[p[1]], lut[p[2]], int(blk[p[0]]), int(blk[p[1]]), int(blk[p[2]])))
 	}
 	return out
 }

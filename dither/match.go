@@ -2,6 +2,7 @@ package dither
 
 import (
 	"math"
+	"sort"
 	"sync"
 )
 
@@ -97,15 +98,23 @@ func (m *matcher) contenders(w int, cand []uint8, lo, hi *[3]float64, out []uint
 }
 
 func (m *matcher) nearest(rgb [3]uint8) int {
+	return m.nearestAt(srgbLUT[rgb[0]], srgbLUT[rgb[1]], srgbLUT[rgb[2]], int(rgb[0]>>blockShift), int(rgb[1]>>blockShift), int(rgb[2]>>blockShift))
+}
+
+func (m *matcher) nearestAt(x, y, z float64, r, g, b int) int {
 	if m.block == nil {
-		return m.nearestMixed(rgb, m.all)
+		return m.nearestMixed(x, y, z, r, g, b, m.all)
 	}
-	e := m.block[(int(rgb[0]>>blockShift)*blockSide+int(rgb[1]>>blockShift))*blockSide+int(rgb[2]>>blockShift)]
+	e := m.block[(r*blockSide+g)*blockSide+b]
 	if e&blockMixed == 0 {
 		return int(e)
 	}
 	i := e &^ blockMixed
-	return m.nearestMixed(rgb, m.cands[m.spans[i]:m.spans[i+1]])
+	return m.nearestMixed(x, y, z, r, g, b, m.cands[m.spans[i]:m.spans[i+1]])
+}
+
+func linearBlock(v float64) uint8 {
+	return uint8(sort.Search(blockSide-1, func(i int) bool { return v <= srgbLUT[gridByte(i+1)] }))
 }
 
 func pairBounds(plab []oklab) []pairBound {
@@ -173,10 +182,8 @@ func (m *matcher) classify(i, w int, cand []uint8, lo, hi *[3]float64) {
 	m.spans = append(m.spans, uint32(len(m.cands)))
 }
 
-func (m *matcher) nearestMixed(rgb [3]uint8, cand []uint8) int {
-	x, y, z := srgbLUT[rgb[0]], srgbLUT[rgb[1]], srgbLUT[rgb[2]]
+func (m *matcher) nearestMixed(x, y, z float64, r, g, b int, cand []uint8) int {
 	l0, l1, l2 := dot(&mRGBToLMS[0], x, y, z), dot(&mRGBToLMS[1], x, y, z), dot(&mRGBToLMS[2], x, y, z)
-	r, g, b := int(rgb[0]>>blockShift), int(rgb[1]>>blockShift), int(rgb[2]>>blockShift)
 	const side = blockSide + 1
 	fa, fb := &m.corner[(r*side+g)*side+b], &m.corner[((r+1)*side+g+1)*side+b+1]
 	var lo, hi [3]float64
