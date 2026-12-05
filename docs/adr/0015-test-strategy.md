@@ -14,6 +14,8 @@ The client must give the same bytes as py-opendisplay and must work on hardware 
 1. **Oracle scripts.** `tools/oracle` runs py-opendisplay and writes the goldens: `gen_advert.py` (py-opendisplay 8.2.0) for adverts and payloads, `gen_prepare.py` and `gen_preview.py` for `prepare_image` and `preview_image`, `gen_protocol.py` for frames (multi-part results joined with `|`), `gen_crypto.py` for the 2.x session, and `gen_icc.py` for ICC (LittleCMS through Pillow `ImageCms`). `WRITE_GO_Z=1` writes `imaging/testdata/zlib/*.go.z` for `uv run gen_imaging.py --verify`. `BenchmarkPrepare` uses the case names of the Python benchmark.
 2. **ICC profiles.** The test profiles are built in code, so no profile of unclear licence enters the repository. `icc/testdata/*.icc` holds the same bytes for the oracle; `WRITE_ICC=1` writes them, and `TestProfileFiles` checks them.
 3. **Standards.** `internal/aesmode` uses the vectors of RFC 4493 section 4 (CMAC) and RFC 3610 packet vector 1 (CCM). SEC2 uses the py-opendisplay vectors (ADR 3).
+3b. **Random inputs.** `go test -tags oracle -run Diff ./...` starts `tools/oracle/diff_worker.py` with uv and compares random cases with py-opendisplay: `Prepare`, the advert, config, payload and frame builders, and `Compress` against a zlib inflater that reads one byte at a time, so it keeps the 9-bit window. A single `zlib.decompress` call reads back-references from its whole output and does not check the window. CI does not run these tests, because they need Python.
+3c. **Same bytes on arm64.** `TestNoImplicitFMA` builds `dither` and `imaging` for arm64 and fails on a fused multiply-add whose line does not call `math.FMA`.
 
 ### Fake firmware
 
