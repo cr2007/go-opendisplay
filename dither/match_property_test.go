@@ -1,6 +1,7 @@
 package dither
 
 import (
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -109,4 +110,17 @@ func FuzzMatcherLinearInput(f *testing.F) {
 			}
 		}
 	})
+}
+
+func nearest(px oklab, pal []oklab) int {
+	best, bestDist := 0, math.Inf(1)
+	const wabSq = wab * wab
+	for i, p := range pal {
+		dl, da, db := px.l-p.l, px.a-p.a, px.b-p.b
+		d := float64(dl*dl) + float64(wabSq*(float64(da*da)+float64(db*db)))
+		if d < bestDist {
+			best, bestDist = i, d
+		}
+	}
+	return best
 }

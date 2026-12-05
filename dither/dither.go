@@ -278,8 +278,7 @@ func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
 			out[i] = uint8(snap[i] - 1)
 			continue
 		}
-		p := pix[3*i:][:3]
-		out[i] = uint8(m.nearest([3]uint8{p[0], p[1], p[2]}))
+		out[i] = uint8(m.nearest([3]uint8(pix[3*i:])))
 	}
 	return out
 }
@@ -362,7 +361,7 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 	for y := range h {
 		reverse := serpentine && y%2 == 1
 		for t, k := range taps {
-			off[t] = errorRow(y-k.dy, k.dx, stride, serpentine)
+			off[t] = tapOffset(y-k.dy, k.dx, stride, serpentine)
 		}
 		cur := errs[y%3*stride:][:stride]
 		for xi := range w {
@@ -394,7 +393,7 @@ func gatherTaps(kernel []kernelTap) []kernelTap {
 	return taps
 }
 
-func errorRow(sy, dx, stride int, serpentine bool) int {
+func tapOffset(sy, dx, stride int, serpentine bool) int {
 	if serpentine && sy&1 == 1 {
 		dx = -dx
 	}

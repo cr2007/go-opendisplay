@@ -183,16 +183,3 @@ func oklabToRGB(c oklab) [3]float64 {
 	r := mLMSToRGB.mul(q)
 	return [3]float64{clamp(r[0], 0, 1), clamp(r[1], 0, 1), clamp(r[2], 0, 1)}
 }
-
-func nearest(px oklab, pal []oklab) int {
-	best, bestDist := 0, math.Inf(1)
-	const wabSq = wab * wab
-	for i, p := range pal {
-		dl, da, db := px.l-p.l, px.a-p.a, px.b-p.b
-		d := float64(dl*dl) + float64(wabSq*(float64(da*da)+float64(db*db)))
-		if d < bestDist {
-			best, bestDist = i, d
-		}
-	}
-	return best
-}

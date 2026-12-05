@@ -105,7 +105,7 @@ func TestGatherOrderMatchesScatter(t *testing.T) {
 					var got []int
 					for _, k := range gatherTaps(kernel) {
 						sy := y - k.dy
-						sx := x - 2 + errorRow(sy, k.dx, stride, serpentine)%stride/3
+						sx := x - 2 + tapOffset(sy, k.dx, stride, serpentine)%stride/3
 						if sy >= 0 && sx >= 0 && sx < w {
 							got = append(got, sy*w+sx)
 						}

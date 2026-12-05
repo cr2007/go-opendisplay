@@ -11,7 +11,7 @@ const (
 	blockSide   = 256 >> blockShift
 	blockMixed  = 0x8000
 	boundSlack  = 1e-11
-	tablePixels = blockSide * blockSide * blockSide / 2
+	tablePixels = 1 << 14
 )
 
 type pairBound struct {
@@ -32,7 +32,6 @@ type matcher struct {
 	spans  []uint32
 	cands  []uint8
 	all    []uint8
-	tmp    []uint8
 	corner []gridPoint
 }
 
@@ -44,7 +43,6 @@ var blockCorners = sync.OnceValue(cornerGrid)
 
 func newMatcher(plab []oklab, pixels int) *matcher {
 	m := &matcher{plab: plab, pair: pairBounds(plab), corner: blockCorners()}
-	m.tmp = make([]uint8, 0, len(plab))
 	m.all = make([]uint8, len(plab))
 	for i := range m.all {
 		m.all[i] = uint8(i)
@@ -58,7 +56,7 @@ func newMatcher(plab []oklab, pixels int) *matcher {
 	for r := 0; r < blockSide; r += 2 {
 		for g := 0; g < blockSide; g += 2 {
 			for b := 0; b < blockSide; b += 2 {
-				m.coarse(r, g, b, m.all)
+				m.coarse(r, g, b)
 			}
 		}
 	}
@@ -70,11 +68,11 @@ func (m *matcher) box(r, g, b, size int) (lo, hi *[3]float64) {
 	return &m.corner[(r*side+g)*side+b].root, &m.corner[((r+size)*side+g+size)*side+b+size].root
 }
 
-func (m *matcher) coarse(r, g, b int, all []uint8) {
+func (m *matcher) coarse(r, g, b int) {
 	lo, hi := m.box(r, g, b, 2)
-	w := nearest(oklabOf(lo[0], lo[1], lo[2]), m.plab)
-	var buf [256]uint8
-	cand := m.contenders(w, all, lo, hi, buf[:0])
+	w := nearestIn(oklabOf(lo[0], lo[1], lo[2]), m.plab, m.all)
+	var buf, tmp [256]uint8
+	cand := m.contenders(w, m.all, lo, hi, buf[:0])
 	for i := range 8 {
 		cr, cg, cb := r+i>>2, g+i>>1&1, b+i&1
 		idx := (cr*blockSide+cg)*blockSide + cb
@@ -83,7 +81,7 @@ func (m *matcher) coarse(r, g, b int, all []uint8) {
 			continue
 		}
 		lo, hi := m.box(cr, cg, cb, 1)
-		m.classify(idx, w, cand, lo, hi)
+		m.classify(idx, cand, lo, hi, tmp[:0])
 	}
 }
 
@@ -167,12 +165,9 @@ func oklabOf(l, m, s float64) oklab {
 	return oklab{dot(&mLMSToLab[0], l, m, s), dot(&mLMSToLab[1], l, m, s), dot(&mLMSToLab[2], l, m, s)}
 }
 
-func (m *matcher) classify(i, w int, cand []uint8, lo, hi *[3]float64) {
-	c := m.contenders(w, cand, lo, hi, m.tmp[:0])
-	if len(c) > 1 {
-		w = nearestIn(oklabOf(lo[0], lo[1], lo[2]), m.plab, cand)
-		c = m.contenders(w, cand, lo, hi, m.tmp[:0])
-	}
+func (m *matcher) classify(i int, cand []uint8, lo, hi *[3]float64, tmp []uint8) {
+	w := nearestIn(oklabOf(lo[0], lo[1], lo[2]), m.plab, cand)
+	c := m.contenders(w, cand, lo, hi, tmp)
 	if len(c) == 1 {
 		m.block[i] = uint16(w)
 		return
