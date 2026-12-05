@@ -88,6 +88,7 @@ func DefaultOptions() Options {
 // Dither maps img to the palette p. The result's palette is p.Preview(). Alpha is
 // composited onto white.
 func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
+	// Step 1: Check the palette, the options and the image size.
 	if err := checkOptions(p, o); err != nil {
 		return nil, err
 	}
@@ -96,11 +97,14 @@ func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("dither: empty image")
 	}
+	// Step 2: Convert the image to RGB bytes and map each pixel.
 	out := image.NewPaletted(image.Rect(0, 0, w, h), p.Preview())
 	out.Pix = ditherRGB(toRGB(img), w, h, p, o)
 	return out, nil
 }
 
+// checkOptions returns an error for an empty palette, an unknown mode or an
+// option out of its range.
 func checkOptions(p Palette, o Options) error {
 	if len(p.entries) == 0 {
 		return errors.New("dither: empty palette; use LoadPalette")
@@ -122,6 +126,7 @@ func checkOptions(p Palette, o Options) error {
 	return nil
 }
 
+// checkDBS returns an error for a DBS option out of its range.
 func checkDBS(d DBSParams) error {
 	for _, f := range []struct {
 		name string
@@ -137,6 +142,7 @@ func checkDBS(d DBSParams) error {
 	return nil
 }
 
+// toRGB returns the pixels of img as RGB bytes, with alpha put on white.
 func toRGB(img image.Image) []byte {
 	b := img.Bounds()
 	pix := make([]byte, 0, b.Dx()*b.Dy()*3)
@@ -164,12 +170,16 @@ func toRGB(img image.Image) []byte {
 	return pix
 }
 
+// needsPreprocess reports whether o changes the pixels before the match.
 func needsPreprocess(o Options) bool {
 	return math.Abs(o.Exposure-1) > 1e-9 || math.Abs(o.Saturation-1) > 1e-9 ||
 		o.Shadows > 0 || o.Highlights > 0 || o.Tone > 0 || o.Gamut > 0
 }
 
+// snapMask returns, for each pixel, 1 plus the index of the ink whose nominal
+// colour it has, or 0. It returns nil when p has no ink (ADR 9 item 8i).
 func snapMask(pix []byte, p Palette) []uint16 {
+	// Step 1: Set the bit of each ink in the table of each of its channel values.
 	var has [3][256][4]uint64
 	inks := false
 	for i, e := range p.entries {
@@ -183,6 +193,7 @@ func snapMask(pix []byte, p Palette) []uint16 {
 	if !inks {
 		return nil
 	}
+	// Step 2: AND the three words of each pixel; the bit that stays is the ink.
 	words := (len(p.entries) + 63) / 64
 	mask := make([]uint16, len(pix)/3)
 	for i := range mask {
@@ -198,7 +209,9 @@ func snapMask(pix []byte, p Palette) []uint16 {
 	return mask
 }
 
+// ditherRGB returns the palette index of each pixel of pix.
 func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
+	// Step 1: Snap the pixels to inks; an image of inks only is done.
 	var snap []uint16
 	if o.Snap {
 		snap = snapMask(pix, p)
@@ -206,6 +219,7 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 	if all := allSnapped(snap); all != nil {
 		return all
 	}
+	// Step 2: Apply the exposure, tone, anchor and gamut options.
 	var anchors []anchor
 	if o.Anchor {
 		anchors = anchorMapping(p)
@@ -213,6 +227,7 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 	if needsPreprocess(o) || anchors != nil {
 		pix = preprocess(pix, p, o, anchors)
 	}
+	// Step 3: Map the pixels, then refine with DBS.
 	idx := dispatch(pix, w, h, p.srgb, snap, o)
 	if o.DBS != nil {
 		dbsRefine(pix, w, h, p.srgb, idx, snap, *o.DBS)
@@ -220,6 +235,8 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 	return idx
 }
 
+// allSnapped returns the ink index of each pixel of snap, or nil when snap is
+// nil or a pixel has no ink.
 func allSnapped(snap []uint16) []uint8 {
 	if snap == nil {
 		return nil
@@ -234,6 +251,8 @@ func allSnapped(snap []uint16) []uint8 {
 	return all
 }
 
+// preprocess returns pix after the exposure, saturation, shadow, tone, anchor
+// and gamut steps of o, in parallel chunks.
 func preprocess(pix []byte, p Palette, o Options, anchors []anchor) []byte {
 	pal := make([][3]float64, len(p.srgb))
 	for i, c := range p.srgb {
@@ -264,6 +283,7 @@ func preprocess(pix []byte, p Palette, o Options, anchors []anchor) []byte {
 	return out
 }
 
+// dispatch runs the dither mode of o.
 func dispatch(pix []byte, w, h int, pal [][3]uint8, snap []uint16, o Options) []uint8 {
 	switch o.Mode {
 	case None:
@@ -276,6 +296,7 @@ func dispatch(pix []byte, w, h int, pal [][3]uint8, snap []uint16, o Options) []
 	return errorDiffusion(pix, w, h, pal, snap, kernels[o.Mode], o.Serpentine)
 }
 
+// paletteLab returns the Oklab colour of each palette entry.
 func paletteLab(pal [][3]uint8) []oklab {
 	out := make([]oklab, len(pal))
 	for i, c := range pal {
@@ -291,6 +312,7 @@ var bayer4 = [4][4]float64{
 	{0.46875, -0.03125, 0.34375, -0.15625},
 }
 
+// directMatch maps each pixel to its nearest entry, with no dither.
 func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
 	out := make([]uint8, len(pix)/3)
 	m := newMatcher(paletteLab(pal), len(out))
@@ -304,7 +326,10 @@ func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
 	return out
 }
 
+// orderedDither maps each pixel to its nearest entry after a 4x4 Bayer
+// threshold. A gray palette gets a smaller threshold.
 func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16) []uint8 {
+	// Step 1: Make the threshold tables and the block index of each value.
 	spread := 1.0
 	gray := len(pal) >= 3
 	for _, c := range pal {
@@ -322,6 +347,7 @@ func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16) []uint8 {
 			blocks[t][v] = linearBlock(luts[t][v])
 		}
 	}
+	// Step 2: Match each pixel with the tables of its Bayer cell.
 	out := make([]uint8, len(pix)/3)
 	m := newMatcher(paletteLab(pal), len(out))
 	for i := range out {
@@ -357,6 +383,8 @@ var kernels = map[Mode][]kernelTap{
 		{0, 2, 5.0 / 48}, {1, 2, 3.0 / 48}, {2, 2, 1.0 / 48}},
 }
 
+// quantize returns the entry nearest to the clamped colour p0, p1, p2 and the
+// error that the colour leaves.
 func quantize(p0, p1, p2 float64, m *matcher, pal [][3]uint8) (best int, e0, e1, e2 float64) {
 	s0, s1, s2 := clamp(p0, 0, 255), clamp(p1, 0, 255), clamp(p2, 0, 255)
 	best = m.nearest([3]uint8{roundByte(s0), roundByte(s1), roundByte(s2)})
@@ -364,6 +392,7 @@ func quantize(p0, p1, p2 float64, m *matcher, pal [][3]uint8) (best int, e0, e1,
 	return best, s0 - float64(c[0]), s1 - float64(c[1]), s2 - float64(c[2])
 }
 
+// workBuffer returns pix as float64 values.
 func workBuffer(pix []byte) []float64 {
 	buf := make([]float64, len(pix))
 	for i, v := range pix {
@@ -372,7 +401,10 @@ func workBuffer(pix []byte) []float64 {
 	return buf
 }
 
+// errorDiffusion maps each pixel to its nearest entry and spreads the error by
+// kernel. A pixel adds its incoming errors in the order of ADR 9 item 8j.
 func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
+	// Step 1: Sort the taps and make a ring of three error rows with zero padding.
 	m := newMatcher(paletteLab(pal), w*h)
 	taps := gatherTaps(kernel)
 	stride := 3 * (w + 4)
@@ -380,10 +412,12 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 	off := make([]int, len(taps))
 	out := make([]uint8, w*h)
 	for y := range h {
+		// Step 2: Find where each tap reads in the ring for this row.
 		reverse := serpentine && y%2 == 1
 		for t, k := range taps {
 			off[t] = tapOffset(y-k.dy, k.dx, stride, serpentine)
 		}
+		// Step 3: For each pixel, add its errors, match it and keep its own error.
 		cur := errs[y%3*stride:][:stride]
 		for xi := range w {
 			x := xi
@@ -406,6 +440,8 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 	return out
 }
 
+// gatherTaps returns the taps of kernel in the order in which a scatter adds
+// their errors: by dy, then by dx, from high to low.
 func gatherTaps(kernel []kernelTap) []kernelTap {
 	taps := slices.Clone(kernel)
 	slices.SortFunc(taps, func(a, b kernelTap) int {
@@ -414,6 +450,8 @@ func gatherTaps(kernel []kernelTap) []kernelTap {
 	return taps
 }
 
+// tapOffset returns where a tap with offset dx reads row sy in the error ring,
+// relative to the column of the pixel.
 func tapOffset(sy, dx, stride int, serpentine bool) int {
 	if serpentine && sy&1 == 1 {
 		dx = -dx
@@ -421,6 +459,8 @@ func tapOffset(sy, dx, stride int, serpentine bool) int {
 	return (sy+3)%3*stride + 3*(2-dx)
 }
 
+// gather returns the colour p plus the errors that the taps read at column x3
+// of the error ring.
 func gather(p []byte, errs []float64, off []int, taps []kernelTap, x3 int) (a0, a1, a2 float64) {
 	a0, a1, a2 = float64(p[0]), float64(p[1]), float64(p[2])
 	for t, k := range taps {
@@ -442,7 +482,10 @@ var dizzyNeighbours = [8]kernelTap{
 	{-1, -1, 0.1}, {1, -1, 0.1}, {-1, 1, 0.1}, {1, 1, 0.1},
 }
 
+// dizzyDither maps the pixels in the fixed order of dizzyIndex and spreads
+// each error to the neighbours that are not done.
 func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
+	// Step 1: Mark the snapped pixels as done.
 	m := newMatcher(paletteLab(pal), w*h)
 	buf := workBuffer(pix)
 	n := w * h
@@ -453,6 +496,7 @@ func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 			out[i], done[i] = uint8(s-1), true
 		}
 	}
+	// Step 2: Visit each index of a power-of-two range in dizzyIndex order.
 	bits := 0
 	for 1<<bits < n {
 		bits++
@@ -470,6 +514,7 @@ func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 	return out
 }
 
+// dizzyIndex returns entry q of a fixed permutation of 0 to mask.
 func dizzyIndex(q, mask uint64) int {
 	for r := range dizzyOdd {
 		q = q * dizzyOdd[r] & mask
@@ -478,6 +523,8 @@ func dizzyIndex(q, mask uint64) int {
 	return int(q)
 }
 
+// dizzySpread adds the error e of pixel i to its neighbours that are not done,
+// by the weights of dizzyNeighbours.
 func dizzySpread(buf []float64, done []bool, w, h, i int, e [3]float64) {
 	x, y := i%w, i/w
 	var near [len(dizzyNeighbours)]int
@@ -503,11 +550,13 @@ func dizzySpread(buf []float64, done []bool, w, h, i int, e [3]float64) {
 	}
 }
 
+// roundByte returns math.Round(s) for a value s from 0 to 255.
 func roundByte(s float64) uint8 {
 	n := uint8(s)
 	return n + b2u(s-float64(n) >= 0.5)
 }
 
+// b2u returns 1 for true and 0 for false.
 func b2u(b bool) uint8 {
 	if b {
 		return 1

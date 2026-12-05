@@ -64,6 +64,8 @@ func (m *mat3) mul(v [3]float64) [3]float64 {
 	return r
 }
 
+// dot returns the product of the matrix row r with x, y, z, with each product
+// rounded before the sum.
 func dot(r *[3]float64, x, y, z float64) float64 {
 	return float64(float64(r[0]*x)+float64(r[1]*y)) + float64(r[2]*z)
 }
