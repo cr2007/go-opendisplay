@@ -334,14 +334,15 @@ def write(rel: str, obj) -> None:
     path.write_text(json.dumps(obj, separators=(",", ":")) + "\n")
 
 
-write("advert/testdata/advert_golden.json", {
-    "adverts": [advert_case(d) for d in advert_inputs()],
-    "sht40": sht_inputs(),
-    "battery": battery_cases(),
-})
-write("payload/testdata/payload_golden.json", {
-    "led": led_cases(),
-    "buzzer": buzzer_cases(),
-    "firmware_version": fw_cases(),
-    "ident": ident_cases(),
-})
+if __name__ == "__main__":
+    write("advert/testdata/advert_golden.json", {
+        "adverts": [advert_case(d) for d in advert_inputs()],
+        "sht40": sht_inputs(),
+        "battery": battery_cases(),
+    })
+    write("payload/testdata/payload_golden.json", {
+        "led": led_cases(),
+        "buzzer": buzzer_cases(),
+        "firmware_version": fw_cases(),
+        "ident": ident_cases(),
+    })
