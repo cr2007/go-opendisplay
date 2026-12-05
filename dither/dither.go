@@ -343,7 +343,7 @@ func (m *matchCache) nearest(rgb [3]uint8, plab []oklab) int {
 func quantize(p []float64, plab []oklab, pal [][3]uint8, mc *matchCache) (best int, e0, e1, e2 float64) {
 	p = p[:3]
 	s0, s1, s2 := clamp(p[0], 0, 255), clamp(p[1], 0, 255), clamp(p[2], 0, 255)
-	best = mc.nearest([3]uint8{uint8(math.Round(s0)), uint8(math.Round(s1)), uint8(math.Round(s2))}, plab)
+	best = mc.nearest([3]uint8{roundByte(s0), roundByte(s1), roundByte(s2)}, plab)
 	c := pal[best]
 	return best, s0 - float64(c[0]), s1 - float64(c[1]), s2 - float64(c[2])
 }
@@ -467,4 +467,16 @@ func dizzySpread(buf []float64, done []bool, w, h, i int, e [3]float64) {
 			}
 		}
 	}
+}
+
+func roundByte(s float64) uint8 {
+	n := uint8(s)
+	return n + b2u(s-float64(n) >= 0.5)
+}
+
+func b2u(b bool) uint8 {
+	if b {
+		return 1
+	}
+	return 0
 }
