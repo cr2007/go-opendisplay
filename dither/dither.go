@@ -340,16 +340,12 @@ func (m *matchCache) nearest(rgb [3]uint8, plab []oklab) int {
 	return best
 }
 
-func quantize(buf []float64, plab []oklab, pal [][3]uint8, mc *matchCache) (int, [3]float64) {
-	var s [3]float64
-	var rgb [3]uint8
-	for k := range s {
-		s[k] = clamp(buf[k], 0, 255)
-		rgb[k] = uint8(math.Round(s[k]))
-	}
-	best := mc.nearest(rgb, plab)
+func quantize(p []float64, plab []oklab, pal [][3]uint8, mc *matchCache) (best int, e0, e1, e2 float64) {
+	p = p[:3]
+	s0, s1, s2 := clamp(p[0], 0, 255), clamp(p[1], 0, 255), clamp(p[2], 0, 255)
+	best = mc.nearest([3]uint8{uint8(math.Round(s0)), uint8(math.Round(s1)), uint8(math.Round(s2))}, plab)
 	c := pal[best]
-	return best, [3]float64{s[0] - float64(c[0]), s[1] - float64(c[1]), s[2] - float64(c[2])}
+	return best, s0 - float64(c[0]), s1 - float64(c[1]), s2 - float64(c[2])
 }
 
 func workBuffer(pix []byte) []float64 {
@@ -377,15 +373,15 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 				out[i] = uint8(snap[i] - 1)
 				continue
 			}
-			best, e := quantize(buf[3*i:3*i+3], plab, pal, mc)
+			best, e0, e1, e2 := quantize(buf[3*i:3*i+3], plab, pal, mc)
 			out[i] = uint8(best)
-			diffuse(buf, w, h, x, y, kernel, reverse, e)
+			diffuse(buf, w, h, x, y, kernel, reverse, e0, e1, e2)
 		}
 	}
 	return out
 }
 
-func diffuse(buf []float64, w, h, x, y int, kernel []kernelTap, reverse bool, e [3]float64) {
+func diffuse(buf []float64, w, h, x, y int, kernel []kernelTap, reverse bool, e0, e1, e2 float64) {
 	for _, t := range kernel {
 		dx := t.dx
 		if reverse {
@@ -394,9 +390,9 @@ func diffuse(buf []float64, w, h, x, y int, kernel []kernelTap, reverse bool, e 
 		nx, ny := x+dx, y+t.dy
 		if nx >= 0 && nx < w && ny < h {
 			b := buf[3*(ny*w+nx):][:3]
-			b[0] += float64(e[0] * t.w)
-			b[1] += float64(e[1] * t.w)
-			b[2] += float64(e[2] * t.w)
+			b[0] += float64(e0 * t.w)
+			b[1] += float64(e1 * t.w)
+			b[2] += float64(e2 * t.w)
 		}
 	}
 }
@@ -433,9 +429,9 @@ func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 		if i >= n || done[i] {
 			continue
 		}
-		best, e := quantize(buf[3*i:3*i+3], plab, pal, mc)
+		best, e0, e1, e2 := quantize(buf[3*i:3*i+3], plab, pal, mc)
 		out[i], done[i] = uint8(best), true
-		dizzySpread(buf, done, w, h, i, e)
+		dizzySpread(buf, done, w, h, i, [3]float64{e0, e1, e2})
 	}
 	return out
 }
