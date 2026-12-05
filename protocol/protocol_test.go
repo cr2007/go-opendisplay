@@ -67,7 +67,7 @@ func TestBuildersGolden(t *testing.T) {
 			if a[1] == 1 {
 				p = &PipePartial{0xA1B2C3D4, 8, 9, 800, 480}
 			}
-			got = PipeStart(a[0] == 1, 32, 8, 244, 48000, p)
+			got, _ = PipeStart(a[0] == 1, 32, 8, 244, 48000, p)
 		case "pipe_data":
 			got = PipeData(7, []byte{1, 2, 3})
 		case "auth1":
@@ -125,5 +125,17 @@ func TestConfigReaderReordered(t *testing.T) {
 	}
 	if !bytes.Equal(r.Bytes(), want) {
 		t.Fatalf("Bytes = %v, want %v", r.Bytes(), want)
+	}
+}
+
+func TestPipeStartRefusesEtagZero(t *testing.T) {
+	if _, err := PipeStart(true, 32, 8, 244, 48000, &PipePartial{OldEtag: 0, W: 8, H: 8}); err == nil {
+		t.Fatal("a partial START with old etag 0 was built; the firmware refuses it (NACK 0x05)")
+	}
+	if b, err := PipeStart(true, 32, 8, 244, 48000, &PipePartial{OldEtag: 1, W: 8, H: 8}); err != nil || len(b) != 24 {
+		t.Fatalf("etag 1: %d bytes, %v", len(b), err)
+	}
+	if _, err := PipeStart(false, 32, 8, 244, 48000, nil); err != nil {
+		t.Fatalf("full START: %v", err)
 	}
 }

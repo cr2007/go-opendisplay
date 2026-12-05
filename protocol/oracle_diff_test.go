@@ -66,11 +66,13 @@ func randomFrame(r *rand.Rand) (req map[string]any, got [][]byte) {
 		args := []int64{int64(comp), int64(win), int64(ack), int64(mf), total}
 		var p *PipePartial
 		if r.IntN(2) == 0 {
-			p = &PipePartial{uint32(max(u32(), 1)), uint16(u16()), uint16(u16()), uint16(u16()), uint16(u16())}
+			p = &PipePartial{uint32([]int64{0, u32()}[min(r.IntN(8), 1)]), uint16(u16()), uint16(u16()), uint16(u16()), uint16(u16())}
 			args = append(args, int64(p.OldEtag), int64(p.X), int64(p.Y), int64(p.W), int64(p.H))
 		}
 		req["name"], req["args"] = "pipe_start", args
-		got = [][]byte{PipeStart(comp == 1, byte(win), byte(ack), uint16(mf), uint32(total), p)}
+		if b, err := PipeStart(comp == 1, byte(win), byte(ack), uint16(mf), uint32(total), p); err == nil {
+			got = [][]byte{b}
+		}
 	default:
 		seq := r.IntN(256)
 		req["name"], req["args"] = "pipe_data", []int{seq}
@@ -89,7 +91,7 @@ func TestDiffFrames(t *testing.T) {
 			Error string
 		}
 		w.Call(t, req, &py)
-		if py.Error != "" || !slices.EqualFunc(got, py.Parts, bytes.Equal) {
+		if (got == nil) != (py.Error != "") || !slices.EqualFunc(got, py.Parts, bytes.Equal) {
 			t.Errorf("case %d %v %v (%d data bytes):\n Go %x\n Py %x %s", i, req["name"], req["args"], len(req["data"].([]byte)), got, py.Parts, py.Error)
 		}
 	}

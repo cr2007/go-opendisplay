@@ -186,7 +186,7 @@ type pipeParams struct {
 func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, partial *protocol.PipePartial) (*pipeParams, bool, error) {
 	maxFrame := d.t.MaxFrame()
 	for retry := true; ; retry = false {
-		resp, err := d.roundTrip(protocol.PipeStart(compressed, o.Window, o.ACKEvery, uint16(maxFrame), uint32(total), partial), pipeStartTimeout)
+		resp, err := d.pipeStart(compressed, uint16(maxFrame), total, o, partial)
 		if errors.Is(err, ErrTimeout) {
 			return nil, false, nil
 		}
@@ -464,4 +464,12 @@ func (d *Device) chunkSize() (int, error) {
 		return 0, fmt.Errorf("link frame of %d bytes is too small for a direct write", d.t.MaxFrame())
 	}
 	return size, nil
+}
+
+func (d *Device) pipeStart(compressed bool, maxFrame uint16, total int, o UploadOptions, partial *protocol.PipePartial) ([]byte, error) {
+	start, err := protocol.PipeStart(compressed, o.Window, o.ACKEvery, maxFrame, uint32(total), partial)
+	if err != nil {
+		return nil, err
+	}
+	return d.roundTrip(start, pipeStartTimeout)
 }

@@ -379,8 +379,12 @@ type PipePartial struct {
 	X, Y, W, H uint16
 }
 
-// PipeStart builds the 0x80 START and negotiation request.
-func PipeStart(compressed bool, window, ackEvery byte, maxFrame uint16, totalSize uint32, partial *PipePartial) []byte {
+// PipeStart builds the 0x80 START and negotiation request. A partial START
+// needs a nonzero old etag: the firmware refuses etag 0 (NACK 0x05).
+func PipeStart(compressed bool, window, ackEvery byte, maxFrame uint16, totalSize uint32, partial *PipePartial) ([]byte, error) {
+	if partial != nil && partial.OldEtag == 0 {
+		return nil, errors.New("protocol: a partial pipe START needs a nonzero old etag")
+	}
 	var flags byte
 	if compressed {
 		flags |= PipeFlagCompressed
@@ -395,7 +399,7 @@ func PipeStart(compressed bool, window, ackEvery byte, maxFrame uint16, totalSiz
 			b = append(b, le16(v)...)
 		}
 	}
-	return b
+	return b, nil
 }
 
 // PipeData builds [00 81][seq][data].
