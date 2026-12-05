@@ -3,12 +3,14 @@
 package dither
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"math"
 	"math/bits"
+	"slices"
 
 	"github.com/cr2007/go-opendisplay/internal/par"
 )
@@ -325,9 +327,8 @@ var kernels = map[Mode][]kernelTap{
 		{0, 2, 5.0 / 48}, {1, 2, 3.0 / 48}, {2, 2, 1.0 / 48}},
 }
 
-func quantize(p []float64, m *matcher, pal [][3]uint8) (best int, e0, e1, e2 float64) {
-	p = p[:3]
-	s0, s1, s2 := clamp(p[0], 0, 255), clamp(p[1], 0, 255), clamp(p[2], 0, 255)
+func quantize(p0, p1, p2 float64, m *matcher, pal [][3]uint8) (best int, e0, e1, e2 float64) {
+	s0, s1, s2 := clamp(p0, 0, 255), clamp(p1, 0, 255), clamp(p2, 0, 255)
 	best = m.nearest([3]uint8{roundByte(s0), roundByte(s1), roundByte(s2)})
 	c := pal[best]
 	return best, s0 - float64(c[0]), s1 - float64(c[1]), s2 - float64(c[2])
@@ -343,42 +344,62 @@ func workBuffer(pix []byte) []float64 {
 
 func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
 	m := newMatcher(paletteLab(pal), w*h)
-	buf := workBuffer(pix)
+	taps := gatherTaps(kernel)
+	stride := 3 * (w + 4)
+	errs := make([]float64, 3*stride)
+	off := make([]int, len(taps))
 	out := make([]uint8, w*h)
 	for y := range h {
 		reverse := serpentine && y%2 == 1
+		for t, k := range taps {
+			off[t] = errorRow(y-k.dy, k.dx, stride, serpentine)
+		}
+		cur := errs[y%3*stride:][:stride]
 		for xi := range w {
 			x := xi
 			if reverse {
 				x = w - 1 - xi
 			}
 			i := y*w + x
+			e := cur[3*x+6:][:3]
 			if snap != nil && snap[i] != 0 {
 				out[i] = uint8(snap[i] - 1)
+				e[0], e[1], e[2] = 0, 0, 0
 				continue
 			}
-			best, e0, e1, e2 := quantize(buf[3*i:3*i+3], m, pal)
+			a0, a1, a2 := gather(pix[3*i:][:3], errs, off, taps, 3*x)
+			best, e0, e1, e2 := quantize(a0, a1, a2, m, pal)
 			out[i] = uint8(best)
-			diffuse(buf, w, h, x, y, kernel, reverse, e0, e1, e2)
+			e[0], e[1], e[2] = e0, e1, e2
 		}
 	}
 	return out
 }
 
-func diffuse(buf []float64, w, h, x, y int, kernel []kernelTap, reverse bool, e0, e1, e2 float64) {
-	for _, t := range kernel {
-		dx := t.dx
-		if reverse {
-			dx = -dx
-		}
-		nx, ny := x+dx, y+t.dy
-		if nx >= 0 && nx < w && ny < h {
-			b := buf[3*(ny*w+nx):][:3]
-			b[0] += float64(e0 * t.w)
-			b[1] += float64(e1 * t.w)
-			b[2] += float64(e2 * t.w)
-		}
+func gatherTaps(kernel []kernelTap) []kernelTap {
+	taps := slices.Clone(kernel)
+	slices.SortFunc(taps, func(a, b kernelTap) int {
+		return cmp.Or(cmp.Compare(b.dy, a.dy), cmp.Compare(b.dx, a.dx))
+	})
+	return taps
+}
+
+func errorRow(sy, dx, stride int, serpentine bool) int {
+	if serpentine && sy&1 == 1 {
+		dx = -dx
 	}
+	return (sy+3)%3*stride + 3*(2-dx)
+}
+
+func gather(p []byte, errs []float64, off []int, taps []kernelTap, x3 int) (a0, a1, a2 float64) {
+	a0, a1, a2 = float64(p[0]), float64(p[1]), float64(p[2])
+	for t, k := range taps {
+		s := errs[off[t]+x3:][:3]
+		a0 += float64(s[0] * k.w)
+		a1 += float64(s[1] * k.w)
+		a2 += float64(s[2] * k.w)
+	}
+	return a0, a1, a2
 }
 
 var (
@@ -412,7 +433,7 @@ func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 		if i >= n || done[i] {
 			continue
 		}
-		best, e0, e1, e2 := quantize(buf[3*i:3*i+3], m, pal)
+		best, e0, e1, e2 := quantize(buf[3*i], buf[3*i+1], buf[3*i+2], m, pal)
 		out[i], done[i] = uint8(best), true
 		dizzySpread(buf, done, w, h, i, [3]float64{e0, e1, e2})
 	}
