@@ -19,11 +19,12 @@
 6. **Connect.** tinygo calls `Device1.Connect` and waits with no deadline; after an adapter power cycle BlueZ answered only after about 2 minutes. `connectWithin` gives the connect a deadline and then calls `cancelConnect`, which asks BlueZ for a Disconnect (5 s limit). A connect that succeeds after the deadline goes to `closeLate`. A connect that BlueZ aborts during the link setup is tried again: 4 attempts, 0.25 s apart, as bleak-retry-connector does for py-opendisplay.
 7. **Shared link.** When BlueZ had the link before Connect, another program (for example `serve`) may use it. `Conn.shared` records this, and the CLI adds a hint to an error.
 8. **Scan after a link.** A scan reports a connected device at once, so a test that waits for an advert closes the link first.
+9. **Close waits for the link to drop.** BlueZ answers `Device1.Disconnect` only when the link is down, after its 2 s `DISCONNECT_TIMER` (`src/device.c:2088`). During that time a new `Device1.Connect` returns success at once, because the link is still up, and it does not stop the timer (`dev_connect`, `src/device.c:2779`). If `Close` returned early, a command started within 2 s would get a link that drops in the middle of the command. So each one-shot command pays about 2.4 s at the end (measured 2026-12-05); `serve` keeps the link and does not pay it.
 
 ### All systems
 
-9. **One drop handler.** The adapter holds one connection handler, so one handler serves every Conn. `listenDrops` must run before the first connect: on Windows, tinygo copies the handler into each device at the connect (`gap_windows.go:600`). Other systems give each program its own link, so `connected` reports false there and `watch` does nothing.
-10. **Never block the stack.** The stack reuses the notification buffer, so the client copies it. When the reader is stuck, the callback never blocks while it holds the lock.
+10. **One drop handler.** The adapter holds one connection handler, so one handler serves every Conn. `listenDrops` must run before the first connect: on Windows, tinygo copies the handler into each device at the connect (`gap_windows.go:600`). Other systems give each program its own link, so `connected` reports false there and `watch` does nothing.
+11. **Never block the stack.** The stack reuses the notification buffer, so the client copies it. When the reader is stuck, the callback never blocks while it holds the lock.
 
 ## Consequences
 
