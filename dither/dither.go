@@ -393,10 +393,10 @@ func diffuse(buf []float64, w, h, x, y int, kernel []kernelTap, reverse bool, e 
 		}
 		nx, ny := x+dx, y+t.dy
 		if nx >= 0 && nx < w && ny < h {
-			n := 3 * (ny*w + nx)
-			for k := range e {
-				buf[n+k] += float64(e[k] * t.w)
-			}
+			b := buf[3*(ny*w+nx):][:3]
+			b[0] += float64(e[0] * t.w)
+			b[1] += float64(e[1] * t.w)
+			b[2] += float64(e[2] * t.w)
 		}
 	}
 }
