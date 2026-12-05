@@ -322,28 +322,10 @@ var kernels = map[Mode][]kernelTap{
 		{0, 2, 5.0 / 48}, {1, 2, 3.0 / 48}, {2, 2, 1.0 / 48}},
 }
 
-type matchCache struct {
-	keys [1 << matchCacheBits]uint32
-	vals [1 << matchCacheBits]uint8
-}
-
-const matchCacheBits = 14
-
-func (m *matchCache) nearest(rgb [3]uint8, plab []oklab) int {
-	key := uint32(rgb[0])<<16 | uint32(rgb[1])<<8 | uint32(rgb[2]) | 1<<24
-	slot := key * 0x9E3779B1 >> (32 - matchCacheBits)
-	if m.keys[slot] == key {
-		return int(m.vals[slot])
-	}
-	best := nearest(rgbToOklab(linearRGB(rgb)), plab)
-	m.keys[slot], m.vals[slot] = key, uint8(best)
-	return best
-}
-
-func quantize(p []float64, plab []oklab, pal [][3]uint8, mc *matchCache) (best int, e0, e1, e2 float64) {
+func quantize(p []float64, m *matcher, pal [][3]uint8) (best int, e0, e1, e2 float64) {
 	p = p[:3]
 	s0, s1, s2 := clamp(p[0], 0, 255), clamp(p[1], 0, 255), clamp(p[2], 0, 255)
-	best = mc.nearest([3]uint8{roundByte(s0), roundByte(s1), roundByte(s2)}, plab)
+	best = m.nearest([3]uint8{roundByte(s0), roundByte(s1), roundByte(s2)})
 	c := pal[best]
 	return best, s0 - float64(c[0]), s1 - float64(c[1]), s2 - float64(c[2])
 }
@@ -357,9 +339,8 @@ func workBuffer(pix []byte) []float64 {
 }
 
 func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
-	plab := paletteLab(pal)
+	m := newMatcher(paletteLab(pal), w*h)
 	buf := workBuffer(pix)
-	mc := new(matchCache)
 	out := make([]uint8, w*h)
 	for y := range h {
 		reverse := serpentine && y%2 == 1
@@ -373,7 +354,7 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 				out[i] = uint8(snap[i] - 1)
 				continue
 			}
-			best, e0, e1, e2 := quantize(buf[3*i:3*i+3], plab, pal, mc)
+			best, e0, e1, e2 := quantize(buf[3*i:3*i+3], m, pal)
 			out[i] = uint8(best)
 			diffuse(buf, w, h, x, y, kernel, reverse, e0, e1, e2)
 		}
@@ -408,9 +389,8 @@ var dizzyNeighbours = [8]kernelTap{
 }
 
 func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
-	plab := paletteLab(pal)
+	m := newMatcher(paletteLab(pal), w*h)
 	buf := workBuffer(pix)
-	mc := new(matchCache)
 	n := w * h
 	out := make([]uint8, n)
 	done := make([]bool, n)
@@ -429,7 +409,7 @@ func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
 		if i >= n || done[i] {
 			continue
 		}
-		best, e0, e1, e2 := quantize(buf[3*i:3*i+3], plab, pal, mc)
+		best, e0, e1, e2 := quantize(buf[3*i:3*i+3], m, pal)
 		out[i], done[i] = uint8(best), true
 		dizzySpread(buf, done, w, h, i, [3]float64{e0, e1, e2})
 	}

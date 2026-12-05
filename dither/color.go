@@ -59,9 +59,13 @@ type mat3 [3][3]float64
 func (m *mat3) mul(v [3]float64) [3]float64 {
 	var r [3]float64
 	for i := range r {
-		r[i] = float64(float64(m[i][0]*v[0])+float64(m[i][1]*v[1])) + float64(m[i][2]*v[2])
+		r[i] = dot(&m[i], v[0], v[1], v[2])
 	}
 	return r
+}
+
+func dot(r *[3]float64, x, y, z float64) float64 {
+	return float64(float64(r[0]*x)+float64(r[1]*y)) + float64(r[2]*z)
 }
 
 func (m *mat3) invert() mat3 {

@@ -1,0 +1,79 @@
+package dither
+
+import (
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+func TestMatcherAllColors(t *testing.T) {
+	files, err := filepath.Glob("../palettes/files/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no palettes: %v", err)
+	}
+	for _, fn := range files {
+		data, err := os.ReadFile(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := LoadPalette(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plab := paletteLab(p.srgb)
+		ms := [2]*matcher{newMatcher(plab, 0), newMatcher(plab, 1<<24)}
+		var wrong [2]atomic.Int64
+		var wg sync.WaitGroup
+		for r := range 256 {
+			wg.Go(func() {
+				for g := range 256 {
+					for b := range 256 {
+						rgb := [3]uint8{uint8(r), uint8(g), uint8(b)}
+						want := nearest(rgbToOklab(linearRGB(rgb)), plab)
+						for i, m := range ms {
+							if m.nearest(rgb) != want {
+								wrong[i].Add(1)
+							}
+						}
+					}
+				}
+			})
+		}
+		wg.Wait()
+		for i, mode := range [2]string{"no table", "block table"} {
+			if n := wrong[i].Load(); n != 0 {
+				t.Errorf("%s, %s: %d of 2^24 colors differ from the full search", filepath.Base(fn), mode, n)
+			}
+		}
+	}
+}
+
+func FuzzMatcherRandomPalette(f *testing.F) {
+	f.Add(uint64(1), uint8(2))
+	f.Add(uint64(7), uint8(16))
+	f.Add(uint64(9), uint8(40))
+	f.Add(uint64(3), uint8(254))
+	f.Fuzz(func(t *testing.T, seed uint64, k uint8) {
+		r := rand.New(rand.NewPCG(seed, uint64(k)))
+		pal := make([][3]uint8, 2+int(k)%255)
+		for i := range pal {
+			pal[i] = [3]uint8{uint8(r.IntN(256)), uint8(r.IntN(256)), uint8(r.IntN(256))}
+			if i > 0 && r.IntN(8) == 0 {
+				pal[i] = pal[r.IntN(i)]
+			}
+		}
+		plab := paletteLab(pal)
+		for _, pixels := range []int{0, 1 << 24} {
+			m := newMatcher(plab, pixels)
+			for range 1 << 13 {
+				rgb := [3]uint8{uint8(r.IntN(256)), uint8(r.IntN(256)), uint8(r.IntN(256))}
+				if got, want := m.nearest(rgb), nearest(rgbToOklab(linearRGB(rgb)), plab); got != want {
+					t.Fatalf("palette %v, %d pixels, color %v: matcher %d, full search %d", pal, pixels, rgb, got, want)
+				}
+			}
+		}
+	})
+}
