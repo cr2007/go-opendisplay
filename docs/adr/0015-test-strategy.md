@@ -29,10 +29,21 @@ The client must give the same bytes as py-opendisplay and must work on hardware 
 | P1b | `FuzzConfigReaderStrayChunk` | Stray chunks after the last one may be refused, but never give another config. | a9ef4d2 |
 | P2 | `FuzzFramesSplit` | A melody played once splits into frames of at most n steps and 30 s, and the frames join to the melody. | d4d8d29 |
 | P3 | `FuzzSessionOpen` | A reply is accepted only with a valid tag, the session id, and a counter above all accepted ones; a refusal changes nothing. | 929e60d |
-| P4 | `FuzzPreviewFits` | Every preview line fits the window, and the key facts stay on screen. | ab7c2e9 |
+| P4 | `FuzzPreviewFits` | Every preview line fits the window, and the key facts stay on screen. | ab7c2e9, e1e79f9 |
 | P5 | `FuzzSecretsRedacted` | No `fmt` verb prints a Wi-Fi password or a key. | 5b46f51 |
 | P6 | `FuzzExtractPNGHead` | A PNG head that reaches into the pixel data gives what the whole file gives. | a0ce0ce |
 | P7 | `FuzzSec2Exchange` | The requested split gives the reply body back; any other mix gives an error or a body of the fixed size, never a panic. | (no fix yet) |
+| P8 | `FuzzSessionLink` | In a session no frame leaves in plaintext, no nonce seals both a command and a reply, and frames the firmware never sent change neither the writes nor the results. | ea9faff, f21b35f, 5aa06e6 |
+| P9 | `FuzzSessionDropsForgedACK` | `read` never returns a plaintext pipe ACK in a session. | dac36a7 |
+| P10 | `FuzzCCMMatchesRFC3610` | CCM equals an RFC 3610 model for any nonce, tag, AAD and plaintext length. | 30d65dc |
+| P11 | `FuzzImageFileLimit`, `FuzzShellLineLimit`, `FuzzServeHalfRequest` | Input above its limit fails clearly, in bounded time and memory, and the CLI stays usable. | 7105a46, 2e0edfc, a6aaa01 |
+| P12 | `FuzzUpdateShowsTarget` | After uploads, partial refusals, drops and reboots, `Update` shows the target or fails with `ErrDisconnected`. | 50f5499 |
+| P13 | `FuzzStateFileTrue` | The `-state` file names nothing or the frame the panel shows. | 46d529f, 50b20ba |
+| P14 | `FuzzKeyHeldAndOpens` | The key file or its staged copy holds the display key while it is claimed, and open succeeds whenever a valid key exists. | 86d29ab, efaeece, ed1d01e |
+| P15 | `FuzzPreviewKittyFrees` | Preview deletes each kitty image it sends, by id, on the alt screen. | a9741b8, 8befad8 |
+| P16 | `FuzzFramesFitTheLink` | No write is larger than `Transport.MaxFrame`. | b5be052 |
+
+Fixes with no property: the BLE and BlueZ fixes (the hardware suite covers them); one-case terminal fixes (3718f52, 3560f59, 2dbf6b2, d09a7e7, 31215ad) and cb11bb3 (Windows), which keep the regression test of their fix; 46f3c97, a race of microseconds that a property cannot catch in a stable way; b742fd0, which shows only on arm64, where the CI goldens check it.
 
 ### Terminal tests
 
