@@ -208,15 +208,22 @@ func (m *matcher) decide(cand []uint8, lo, hi *[3]float64) (int, bool) {
 		return w, max(vi, vj) > boundSlack
 	}
 	w := nearestIn(oklabOf((lo[0]+hi[0])/2, (lo[1]+hi[1])/2, (lo[2]+hi[2])/2), m.plab, cand)
-	return w, len(m.contenders(w, cand, lo, hi, m.tmp[:0])) == 1
+	return w, m.beatsAll(w, cand, lo, hi)
+}
+
+func (m *matcher) beatsAll(w int, cand []uint8, lo, hi *[3]float64) bool {
+	row := m.pair[w*len(m.plab):]
+	for _, j := range cand {
+		if int(j) != w && row[j].min(lo, hi) <= boundSlack {
+			return false
+		}
+	}
+	return true
 }
 
 func rootBounds(x float64, pa, pb *gridPoint, k int) (lo, hi float64) {
-	lo, hi = pa.root[k], pb.root[k]
-	if pb.root[k] > 0 {
-		lo = pa.root[k] + float64((x-pa.lms[k])*pb.slope[k])
-		hi = pb.root[k] + float64((x-pb.lms[k])*pb.slope[k])
-	}
+	lo = pa.root[k] + float64((x-pa.lms[k])*pb.slope[k])
+	hi = pb.root[k] + float64((x-pb.lms[k])*pb.slope[k])
 	if pa.root[k] > 0 {
 		hi = min(hi, pa.root[k]+float64((x-pa.lms[k])*pa.slope[k]))
 	}
