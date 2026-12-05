@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"math/bits"
 
 	"github.com/cr2007/go-opendisplay/internal/par"
 )
@@ -155,25 +156,27 @@ func needsPreprocess(o Options) bool {
 }
 
 func snapMask(pix []byte, p Palette) []uint16 {
-	type ink struct {
-		i       int
-		nominal [3]uint8
-	}
-	var inks []ink
+	var has [3][256][4]uint64
+	inks := false
 	for i, e := range p.entries {
 		if e.isInk() {
-			inks = append(inks, ink{i, e.nominal})
+			inks = true
+			for c, v := range e.nominal {
+				has[c][v][i/64] |= 1 << (i % 64)
+			}
 		}
 	}
-	if len(inks) == 0 {
+	if !inks {
 		return nil
 	}
+	words := (len(p.entries) + 63) / 64
 	mask := make([]uint16, len(pix)/3)
 	for i := range mask {
-		c := [3]uint8{pix[3*i], pix[3*i+1], pix[3*i+2]}
-		for _, k := range inks {
-			if k.nominal == c {
-				mask[i] = uint16(k.i) + 1
+		px := pix[3*i : 3*i+3 : 3*i+3]
+		r, g, b := &has[0][px[0]], &has[1][px[1]], &has[2][px[2]]
+		for w := range words {
+			if h := r[w] & g[w] & b[w]; h != 0 {
+				mask[i] = uint16(64*w+bits.TrailingZeros64(h)) + 1
 				break
 			}
 		}
