@@ -111,6 +111,9 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 		if d.sess != nil {
 			maxStart = protocol.EncryptedChunkSize
 		}
+		if maxStart = min(maxStart, d.room()+2); maxStart < 7 {
+			return nil, fmt.Errorf("link frame of %d bytes is too small for a direct write", d.t.MaxFrame())
+		}
 		start, rest = protocol.DirectWriteStartCompressed(len(f.Data), f.Compressed, maxStart)
 	}
 	resp, err := d.roundTrip(start, firstChunkWait)
@@ -137,9 +140,9 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	if err != nil {
 		return false, err
 	}
-	size := protocol.ChunkSize
-	if d.sess != nil {
-		size = protocol.EncryptedChunkSize
+	size, err := d.chunkSize()
+	if err != nil {
+		return false, err
 	}
 	for sent := 0; sent < len(rest); {
 		n := min(size, len(rest)-sent)
@@ -443,4 +446,22 @@ func (d *Device) pipeEnd(f Frame) error {
 		}
 	}
 	return errors.New("pipe: too many ACKs while waiting for END ACK")
+}
+
+func (d *Device) room() int {
+	if d.sess != nil {
+		return d.t.MaxFrame() - d.sess.overhead()
+	}
+	return d.t.MaxFrame() - 2
+}
+
+func (d *Device) chunkSize() (int, error) {
+	size := protocol.ChunkSize
+	if d.sess != nil {
+		size = protocol.EncryptedChunkSize
+	}
+	if size = min(size, d.room()); size < 1 {
+		return 0, fmt.Errorf("link frame of %d bytes is too small for a direct write", d.t.MaxFrame())
+	}
+	return size, nil
 }
