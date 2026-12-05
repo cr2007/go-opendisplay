@@ -176,7 +176,7 @@ func cover(img *image.RGBA, w, h int) *image.RGBA {
 			ch = lw / outRatio
 		}
 	}
-	left, top := (lw-cw)*0.5, (lh-ch)*0.5
+	left, top := float64((lw-cw)*0.5), float64((lh-ch)*0.5)
 	return resize(img, w, h, [4]float32{float32(left), float32(top), float32(left + cw), float32(top + ch)})
 }
 
@@ -259,7 +259,7 @@ func sinc(x float64) float64 {
 func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	scale := float64(in1-in0) / float64(outSize)
 	filterscale := max(scale, 1.0)
-	support := 3.0 * filterscale
+	support := float64(3.0 * filterscale)
 	ksize := int(math.Ceil(support))*2 + 1
 	bounds := make([]int, outSize*2)
 	kk := make([]int32, outSize*ksize)
@@ -279,7 +279,7 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 			if ww != 0 {
 				k[x] /= ww
 			}
-			v := k[x] * (1 << precBits)
+			v := float64(k[x] * (1 << precBits))
 			if k[x] < 0 {
 				kk[xx*ksize+x] = int32(-0.5 + v)
 			} else {
