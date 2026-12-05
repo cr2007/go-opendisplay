@@ -6,6 +6,7 @@ package commentlint
 import (
 	"go/ast"
 	"regexp"
+	"strings"
 )
 
 // Kind is where a comment group sits.
@@ -16,15 +17,21 @@ const (
 	APIDoc     Kind = "api-doc"     // doc of an exported identifier of a library package
 	PackageDoc Kind = "package-doc" // doc of the package
 	Directive  Kind = "directive"   // //go:build, //nolint and other tool directives
+	FuncDoc    Kind = "func-doc"    // doc of any other function: starts with its name, 3 lines at most
 	Doc        Kind = "doc"         // doc of any other declaration or field
 	Line       Kind = "line"        // trailing comment of any other field or spec
+	Step       Kind = "step"        // one "Step N:" or "Step N.M:" line inside a function body
 	Body       Kind = "body"        // inside a function body
 	Other      Kind = "other"       // anywhere else
 )
 
 // Allowed reports whether the comment rule allows a comment of kind k.
-// API and package docs are the documentation on pkg.go.dev.
-func (k Kind) Allowed() bool { return k == APIDoc || k == PackageDoc || k == Directive }
+// API and package docs are the documentation on pkg.go.dev. Function docs
+// and step labels give the contract and the flow of a function; a reason
+// goes into docs/adr.
+func (k Kind) Allowed() bool {
+	return k == APIDoc || k == PackageDoc || k == Directive || k == FuncDoc || k == Step
+}
 
 // Comment is one comment group and its kind. Decl is the declaration it
 // documents or the function it is in.
@@ -34,7 +41,12 @@ type Comment struct {
 	Decl  string
 }
 
-var directive = regexp.MustCompile(`^//(go:|line |export |extern |nolint|lint:)|^// \+build`)
+var (
+	directive = regexp.MustCompile(`^//(go:|line |export |extern |nolint|lint:)|^// \+build`)
+	stepLine  = regexp.MustCompile(`^// Step [0-9]+(\.[0-9]+)?: \S`)
+)
+
+const funcDocLines = 3
 
 // Scan returns every comment group of f. test is true for a _test.go file:
 // its docs are not API docs.
@@ -75,7 +87,11 @@ func (s *scanner) visit(n ast.Node) bool {
 	case *ast.FuncDecl:
 		var exported bool
 		s.fn, exported = funcName(n)
-		s.mark(n.Doc, Doc, exported, s.fn)
+		k := Doc
+		if isFuncDoc(n.Doc, n.Name.Name) {
+			k = FuncDoc
+		}
+		s.mark(n.Doc, k, exported, s.fn)
 		if n.Body != nil {
 			s.bodies = append(s.bodies, span{n.Body, s.fn})
 		}
@@ -116,6 +132,9 @@ func (s *scanner) classify(cg, pkgDoc *ast.CommentGroup) Comment {
 			c.Kind, c.Decl = Body, b.name
 		}
 	}
+	if c.Kind == Body && len(cg.List) == 1 && stepLine.MatchString(cg.List[0].Text) {
+		c.Kind = Step
+	}
 	switch {
 	case allDirectives(cg):
 		c.Kind = Directive
@@ -143,6 +162,10 @@ func genDeclName(n *ast.GenDecl) (name string, exported bool) {
 		}
 	}
 	return name, exported
+}
+
+func isFuncDoc(cg *ast.CommentGroup, name string) bool {
+	return cg != nil && len(cg.List) <= funcDocLines && strings.HasPrefix(cg.List[0].Text, "// "+name+" ")
 }
 
 // IsDirective reports whether the text of one comment is a tool directive.

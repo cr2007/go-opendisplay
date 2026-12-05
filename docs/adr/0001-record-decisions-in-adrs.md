@@ -10,6 +10,7 @@ The code had 964 comments outside the API docs. 572 said what the code already s
 ## Decision
 
 1. **Allowed comments.** Doc comments of exported identifiers in library packages (including trailing comments of exported fields and constants), package docs, tool directives (`//go:build`, `//go:embed`, `//nolint`), and generated files. These are the API documentation on pkg.go.dev.
+1b. **Function docs and steps.** A doc comment on any function or method starts with its name and has 3 lines at most. A function body can hold one-line labels `// Step N: ...` or `// Step N.M: ...` that name the stages of its flow. They tell what and in what order, never why: a reason still goes into an ADR. The user chose this on 2026-12-06, and `internal/commentlint` checks the form (`FuncDoc`, `Step`).
 2. **Everything else goes.**
    - A tautology or a stale comment: delete it.
    - A known limit: open a GitHub issue, and add a test that shows the limit when that is cheap. Delete the comment.

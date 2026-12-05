@@ -9,7 +9,7 @@ Rules for this repository: ASD-STE100 in all text, no em dashes, no emoji, no PI
 
 ## The rule
 
-- Allowed: doc comments of exported identifiers in library packages (also trailing comments of exported fields and constants), package docs, directives (`//go:build`, `//go:embed`, `//nolint`), generated files. `internal/commentlint` decides the kind.
+- Allowed: doc comments of exported identifiers in library packages (also trailing comments of exported fields and constants), package docs, directives (`//go:build`, `//go:embed`, `//nolint`), generated files. Also a doc on any function that starts with its name (3 lines at most, kind `func-doc`) and one-line `// Step N:` labels in a body (kind `step`). `internal/commentlint` decides the kind.
 - Every other comment is one of four:
   - **Tautology (T):** it says what the code, a name or a test name already says. Delete it.
   - **Stale (S):** it names code or behaviour that is gone. Delete it.
@@ -25,12 +25,12 @@ Rules for this repository: ASD-STE100 in all text, no em dashes, no emoji, no PI
 1. Inventory:
    `go run .claude/skills/delete-comment/comments.go list > $S/comments.jsonl`
    Each line has `id` (`path:line`), `kind`, `decl`, `text`, `code` (the code next to it), `unknown` (code-like words that no identifier in the module matches) and `missing` (paths that do not exist). Check `unknown` and `missing` first: they find stale comments.
-2. Read every target group, file by file. Targets are the kinds that are not `api-doc`, `package-doc`, `directive` or `generated`:
-   `jq -r 'select(.kind|IN("api-doc","package-doc","directive","generated")|not) | "\(.id) \(.kind) \(.text) => \(.code)"' $S/comments.jsonl`
+2. Read every target group, file by file. Targets are the kinds that are not `api-doc`, `package-doc`, `directive`, `generated`, `func-doc` or `step`:
+   `jq -r 'select(.kind|IN("api-doc","package-doc","directive","generated","func-doc","step")|not) | "\(.id) \(.kind) \(.text) => \(.code)"' $S/comments.jsonl`
 3. Write the classes into `$S/class.txt`, one line per file and class: `path CLASS[.topic] line line ...` (for example `session.go D.sess2 18 21`). The topic names the ADR.
 4. Check that each target has exactly one class:
    ```
-   jq -r 'select(.kind|IN("api-doc","package-doc","directive","generated")|not) | .id' $S/comments.jsonl | sort > $S/need
+   jq -r 'select(.kind|IN("api-doc","package-doc","directive","generated","func-doc","step")|not) | .id' $S/comments.jsonl | sort > $S/need
    grep -v '^#' $S/class.txt | awk '{for (i=3;i<=NF;i++) print $1 ":" $i}' | sort > $S/have
    comm -3 $S/need $S/have; uniq -d $S/have
    ```
