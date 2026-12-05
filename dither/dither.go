@@ -88,32 +88,8 @@ func DefaultOptions() Options {
 // Dither maps img to the palette p. The result's palette is p.Preview(). Alpha is
 // composited onto white.
 func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
-	if len(p.entries) == 0 {
-		return nil, errors.New("dither: empty palette; use LoadPalette")
-	}
-	if o.Mode < 0 || int(o.Mode) >= len(modeNames) {
-		return nil, fmt.Errorf("dither: unknown mode %d", int(o.Mode))
-	}
-	for _, s := range []struct {
-		name string
-		v    float64
-	}{{"tone", o.Tone}, {"gamut", o.Gamut}} {
-		if !(s.v >= 0 && s.v <= 1) {
-			return nil, fmt.Errorf("dither: %s must be from 0.0 to 1.0, got %v", s.name, s.v)
-		}
-	}
-	if d := o.DBS; d != nil {
-		for _, f := range []struct {
-			name string
-			v    float64
-		}{{"ppi", d.PPI}, {"viewing_distance_cm", d.ViewingDistanceCM}} {
-			if !(f.v > 0) || math.IsInf(f.v, 0) {
-				return nil, fmt.Errorf("dither: DBS %s must be finite and greater than 0, got %v", f.name, f.v)
-			}
-		}
-		if d.MaxPasses < 0 {
-			return nil, fmt.Errorf("dither: DBS max passes must be >= 0, got %d", d.MaxPasses)
-		}
+	if err := checkOptions(p, o); err != nil {
+		return nil, err
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -123,6 +99,42 @@ func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
 	out := image.NewPaletted(image.Rect(0, 0, w, h), p.Preview())
 	out.Pix = ditherRGB(toRGB(img), w, h, p, o)
 	return out, nil
+}
+
+func checkOptions(p Palette, o Options) error {
+	if len(p.entries) == 0 {
+		return errors.New("dither: empty palette; use LoadPalette")
+	}
+	if o.Mode < 0 || int(o.Mode) >= len(modeNames) {
+		return fmt.Errorf("dither: unknown mode %d", int(o.Mode))
+	}
+	for _, s := range []struct {
+		name string
+		v    float64
+	}{{"tone", o.Tone}, {"gamut", o.Gamut}} {
+		if !(s.v >= 0 && s.v <= 1) {
+			return fmt.Errorf("dither: %s must be from 0.0 to 1.0, got %v", s.name, s.v)
+		}
+	}
+	if o.DBS != nil {
+		return checkDBS(*o.DBS)
+	}
+	return nil
+}
+
+func checkDBS(d DBSParams) error {
+	for _, f := range []struct {
+		name string
+		v    float64
+	}{{"ppi", d.PPI}, {"viewing_distance_cm", d.ViewingDistanceCM}} {
+		if !(f.v > 0) || math.IsInf(f.v, 0) {
+			return fmt.Errorf("dither: DBS %s must be finite and greater than 0, got %v", f.name, f.v)
+		}
+	}
+	if d.MaxPasses < 0 {
+		return fmt.Errorf("dither: DBS max passes must be >= 0, got %d", d.MaxPasses)
+	}
+	return nil
 }
 
 func toRGB(img image.Image) []byte {
@@ -191,56 +203,65 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 	if o.Snap {
 		snap = snapMask(pix, p)
 	}
-	if snap != nil {
-		all := make([]uint8, len(snap))
-		for i, s := range snap {
-			if s == 0 {
-				all = nil
-				break
-			}
-			all[i] = uint8(s - 1)
-		}
-		if all != nil {
-			return all
-		}
+	if all := allSnapped(snap); all != nil {
+		return all
 	}
 	var anchors []anchor
 	if o.Anchor {
 		anchors = anchorMapping(p)
 	}
 	if needsPreprocess(o) || anchors != nil {
-		pal := make([][3]float64, len(p.srgb))
-		for i, c := range p.srgb {
-			pal[i] = linearRGB(c)
-		}
-		lin := make([][3]float64, w*h)
-		out := make([]byte, 3*w*h)
-		par.For(w*h, func(lo, hi int) {
-			lin := lin[lo:hi]
-			for i := range lin {
-				j := 3 * (lo + i)
-				lin[i] = linearRGB([3]uint8{pix[j], pix[j+1], pix[j+2]})
-			}
-			applyExposure(lin, o.Exposure)
-			adjustSaturation(lin, o.Saturation)
-			applyShadowsHighlights(lin, o.Shadows, o.Highlights)
-			compressDynamicRange(lin, pal, math.Min(o.Tone, 1))
-			if anchors != nil {
-				anchorMap(lin, anchors)
-			}
-			gamutCompress(lin, pal, math.Min(o.Gamut, 1))
-			for i, c := range lin {
-				j := 3 * (lo + i)
-				out[j], out[j+1], out[j+2] = linearToByte(c[0]), linearToByte(c[1]), linearToByte(c[2])
-			}
-		})
-		pix = out
+		pix = preprocess(pix, p, o, anchors)
 	}
 	idx := dispatch(pix, w, h, p.srgb, snap, o)
 	if o.DBS != nil {
 		dbsRefine(pix, w, h, p.srgb, idx, snap, *o.DBS)
 	}
 	return idx
+}
+
+func allSnapped(snap []uint16) []uint8 {
+	if snap == nil {
+		return nil
+	}
+	all := make([]uint8, len(snap))
+	for i, s := range snap {
+		if s == 0 {
+			return nil
+		}
+		all[i] = uint8(s - 1)
+	}
+	return all
+}
+
+func preprocess(pix []byte, p Palette, o Options, anchors []anchor) []byte {
+	pal := make([][3]float64, len(p.srgb))
+	for i, c := range p.srgb {
+		pal[i] = linearRGB(c)
+	}
+	n := len(pix) / 3
+	lin := make([][3]float64, n)
+	out := make([]byte, 3*n)
+	par.For(n, func(lo, hi int) {
+		lin := lin[lo:hi]
+		for i := range lin {
+			j := 3 * (lo + i)
+			lin[i] = linearRGB([3]uint8{pix[j], pix[j+1], pix[j+2]})
+		}
+		applyExposure(lin, o.Exposure)
+		adjustSaturation(lin, o.Saturation)
+		applyShadowsHighlights(lin, o.Shadows, o.Highlights)
+		compressDynamicRange(lin, pal, math.Min(o.Tone, 1))
+		if anchors != nil {
+			anchorMap(lin, anchors)
+		}
+		gamutCompress(lin, pal, math.Min(o.Gamut, 1))
+		for i, c := range lin {
+			j := 3 * (lo + i)
+			out[j], out[j+1], out[j+2] = linearToByte(c[0]), linearToByte(c[1]), linearToByte(c[2])
+		}
+	})
+	return out
 }
 
 func dispatch(pix []byte, w, h int, pal [][3]uint8, snap []uint16, o Options) []uint8 {

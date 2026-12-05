@@ -2,10 +2,8 @@ ble.notify 17
 config.ExportJSON 34
 config.pyFromHex 17
 config.reprJSON 22
-dither.Dither 18
 dither.LoadPalette 17
 dither.dbsRefine 23
-dither.ditherRGB 24
 dither.gamutCompress 16
 dither.libmCbrt 16
 dither.newPalette 23
