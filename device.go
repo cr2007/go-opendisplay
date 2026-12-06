@@ -171,6 +171,8 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 				continue
 			}
 			switch {
+			case protocol.IsAuthRequired(raw) && d.sess != nil:
+				return nil, fmt.Errorf("%w: the display asks for the key again", ErrSessionLost)
 			case protocol.IsAuthRequired(raw):
 				return nil, ErrAuthRequired
 			case protocol.IsIntegrityFailure(raw):

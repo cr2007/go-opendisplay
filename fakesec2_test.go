@@ -215,3 +215,16 @@ func TestNotConfigTwoX(t *testing.T) {
 		t.Fatalf("got %v, want the not-configured refusal", err)
 	}
 }
+
+func TestSec2DroppedSessionIsLost(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	fw := sec2Fake(t, key, secClaimed)
+	d, err := Open(fw, key)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	fw.sec2.sess = nil
+	if _, err := d.ReadConfig(); !errors.Is(err, ErrSessionLost) {
+		t.Fatalf("got %v, want ErrSessionLost", err)
+	}
+}

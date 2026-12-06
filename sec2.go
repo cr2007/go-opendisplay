@@ -35,9 +35,9 @@ const (
 
 var errDiscard = errors.New("sec2: frame discarded")
 
-// ErrSessionLost is returned when a SEC2 session must be opened again: the
-// device dropped it, or three of its frames failed the integrity check.
-var ErrSessionLost = errors.New("opendisplay: SEC2 session lost")
+// ErrSessionLost is returned when an encrypted session must be opened again:
+// the device dropped it, or three SEC2 frames failed the integrity check.
+var ErrSessionLost = errors.New("opendisplay: encrypted session lost")
 
 func sec2KDFInput(label string, ctx []byte) []byte {
 	b := append([]byte{0x01}, label...)
