@@ -313,6 +313,29 @@ func TestHardwareReboot(t *testing.T) {
 	t.Logf("advertises again, with the reboot flag, %s after Reboot", at.Round(time.Millisecond))
 }
 
+func TestHardwareRebootAfterWriteConfig(t *testing.T) {
+	d, _ := hwDial(t)
+	t.Logf("encrypted: %v", d.Encrypted())
+	raw, err := d.ReadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.WriteConfig(raw); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	if err := d.Reboot(); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if _, ok := advertAfter(t, t0, time.Minute, func(f ble.Found) bool {
+		a, err := advert.Parse(f.MSD)
+		return err == nil && a.RebootFlag
+	}); !ok {
+		t.Fatal("no advert with the reboot flag within 60 s: the display ignored Reboot after the config write")
+	}
+}
+
 func TestHardwareDropDetected(t *testing.T) {
 	d, conn := hwDial(t)
 	if err := d.Reboot(); err != nil {
