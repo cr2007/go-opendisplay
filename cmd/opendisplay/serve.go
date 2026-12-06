@@ -70,11 +70,20 @@ func socketPath() string {
 }
 
 func serving() bool {
-	c, err := net.DialTimeout("unix", socketPath(), time.Second)
+	c, err := dialSocket(socketPath())
 	if err == nil {
 		c.Close()
 	}
 	return err == nil
+}
+
+// dialSocket connects to the serve socket at path. It refuses a socket of
+// another user: in the shared temp folder, anyone can make one.
+func dialSocket(path string) (net.Conn, error) {
+	if !ownSocket(path) {
+		return nil, fmt.Errorf("%s is missing or belongs to another user", path)
+	}
+	return net.DialTimeout("unix", path, time.Second)
 }
 
 func listenSocket(path string) (net.Listener, error) {
@@ -84,7 +93,10 @@ func listenSocket(path string) (net.Listener, error) {
 		if serr != nil || fi.Mode().Type() != os.ModeSocket {
 			return nil, err
 		}
-		if c, derr := net.DialTimeout("unix", path, time.Second); derr == nil {
+		if !ownSocket(path) {
+			return nil, fmt.Errorf("%s belongs to another user", path)
+		}
+		if c, derr := dialSocket(path); derr == nil {
 			c.Close()
 			return nil, fmt.Errorf("serve already runs on %s", path)
 		}
@@ -180,7 +192,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if req.Cwd, err = os.Getwd(); err != nil {
 		return 0, false, nil
 	}
-	conn, err := net.DialTimeout("unix", socketPath(), time.Second)
+	conn, err := dialSocket(socketPath())
 	if err != nil {
 		return 0, false, nil
 	}
