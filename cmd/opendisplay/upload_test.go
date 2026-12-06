@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/png"
@@ -116,5 +117,24 @@ func TestUploadSendsPreparedFrame(t *testing.T) {
 		if !bytes.Equal(fd.image, want) {
 			t.Errorf("%v: the display got %d bytes that differ from the %d bytes of Prepare", p, len(fd.image), len(want))
 		}
+	}
+}
+
+func TestUploadExifPreviewUpright(t *testing.T) {
+	p := panel{0, 400, 300}
+	img := jpegWithOrientation(t, 6, binary.LittleEndian)
+	prev := filepath.Join(t.TempDir(), "p.png")
+	s, _, errOut := uploadShell(t, p)
+	if _, err := s.exec("upload -dry-run -exif -preview "+prev+" "+img, nil); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	f, err := os.Open(prev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cfg, err := png.DecodeConfig(f)
+	if err != nil || cfg.Width != p.w || cfg.Height != p.h {
+		t.Fatalf("preview %dx%d, %v; want the upright %dx%d", cfg.Width, cfg.Height, err, p.w, p.h)
 	}
 }

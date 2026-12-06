@@ -201,7 +201,7 @@ func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendis
 		f.Compressed = imaging.Compress(data)
 	}
 	if a.preview != "" {
-		if err := writePreview(a.preview, idx, target, o.Rotate); err != nil {
+		if err := writePreview(a.preview, idx, target, a.rotate); err != nil {
 			return opendisplay.Frame{}, nil, err
 		}
 	}
