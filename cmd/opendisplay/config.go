@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/cr2007/go-opendisplay/config"
@@ -145,11 +146,25 @@ func readConfigFile(file string) ([]byte, error) {
 	return config.Serialize(c)
 }
 
+// writePrivate writes b to file with mode 0600. It writes a temporary file
+// and renames it, so a failed write keeps the old file.
 func writePrivate(file string, b []byte) error {
-	if fi, err := os.Stat(file); err == nil && fi.Mode().IsRegular() {
-		if err := os.Chmod(file, 0o600); err != nil {
-			return err
-		}
+	f, err := os.CreateTemp(filepath.Dir(file), ".export-*")
+	if err != nil {
+		return err
 	}
-	return os.WriteFile(file, b, 0o600)
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), file)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }

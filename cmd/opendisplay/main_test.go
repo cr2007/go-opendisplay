@@ -222,6 +222,27 @@ func TestInfoJSONHidesSecrets(t *testing.T) {
 	}
 }
 
+func TestWritePrivateKeepsOldFileUntilDone(t *testing.T) {
+	dir := t.TempDir()
+	file, link := filepath.Join(dir, "config.json"), filepath.Join(dir, "backup.json")
+	if err := os.WriteFile(file, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(file, link); err != nil {
+		t.Skip(err)
+	}
+	if err := writePrivate(file, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(link)
+	if err != nil || string(got) != "old" {
+		t.Fatalf("old file holds %q, %v; want it kept, with the new data in a new file", got, err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != "{}" {
+		t.Fatalf("file holds %q", got)
+	}
+}
+
 func TestWritePrivateTightensExistingFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("on Windows, os.Chmod sets only the read-only bit; access comes from the folder's ACL")
