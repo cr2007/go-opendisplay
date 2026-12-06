@@ -64,3 +64,7 @@ jobs:
           IFS=/ read -r GOOS GOARCH GOARM <<< "${{ matrix.target }}"
           export GOOS GOARCH GOARM CGO_ENABLED=0
           go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/opendisplay
+      # The amd64 runner runs 386 code, so the 32-bit int sizes get a test run.
+      - name: test linux/386
+        if: matrix.target == 'linux/386'
+        run: GOARCH=386 go test -short ./...
