@@ -226,3 +226,25 @@ func TestBeginClaimRefuses2x(t *testing.T) {
 		t.Fatalf("got %v after %v", err, time.Since(start))
 	}
 }
+
+func TestSec2ClaimLostReplyAborts(t *testing.T) {
+	c := loadClaimVectors(t).Claim[0]
+	for _, lost := range []string{"BEGIN", "NONCE"} {
+		rw := &scriptRW{t: t}
+		rw.step(c.Messages["BEGIN"].H2D, c.Messages["BEGIN"].D2H)
+		if lost == "BEGIN" {
+			rw.after[len(rw.after)-1] = nil
+		} else {
+			rw.step(c.Messages["NONCE"].H2D, nil)
+		}
+		rw.step(abortStep, abortStep)
+		cl := &Claim{rw: rw, uid: unhex(t, c.Inputs.UID), fragMax: c.FragMax}
+		err := cl.begin(claimKey(t, c.Inputs.Dc))
+		if err == nil {
+			err = cl.nonce(unhex(t, c.Inputs.Nc))
+		}
+		if !errors.Is(err, ErrTimeout) || rw.n != len(rw.writes) {
+			t.Errorf("%s reply lost: %v, %d of %d frames", lost, err, rw.n, len(rw.writes))
+		}
+	}
+}

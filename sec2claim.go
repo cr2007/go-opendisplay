@@ -114,7 +114,7 @@ func (c *Claim) begin(priv *ecdh.PrivateKey) error {
 	c.priv, c.qc = priv, priv.PublicKey().Bytes()[1:]
 	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimBegin, append([]byte{sec2Version, byte(c.fragMax)}, c.qc...), 81, c.fragMax)
 	if err != nil {
-		return err
+		return c.abort(err)
 	}
 	c.dflags, c.qd, c.cd = reply[0], reply[1:65], reply[65:81]
 	if _, err := ecdh.P256().NewPublicKey(append([]byte{0x04}, c.qd...)); err != nil {
@@ -126,7 +126,7 @@ func (c *Claim) begin(priv *ecdh.PrivateKey) error {
 func (c *Claim) nonce(nc []byte) error {
 	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimNonce, nc, 44, c.fragMax)
 	if err != nil {
-		return err
+		return c.abort(err)
 	}
 	nd, w := reply[:16], reply[16:44]
 	if subtle.ConstantTimeCompare(c.cd, cmac(nd, []byte("OD2/commit"), c.uid, c.qd, c.qc)) != 1 {
