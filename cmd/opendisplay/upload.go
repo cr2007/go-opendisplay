@@ -47,6 +47,7 @@ type uploadArgs struct {
 	rotate, fullAfter                                int
 	tone, gamut                                      float64
 	ideal, noCompress, dryRun, exact, exif           bool
+	fullAfterSet                                     bool
 }
 
 func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
@@ -65,7 +66,10 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	fs.IntVar(&a.fullAfter, "full-after", 5, "with -state, send a full frame after `N` partial refreshes in a row; 0 never does.\nPartial refreshes fade the black and leave a ghost")
 	fs.BoolVar(&a.exif, "exif", false, "turn a JPEG upright as its EXIF orientation tag says (py-opendisplay does not)")
 	fs.StringVar(&a.stateFile, "state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
-	return a.run
+	return func(ctx context.Context, args []string, open opener) error {
+		fs.Visit(func(f *flag.Flag) { a.fullAfterSet = a.fullAfterSet || f.Name == "full-after" })
+		return a.run(ctx, args, open)
+	}
 }
 
 func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error {
@@ -165,6 +169,10 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 		err = usagef("-refresh must be full or fast")
 	case a.fullAfter < 0:
 		err = usagef("-full-after must be 0 or more")
+	case a.fullAfterSet && a.stateFile == "":
+		err = usagef("-full-after works only with -state")
+	case a.exif && file == "-":
+		err = usagef("-exif cannot read the orientation from stdin; pass a file")
 	case a.stateFile != "" && a.noCompress:
 		err = usagef("-state cannot go with -no-compress: a raw frame ends without its etag")
 	}
@@ -172,7 +180,7 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 		return o, false, err
 	}
 	r := a.rotate
-	if a.exif && file != "-" {
+	if a.exif {
 		var er int
 		er, mirrored = exifRotation(file)
 		r += er

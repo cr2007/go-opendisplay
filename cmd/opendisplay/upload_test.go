@@ -75,6 +75,7 @@ func TestUploadFlagErrors(t *testing.T) {
 		"upload -refresh slow " + img:     "-refresh must be full or fast",
 		"upload -exact -rotate 90 " + img: "",
 		"upload missing.png":              "missing.png",
+		"upload -full-after 3 " + img:     "-full-after works only with -state",
 	} {
 		s, fd, _ := uploadShell(t, p)
 		_, err := s.exec(line, nil)
@@ -136,5 +137,12 @@ func TestUploadExifPreviewUpright(t *testing.T) {
 	cfg, err := png.DecodeConfig(f)
 	if err != nil || cfg.Width != p.w || cfg.Height != p.h {
 		t.Fatalf("preview %dx%d, %v; want the upright %dx%d", cfg.Width, cfg.Height, err, p.w, p.h)
+	}
+}
+
+func TestUploadExifStdinRefused(t *testing.T) {
+	code, _, errOut := runCLI(t, "upload", "-exif", "-")
+	if code == 0 || !strings.Contains(errOut, "-exif cannot read") {
+		t.Fatalf("exit %d, stderr %q; want the -exif usage error", code, errOut)
 	}
 }
