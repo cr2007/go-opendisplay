@@ -128,7 +128,7 @@ func melodyConfig(melody string, ms, repeat int) (payload.BuzzerActivateConfig, 
 	for i := 0; i == 0 || i < len(toks); i += 120 {
 		part, err := payload.BuzzerMelody(strings.Join(toks[i:min(i+120, len(toks))], " "), o)
 		if err != nil {
-			return c, usagef("-melody: %s", strings.ReplaceAll(err.Error(), "payload: ", ""))
+			return c, melodyError(toks, i, o, err)
 		}
 		if i == 0 {
 			c = part
@@ -137,6 +137,17 @@ func melodyConfig(melody string, ms, repeat int) (payload.BuzzerActivateConfig, 
 		c.Patterns[0].Steps = append(c.Patterns[0].Steps, part.Patterns[0].Steps...)
 	}
 	return c, nil
+}
+
+// melodyError returns the error of the first bad token from token start on,
+// numbered from the start of the melody, or err when no single token fails.
+func melodyError(toks []string, start int, o payload.MelodyOptions, err error) error {
+	for j, tok := range toks[start:] {
+		if _, terr := payload.BuzzerMelody(tok, o); terr != nil && errors.Unwrap(terr) != nil {
+			return usagef("-melody: token %d %q: %v", start+j+1, tok, errors.Unwrap(terr))
+		}
+	}
+	return usagef("-melody: %s", strings.ReplaceAll(err.Error(), "payload: ", ""))
 }
 
 func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConfig, error) {

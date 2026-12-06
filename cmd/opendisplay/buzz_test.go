@@ -153,3 +153,11 @@ func TestFramesSplitByTime(t *testing.T) {
 		t.Errorf("%d frames with %d notes, want 2 frames with 30 notes", len(fs), total)
 	}
 }
+
+func TestLongMelodyErrorNumbersNote(t *testing.T) {
+	melody := strings.Repeat("C6 ", 122) + "X5"
+	_, err := buzzConfig(defaultHz, defaultMS, 1, melody, false)
+	if err == nil || !strings.Contains(err.Error(), `token 123 "X5"`) {
+		t.Fatalf("got %v, want token 123", err)
+	}
+}
