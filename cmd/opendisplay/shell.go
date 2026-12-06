@@ -90,8 +90,8 @@ type shell struct {
 }
 
 func (s *shell) reopen(ctx context.Context) (*link, error) {
-	if s.planned || s.l.conn.Closed() {
-		if !s.planned {
+	if s.planned || s.l.closing || s.l.conn.Closed() {
+		if !s.planned && !s.l.closing {
 			st.println("Link lost. Reconnecting.")
 		}
 		_ = s.l.conn.Close()
@@ -242,9 +242,6 @@ func (s *shell) runBody(c *command, body func(context.Context) error, sigs <-cha
 	if ctx.Err() != nil {
 		s.planned = true
 		return context.Canceled
-	}
-	if err == nil && (c.name == "reboot" || c.name == "sleep") {
-		s.planned = true
 	}
 	return err
 }

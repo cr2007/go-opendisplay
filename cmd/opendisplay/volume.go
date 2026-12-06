@@ -79,7 +79,11 @@ func setVolume(l *link, percent int) error {
 	}
 	l.cfg = &next
 	st.stage("Restarting")
-	return l.dev.Reboot()
+	if err := l.dev.Reboot(); err != nil {
+		return err
+	}
+	l.closing = true
+	return nil
 }
 
 func duty(b config.PassiveBuzzer) int {

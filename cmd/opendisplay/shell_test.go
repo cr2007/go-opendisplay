@@ -284,3 +284,19 @@ func TestShellVolumeRange(t *testing.T) {
 		}
 	}
 }
+
+func TestShellRestartMarksLink(t *testing.T) {
+	for _, line := range []string{"reboot", "sleep", "volume -set 10", "buzz"} {
+		s, _, _, _, errOut := fakeShell(t)
+		if err := s.run(strings.NewReader(line + "\n")); err != nil {
+			t.Fatalf("%s: %v\n%s", line, err, errOut)
+		}
+		l, err := s.open(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := line != "buzz"; l.closing != want {
+			t.Errorf("%s: closing %v, want %v", line, l.closing, want)
+		}
+	}
+}

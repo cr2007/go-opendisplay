@@ -24,6 +24,7 @@ var rebootCmd = &command{
 			if err := dev.Reboot(); err != nil {
 				return err
 			}
+			l.closing = true
 			st.stage("")
 			fmt.Fprintln(stdout, "Reboot sent.")
 			return nil
@@ -54,6 +55,7 @@ var sleepCmd = &command{
 			if err := dev.DeepSleep(*secs); err != nil {
 				return err
 			}
+			l.closing = true
 			st.stage("")
 			fmt.Fprintln(stdout, "Deep sleep sent.")
 			return nil

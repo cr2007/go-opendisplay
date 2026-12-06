@@ -44,6 +44,7 @@ type link struct {
 	f        ble.Found
 	cfg      *config.Config
 	rebooted bool
+	closing  bool
 }
 
 type opener func(ctx context.Context) (*link, error)

@@ -461,7 +461,6 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 				if err := setVolume(l, int(c.v)); err != nil {
 					return "", err
 				}
-				m.sh.planned = true
 				return fmt.Sprintf("Volume %.0f%%. The display restarts.", c.v), nil
 			})
 		}
