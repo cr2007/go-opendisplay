@@ -42,6 +42,20 @@ func TestRotateStageAndPromote(t *testing.T) {
 	}
 }
 
+func TestPromoteFailKeepsKeyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
+	key := bytes.Repeat([]byte{1}, 16)
+	if err := opendisplay.SaveKey(path, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := promoteKey(path); err == nil {
+		t.Fatal("promote with no staged key: no error")
+	}
+	if got, err := opendisplay.LoadKey(path, ""); err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("key file after a failed promote: %x, %v", got, err)
+	}
+}
+
 func TestOpenTriesStagedKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
 	oldKey, newKey := bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)
