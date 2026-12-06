@@ -216,15 +216,26 @@ func TestNotConfigTwoX(t *testing.T) {
 	}
 }
 
-func TestSec2DroppedSessionIsLost(t *testing.T) {
+func TestDroppedSessionRecovers(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
-	fw := sec2Fake(t, key, secClaimed)
-	d, err := Open(fw, key)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	fw.sec2.sess = nil
-	if _, err := d.ReadConfig(); !errors.Is(err, ErrSessionLost) {
-		t.Fatalf("got %v, want ErrSessionLost", err)
+	for _, fw := range []*fakeFW{newFakeFW(t), sec2Fake(t, key, secClaimed)} {
+		fw.key = key
+		d, err := Open(fw, key)
+		if err != nil {
+			t.Fatalf("open: %v", err)
+		}
+		if fw.sec2 != nil {
+			fw.sec2.sess = nil
+		} else {
+			fw.sess = nil
+		}
+		data := panel()
+		if err := d.Send(Frame{Data: data}, UploadOptions{}); !errors.Is(err, ErrSessionLost) {
+			t.Fatalf("SEC2 %v: got %v, want ErrSessionLost", fw.sec2 != nil, err)
+		}
+		if err := d.Send(Frame{Data: data}, UploadOptions{}); err != nil {
+			t.Fatalf("SEC2 %v: the next command got %v, want a new session", fw.sec2 != nil, err)
+		}
+		checkImage(t, fw, data)
 	}
 }

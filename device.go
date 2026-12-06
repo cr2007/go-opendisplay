@@ -66,7 +66,7 @@ type Device struct {
 
 	pipeProbed, pipeOK bool
 	sec2               bool
-	renewing           bool
+	renewing, lost     bool
 }
 
 // Open wraps a connected transport. With a key it authenticates first: the
@@ -142,6 +142,7 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 	if d.sess != nil {
 		var err error
 		if frame, err = d.sess.wrap(frame); err != nil {
+			d.lost = errors.Is(err, ErrSessionLost)
 			return err
 		}
 	}
@@ -165,24 +166,35 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 				if errors.Is(err, errDiscard) {
 					continue
 				}
+				d.lost = errors.Is(err, ErrSessionLost)
 				return pt, err
 			}
 			if d.sess != nil && !d.sess.acceptPlain(raw) {
 				continue
 			}
-			switch {
-			case protocol.IsAuthRequired(raw) && d.sess != nil:
-				return nil, fmt.Errorf("%w: the display asks for the key again", ErrSessionLost)
-			case protocol.IsAuthRequired(raw):
-				return nil, ErrAuthRequired
-			case protocol.IsIntegrityFailure(raw):
-				return nil, fmt.Errorf("command 0x%04x: %w", protocol.Code(raw), ErrIntegrity)
+			if err := d.plainErr(raw); err != nil {
+				return nil, err
 			}
 			return raw, nil
 		case <-timer.C:
 			return nil, ErrTimeout
 		}
 	}
+}
+
+// plainErr returns the error that the plaintext reply raw stands for, or nil.
+// An auth refusal with a session open means that the display dropped it.
+func (d *Device) plainErr(raw []byte) error {
+	switch {
+	case protocol.IsAuthRequired(raw) && d.sess != nil:
+		d.lost = true
+		return fmt.Errorf("%w: the display asks for the key again", ErrSessionLost)
+	case protocol.IsAuthRequired(raw):
+		return ErrAuthRequired
+	case protocol.IsIntegrityFailure(raw):
+		return fmt.Errorf("command 0x%04x: %w", protocol.Code(raw), ErrIntegrity)
+	}
+	return nil
 }
 
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
@@ -217,7 +229,7 @@ func (d *Device) renew() error {
 		return nil
 	}
 	life := cmp.Or(d.timeout, d.sess.lifetime())
-	if life == 0 || time.Since(d.sess.since()) < life*9/10 {
+	if !d.lost && (life == 0 || time.Since(d.sess.since()) < life*9/10) {
 		return nil
 	}
 	d.renewing = true
@@ -229,7 +241,7 @@ func (d *Device) renew() error {
 	if err != nil {
 		return fmt.Errorf("re-authenticate: %w", err)
 	}
-	d.sess = s
+	d.sess, d.lost = s, false
 	return nil
 }
 
