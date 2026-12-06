@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -70,11 +71,28 @@ func SaveKey(path string, key []byte) error {
 	if err == nil {
 		err = os.Rename(f.Name(), path)
 	}
+	if err == nil && runtime.GOOS != "windows" {
+		err = syncDir(dir)
+	}
 	if err != nil {
 		_ = os.Remove(f.Name())
 		return fmt.Errorf("cannot write the key file: %w", bareErr(err))
 	}
 	return nil
+}
+
+// syncDir writes the entries of dir to disk, so that a rename in it stays
+// after a power loss.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func bareErr(err error) error {
