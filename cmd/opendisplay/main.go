@@ -281,6 +281,8 @@ func hint(err error) string {
 			mac = strings.ToUpper(strings.ReplaceAll(chosen, ":", ""))
 		}
 		return "this display needs its key. Put 32 hex characters in ~/.config/go-opendisplay/keys/" + mac + ".key, or pass -key-file"
+	case errors.Is(err, opendisplay.ErrSessionLost):
+		return "the display ended the encrypted session. Run the command again"
 	case isAuth && ae.Status == protocol.AuthWrongKey, errors.Is(err, opendisplay.ErrIntegrity):
 		return "the key file does not hold the key of this display"
 	case errors.Is(err, errNotFound):

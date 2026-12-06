@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/transport/ble"
@@ -357,5 +359,12 @@ func TestSharedLinkHint(t *testing.T) {
 	sharedLink = true
 	if h := hint(err); !strings.Contains(h, "another program") {
 		t.Errorf("shared link: hint %q", h)
+	}
+}
+
+func TestSessionLostHint(t *testing.T) {
+	err := fmt.Errorf("%w: the display asks for the key again", opendisplay.ErrSessionLost)
+	if h := hint(err); strings.Contains(h, "key file") || !strings.Contains(h, "again") {
+		t.Errorf("hint %q, want: run the command again", h)
 	}
 }
