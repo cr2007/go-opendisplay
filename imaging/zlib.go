@@ -85,7 +85,7 @@ func newMatcher(data []byte) *matcher {
 
 func (m *matcher) hash(i int) int {
 	d := m.data
-	return int((uint32(d[i])<<16|uint32(d[i+1])<<8|uint32(d[i+2]))*2654435761) >> (32 - hashBits)
+	return int((uint32(d[i])<<16 | uint32(d[i+1])<<8 | uint32(d[i+2])) * 2654435761 >> (32 - hashBits))
 }
 
 func (m *matcher) insertTo(end int) {
