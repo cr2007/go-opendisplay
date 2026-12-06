@@ -274,3 +274,31 @@ func TestSec2ThreeBadTagsEndSession(t *testing.T) {
 		}
 	}
 }
+
+type strayRW struct{ reads int }
+
+func (s *strayRW) write([]byte, bool) error { return nil }
+
+func (s *strayRW) read(timeout time.Duration) ([]byte, error) {
+	if s.reads++; s.reads > 200 {
+		return nil, errors.New("still reading after 10 s")
+	}
+	if timeout < 50*time.Millisecond {
+		time.Sleep(max(timeout, 0))
+		return nil, ErrTimeout
+	}
+	time.Sleep(50 * time.Millisecond)
+	return []byte{0x00, 0x43, 0x02}, nil
+}
+
+func (s *strayRW) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
+	return s.read(timeout)
+}
+
+func TestSec2ExchangeStopsAtDeadline(t *testing.T) {
+	t.Parallel()
+	_, err := sec2Exchange(&strayRW{}, byte(cmdSecAuth), 0x01, []byte{1}, 18, 20)
+	if !errors.Is(err, ErrTimeout) {
+		t.Fatalf("got %v, want ErrTimeout after %s of other frames", err, sec2AuthTimeout)
+	}
+}

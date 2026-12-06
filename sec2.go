@@ -235,8 +235,9 @@ func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]b
 	}
 	chunk := fragMax - 4
 	var body []byte
+	deadline := time.Now().Add(sec2AuthTimeout)
 	for next := 0; ; {
-		f, err := rw.read(sec2AuthTimeout)
+		f, err := rw.read(time.Until(deadline))
 		if err != nil {
 			return nil, err
 		}
