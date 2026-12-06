@@ -224,6 +224,7 @@ func TestDitherRejectsBadOptions(t *testing.T) {
 		{DBS: &DBSParams{PPI: 0, ViewingDistanceCM: 40}, Exposure: 1, Saturation: 1},
 		{DBS: &DBSParams{PPI: 127, ViewingDistanceCM: math.Inf(1)}, Exposure: 1, Saturation: 1},
 		{DBS: &DBSParams{PPI: 127, ViewingDistanceCM: 40, MaxPasses: -1}, Exposure: 1, Saturation: 1},
+		{DBS: &DBSParams{PPI: 1e5, ViewingDistanceCM: 40}, Exposure: 1, Saturation: 1},
 		{Tone: math.NaN(), Exposure: 1, Saturation: 1},
 	} {
 		if _, err := Dither(img, p, o); err == nil {

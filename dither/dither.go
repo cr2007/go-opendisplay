@@ -139,6 +139,9 @@ func checkDBS(d DBSParams) error {
 	if d.MaxPasses < 0 {
 		return fmt.Errorf("dither: DBS max passes must be >= 0, got %d", d.MaxPasses)
 	}
+	if r := dbsTruncation * eyeSigmaPx(dbsAlphaChroma, d); r > dbsMaxRadius {
+		return fmt.Errorf("dither: DBS ppi %v at %v cm needs a blur radius of %.0f pixels; the limit is %d", d.PPI, d.ViewingDistanceCM, r, dbsMaxRadius)
+	}
 	return nil
 }
 

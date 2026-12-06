@@ -51,6 +51,7 @@ The image pipeline must give the same panel bytes as py-opendisplay. Its referen
 
 16. **From the firmware.** `panels4Gray` holds the panel IC types of firmware `mapEpd` that support 4-gray: 0x0008 EP295_128x296_4GRAY, 0x0015 EP75_800x480_4GRAY, 0x0016 EP75_800x480_4GRAY_V2, 0x0018 EP29_128x296_4GRAY, 0x0028 EP426_800x480_4GRAY, 0x002F EP29Z_128x296_4GRAY, 0x0031 EP213Z_122x250_4GRAY, 0x003C EP75_800x480_4GRAY_GEN2, 0x0048 EP368_792x528_4GRAY, and 0x0043, 0x0044, 0x0046, 0x004C. `Gray4Codes` uses bb_epaper `u8Colors_4gray_v2` for 0x0028 and 0x0048, else `u8Colors_4gray`. `BWRYCodes` uses `u8Colors_4clr_v2` except for 0x001D. `bwgbryLUT` maps Spectra 6 palette indices to firmware values; value 4 is not used. Panel 66 (T133A01, 13.3" Spectra 6) with scheme 8 uses the 7.3" measurement, as py-opendisplay does, until it is measured upstream (`TestGolden` in `palettes`).
 17. **Empty ink name.** `LoadPalette` refuses an empty ink name, which the Rust core accepts, because this port uses "" for "no ink". No palette file has one (`TestLoadPaletteErrors`).
+18. **DBS blur limit.** `checkDBS` refuses a chroma blur radius above 64 pixels, which the Rust core accepts. The radius grows with PPI times viewing distance; the defaults give 6. Each DBS pass costs (4r+1)^2 per pixel, so PPI 1e5 at 40 cm (radius 4583) ran for hours. The limit allows about 10 times the default distance or density (`TestDitherRejectsBadOptions`).
 
 ## Consequences
 

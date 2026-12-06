@@ -13,6 +13,7 @@ const (
 	dbsAlphaChroma = 0.419
 	dbsTruncation  = 2.5
 	dbsMinTile     = 64
+	dbsMaxRadius   = 64
 	dbsEps         = 1e-9
 	radToDeg       = 57.2957795130823208767981548141051703
 )
