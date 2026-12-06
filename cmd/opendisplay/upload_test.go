@@ -3,12 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/dither"
+	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
@@ -77,6 +82,39 @@ func TestUploadFlagErrors(t *testing.T) {
 		}
 		if len(fd.image) > 0 {
 			t.Errorf("%s: a frame was sent", line)
+		}
+	}
+}
+
+// TestUploadSendsPreparedFrame checks that the CLI sends the frame of
+// opendisplay.Prepare, for a gradient that the dither must spread.
+func TestUploadSendsPreparedFrame(t *testing.T) {
+	for _, p := range []panel{{0, 400, 300}, {4, 400, 300}, {6, 400, 300}} {
+		w, h := 3*p.w/2, p.h
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				img.Set(x, y, color.RGBA{uint8(x * 255 / (w - 1)), uint8(y * 255 / (h - 1)), uint8((x + y) * 255 / (w + h - 2)), 255})
+			}
+		}
+		path := filepath.Join(t.TempDir(), "gradient.png")
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, fd, errOut := uploadShell(t, p)
+		if _, err := s.exec("upload -no-compress "+path, nil); err != nil {
+			t.Fatalf("%v: %v\n%s", p, err, errOut)
+		}
+		want, _, err := opendisplay.Prepare(img, p.target(t), opendisplay.PrepareOptions{Fit: imaging.FitContain, Dither: dither.DefaultOptions()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(fd.image, want) {
+			t.Errorf("%v: the display got %d bytes that differ from the %d bytes of Prepare", p, len(fd.image), len(want))
 		}
 	}
 }

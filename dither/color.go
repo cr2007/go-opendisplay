@@ -59,9 +59,15 @@ type mat3 [3][3]float64
 func (m *mat3) mul(v [3]float64) [3]float64 {
 	var r [3]float64
 	for i := range r {
-		r[i] = float64(float64(m[i][0]*v[0])+float64(m[i][1]*v[1])) + float64(m[i][2]*v[2])
+		r[i] = dot(&m[i], v[0], v[1], v[2])
 	}
 	return r
+}
+
+// dot returns the product of the matrix row r with x, y, z, with each product
+// rounded before the sum.
+func dot(r *[3]float64, x, y, z float64) float64 {
+	return float64(float64(r[0]*x)+float64(r[1]*y)) + float64(r[2]*z)
 }
 
 func (m *mat3) invert() mat3 {
@@ -178,17 +184,4 @@ func oklabToRGB(c oklab) [3]float64 {
 	}
 	r := mLMSToRGB.mul(q)
 	return [3]float64{clamp(r[0], 0, 1), clamp(r[1], 0, 1), clamp(r[2], 0, 1)}
-}
-
-func nearest(px oklab, pal []oklab) int {
-	best, bestDist := 0, math.Inf(1)
-	const wabSq = wab * wab
-	for i, p := range pal {
-		dl, da, db := px.l-p.l, px.a-p.a, px.b-p.b
-		d := float64(dl*dl) + float64(wabSq*(float64(da*da)+float64(db*db)))
-		if d < bestDist {
-			best, bestDist = i, d
-		}
-	}
-	return best
 }

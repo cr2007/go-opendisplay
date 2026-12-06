@@ -16,6 +16,7 @@ The client must give the same bytes as py-opendisplay and must work on hardware 
 3. **Standards.** `internal/aesmode` uses the vectors of RFC 4493 section 4 (CMAC) and RFC 3610 packet vector 1 (CCM). SEC2 uses the py-opendisplay vectors (ADR 3).
 3b. **Random inputs.** `go test -tags oracle -run Diff ./...` starts `tools/oracle/diff_worker.py` with uv and compares random cases with py-opendisplay: `Prepare`, the advert, config, payload and frame builders, and `Compress` against a zlib inflater that reads one byte at a time, so it keeps the 9-bit window. A single `zlib.decompress` call reads back-references from its whole output and does not check the window. CI does not run these tests, because they need Python.
 3c. **Same bytes on arm64.** `TestNoImplicitFMA` builds `dither` and `imaging` for arm64 and fails on a fused multiply-add whose line does not call `math.FMA`.
+3d. **Fast paths.** A fast path keeps a test against the plain code that it replaces: `TestMatcherAllColors` checks all 2^24 colours of each palette file, `TestGatherOrderMatchesScatter` checks the order of each error sum, and `FuzzMatcherRandomPalette`, `FuzzMatcherLinearInput`, `FuzzGatherMatchesScatter` and `FuzzSnapMaskMatchesScan` check random inputs, and `TestRoundByteMatchesRound` checks each rounding boundary. With `boundSlack` set to -1e-3, `TestMatcherAllColors` finds 8 wrong colours of bwr, so it can see a wrong bound.
 
 ### Fake firmware
 
