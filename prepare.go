@@ -47,7 +47,7 @@ type PrepareOptions struct {
 // plus o.Rotate, fits it to the panel, dithers it and encodes the frame. It
 // returns the uncompressed frame and the dithered palette indexes.
 func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Paletted, error) {
-	if t.Width*t.Height > MaxPanelPixels {
+	if int64(t.Width)*int64(t.Height) > MaxPanelPixels {
 		return nil, nil, fmt.Errorf("panel %dx%d is above the %d pixel limit", t.Width, t.Height, MaxPanelPixels)
 	}
 	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation((t.Rotation+o.Rotate)%360))
