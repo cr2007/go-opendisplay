@@ -151,3 +151,16 @@ func TestPreviewGolden(t *testing.T) {
 		})
 	}
 }
+
+func TestPrepareNegativeRotate(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 3, 2))
+	tg := Target{Width: 3, Height: 2, ColorScheme: 0, PanelIC: -1}
+	_, neg, err := Prepare(src, tg, PrepareOptions{Rotate: -90, Dither: dither.DefaultOptions()})
+	if err != nil {
+		t.Fatalf("-90: %v", err)
+	}
+	_, pos, err := Prepare(src, tg, PrepareOptions{Rotate: 270, Dither: dither.DefaultOptions()})
+	if err != nil || !bytes.Equal(neg.Pix, pos.Pix) {
+		t.Fatalf("-90 and 270 differ: %v", err)
+	}
+}
