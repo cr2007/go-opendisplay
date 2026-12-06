@@ -40,6 +40,13 @@ func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
 // the session, and the device opens a new one with the new key. If that
 // fails, the staged key may be the one the display has: keep it.
 func (d *Device) RotateKey(save func(key []byte) error) error {
+	// Step 1: Renew a session near its end, then hold renew off until the end.
+	if err := d.renew(); err != nil {
+		return err
+	}
+	d.renewing = true
+	defer func() { d.renewing = false }()
+	// Step 2: Get the new key, stage it, confirm it and open a session with it.
 	data, err := d.secKey(keyRotate)
 	if err != nil {
 		return err

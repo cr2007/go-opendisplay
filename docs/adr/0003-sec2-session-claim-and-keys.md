@@ -31,7 +31,7 @@ Firmware 3.x (Firmware_Unified) replaces the 2.x session with SEC2. The source i
 ### Rotation and unclaim
 
 14. **Flow** (section 11, py-opendisplay `sec2/keys.py`). CMD_SEC_KEY is sealed only. The display stores the change first and then replies. It drops the session after ROTATE_CONFIRM and after UNCLAIM. UNCLAIM carries `A5 5A`, which guards against a stray command.
-15. **Stage before the commit.** The new key is staged after ROTATE and before ROTATE_CONFIRM, as in py-opendisplay (`TestSec2RotateVectors`). A failed save sends no ROTATE_CONFIRM: the display keeps the old key and the session stays (`TestSec2RotateSaveFails`).
+15. **Stage before the commit.** The new key is staged after ROTATE and before ROTATE_CONFIRM, as in py-opendisplay (`TestSec2RotateVectors`). A failed save sends no ROTATE_CONFIRM: the display keeps the old key and the session stays (`TestSec2RotateSaveFails`). The ROTATE_CONFIRM tag binds the `sid` of the session, so `RotateKey` renews a session near its end before ROTATE and never between ROTATE and ROTATE_CONFIRM (`TestSec2RotateNoRenewBeforeConfirm`).
 16. **Staged key file.** `stageKey` writes the new key as `FILE.new`. Only `promoteKey` changes the key file, after the new key opened a session; the old key stays as `FILE.old`. When the display refuses the key and a staged key exists (a rotation whose ROTATE_CONFIRM reply was lost), `tryStaged` opens with the staged key and promotes it.
 
 ## Consequences

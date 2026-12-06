@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/cr2007/go-opendisplay/imaging"
 )
@@ -164,5 +165,22 @@ func TestSec2KeyNeedsSession(t *testing.T) {
 	}
 	if d.Unclaim() == nil || d.RotateKey(func([]byte) error { return nil }) == nil || fw.writes != 2 {
 		t.Fatalf("SEC_KEY went to a 2.x display (%d writes)", fw.writes)
+	}
+}
+
+func TestSec2RotateNoRenewBeforeConfirm(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	fw := sec2Fake(t, key, secClaimed)
+	d, err := Open(fw, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved []byte
+	save := func(k []byte) error { saved, d.timeout = k, time.Nanosecond; return nil }
+	if err := d.RotateKey(save); err != nil {
+		t.Fatalf("rotate with the session at its end: %v", err)
+	}
+	if !bytes.Equal(saved, fw.sec2.kDev) {
+		t.Fatal("the display did not take the new key")
 	}
 }
