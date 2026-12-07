@@ -89,3 +89,26 @@ func Preview(idx *image.Paletted, t Target, rotate int) (*image.RGBA, error) {
 	draw.Draw(rgba, rgba.Bounds(), idx, idx.Bounds().Min, draw.Src)
 	return imaging.Rotate(rgba, imaging.Rotation((360-(t.Rotation+rotate)%360)%360))
 }
+
+// CheckExact reports whether img can go to the panel of t pixel for pixel:
+// it must be pure black and white, at the panel size after the rotation of
+// t plus rotate degrees.
+func CheckExact(img image.Image, t Target, rotate int) error {
+	w, h := t.Width, t.Height
+	if (t.Rotation+rotate)%180 != 0 {
+		w, h = h, w
+	}
+	b := img.Bounds()
+	if b.Dx() != w || b.Dy() != h {
+		return fmt.Errorf("image is %dx%d, the panel needs %dx%d", b.Dx(), b.Dy(), w, h)
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA()
+			if a != 0xffff || r != g || g != bl || r != 0 && r != 0xffff {
+				return fmt.Errorf("pixel (%d,%d) is not pure black or white", x-b.Min.X, y-b.Min.Y)
+			}
+		}
+	}
+	return nil
+}

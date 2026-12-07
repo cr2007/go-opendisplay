@@ -192,8 +192,8 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 
 func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendisplay.PrepareOptions, disp config.DisplayConfig) (opendisplay.Frame, *image.Paletted, error) {
 	if a.exact {
-		if err := checkExact(src, target, o.Rotate); err != nil {
-			return opendisplay.Frame{}, nil, err
+		if err := opendisplay.CheckExact(src, target, o.Rotate); err != nil {
+			return opendisplay.Frame{}, nil, fmt.Errorf("-exact: %w", err)
 		}
 		o = exactOptions(o.Rotate, o.Ideal)
 	}
@@ -346,26 +346,6 @@ func applyProfile(img image.Image, file []byte, name string) image.Image {
 	rgba := imaging.Normalize(img)
 	p.ToSRGB(rgba)
 	return rgba
-}
-
-func checkExact(img image.Image, t opendisplay.Target, rotate int) error {
-	w, h := t.Width, t.Height
-	if (t.Rotation+rotate)%180 != 0 {
-		w, h = h, w
-	}
-	b := img.Bounds()
-	if b.Dx() != w || b.Dy() != h {
-		return fmt.Errorf("-exact: image is %dx%d, the panel needs %dx%d", b.Dx(), b.Dy(), w, h)
-	}
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			r, g, bl, a := img.At(x, y).RGBA()
-			if a != 0xffff || r != g || g != bl || r != 0 && r != 0xffff {
-				return fmt.Errorf("-exact: pixel (%d,%d) is not pure black or white", x-b.Min.X, y-b.Min.Y)
-			}
-		}
-	}
-	return nil
 }
 
 func exactOptions(rotate int, ideal bool) opendisplay.PrepareOptions {
