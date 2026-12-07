@@ -23,10 +23,10 @@ const (
 )
 
 // FullView paints a full view and returns its layout box. With a title or an
-// instance it paints the 40 px title bar at the bottom (y 430 to 470) and
-// the layout box ends 10 px above it.
+// instance it paints the 40 px title bar at the bottom (y 430 to 470 on og)
+// and the layout box ends 10 px above it.
 func (c *Canvas) FullView(title, instance string) image.Rectangle {
-	content := image.Rect(Gap, Gap, Width-Gap, Height-Gap)
+	content := c.Bounds().Inset(Gap)
 	if title == "" && instance == "" {
 		return content
 	}
@@ -37,9 +37,9 @@ func (c *Canvas) FullView(title, instance string) image.Rectangle {
 }
 
 // Mashup2x2 paints the dotted frames of a 2x2 mashup and returns the four
-// cells (385x225 each, gap 10), row by row.
+// cells (385x225 each on og, gap 10), row by row.
 func (c *Canvas) Mashup2x2() [4]image.Rectangle {
-	w, h := (Width-3*Gap)/2, (Height-3*Gap)/2
+	w, h := (c.Bounds().Dx()-3*Gap)/2, (c.Bounds().Dy()-3*Gap)/2
 	var cells [4]image.Rectangle
 	for i := range cells {
 		x, y := Gap+i%2*(w+Gap), Gap+i/2*(h+Gap)
@@ -109,7 +109,7 @@ func (c *Canvas) Item(x, y int, emphasis int, index, title, desc string) int {
 		c.StrokedText(x+(10-st.Width(index))/2, y+(h-st.LineHeight)/2, st, index)
 	}
 	tx := x + 10 + GapSmall + 2
-	c.clip = image.Rect(tx, y, Width, y+h)
+	c.clip = image.Rect(tx, y, c.Bounds().Max.X, y+h)
 	defer func() { c.clip = image.Rectangle{} }()
 	c.Text(tx, y, TitleSmall, title)
 	if desc != "" {

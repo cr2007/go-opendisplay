@@ -2,6 +2,7 @@ package screen
 
 import (
 	"image"
+	"slices"
 	"testing"
 )
 
@@ -77,4 +78,47 @@ func TestMashup2x2(t *testing.T) {
 	if lay != image.Rect(20, 20, 385, 193) {
 		t.Fatalf("quadrant layout %v", lay)
 	}
+}
+
+func TestNewSizeLayoutsFollowTheCanvas(t *testing.T) {
+	c := NewSize(1200, 825, false)
+	if c.Bounds() != image.Rect(0, 0, 1200, 825) {
+		t.Fatalf("bounds %v", c.Bounds())
+	}
+	if lay := c.FullView("Title", ""); lay != image.Rect(10, 10, 1190, 765) {
+		t.Fatalf("full view layout %v", lay)
+	}
+	if cells := c.Mashup2x2(); cells[3] != image.Rect(605, 417, 1190, 814) {
+		t.Fatalf("last mashup cell %v", cells[3])
+	}
+	c.Item(780, 300, 1, "", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "")
+	ink := false
+	for y := 300; y < 300+TitleSmall.LineHeight; y++ {
+		for x := 800; x < 1200; x++ {
+			ink = ink || c.ink(x, y)
+		}
+	}
+	if !ink {
+		t.Fatal("Item clips its title at x 800, not at the canvas edge")
+	}
+}
+
+func TestNewSizeOgEqualsNew(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a, b := New(dark), NewSize(Width, Height, dark)
+		a.FullView("Title", "inst")
+		b.FullView("Title", "inst")
+		if !slices.Equal(a.Pix, b.Pix) {
+			t.Fatalf("dark %v: NewSize(800, 480) differs from New", dark)
+		}
+	}
+}
+
+func TestNewSizeRefusesEmpty(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("NewSize(0, 480) did not panic")
+		}
+	}()
+	NewSize(0, 480, false)
 }

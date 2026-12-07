@@ -1,6 +1,7 @@
 // Package screen paints status screens as exact 1-bit pixels by the rules of
-// the TRMNL framework v3.4.7 (profile "screen--og screen--1bit", 800x480).
-// It needs no browser. Coordinates are device pixels, origin top-left.
+// the TRMNL framework v3.4.7 (profile "screen--og screen--1bit", 800x480; NewSize
+// makes other sizes). It needs no browser. Coordinates are device pixels, origin
+// top-left.
 package screen
 
 import (
@@ -119,10 +120,18 @@ func kindText(st Style) kind {
 	return kindPixelText
 }
 
-// New makes a canvas filled with the canvas colour (white, or black when
-// dark).
-func New(dark bool) *Canvas {
-	c := &Canvas{image.NewPaletted(image.Rect(0, 0, Width, Height), color.Palette{color.White, color.Black}), dark, image.Rectangle{}, nil}
+// New makes an og canvas (800x480) filled with the canvas colour (white, or
+// black when dark).
+func New(dark bool) *Canvas { return NewSize(Width, Height, dark) }
+
+// NewSize makes a w x h canvas, as New does. Fonts and spacing keep their og
+// sizes, so a small panel needs a simple layout. It panics when w or h is not
+// above 0.
+func NewSize(w, h int, dark bool) *Canvas {
+	if w <= 0 || h <= 0 {
+		panic("screen: canvas size must be above 0")
+	}
+	c := &Canvas{image.NewPaletted(image.Rect(0, 0, w, h), color.Palette{color.White, color.Black}), dark, image.Rectangle{}, nil}
 	c.Fill(c.Bounds(), White, 0)
 	return c
 }
