@@ -72,7 +72,7 @@ var rotateCmd = &command{
 				}
 				return err
 			}
-			if err := promoteKey(path); err != nil {
+			if err := opendisplay.PromoteKey(path); err != nil {
 				return fmt.Errorf("the display has the new key, kept as the key file with .new added: %w", err)
 			}
 			st.stage("")
@@ -142,35 +142,4 @@ func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
 
 func stageKey(path string) func([]byte) error {
 	return func(key []byte) error { return opendisplay.SaveKey(path+".new", key) }
-}
-
-// promoteKey makes the staged key FILE.new the key file and keeps the old key
-// as FILE.old. When the move fails, the old key goes back into the key file.
-func promoteKey(path string) error {
-	err := os.Rename(path, path+".old")
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("cannot keep the old key file")
-	}
-	if nerr := os.Rename(path+".new", path); nerr != nil {
-		if err == nil {
-			_ = os.Rename(path+".old", path)
-		}
-		return errors.New("cannot move the new key into the key file")
-	}
-	return nil
-}
-
-func tryStaged(path string, refusal error, open func(key []byte) error) (bool, error) {
-	var se *opendisplay.Sec2Error
-	if !errors.As(refusal, &se) || se.Code != 0x07 {
-		return false, refusal
-	}
-	key, err := opendisplay.LoadKey(path+".new", "")
-	if err != nil {
-		return false, refusal
-	}
-	if err := open(key); err != nil {
-		return false, refusal
-	}
-	return true, promoteKey(path)
 }

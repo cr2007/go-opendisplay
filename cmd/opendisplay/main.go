@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"github.com/charmbracelet/x/term"
 	"io"
-	"maps"
 	"os"
 	"os/signal"
 	"runtime"
@@ -341,31 +340,28 @@ func deviceFlags(fs *flag.FlagSet) *devFlags {
 
 func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	target := cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
-	wait := 20 * time.Second
-	if target == "" {
-		wait = 5 * time.Second
-	}
-	sctx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
 	st.stage("Scanning")
-	seen := map[string]ble.Found{}
-	err := ble.Scan(sctx, func(f ble.Found) {
-		seen[f.Address] = f
-		if target != "" && matches(f, target) {
-			cancel()
+	if target == "" {
+		sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		f, err := ble.FindOnly(sctx)
+		if err = cmp.Or(ctx.Err(), err); err != nil {
+			return f, onlyError(err)
 		}
-	})
-	if err = cmp.Or(ctx.Err(), err); err != nil {
-		return ble.Found{}, err
+		chosen = f.Address
+		st.println(fmt.Sprintf("Using %s (%s), the only display in range", f.Name, f.Address))
+		return f, nil
 	}
-	f, err := pickDevice(target, slices.Collect(maps.Values(seen)))
-	if err != nil {
+	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	f, err := ble.Find(sctx, target)
+	if err = cmp.Or(ctx.Err(), err); err != nil {
+		if errors.Is(err, ble.ErrNotFound) || errors.Is(err, context.DeadlineExceeded) {
+			return f, fmt.Errorf("%w: %s did not answer", errNotFound, target)
+		}
 		return f, err
 	}
 	chosen = f.Address
-	if target == "" {
-		st.println(fmt.Sprintf("Using %s (%s), the only display in range", f.Name, f.Address))
-	}
 	return f, nil
 }
 
@@ -377,26 +373,20 @@ func matches(f ble.Found, target string) bool {
 	return strings.EqualFold(f.Address, target) || f.Name == target
 }
 
-func pickDevice(target string, seen []ble.Found) (ble.Found, error) {
-	if target != "" {
-		if i := slices.IndexFunc(seen, func(f ble.Found) bool { return matches(f, target) }); i >= 0 {
-			return seen[i], nil
-		}
-		return ble.Found{}, fmt.Errorf("%w: %s did not answer", errNotFound, target)
+func onlyError(err error) error {
+	if errors.Is(err, ble.ErrNotFound) {
+		return fmt.Errorf("%w: no display answered in 5 s", errNotFound)
 	}
-	switch len(seen) {
-	case 0:
-		return ble.Found{}, fmt.Errorf("%w: no display answered in 5 s", errNotFound)
-	case 1:
-		return seen[0], nil
+	se, ok := errors.AsType[*ble.SeveralError](err)
+	if !ok {
+		return err
 	}
-	slices.SortFunc(seen, byRSSI)
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d displays are in range:", len(seen))
-	for _, f := range seen {
+	fmt.Fprintf(&b, "%d displays are in range:", len(se.Found))
+	for _, f := range se.Found {
 		fmt.Fprintf(&b, "\n  %-12s %s  %d dBm", f.Name, f.Address, f.RSSI)
 	}
-	return ble.Found{}, &usageError{b.String(), "pass -d ADDRESS, or set OPENDISPLAY_DEVICE"}
+	return &usageError{b.String(), "pass -d ADDRESS, or set OPENDISPLAY_DEVICE"}
 }
 
 func warnOpenKey(path string) {
@@ -409,13 +399,11 @@ func warnOpenKey(path string) {
 }
 
 func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
-	path := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
-	key, err := opendisplay.LoadKey(path, f.Address)
-	if err != nil {
-		return nil, err
-	}
-	if key != nil {
-		warnOpenKey(cmp.Or(path, opendisplay.KeyPath(f.Address)))
+	explicit := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
+	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
+	_, kerr := os.Stat(path)
+	if kerr == nil {
+		warnOpenKey(path)
 	}
 	st.stage("Connecting")
 	conn, err := ble.Connect(f)
@@ -424,22 +412,16 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	}
 	sharedLink = conn.Shared()
 	context.AfterFunc(ctx, func() { _ = conn.Close() })
-	if key != nil {
+	if kerr == nil {
 		st.stage("Authenticating")
 	}
-	dev, err := opendisplay.Open(conn, key)
+	dev, promoted, err := opendisplay.OpenKeyFile(conn, explicit, f.Address)
+	if promoted {
+		st.println("The display has the key of the last rotation; the key file now holds it.")
+	}
 	if err != nil {
-		var ok bool
-		if ok, err = tryStaged(cmp.Or(path, opendisplay.KeyPath(f.Address)), err, func(k []byte) (oerr error) {
-			dev, oerr = opendisplay.Open(conn, k)
-			return oerr
-		}); ok {
-			st.println("The display has the key of the last rotation; the key file now holds it.")
-		}
-		if err != nil {
-			_ = conn.Close()
-			return nil, err
-		}
+		_ = conn.Close()
+		return nil, err
 	}
 	if dev.Unclaimed() {
 		st.println("warning: the display is unclaimed and open to all; the key is not in use. Run \"opendisplay claim\"")

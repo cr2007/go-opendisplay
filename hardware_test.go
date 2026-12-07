@@ -467,3 +467,20 @@ func TestHardwareDeepSleep(t *testing.T) {
 	}
 	t.Logf("silent, then advertises again %s after DeepSleep(60)", at.Round(time.Millisecond))
 }
+
+func TestHardwareOpen(t *testing.T) {
+	hwTarget(t)
+	for _, target := range []string{"", os.Getenv("OPENDISPLAY_DEVICE")} {
+		d, f, err := ble.Open(context.Background(), target, os.Getenv("OPENDISPLAY_KEY_FILE"))
+		if err != nil {
+			t.Fatalf("open (by name %v): %v", target != "", err)
+		}
+		if _, err := d.FirmwareVersion(); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.MSD) == 0 {
+			t.Error("no advert data")
+		}
+		d.Close()
+	}
+}

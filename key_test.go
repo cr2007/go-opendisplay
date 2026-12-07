@@ -2,6 +2,7 @@ package opendisplay
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,4 +64,46 @@ func TestSaveKey(t *testing.T) {
 	if err := SaveKey(path, []byte{1}); err == nil {
 		t.Fatal("a short key was saved")
 	}
+}
+
+func TestOpenKeyFilePromotesStagedKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
+	oldKey, newKey := bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)
+	if err := SaveKey(path, oldKey); err != nil {
+		t.Fatal(err)
+	}
+	fw := sec2Fake(t, newKey, secClaimed)
+	if _, promoted, err := OpenKeyFile(fw, path, ""); promoted || !isWrongKey(err) {
+		t.Fatalf("without FILE.new: promoted %v, err %v; want the wrong-key refusal", promoted, err)
+	}
+	if err := SaveKey(path+".new", newKey); err != nil {
+		t.Fatal(err)
+	}
+	d, promoted, err := OpenKeyFile(fw, path, "")
+	if err != nil || !promoted || !d.Encrypted() {
+		t.Fatalf("with FILE.new: promoted %v, err %v", promoted, err)
+	}
+	if got, _ := LoadKey(path, ""); !bytes.Equal(got, newKey) {
+		t.Fatal("the staged key is not the key file")
+	}
+	if got, _ := LoadKey(path+".old", ""); !bytes.Equal(got, oldKey) {
+		t.Fatal("the old key is not kept as FILE.old")
+	}
+}
+
+func TestOpenKeyFileRightKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
+	key := bytes.Repeat([]byte{3}, 16)
+	if err := SaveKey(path, key); err != nil {
+		t.Fatal(err)
+	}
+	d, promoted, err := OpenKeyFile(sec2Fake(t, key, secClaimed), path, "")
+	if err != nil || promoted || !d.Encrypted() {
+		t.Fatalf("promoted %v, err %v", promoted, err)
+	}
+}
+
+func isWrongKey(err error) bool {
+	se, ok := errors.AsType[*Sec2Error](err)
+	return ok && se.Code == 0x07
 }

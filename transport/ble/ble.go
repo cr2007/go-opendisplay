@@ -3,14 +3,17 @@
 package ble
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"tinygo.org/x/bluetooth"
 
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -122,7 +125,76 @@ func Find(ctx context.Context, target string) (Found, error) {
 	if err != nil {
 		return Found{}, err
 	}
-	return Found{}, fmt.Errorf("device %s not found during scan", target)
+	return Found{}, fmt.Errorf("%w: %s did not answer the scan", ErrNotFound, target)
+}
+
+// ErrNotFound is returned when no display answers a scan.
+var ErrNotFound = errors.New("ble: display not found")
+
+// SeveralError is returned by FindOnly when more than one display answers.
+// Found lists them, the strongest signal first.
+type SeveralError struct{ Found []Found }
+
+func (e *SeveralError) Error() string {
+	return fmt.Sprintf("ble: %d displays are in range", len(e.Found))
+}
+
+// FindOnly scans until ctx ends and returns the only display that answered.
+// Give ctx a deadline; the CLI uses 5 s.
+func FindOnly(ctx context.Context) (Found, error) {
+	seen := map[string]Found{}
+	err := Scan(ctx, func(f Found) { seen[f.Address] = f })
+	if err != nil {
+		return Found{}, err
+	}
+	return only(slices.Collect(maps.Values(seen)))
+}
+
+func only(seen []Found) (Found, error) {
+	switch len(seen) {
+	case 0:
+		return Found{}, ErrNotFound
+	case 1:
+		return seen[0], nil
+	}
+	slices.SortFunc(seen, func(a, b Found) int {
+		return cmp.Or(cmp.Compare(b.RSSI, a.RSSI), cmp.Compare(a.Address, b.Address))
+	})
+	return Found{}, &SeveralError{seen}
+}
+
+// Open finds a display by address or name ("" means the only display in
+// range), connects, and opens it with opendisplay.OpenKeyFile and keyPath
+// ("" means the default key file). It scans for up to 20 s (5 s for "").
+// To reconnect after opendisplay.ErrDisconnected or ErrSessionLost, close the
+// old device and call Open again.
+func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Found, error) {
+	wait := 20 * time.Second
+	if target == "" {
+		wait = 5 * time.Second
+	}
+	sctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	var f Found
+	var err error
+	if target == "" {
+		f, err = FindOnly(sctx)
+	} else {
+		f, err = Find(sctx, target)
+	}
+	if err = cmp.Or(ctx.Err(), err); err != nil {
+		return nil, f, err
+	}
+	conn, err := Connect(f)
+	if err != nil {
+		return nil, f, err
+	}
+	d, _, err := opendisplay.OpenKeyFile(conn, keyPath, f.Address)
+	if err != nil {
+		_ = conn.Close()
+		return nil, f, err
+	}
+	return d, f, nil
 }
 
 // Conn is a connected OpenDisplay GATT link. It implements opendisplay.Transport.

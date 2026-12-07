@@ -137,32 +137,20 @@ func TestUsageErrorsExit2(t *testing.T) {
 	}
 }
 
-func TestPickDevice(t *testing.T) {
+func TestOnlyError(t *testing.T) {
 	a := ble.Found{Name: "OD111111", Address: "AA:BB:CC:DD:EE:01", RSSI: -80}
 	b := ble.Found{Name: "OD222222", Address: "AA:BB:CC:DD:EE:02", RSSI: -50}
-	if f, err := pickDevice("aa:bb:cc:dd:ee:02", []ble.Found{a, b}); err != nil || f.Name != b.Name {
-		t.Errorf("by address: %v, %v", f, err)
-	}
-	if f, err := pickDevice("OD111111", []ble.Found{a, b}); err != nil || f.Address != a.Address {
-		t.Errorf("by name: %v, %v", f, err)
-	}
-	if _, err := pickDevice("OD333333", []ble.Found{a, b}); !errors.Is(err, errNotFound) {
-		t.Errorf("missing target: %v", err)
-	}
-	if _, err := pickDevice("", nil); !errors.Is(err, errNotFound) {
+	if err := onlyError(ble.ErrNotFound); !errors.Is(err, errNotFound) {
 		t.Errorf("no display: %v", err)
 	}
-	if f, err := pickDevice("", []ble.Found{a}); err != nil || f.Address != a.Address {
-		t.Errorf("only display: %v, %v", f, err)
-	}
-	_, err := pickDevice("", []ble.Found{a, b})
+	err := onlyError(&ble.SeveralError{Found: []ble.Found{b, a}})
 	var ue *usageError
 	if !errors.As(err, &ue) || !strings.Contains(ue.hint, "-d") {
 		t.Fatalf("several displays: %v", err)
 	}
 	if i, j := strings.Index(err.Error(), b.Name), strings.Index(err.Error(), a.Name); i < 0 || j < i ||
 		!strings.Contains(err.Error(), "-50") {
-		t.Errorf("several displays are not listed by RSSI: %v", err)
+		t.Errorf("several displays are not listed in order: %v", err)
 	}
 }
 

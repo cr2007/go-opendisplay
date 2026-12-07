@@ -104,3 +104,46 @@ func bareErr(err error) error {
 	}
 	return err
 }
+
+// OpenKeyFile loads the key of mac from path ("" means KeyPath(mac)) and
+// opens t with it, as Open does. When the display refuses the key and
+// path+".new" holds the key of a rotation, it opens t with that key and
+// moves it into path with PromoteKey; promoted is then true.
+func OpenKeyFile(t Transport, path, mac string) (d *Device, promoted bool, err error) {
+	if path == "" {
+		path = KeyPath(mac)
+	}
+	key, err := LoadKey(path, mac)
+	if err != nil {
+		return nil, false, err
+	}
+	d, err = Open(t, key)
+	se, ok := errors.AsType[*Sec2Error](err)
+	if !ok || se.Code != 0x07 {
+		return d, false, err
+	}
+	staged, lerr := LoadKey(path+".new", "")
+	if lerr != nil {
+		return nil, false, err
+	}
+	if d, lerr = Open(t, staged); lerr != nil {
+		return nil, false, err
+	}
+	return d, true, PromoteKey(path)
+}
+
+// PromoteKey makes the staged key path+".new" the key file and keeps the old
+// key as path+".old". When the move fails, the old key goes back into path.
+func PromoteKey(path string) error {
+	err := os.Rename(path, path+".old")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("cannot keep the old key file")
+	}
+	if nerr := os.Rename(path+".new", path); nerr != nil {
+		if err == nil {
+			_ = os.Rename(path+".old", path)
+		}
+		return errors.New("cannot move the new key into the key file")
+	}
+	return nil
+}

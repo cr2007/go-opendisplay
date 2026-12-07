@@ -197,8 +197,9 @@ exact name. `-d` takes the UUID or the display name.
 ## Library
 
 ```go
-conn, _ := ble.Dial(ctx, "AA:BB:CC:DD:EE:FF")
-dev, _ := opendisplay.Open(conn, key) // key is nil for an open device
+// "" finds the only display in range; the key comes from the default key file.
+// After ErrDisconnected or ErrSessionLost, close dev and call ble.Open again.
+dev, _, _ := ble.Open(ctx, "", "")
 defer dev.Close()
 
 raw, _ := dev.ReadConfig()
@@ -217,9 +218,9 @@ _ = dev.Send(opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)},
 
 | Package | Contents |
 |---------|----------|
-| `opendisplay` | `Device`: auth, config read/write, upload (direct write and pipe), reboot, sleep, LED, buzzer, `Prepare` |
+| `opendisplay` | `Device`: auth, config read/write, upload (direct write and pipe), reboot, sleep, LED, buzzer, `Prepare`, `CheckExact`, `OpenKeyFile` |
 | `protocol` | Wire constants, frame builders, response parsers |
-| `transport/ble` | Scan, find and connect |
+| `transport/ble` | Scan, find (`FindOnly`), connect, and `Open` (find, connect and open with the key file) |
 | `config` | TLV config parse, serialize, JSON import/export |
 | `imaging` | Normalize, rotate, Pillow-exact fit, encoders, 9-bit-window zlib, partial-update helpers |
 | `icc` | Read the ICC profile of a PNG or JPEG, convert RGB matrix profiles to sRGB |
