@@ -10,8 +10,8 @@ const sample = "The quick brown fox, 0123456789% (Pt=3.2)!"
 
 func TestPixelFontsAreCrisp(t *testing.T) {
 	for _, st := range []Style{
-		{TRMNL12, 12, 12}, {TRMNL12Bold, 12, 12}, {TRMNL16, 16, 16},
-		{TRMNL16Bold, 16, 16}, {TRMNL21, 21, 21}, {TRMNL21Bold, 21, 21},
+		{Font: TRMNL12, Size: 12, LineHeight: 12}, {Font: TRMNL12Bold, Size: 12, LineHeight: 12}, {Font: TRMNL16, Size: 16, LineHeight: 16},
+		{Font: TRMNL16Bold, Size: 16, LineHeight: 16}, {Font: TRMNL21, Size: 21, LineHeight: 21}, {Font: TRMNL21Bold, Size: 21, LineHeight: 21},
 	} {
 		m, _ := st.raster(30, 40, sample)
 		ink := 0

@@ -1,0 +1,136 @@
+package screen
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"unicode"
+
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
+)
+
+// NewFont parses a font file that holds one font: TTF or OTF (TrueType or
+// CFF outlines). Use NewFonts for a TTC or OTC collection. Text paints
+// without antialiasing, so a pixel font stays crisp at its design size or at
+// an integer multiple of it.
+func NewFont(data []byte) (*Font, error) {
+	fs, err := NewFonts(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(fs) != 1 {
+		return nil, fmt.Errorf("screen: a collection of %d fonts: use NewFonts", len(fs))
+	}
+	return fs[0], nil
+}
+
+// NewFonts parses a TTF, OTF, TTC or OTC file and gives its fonts in file
+// order. It refuses a WOFF or WOFF2 file and a font with no glyph outlines,
+// such as a colour bitmap emoji font, because Text cannot draw them.
+func NewFonts(data []byte) ([]*Font, error) {
+	if bytes.HasPrefix(data, []byte("wOF")) {
+		return nil, errors.New("screen: a WOFF or WOFF2 file: decompress it to TTF or OTF")
+	}
+	c, err := opentype.ParseCollection(data)
+	if err != nil {
+		return nil, fmt.Errorf("screen: %w", err)
+	}
+	fs := make([]*Font, c.NumFonts())
+	for i := range fs {
+		f, err := c.Font(i)
+		if err != nil {
+			return nil, fmt.Errorf("screen: font %d: %w", i, err)
+		}
+		if !hasOutline(f) {
+			return nil, fmt.Errorf("screen: font %d has no glyph outlines (a bitmap font)", i)
+		}
+		fs[i] = &Font{load: func() *opentype.Font { return f }}
+	}
+	return fs, nil
+}
+
+// hasOutline reports whether a glyph of f has an outline.
+func hasOutline(f *opentype.Font) bool {
+	var buf sfnt.Buffer
+	for g := range f.NumGlyphs() {
+		if segs, err := f.LoadGlyph(&buf, sfnt.GlyphIndex(g), fixed.I(16), nil); err == nil && len(segs) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Has reports whether Text can draw r: Font or a fallback has a glyph for
+// it, or r is a default ignorable code point (such as ZWJ, a variation
+// selector or a soft hyphen), which Text draws with no width and no ink.
+func (st Style) Has(r rune) bool {
+	var buf sfnt.Buffer
+	_, ok := st.fontFor(&buf, []rune{r})
+	return ok
+}
+
+// fontFor gives the first of st and its fallbacks that has a glyph for each
+// rune of c that is not ignorable, and true. With no such style it gives st
+// and false.
+func (st Style) fontFor(buf *sfnt.Buffer, c []rune) (Style, bool) {
+	for i := -1; i < len(st.Fallback); i++ {
+		s := st
+		if i >= 0 {
+			s = st.Fallback[i]
+		}
+		if s.covers(buf, c) {
+			return s, true
+		}
+	}
+	return st, false
+}
+
+// covers reports whether st.Font has a glyph for each rune of c that is not
+// ignorable.
+func (st Style) covers(buf *sfnt.Buffer, c []rune) bool {
+	f := st.Font.load()
+	for _, r := range c {
+		if g, err := f.GlyphIndex(buf, r); !ignorable(r) && (err != nil || g == 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// glyphStyles gives the style that draws each rune of rs, with no Font for an
+// ignorable rune. A base rune and the marks after it share the first style
+// that has them all; with none, each rune takes its own.
+func (st Style) glyphStyles(buf *sfnt.Buffer, rs []rune) []Style {
+	out := make([]Style, len(rs))
+	for i := 0; i < len(rs); {
+		j := i + 1
+		for j < len(rs) && (unicode.Is(unicode.M, rs[j]) || ignorable(rs[j])) {
+			j++
+		}
+		s, ok := st.fontFor(buf, rs[i:j])
+		for k := i; k < j; k++ {
+			switch {
+			case ignorable(rs[k]):
+			case ok:
+				out[k] = s
+			default:
+				out[k], _ = st.fontFor(buf, rs[k:k+1])
+			}
+		}
+		i = j
+	}
+	return out
+}
+
+// ignorable reports whether r has the Unicode property
+// Default_Ignorable_Code_Point, derived as in DerivedCoreProperties.txt.
+func ignorable(r rune) bool {
+	switch {
+	case unicode.In(r, unicode.White_Space, unicode.Prepended_Concatenation_Mark),
+		0xFFF9 <= r && r <= 0xFFFB, 0x13430 <= r && r <= 0x13440:
+		return false
+	}
+	return unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Cf, unicode.Variation_Selector)
+}

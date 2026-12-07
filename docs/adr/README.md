@@ -19,3 +19,4 @@ Each file records decisions about one area, with the code and the tests that the
 | [13](0013-preview-terminal-ui.md) | Preview terminal UI |
 | [14](0014-trmnl-screen-rendering.md) | TRMNL screen rendering |
 | [15](0015-test-strategy.md) | Test strategy |
+| [16](0016-font-fallback.md) | Font fallback in package screen |

@@ -50,21 +50,36 @@ var (
 )
 
 // Style is a font at a size in px with a CSS line-height in px.
+//
+// Fallback lists the styles for the runes that Font has no glyph for. A base
+// rune and its combining marks use the first of Font and the fallbacks that
+// has them all, at that style's Size, on the baseline of this style. A
+// fallback glyph starts on a whole px, so a pixel font at its design size or
+// an integer multiple of it draws crisp. Kerning applies only inside one
+// style. A fallback's own Fallback and LineHeight are not used.
+//
+// FakeBold draws each glyph of the style a second time 1 px to the right. The
+// advance does not change.
+//
+// A default ignorable code point (such as ZWJ, a bidi mark, a variation
+// selector or a soft hyphen) draws with no width and no ink.
 type Style struct {
 	Font       *Font
 	Size       int
 	LineHeight int
+	Fallback   []Style
+	FakeBold   bool
 }
 
 // The text styles of the og profile at 1 bit (TRMNL bundle).
 var (
-	TitleBarText = Style{TRMNL16Bold, 16, 16} // .title_bar .title and .instance
-	TitleSmall   = Style{TRMNL16Bold, 16, 16} // .title--small
-	TitleBase    = Style{TRMNL21, 21, 21}     // .title
-	LabelBase    = Style{TRMNL16Bold, 16, 20} // .label
-	LabelSmall   = Style{TRMNL12, 12, 12}     // .label--small, without its 1 px padding
-	Description  = Style{TRMNL12, 12, 12}     // .description
-	DescLarge    = Style{TRMNL16Bold, 16, 20} // .description--large
+	TitleBarText = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 16} // .title_bar .title and .instance
+	TitleSmall   = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 16} // .title--small
+	TitleBase    = Style{Font: TRMNL21, Size: 21, LineHeight: 21}     // .title
+	LabelBase    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .label
+	LabelSmall   = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .label--small, without its 1 px padding
+	Description  = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .description
+	DescLarge    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .description--large
 )
 
 func (st Style) face() font.Face {
@@ -77,35 +92,42 @@ func (st Style) face() font.Face {
 
 // Width is the advance width of s in px.
 func (st Style) Width(s string) int {
-	pos := st.layout(s)
+	pos, _ := st.layout(s)
 	return pos[len(pos)-1].Round()
 }
 
-func (st Style) layout(s string) []fixed.Int26_6 {
-	f := st.Font.load()
+// layout gives the pen position of each rune of s and one past the end, and
+// the style that draws each rune (glyphStyles). It kerns a glyph only after a
+// glyph of the same style; an ignorable rune has no width.
+func (st Style) layout(s string) ([]fixed.Int26_6, []Style) {
 	var buf sfnt.Buffer
-	ppem := fixed.I(st.Size)
-	pos := []fixed.Int26_6{0}
-	pen, prev := fixed.Int26_6(0), sfnt.GlyphIndex(0)
-	for i, r := range []rune(s) {
-		g, err := f.GlyphIndex(&buf, r)
-		if err != nil {
-			g = 0
+	rs := []rune(s)
+	styles := st.glyphStyles(&buf, rs)
+	pos := make([]fixed.Int26_6, len(rs)+1)
+	var pen fixed.Int26_6
+	var last Style
+	var prev sfnt.GlyphIndex
+	for i, r := range rs {
+		pos[i] = pen
+		s := styles[i]
+		if s.Font == nil {
+			continue
 		}
-		if i > 0 {
+		f, ppem := s.Font.load(), fixed.I(s.Size)
+		g, _ := f.GlyphIndex(&buf, r)
+		if last.Font == s.Font && last.Size == s.Size {
 			if k, err := f.Kern(&buf, prev, g, ppem, font.HintingNone); err == nil {
 				pen += k
 				pos[i] = pen
 			}
 		}
-		a, err := f.GlyphAdvance(&buf, g, ppem, font.HintingNone)
-		if err == nil {
+		if a, err := f.GlyphAdvance(&buf, g, ppem, font.HintingNone); err == nil {
 			pen += a
 		}
-		pos = append(pos, pen)
-		prev = g
+		last, prev = s, g
 	}
-	return pos
+	pos[len(rs)] = pen
+	return pos, styles
 }
 
 // Baseline is the baseline offset from the top of the line box. Like Blink,
@@ -185,16 +207,38 @@ func (st Style) mask(x, top int, s string) (*image.Alpha, int) {
 }
 
 func (st Style) raster(x, top int, s string) (*image.Alpha, int) {
-	face := st.face()
 	base := top + st.Baseline()
-	pos := st.layout(s)
+	pos, styles := st.layout(s)
 	w := pos[len(pos)-1].Ceil()
 	pad := st.Size
+	for _, rs := range styles {
+		pad = max(pad, rs.Size)
+	}
 	m := image.NewAlpha(image.Rect(x-pad, base-2*pad, x+w+pad, base+pad))
+	type key struct {
+		f    *Font
+		size int
+	}
+	faces := map[key]font.Face{}
 	for i, r := range []rune(s) {
+		rs := styles[i]
+		if rs.Font == nil {
+			continue
+		}
 		dot := fixed.Point26_6{X: fixed.I(x) + pos[i], Y: fixed.I(base)}
+		if rs.Font != st.Font || rs.Size != st.Size {
+			dot.X = fixed.I(dot.X.Round())
+		}
+		face, ok := faces[key{rs.Font, rs.Size}]
+		if !ok {
+			face = rs.face()
+			faces[key{rs.Font, rs.Size}] = face
+		}
 		if dr, mask, mp, _, ok := face.Glyph(dot, r); ok {
 			draw.DrawMask(m, dr, image.Opaque, image.Point{}, mask, mp, draw.Over)
+			if rs.FakeBold {
+				draw.DrawMask(m, dr.Add(image.Pt(1, 0)), image.Opaque, image.Point{}, mask, mp, draw.Over)
+			}
 		}
 	}
 	return m, pos[len(pos)-1].Round()

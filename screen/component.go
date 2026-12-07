@@ -4,14 +4,14 @@ import "image"
 
 // The value sizes (.value--*). Each is a Style; draw a value with Text.
 var (
-	ValueXXSmall = Style{TRMNL16Bold, 16, 16}
-	ValueXSmall  = Style{Inter, 20, 24}
-	ValueSmall   = Style{Inter, 26, 29}
-	ValueBase    = Style{Inter, 38, 42}
-	ValueLarge   = Style{Inter, 58, 70}
-	ValueXLarge  = Style{Inter, 74, 86}
-	ValueXXLarge = Style{Inter, 96, 108}
-	ValueMega    = Style{Inter, 170, 180}
+	ValueXXSmall = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 16}
+	ValueXSmall  = Style{Font: Inter, Size: 20, LineHeight: 24}
+	ValueSmall   = Style{Font: Inter, Size: 26, LineHeight: 29}
+	ValueBase    = Style{Font: Inter, Size: 38, LineHeight: 42}
+	ValueLarge   = Style{Font: Inter, Size: 58, LineHeight: 70}
+	ValueXLarge  = Style{Font: Inter, Size: 74, LineHeight: 86}
+	ValueXXLarge = Style{Font: Inter, Size: 96, LineHeight: 108}
+	ValueMega    = Style{Font: Inter, Size: 170, LineHeight: 180}
 )
 
 // The screen and layout spacing of the og profile (base/_screen.scss).
@@ -105,7 +105,7 @@ func (c *Canvas) Item(x, y int, emphasis int, index, title, desc string) int {
 	}
 	c.Fill(image.Rect(x, y, x+10, y+h), chip, 3)
 	if index != "" {
-		st := Style{TRMNL12, 12, 12}
+		st := Style{Font: TRMNL12, Size: 12, LineHeight: 12}
 		c.StrokedText(x+(10-st.Width(index))/2, y+(h-st.LineHeight)/2, st, index)
 	}
 	tx := x + 10 + GapSmall + 2
