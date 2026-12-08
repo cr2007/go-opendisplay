@@ -27,6 +27,11 @@ The client checks each command against the firmware limits before it sends it. T
 8. **Battery.** The SOC tables are (millivolts, percent), from high to low voltage. `VoltageToPercent` rounds half to even, as Python `round()` does.
 9. **Names.** The type names of `info` come from firmware `include/opendisplay_structs.h`.
 
+### Buttons
+
+10. **Button byte.** Bits 0-2 are the button id, bits 3-6 a press count (0 to 15), and bit 7 is set while the button is down (`advert.DecodeButtonEvent`). The device config gives the byte of each input (`BinaryInputs[i].ButtonDataByteIndex`).
+11. **Measured on firmware 2.27.1 (stillboard, 2026-12-08).** While a link is held, the display sends no adverts. `ReadMSD` (0x0044) gives the live button byte over the link: polled every 1 s, each press showed within about 1 s. With no link, the advert showed each press within 1 s. The firmware does not debounce: one bounce came 189 ms after a press, so a client needs its own debounce (about 250 ms).
+
 ## Consequences
 
 - A firmware release can move these limits. Check each one against the new source.

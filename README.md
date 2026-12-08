@@ -221,6 +221,20 @@ _ = dev.Send(opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)},
 _ = dev.SetBuzzerVolume(cfg, 20)
 ```
 
+Buttons: with no link, read them from the advert (`ble.Find`). While a link is held, the display
+sends no adverts, so poll `ReadMSD`. The firmware does not debounce a press
+([ADR 11](docs/adr/0011-device-commands.md)).
+
+```go
+msd, _ := dev.ReadMSD()
+a, _ := advert.Parse(msd)
+for _, in := range cfg.BinaryInputs {
+	if ev, ok := a.ButtonEvent(int(in.ButtonDataByteIndex)); ok {
+		fmt.Println(ev.ButtonID, ev.PressCount, ev.Pressed)
+	}
+}
+```
+
 | Package | Contents |
 |---------|----------|
 | `opendisplay` | `Device`: auth, config read/write, upload (direct write and pipe), reboot, sleep, LED, buzzer and its volume, `Prepare`, `CheckExact`, `OpenKeyFile` |
@@ -231,7 +245,7 @@ _ = dev.SetBuzzerVolume(cfg, 20)
 | `icc` | Read the ICC profile of a PNG or JPEG, convert RGB matrix profiles to sRGB |
 | `dither` | Port of epaper-dithering 7.0.1 |
 | `palettes` | Measured and ideal palettes per panel |
-| `advert` | Advertisement (MSD) parsing |
+| `advert` | Advertisement (MSD) parsing, button bytes |
 | `payload` | LED, buzzer, firmware version and ident payloads |
 
 To turn a MIDI file or a one-voice audio file (WAV, MP3, FLAC, Ogg Vorbis) into a buzzer melody,
