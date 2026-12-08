@@ -246,6 +246,9 @@ func TestIgnorableMatchesUCD(t *testing.T) {
 			want[rune(r)] = true
 		}
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if len(want) < 4000 {
 		t.Fatalf("read %d code points from %s", len(want), file)
 	}
