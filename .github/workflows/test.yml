@@ -68,3 +68,16 @@ jobs:
       - name: test linux/386
         if: matrix.target == 'linux/386'
         run: GOARCH=386 go test -short ./...
+
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: install zsh
+        run: sudo apt-get update && sudo apt-get install -y zsh
+      # TestMatcherAllColors checks 2^24 colours and takes about 230 s
+      # under the race detector. The test job runs it without -race.
+      - run: go test -race -short -skip TestMatcherAllColors ./...
