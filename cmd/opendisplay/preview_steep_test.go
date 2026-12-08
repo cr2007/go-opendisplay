@@ -24,7 +24,7 @@ func steepPreview(t *testing.T, p panel, opts ...steep.Option) *steep.Harness {
 	t.Cleanup(func() { previewShell = old })
 	m := newPreview(t.Context(), "photo.png", src, false, false)
 	m.connect = func() tea.Msg { return connectPreview(t.Context(), &devFlags{}) }
-	h := steep.NewHarness(t, m, append([]steep.Option{steep.WithWindowSize(120, 36), steep.WithTimeout(10 * time.Second)}, opts...)...)
+	h := steep.NewHarness(t, m, append([]steep.Option{steep.WithWindowSize(120, 36), steep.WithTimeout(raceSlow * 10 * time.Second)}, opts...)...)
 	m.post = func(msg tea.Msg) { h.SendProgram(msg) }
 	if dir := os.Getenv("STEEP_STILLS"); dir != "" {
 		t.Cleanup(func() {
@@ -56,5 +56,5 @@ func TestSteepPreviewZoomAndSend(t *testing.T) {
 		Key("z").Wait("1:1 at 358,209").
 		Key("L").Wait("1:1 at 378,209").
 		AssertSnapshot(keepGlyphs).
-		Key("s").Wait("Full refresh in", steep.WithTimeout(time.Minute))
+		Key("s").Wait("Full refresh in", steep.WithTimeout(raceSlow*time.Minute))
 }
