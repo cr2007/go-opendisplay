@@ -27,3 +27,4 @@ Pane names and agent messages hold CJK, Vietnamese (U+1EB7), Cyrillic and invisi
 - A string that the main font covers draws as before, unless it holds a default ignorable code point.
 - A missing glyph in all fonts still draws nothing with the `.notdef` advance. Callers check `Has`.
 - No bidi, no emoji and no bitmap (BDF, EBDT) fonts.
+- Rejected on 2026-12-08: passing the glyph indices from `fontFor` to `layout`, so that a style with fallbacks also looks up each glyph once (A B B A, n = 20, core 6). `Width` with a fallback chain: 9.65 to 8.69 us (-10 %, p = 0.007, -4 % instructions). `Text` with a fallback chain: -4 %, p = 0.17, not significant. `Width` with no fallback: +1.1 % instructions. Each call gets one more allocation, and the code gets a wrapper that only tests use. The gain is about 1 us for each call of `Width`, and `Text` takes most of the time, so the change is not kept. v0.8.0 keeps the fast path for a style with no fallback (`ownStyles`).
