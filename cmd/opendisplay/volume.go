@@ -63,7 +63,7 @@ func setVolume(l *link, percent int) error {
 	if err != nil {
 		return err
 	}
-	st.stage("Writing config")
+	st.stage("Writing config and restarting")
 	if err := l.dev.SetBuzzerVolume(c, percent); err != nil {
 		return err
 	}
