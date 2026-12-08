@@ -270,6 +270,8 @@ opendisplay buzz -melody "$(piezotone song.mid)"
   program on a pseudo-terminal with a fake display. Golden screens cover all nine colour schemes,
   window sizes from 64x14 to 200x60, and truecolor, 256, 16 and no colour. Worst-case file names,
   errors and windows, kitty image clean-up and clean exits are checked too.
+- CI runs `go test -race -short` on Linux too. It skips the matcher test of all 2^24 colours,
+  which the normal test job runs.
 - Hardware e2e: `OPENDISPLAY_DEVICE=<mac> go test -tags hardware -run Hardware -v .`
 
 ## Tested hardware
