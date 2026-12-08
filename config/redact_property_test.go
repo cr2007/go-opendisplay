@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"testing"
@@ -20,17 +19,34 @@ func FuzzSecretsRedacted(f *testing.F) {
 		}
 		copy(c.Wifi.Password[:], pw)
 		copy(c.Security.EncryptionKey[:], key)
-		leaks := []string{pw, hex.EncodeToString([]byte(pw)), hex.EncodeToString(key),
-			strings.Trim(fmt.Sprint([]byte(pw)), "[]"), strings.Trim(fmt.Sprint(key), "[]")}
-		for _, verb := range []string{"%v", "%+v", "%#v", "%x", "%X", "%s", "%d", "%q"} {
-			for _, v := range []any{c.Wifi.Password, *c.Wifi, c.Wifi, c.Security.EncryptionKey, *c.Security, c.Security, *c, c} {
-				out := strings.ToLower(fmt.Sprintf(verb, v))
-				for _, l := range leaks {
-					if strings.Contains(out, strings.ToLower(l)) {
-						t.Fatalf("%s of %T prints a secret", verb, v)
-					}
-				}
+		before := printAll(c)
+		copy(c.Wifi.Password[:], flip([]byte(pw), 0x01))
+		copy(c.Security.EncryptionKey[:], flip(key, 0x55))
+		for label, out := range printAll(c) {
+			if before[label] != out {
+				t.Fatalf("%s depends on a secret", label)
 			}
 		}
 	})
+}
+
+// printAll formats the secrets and every value that holds them with each
+// print verb. The key of the result names the verb and the type.
+func printAll(c *Config) map[string]string {
+	out := map[string]string{}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%x", "%X", "%s", "%d", "%q"} {
+		for _, v := range []any{c.Wifi.Password, *c.Wifi, c.Wifi, c.Security.EncryptionKey, *c.Security, c.Security, *c, c} {
+			out[fmt.Sprintf("%s of %T", verb, v)] = fmt.Sprintf(verb, v)
+		}
+	}
+	return out
+}
+
+// flip gives b with each byte XORed with x.
+func flip(b []byte, x byte) []byte {
+	out := make([]byte, len(b))
+	for i := range b {
+		out[i] = b[i] ^ x
+	}
+	return out
 }
