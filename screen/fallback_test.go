@@ -287,8 +287,8 @@ func TestWidthMatchesHarfBuzz(t *testing.T) {
 		want int
 	}{
 		{withInter, "Đặng Thị Ngọc Hân", 109},
-		{withInter, "ЀA Ж́ ЀT Ѐ/", 68},
-		{withInter, "Pa‍ ặ️ x", 35},
+		{withInter, "ЀA Ж\u0301 ЀT Ѐ/", 68},
+		{withInter, "Pa\u200d ặ\ufe0f x", 35},
 		{three, "a中b 中 Ӂ", 94},
 	} {
 		if w := c.st.Width(c.s); w != c.want {
