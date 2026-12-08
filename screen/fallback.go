@@ -104,6 +104,9 @@ func (st Style) covers(buf *sfnt.Buffer, c []rune) bool {
 // that has them all; with none, each rune takes its own.
 func (st Style) glyphStyles(buf *sfnt.Buffer, rs []rune) []Style {
 	out := make([]Style, len(rs))
+	if len(st.Fallback) == 0 {
+		return st.ownStyles(out, rs)
+	}
 	for i := 0; i < len(rs); {
 		j := i + 1
 		for j < len(rs) && (unicode.Is(unicode.M, rs[j]) || ignorable(rs[j])) {
@@ -120,6 +123,17 @@ func (st Style) glyphStyles(buf *sfnt.Buffer, rs []rune) []Style {
 			}
 		}
 		i = j
+	}
+	return out
+}
+
+// ownStyles fills out for a style with no fallback: each rune that is not
+// ignorable takes st, so no glyph lookup is needed.
+func (st Style) ownStyles(out []Style, rs []rune) []Style {
+	for i, r := range rs {
+		if !ignorable(r) {
+			out[i] = st
+		}
 	}
 	return out
 }
