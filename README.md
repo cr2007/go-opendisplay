@@ -216,11 +216,14 @@ data, _, _ := opendisplay.Prepare(img, opendisplay.Target{
 d := cfg.Displays[0]
 _ = dev.Send(opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)},
 	opendisplay.UploadOptions{Pipe: d.SupportsPipeWrite(), StreamingDecompress: d.SupportsStreamingDecompression()})
+
+// Set the buzzer volume (1 to 50). The display restarts, so the link closes.
+_ = dev.SetBuzzerVolume(cfg, 20)
 ```
 
 | Package | Contents |
 |---------|----------|
-| `opendisplay` | `Device`: auth, config read/write, upload (direct write and pipe), reboot, sleep, LED, buzzer, `Prepare`, `CheckExact`, `OpenKeyFile` |
+| `opendisplay` | `Device`: auth, config read/write, upload (direct write and pipe), reboot, sleep, LED, buzzer and its volume, `Prepare`, `CheckExact`, `OpenKeyFile` |
 | `protocol` | Wire constants, frame builders, response parsers |
 | `transport/ble` | Scan, find (`FindOnly`), connect, and `Open` (find, connect and open with the key file) |
 | `config` | TLV config parse, serialize, JSON import/export |

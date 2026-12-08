@@ -370,7 +370,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.sh, m.t, m.uo, m.zip, m.name, m.linkErr = msg.sh, msg.t, msg.uo, msg.zip, msg.name, nil
 		if msg.volume >= 0 && !slices.ContainsFunc(m.ctrls, func(c *control) bool { return c.name == "volume" }) {
-			m.ctrls = append(m.ctrls, &control{name: "volume", section: "display", v: float64(msg.volume), lo: 1, hi: maxDuty, step: 1, unit: "%"})
+			m.ctrls = append(m.ctrls, &control{name: "volume", section: "display", v: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
 			m.ctrls[len(m.ctrls)-1].bar.x = m.ctrls[len(m.ctrls)-1].frac()
 		}
 		cmds = append(cmds, m.redither())

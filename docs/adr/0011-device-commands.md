@@ -15,7 +15,7 @@ The client checks each command against the firmware limits before it sends it. T
 2. **Frames.** The firmware drops a command above 256 bytes (`command_queue.cpp:55`); the client limit is 244 (`protocol.DefaultMaxFrame`). A frame holds the opcode (2), instance, repeats, pattern count and step count (4), and 2 bytes per step: 104 steps sealed, 119 in plaintext. `payload.BuzzerMelody` takes 120 notes, as py-opendisplay does, so `buzz` parses a longer melody in groups.
 3. **30 s per frame.** One play stops after 30 s (17, 168), and a new frame starts the clock again (351). A melody longer than 30 s therefore splits by time too (property P2). A repeat cannot span frames, so a repeated frame above 30 s is an error.
 4. **Seamless frames.** The firmware starts a new frame at once and stops the one before (338). The client sends the next frame one send-to-ACK time before the current one ends. Measured gap at the boundary: 5 to 35 ms (`docs/research.md`, buzzer section).
-5. **Volume.** The volume is the PWM duty cycle in the config (`BuzzerConfig.duty_percent`, packet 0x29). 0 or more than 100 means 50 (`buzzer_hw.cpp:26-28`), and 50 % is the loudest. The firmware reads the config at start-up, so `setVolume` writes the duty to every buzzer and restarts the display. In `golden` data a Python 0 is an invalid fraction, not "not set".
+5. **Volume.** The volume is the PWM duty cycle in the config (`BuzzerConfig.duty_percent`, packet 0x29). 0 or more than 100 means 50 (`buzzer_hw.cpp:26-28`), and 50 % is the loudest. The firmware reads the config at start-up, so `Device.SetBuzzerVolume` writes the duty to every buzzer and restarts the display. In `golden` data a Python 0 is an invalid fraction, not "not set".
 
 ### Deep sleep
 

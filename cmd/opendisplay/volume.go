@@ -5,10 +5,9 @@ import (
 	"flag"
 	"fmt"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 )
-
-const maxDuty = 50
 
 var volumeCmd = &command{
 	name: "volume", args: "[flags]",
@@ -30,8 +29,8 @@ func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 				want = *set
 			}
 		})
-		if want != -1 && (want < 1 || want > maxDuty) {
-			return usagef("-set must be 1 to %d, got %d", maxDuty, want)
+		if want != -1 && (want < 1 || want > opendisplay.MaxBuzzerVolume) {
+			return usagef("-set must be 1 to %d, got %d", opendisplay.MaxBuzzerVolume, want)
 		}
 		l, err := open(ctx)
 		if err != nil {
@@ -64,22 +63,8 @@ func setVolume(l *link, percent int) error {
 	if err != nil {
 		return err
 	}
-	next := *c
-	next.Buzzers = append([]config.PassiveBuzzer(nil), c.Buzzers...)
-	for i := range next.Buzzers {
-		next.Buzzers[i].DutyPercent = uint8(percent)
-	}
-	raw, err := config.Serialize(&next)
-	if err != nil {
-		return err
-	}
 	st.stage("Writing config")
-	if err := l.dev.WriteConfig(raw); err != nil {
-		return err
-	}
-	l.cfg = &next
-	st.stage("Restarting")
-	if err := l.dev.Reboot(); err != nil {
+	if err := l.dev.SetBuzzerVolume(c, percent); err != nil {
 		return err
 	}
 	l.closing = true

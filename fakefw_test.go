@@ -47,6 +47,8 @@ type fakeFW struct {
 	directStarts int
 	partials     int
 	partialRect  image.Rectangle
+	cfgFrames    [][]byte
+	reboots      int
 
 	nEff, sinceACK, ooo, nextIdx, highest int
 	gapOpen                               bool
@@ -140,6 +142,11 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	case protocol.CmdPipeWriteEnd:
 		f.ack()
 		f.finish(p, 0x82)
+	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
+		f.cfgFrames = append(f.cfgFrames, append([]byte(nil), frame...))
+		f.reply([]byte{0x00, byte(op)})
+	case protocol.CmdReboot:
+		f.reboots++
 	default:
 		f.t.Errorf("fake firmware: unexpected opcode 0x%04x", op)
 	}
