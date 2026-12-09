@@ -15,7 +15,7 @@ icc.fromPNG 16
 imaging.(*matcher).find 16
 imaging.clTokens 18
 imaging.huffLengths 17
-imaging.resize 26
+imaging.resize 22
 imaging.writeBlock 21
 main.(*command).parse 18
 main.(*previewModel).Update 22

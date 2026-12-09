@@ -1,0 +1,91 @@
+package imaging
+
+import (
+	"bytes"
+	"image"
+	"math/rand/v2"
+	"testing"
+
+	"github.com/cr2007/go-opendisplay/internal/par"
+)
+
+func oldPassH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *image.RGBA {
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	par.For(h, func(y0, y1 int) {
+		for yy := y0; yy < y1; yy++ {
+			line := in.Pix[(yy+offset)*in.Stride:]
+			dst := out.Pix[yy*out.Stride:][:4*w]
+			for xx := range w {
+				xmin, xmax := bounds[xx*2], bounds[xx*2+1]
+				k := kk[xx*ksize:][:xmax]
+				src := line[xmin*4:][:4*xmax]
+				s0, s1, s2 := int32(1<<(precBits-1)), int32(1<<(precBits-1)), int32(1<<(precBits-1))
+				for x, kv := range k {
+					p := src[4*x : 4*x+3]
+					s0 += int32(p[0]) * kv
+					s1 += int32(p[1]) * kv
+					s2 += int32(p[2]) * kv
+				}
+				o := dst[4*xx : 4*xx+4]
+				o[0], o[1], o[2], o[3] = clip8(s0), clip8(s1), clip8(s2), 255
+			}
+		}
+	})
+	return out
+}
+
+func oldPassV(in *image.RGBA, w, h, ksize int, bounds []int, kk []int32) *image.RGBA {
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	par.For(h, func(y0, y1 int) {
+		acc := make([]int32, 3*w)
+		for yy := y0; yy < y1; yy++ {
+			ymin, ymax := bounds[yy*2], bounds[yy*2+1]
+			for i := range acc {
+				acc[i] = 1 << (precBits - 1)
+			}
+			for y, kv := range kk[yy*ksize:][:ymax] {
+				src := in.Pix[(y+ymin)*in.Stride:][:4*w]
+				for xx := range w {
+					p, a := src[4*xx:4*xx+3], acc[3*xx:3*xx+3]
+					a[0] += int32(p[0]) * kv
+					a[1] += int32(p[1]) * kv
+					a[2] += int32(p[2]) * kv
+				}
+			}
+			dst := out.Pix[yy*out.Stride:][:4*w]
+			for xx := range w {
+				a, o := acc[3*xx:3*xx+3], dst[4*xx:4*xx+4]
+				o[0], o[1], o[2], o[3] = clip8(a[0]), clip8(a[1]), clip8(a[2]), 255
+			}
+		}
+	})
+	return out
+}
+
+func TestPassHVMatchesPasses(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 9))
+	for range 300 {
+		inW, inH := 1+r.IntN(90), 1+r.IntN(90)
+		w, h := 1+r.IntN(90), 1+r.IntN(90)
+		in := noiseRGBA(inW, inH, uint64(r.IntN(256)))
+		x0, y0 := float32(r.IntN(inW)), float32(r.IntN(inH))
+		x1, y1 := x0+1+float32(r.IntN(inW-int(x0))), y0+1+float32(r.IntN(inH-int(y0)))
+		if r.IntN(2) == 0 {
+			x0, y0, x1, y1 = 0, 0, float32(inW), float32(inH)
+		}
+		ksv, bv, kv := coeffs(inH, y0, y1, h)
+		yFirst := bv[0]
+		yLast := bv[h*2-2] + bv[h*2-1]
+		for i := range h {
+			bv[i*2] -= yFirst
+		}
+		ksh, bh, kh := coeffs(inW, x0, x1, w)
+		want := oldPassV(oldPassH(in, w, yLast-yFirst, yFirst, ksh, bh, kh), w, h, ksv, bv, kv)
+		got := passHV(in, w, h, yFirst, filter{ksh, bh, kh}, filter{ksv, bv, kv})
+		if !bytes.Equal(got.Pix, want.Pix) {
+			t.Fatalf("%dx%d to %dx%d box %v %v %v %v: pixels differ", inW, inH, w, h, x0, y0, x1, y1)
+		}
+	}
+}
+
+var _ = par.For

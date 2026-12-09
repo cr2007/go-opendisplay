@@ -217,12 +217,7 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 	}
 	cur := in
 	if hFirst {
-		if needH {
-			cur = passH(cur, w, yLast-yFirst, yFirst, ksh, bh, kh)
-		}
-		if needV {
-			cur = passV(cur, w, h, ksv, bv, kv)
-		}
+		cur = passesHFirst(cur, w, h, yFirst, yLast, needH, needV, filter{ksh, bh, kh}, filter{ksv, bv, kv})
 	} else {
 		if needV {
 			cur = passV(cur, cur.Rect.Dx(), h, ksv, bv, kv)
@@ -302,26 +297,51 @@ func clip8(ss int32) uint8 {
 	return uint8(v)
 }
 
+// hRow filters one source row line into w output pixels.
+func hRow(dst, line []byte, w, ksize int, bounds []int, kk []int32) {
+	dst = dst[:4*w]
+	for xx := range w {
+		xmin, xmax := bounds[xx*2], bounds[xx*2+1]
+		k := kk[xx*ksize:][:xmax]
+		src := line[xmin*4:][:4*xmax]
+		s0, s1, s2 := int32(1<<(precBits-1)), int32(1<<(precBits-1)), int32(1<<(precBits-1))
+		for x, kv := range k {
+			p := src[4*x : 4*x+3]
+			s0 += int32(p[0]) * kv
+			s1 += int32(p[1]) * kv
+			s2 += int32(p[2]) * kv
+		}
+		o := dst[4*xx : 4*xx+4]
+		o[0], o[1], o[2], o[3] = clip8(s0), clip8(s1), clip8(s2), 255
+	}
+}
+
+// vRow filters the rows that row returns into one output row dst.
+func vRow(dst []byte, acc []int32, w int, kk []int32, row func(y int) []byte) {
+	for i := range acc {
+		acc[i] = 1 << (precBits - 1)
+	}
+	for y, kv := range kk {
+		src := row(y)[:4*w]
+		for xx := range w {
+			p, a := src[4*xx:4*xx+3], acc[3*xx:3*xx+3]
+			a[0] += int32(p[0]) * kv
+			a[1] += int32(p[1]) * kv
+			a[2] += int32(p[2]) * kv
+		}
+	}
+	dst = dst[:4*w]
+	for xx := range w {
+		a, o := acc[3*xx:3*xx+3], dst[4*xx:4*xx+4]
+		o[0], o[1], o[2], o[3] = clip8(a[0]), clip8(a[1]), clip8(a[2]), 255
+	}
+}
+
 func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	par.For(h, func(y0, y1 int) {
 		for yy := y0; yy < y1; yy++ {
-			line := in.Pix[(yy+offset)*in.Stride:]
-			dst := out.Pix[yy*out.Stride:][:4*w]
-			for xx := range w {
-				xmin, xmax := bounds[xx*2], bounds[xx*2+1]
-				k := kk[xx*ksize:][:xmax]
-				src := line[xmin*4:][:4*xmax]
-				s0, s1, s2 := int32(1<<(precBits-1)), int32(1<<(precBits-1)), int32(1<<(precBits-1))
-				for x, kv := range k {
-					p := src[4*x : 4*x+3]
-					s0 += int32(p[0]) * kv
-					s1 += int32(p[1]) * kv
-					s2 += int32(p[2]) * kv
-				}
-				o := dst[4*xx : 4*xx+4]
-				o[0], o[1], o[2], o[3] = clip8(s0), clip8(s1), clip8(s2), 255
-			}
+			hRow(out.Pix[yy*out.Stride:], in.Pix[(yy+offset)*in.Stride:], w, ksize, bounds, kk)
 		}
 	})
 	return out
@@ -333,23 +353,55 @@ func passV(in *image.RGBA, w, h, ksize int, bounds []int, kk []int32) *image.RGB
 		acc := make([]int32, 3*w)
 		for yy := y0; yy < y1; yy++ {
 			ymin, ymax := bounds[yy*2], bounds[yy*2+1]
-			for i := range acc {
-				acc[i] = 1 << (precBits - 1)
-			}
-			for y, kv := range kk[yy*ksize:][:ymax] {
-				src := in.Pix[(y+ymin)*in.Stride:][:4*w]
-				for xx := range w {
-					p, a := src[4*xx:4*xx+3], acc[3*xx:3*xx+3]
-					a[0] += int32(p[0]) * kv
-					a[1] += int32(p[1]) * kv
-					a[2] += int32(p[2]) * kv
+			vRow(out.Pix[yy*out.Stride:], acc, w, kk[yy*ksize:][:ymax], func(y int) []byte {
+				return in.Pix[(y+ymin)*in.Stride:]
+			})
+		}
+	})
+	return out
+}
+
+type filter struct {
+	ksize  int
+	bounds []int
+	kk     []int32
+}
+
+// passesHFirst runs the horizontal pass, the vertical pass, or both in one.
+func passesHFirst(in *image.RGBA, w, h, yFirst, yLast int, needH, needV bool, fh, fv filter) *image.RGBA {
+	switch {
+	case needH && needV:
+		return passHV(in, w, h, yFirst, fh, fv)
+	case needH:
+		return passH(in, w, yLast-yFirst, yFirst, fh.ksize, fh.bounds, fh.kk)
+	}
+	return passV(in, w, h, fv.ksize, fv.bounds, fv.kk)
+}
+
+// passHV is passH then passV with a ring of ksv filtered rows for each
+// worker, so the middle image is never built.
+func passHV(in *image.RGBA, w, h, offset int, fh, fv filter) *image.RGBA {
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	par.For(h, func(y0, y1 int) {
+		ksv, bv, kv := fv.ksize, fv.bounds, fv.kk
+		ring := make([]byte, ksv*4*w)
+		tag := make([]int, ksv)
+		for i := range tag {
+			tag[i] = -1
+		}
+		acc := make([]int32, 3*w)
+		for yy := y0; yy < y1; yy++ {
+			ymin, ymax := bv[yy*2], bv[yy*2+1]
+			vRow(out.Pix[yy*out.Stride:], acc, w, kv[yy*ksv:][:ymax], func(y int) []byte {
+				r := y + ymin
+				slot := r % ksv
+				row := ring[slot*4*w:][:4*w]
+				if tag[slot] != r {
+					hRow(row, in.Pix[(r+offset)*in.Stride:], w, fh.ksize, fh.bounds, fh.kk)
+					tag[slot] = r
 				}
-			}
-			dst := out.Pix[yy*out.Stride:][:4*w]
-			for xx := range w {
-				a, o := acc[3*xx:3*xx+3], dst[4*xx:4*xx+4]
-				o[0], o[1], o[2], o[3] = clip8(a[0]), clip8(a[1]), clip8(a[2]), 255
-			}
+				return row
+			})
 		}
 	})
 	return out
