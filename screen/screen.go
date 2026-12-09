@@ -159,13 +159,29 @@ func (c *Canvas) Fill(r image.Rectangle, g Gray, radius int) {
 
 func (c *Canvas) paint(area image.Rectangle, g Gray, origin image.Point, clip image.Rectangle, radius int) {
 	c.mark(area, kindTile)
-	for y := area.Min.Y; y < area.Max.Y; y++ {
-		for x := area.Min.X; x < area.Max.X; x++ {
-			if inRounded(clip, radius, x, y) {
-				c.set(x, y, g.Ink(x-origin.X, y-origin.Y))
+	vis := area.Intersect(clip).Intersect(c.Rect)
+	if !c.clip.Empty() {
+		vis = vis.Intersect(c.clip)
+	}
+	radius = min(radius, clip.Dx()/2, clip.Dy()/2)
+	for y := vis.Min.Y; y < vis.Max.Y; y++ {
+		row := c.Pix[c.PixOffset(vis.Min.X, y):][:vis.Dx()]
+		inner := radius <= 0 || y >= clip.Min.Y+radius && y < clip.Max.Y-radius
+		for i := range row {
+			x := vis.Min.X + i
+			if !inner && !inRounded(clip, radius, x, y) {
+				continue
 			}
+			row[i] = c.level(g.Ink(x-origin.X, y-origin.Y))
 		}
 	}
+}
+
+func (c *Canvas) level(ink bool) uint8 {
+	if ink != c.Dark {
+		return 1
+	}
+	return 0
 }
 
 func inRounded(r image.Rectangle, radius, x, y int) bool {
