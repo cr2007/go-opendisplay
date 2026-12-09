@@ -341,8 +341,8 @@ func (d *Device) Reboot() error { return d.fireAndForget(protocol.Frame(protocol
 // DeepSleep puts the device to sleep. seconds > 0 sets a one-shot wake timer.
 // A NACK means the device refused and is still awake.
 func (d *Device) DeepSleep(seconds int) error {
-	if seconds > 0xFFFF {
-		return fmt.Errorf("deep sleep: %d seconds is above the 65535 limit", seconds)
+	if seconds < 0 || seconds > 0xFFFF {
+		return fmt.Errorf("deep sleep: %d seconds is not in 0 to 65535", seconds)
 	}
 	return d.fireAndForgetNACK(protocol.DeepSleep(seconds), protocol.CmdDeepSleep, map[byte]string{
 		0x00: "deep sleep is not supported on this target",

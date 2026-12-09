@@ -96,8 +96,10 @@ func TestRebootOnDroppedLinkSucceeds(t *testing.T) {
 func TestDeepSleepRejectsLongTimer(t *testing.T) {
 	fw := newFakeFW(t)
 	d := openFake(t, fw)
-	if err := d.DeepSleep(70000); err == nil {
-		t.Fatal("70000 s accepted")
+	for _, s := range []int{70000, -1} {
+		if err := d.DeepSleep(s); err == nil {
+			t.Fatalf("%d s accepted", s)
+		}
 	}
 	if fw.writes != 0 {
 		t.Fatalf("%d frames sent", fw.writes)
