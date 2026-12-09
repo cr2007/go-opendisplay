@@ -151,7 +151,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
-	if req.Target != "" && !matches(s.held, req.Target) {
+	if req.Target != "" && !s.held.Matches(req.Target) {
 		_ = writeFrame(c, frameOther, nil)
 		return
 	}

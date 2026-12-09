@@ -369,10 +369,6 @@ func byRSSI(a, b ble.Found) int {
 	return cmp.Or(cmp.Compare(b.RSSI, a.RSSI), cmp.Compare(a.Address, b.Address))
 }
 
-func matches(f ble.Found, target string) bool {
-	return f.Matches(target)
-}
-
 func onlyError(err error) error {
 	if errors.Is(err, ble.ErrNotFound) {
 		return fmt.Errorf("%w: no display answered in 5 s", errNotFound)
