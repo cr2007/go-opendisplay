@@ -9,6 +9,13 @@ func BenchmarkWidth(b *testing.B) {
 	}
 }
 
+func BenchmarkDemo(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		Demo(false)
+	}
+}
+
 func BenchmarkText(b *testing.B) {
 	c := New(false)
 	b.ReportAllocs()
