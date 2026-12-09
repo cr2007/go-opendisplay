@@ -85,7 +85,7 @@ func (st *Style) pick(i uint8) *Style {
 // style it gives 1 (st) and false.
 func (st Style) fontFor(buf *sfnt.Buffer, c []rune) (uint8, bool) {
 	for i := range uint8(len(st.Fallback) + 1) {
-		if st.pick(i + 1).covers(buf, c) {
+		if st.pick(i+1).covers(buf, c) {
 			return i + 1, true
 		}
 	}

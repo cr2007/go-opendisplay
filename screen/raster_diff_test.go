@@ -126,7 +126,7 @@ func (st Style) rasterOracle(x, top int, s string) (*image.Alpha, int) {
 	return m, pos[len(pos)-1].Round()
 }
 
-var diffAlphabet = []rune("abcXYZ019 ,.!%(é́‍­ЖжΩ漢あ→€\U0001F600")
+var diffAlphabet = []rune("abcXYZ019 ,.!%(é́\u200d\u00adЖжΩ漢あ→€\U0001F600")
 
 func randString(r *rand.Rand) string {
 	rs := make([]rune, r.IntN(40))
