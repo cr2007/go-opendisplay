@@ -107,3 +107,39 @@ func isWrongKey(err error) bool {
 	se, ok := errors.AsType[*Sec2Error](err)
 	return ok && se.Code == 0x07
 }
+
+type flipFW struct {
+	*fakeFW
+	n int
+}
+
+func (f *flipFW) Write(b []byte, r bool) error {
+	if len(b) >= 2 && b[0] == 0 && b[1] == byte(cmdSecStatus) {
+		if f.n++; f.n == 2 {
+			f.sec2.state = 0
+		}
+	}
+	return f.fakeFW.Write(b, r)
+}
+
+func TestOpenKeyFileKeepsKeyWithoutSession(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
+	old, staged := bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)
+	if err := SaveKey(path, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveKey(path+".new", staged); err != nil {
+		t.Fatal(err)
+	}
+	fw := &flipFW{fakeFW: sec2Fake(t, bytes.Repeat([]byte{3}, 16), secClaimed)}
+	d, promoted, err := OpenKeyFile(fw, path, "")
+	if se, ok := errors.AsType[*Sec2Error](err); !ok || se.Code != 0x07 || promoted || d != nil {
+		t.Fatalf("device %v, promoted %v, error %v; want the wrong-key error and no promotion", d != nil, promoted, err)
+	}
+	if got, _ := LoadKey(path, ""); !bytes.Equal(got, old) {
+		t.Fatal("the key file changed")
+	}
+	if got, _ := LoadKey(path+".new", ""); !bytes.Equal(got, staged) {
+		t.Fatal("the staged key file changed")
+	}
+}
