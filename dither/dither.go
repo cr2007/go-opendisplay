@@ -112,6 +112,9 @@ func checkOptions(p Palette, o Options) error {
 	if o.Mode < 0 || int(o.Mode) >= len(modeNames) {
 		return fmt.Errorf("dither: unknown mode %d", int(o.Mode))
 	}
+	if !(o.Exposure > 0) {
+		return fmt.Errorf("dither: exposure must be above 0, got %v; start from DefaultOptions", o.Exposure)
+	}
 	for _, s := range []struct {
 		name string
 		v    float64

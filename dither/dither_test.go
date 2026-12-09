@@ -226,6 +226,9 @@ func TestDitherRejectsBadOptions(t *testing.T) {
 		{DBS: &DBSParams{PPI: 127, ViewingDistanceCM: 40, MaxPasses: -1}, Exposure: 1, Saturation: 1},
 		{DBS: &DBSParams{PPI: 1e5, ViewingDistanceCM: 40}, Exposure: 1, Saturation: 1},
 		{Tone: math.NaN(), Exposure: 1, Saturation: 1},
+		{},
+		{Exposure: math.NaN(), Saturation: 1},
+		{Exposure: -1, Saturation: 1},
 	} {
 		if _, err := Dither(img, p, o); err == nil {
 			t.Errorf("Dither accepted %+v", o)
