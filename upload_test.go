@@ -2,6 +2,7 @@ package opendisplay
 
 import (
 	"bytes"
+	"errors"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -135,6 +136,23 @@ func TestPipeRewindsWithoutSelectiveRepeat(t *testing.T) {
 	data := panel()
 	if err := d.Send(Frame{Data: data}, UploadOptions{Pipe: true}); err != nil {
 		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+}
+
+func TestPipeBusyNACKIsNotNoPipe(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe, fw.pipeBusy = true, 1
+	d := openFake(t, fw)
+	data := panel()
+	if err := d.Send(Frame{Data: data}, UploadOptions{Pipe: true}); !errors.Is(err, ErrPanelBusy) {
+		t.Fatalf("first send: %v, want ErrPanelBusy", err)
+	}
+	if err := d.Send(Frame{Data: data}, UploadOptions{Pipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	if fw.directStarts != 0 {
+		t.Fatalf("direct write used %d times, want the pipe", fw.directStarts)
 	}
 	checkImage(t, fw, data)
 }

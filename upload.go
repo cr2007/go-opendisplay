@@ -50,10 +50,10 @@ func (d *Device) send(f Frame, o UploadOptions) (auto bool, err error) {
 	compressed := f.Compressed != nil && (o.StreamingDecompress || len(f.Compressed) < protocol.MaxCompressedSize)
 	if o.Pipe && d.t.MaxFrame() <= protocol.DefaultMaxFrame && !(d.pipeProbed && !d.pipeOK) {
 		p, useCompr, err := d.negotiatePipe(compressed, len(f.Data), o, nil)
-		d.pipeProbed = true
 		if err != nil {
 			return false, err
 		}
+		d.pipeProbed = true
 		if p != nil {
 			d.pipeOK = true
 			data := f.Data
@@ -81,7 +81,7 @@ func startRefusal(resp []byte, op uint16) error {
 		switch {
 		case c == protocol.StartNACKNeedsMigration:
 			return ErrNeedsMigration
-		case c == protocol.StartNACKPanelBusy && op != protocol.CmdPipeWriteStart:
+		case c == protocol.StartNACKPanelBusy:
 			return ErrPanelBusy
 		}
 	}

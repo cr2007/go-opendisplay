@@ -27,6 +27,7 @@ type fakeFW struct {
 	selective        bool
 	refuseCompressed bool
 	startNACK        []byte
+	pipeBusy         int
 	authFails        int
 	dropLink         bool
 	strayChallenge   bool
@@ -209,6 +210,11 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 func (f *fakeFW) pipeStart(p []byte) {
 	f.pipeStarts++
 	if !f.pipe {
+		return
+	}
+	if f.pipeBusy > 0 {
+		f.pipeBusy--
+		f.reply([]byte{0xFF, 0x80, protocol.StartNACKPanelBusy, 0x00})
 		return
 	}
 	flags, w, n := p[1], p[2], p[3]
