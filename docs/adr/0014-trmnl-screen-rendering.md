@@ -16,3 +16,10 @@ Package `screen` draws TRMNL framework layouts in 1 bit, without a browser. The 
 ## Consequences
 
 - A new framework version means new assets and a new reference image.
+
+## Speed
+
+Measured A B B A on core 6, 10 runs each. Kept: row spans in `paint` (Demo 6.12 ms to 3.34 ms) and a style index in `layout` (Width -7.5 % time, -55 % bytes). A frame costs about 0.06 % of a BLE send, so no further work is needed.
+
+1. **Rejected: a slice of faces in `raster`.** It replaced a map by a 4-entry array. BenchmarkText: 113.3 us to 111.7 us (p=0.80), 24 allocs both, instructions -0.35 %. The Go compiler keeps the small map on the stack already.
+2. **Rejected: an array for `levelArt`.** It replaced a map lookup per `Rule` call. BenchmarkDemo: 3.395 ms to 3.312 ms (p=0.075), allocs 300 both, instructions +0.17 %. One lookup per call is too small to see.
