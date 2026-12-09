@@ -112,8 +112,8 @@ var unclaimCmd = &command{
 			if err := l.dev.Unclaim(); err != nil {
 				return err
 			}
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return errors.New("the display is unclaimed, but its key file was not removed")
+			if err := removeKeyFile(path); err != nil {
+				return err
 			}
 			st.stage("")
 			fmt.Fprintln(stdout, "Unclaimed. The display is open to all.")
@@ -138,6 +138,14 @@ func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
 	}
 	l, err := d.open(ctx, f)
 	return l, path, err
+}
+
+// removeKeyFile deletes the key file of an unclaimed display. A missing file is no error.
+func removeKeyFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("the display is unclaimed, but removing %s failed: %w", path, err)
+	}
+	return nil
 }
 
 func stageKey(path string) func([]byte) error {
