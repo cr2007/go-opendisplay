@@ -24,6 +24,7 @@ A frame goes to the display in one of two ways. Direct write (0x70 to 0x72) send
 8. **Rewind once.** The client rewinds to the first hole and resends from there. It records the base of the last rewind, so stale ACKs cannot start the same rewind again.
 9. **Trust no ACK for frames not sent.** A stale or forged ACK can name frames that were not sent yet. The client ignores those bits, or it would never resend those frames when they get lost (`TestPipeIgnoresACKForUnsentFrames`). In a session a plaintext ACK is dropped (ADR 2).
 10. **End.** A tail-flush ACK can come before the END ACK.
+11. **State stays a slice and a map, rejected change.** The state of 1000 chunks (`acked []bool`, `pending map[int]int`) took 9 us in total for a fake ACK stream with a hole in every seventh window (11 allocs, 88 B). A full upload takes about 15 s. A bitset and a slice could save less than 6e-7 of that, so they are not worth the change (2026-12-09).
 
 ## Consequences
 
