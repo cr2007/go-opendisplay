@@ -55,7 +55,7 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 			if err != nil {
 				break
 			}
-			s.handle(c)
+			s.handle(ctx, c)
 		}
 		fmt.Fprintln(stderr, "Stopped.")
 		return nil
@@ -143,7 +143,7 @@ func (f frameWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (s *shell) handle(c net.Conn) {
+func (s *shell) handle(ctx context.Context, c net.Conn) {
 	defer c.Close()
 	var req request
 	_ = c.SetReadDeadline(time.Now().Add(requestTimeout))
@@ -164,6 +164,12 @@ func (s *shell) handle(c net.Conn) {
 			_, _ = io.Copy(io.Discard, c)
 			sigs <- os.Interrupt
 		}()
+		defer context.AfterFunc(ctx, func() {
+			select {
+			case sigs <- os.Interrupt:
+			default:
+			}
+		})()
 		_, err = s.execArgs(req.Args, sigs)
 	}
 	code := 130

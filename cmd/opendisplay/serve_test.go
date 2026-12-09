@@ -64,7 +64,7 @@ func (sv *served) call(t *testing.T, ctx context.Context, args ...string) (code 
 	for {
 		select {
 		case conn := <-sv.conns:
-			sv.s.handle(conn)
+			sv.s.handle(context.Background(), conn)
 		case <-done:
 			return code, ok, o.String(), e.String(), err
 		}
@@ -206,7 +206,7 @@ func TestServeHalfRequest(t *testing.T) {
 	go func() { _, _ = client.Write([]byte(`{"Args":`)) }()
 	done := make(chan struct{})
 	go func() {
-		(&shell{}).handle(server)
+		(&shell{}).handle(context.Background(), server)
 		close(done)
 	}()
 	select {

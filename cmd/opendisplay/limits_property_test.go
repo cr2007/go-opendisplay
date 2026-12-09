@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -108,8 +109,8 @@ func FuzzServeHalfRequest(f *testing.F) {
 		defer nextPeer.Close()
 		go func() { _, _ = stuckPeer.Write(half) }()
 		go func() {
-			s.handle(stuck)
-			s.handle(next)
+			s.handle(context.Background(), stuck)
+			s.handle(context.Background(), next)
 		}()
 		reply := make(chan []byte, 1)
 		go func() {
