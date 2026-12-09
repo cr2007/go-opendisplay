@@ -71,20 +71,25 @@ func (st Style) Has(r rune) bool {
 	return ok
 }
 
-// fontFor gives the first of st and its fallbacks that has a glyph for each
-// rune of c that is not ignorable, and true. With no such style it gives st
-// and false.
-func (st Style) fontFor(buf *sfnt.Buffer, c []rune) (Style, bool) {
-	for i := -1; i < len(st.Fallback); i++ {
-		s := st
-		if i >= 0 {
-			s = st.Fallback[i]
-		}
-		if s.covers(buf, c) {
-			return s, true
+// pick gives the style of an index from glyphStyles: 1 is st, and 2 and above
+// are st.Fallback[i-2]. Index 0 has no style.
+func (st *Style) pick(i uint8) *Style {
+	if i <= 1 {
+		return st
+	}
+	return &st.Fallback[i-2]
+}
+
+// fontFor gives the index (see pick) of the first of st and its fallbacks that
+// has a glyph for each rune of c that is not ignorable, and true. With no such
+// style it gives 1 (st) and false.
+func (st Style) fontFor(buf *sfnt.Buffer, c []rune) (uint8, bool) {
+	for i := range uint8(len(st.Fallback) + 1) {
+		if st.pick(i + 1).covers(buf, c) {
+			return i + 1, true
 		}
 	}
-	return st, false
+	return 1, false
 }
 
 // covers reports whether st.Font has a glyph for each rune of c that is not
@@ -99,11 +104,11 @@ func (st Style) covers(buf *sfnt.Buffer, c []rune) bool {
 	return true
 }
 
-// glyphStyles gives the style that draws each rune of rs, with no Font for an
-// ignorable rune. A base rune and the marks after it share the first style
-// that has them all; with none, each rune takes its own.
-func (st Style) glyphStyles(buf *sfnt.Buffer, rs []rune) []Style {
-	out := make([]Style, len(rs))
+// glyphStyles gives the style index (see pick) that draws each rune of rs, 0
+// for an ignorable rune. A base rune and the marks after it share the first
+// style that has them all; with none, each rune takes its own.
+func (st Style) glyphStyles(buf *sfnt.Buffer, rs []rune) []uint8 {
+	out := make([]uint8, len(rs))
 	if len(st.Fallback) == 0 {
 		return st.ownStyles(out, rs)
 	}
@@ -129,10 +134,10 @@ func (st Style) glyphStyles(buf *sfnt.Buffer, rs []rune) []Style {
 
 // ownStyles fills out for a style with no fallback: each rune that is not
 // ignorable takes st, so no glyph lookup is needed.
-func (st Style) ownStyles(out []Style, rs []rune) []Style {
+func (st Style) ownStyles(out []uint8, rs []rune) []uint8 {
 	for i, r := range rs {
 		if !ignorable(r) {
-			out[i] = st
+			out[i] = 1
 		}
 	}
 	return out

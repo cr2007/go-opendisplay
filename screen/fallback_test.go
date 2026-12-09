@@ -188,8 +188,8 @@ func TestIgnorableRunesHaveNoWidthAndNoInk(t *testing.T) {
 func TestMarkStaysWithItsBase(t *testing.T) {
 	var buf sfnt.Buffer
 	for s, want := range map[string]*Font{"Ж\u0301": Inter, "e\u0301": TRMNL12, "\u0301": TRMNL12} {
-		for i, st := range withInter.glyphStyles(&buf, []rune(s)) {
-			if st.Font != want {
+		for i, k := range withInter.glyphStyles(&buf, []rune(s)) {
+			if withInter.pick(k).Font != want {
 				t.Fatalf("%q rune %d: wrong font", s, i)
 			}
 		}

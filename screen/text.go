@@ -99,23 +99,23 @@ func (st Style) Width(s string) int {
 // layout gives the pen position of each rune of s and one past the end, and
 // the style that draws each rune (glyphStyles). It kerns a glyph only after a
 // glyph of the same style; an ignorable rune has no width.
-func (st Style) layout(s string) ([]fixed.Int26_6, []Style) {
+func (st Style) layout(s string) ([]fixed.Int26_6, []uint8) {
 	var buf sfnt.Buffer
 	rs := []rune(s)
 	styles := st.glyphStyles(&buf, rs)
 	pos := make([]fixed.Int26_6, len(rs)+1)
 	var pen fixed.Int26_6
-	var last Style
+	var last *Style
 	var prev sfnt.GlyphIndex
 	for i, r := range rs {
 		pos[i] = pen
-		s := styles[i]
-		if s.Font == nil {
+		if styles[i] == 0 {
 			continue
 		}
+		s := st.pick(styles[i])
 		f, ppem := s.Font.load(), fixed.I(s.Size)
 		g, _ := f.GlyphIndex(&buf, r)
-		if last.Font == s.Font && last.Size == s.Size {
+		if last != nil && last.Font == s.Font && last.Size == s.Size {
 			if k, err := f.Kern(&buf, prev, g, ppem, font.HintingNone); err == nil {
 				pen += k
 				pos[i] = pen
@@ -211,8 +211,8 @@ func (st Style) raster(x, top int, s string) (*image.Alpha, int) {
 	pos, styles := st.layout(s)
 	w := pos[len(pos)-1].Ceil()
 	pad := st.Size
-	for _, rs := range styles {
-		pad = max(pad, rs.Size)
+	for _, i := range styles {
+		pad = max(pad, st.pick(i).Size)
 	}
 	m := image.NewAlpha(image.Rect(x-pad, base-2*pad, x+w+pad, base+pad))
 	type key struct {
@@ -221,10 +221,10 @@ func (st Style) raster(x, top int, s string) (*image.Alpha, int) {
 	}
 	faces := map[key]font.Face{}
 	for i, r := range []rune(s) {
-		rs := styles[i]
-		if rs.Font == nil {
+		if styles[i] == 0 {
 			continue
 		}
+		rs := st.pick(styles[i])
 		dot := fixed.Point26_6{X: fixed.I(x) + pos[i], Y: fixed.I(base)}
 		if rs.Font != st.Font || rs.Size != st.Size {
 			dot.X = fixed.I(dot.X.Round())
