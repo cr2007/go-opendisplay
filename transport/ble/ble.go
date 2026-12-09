@@ -76,6 +76,19 @@ func scanRetry(ctx context.Context, scan func() error) error {
 	}
 }
 
+// stopOnDone calls stop when ctx ends. The function it returns ends the watch.
+func stopOnDone(ctx context.Context, stop func()) (release func()) {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			stop()
+		case <-done:
+		}
+	}()
+	return func() { close(done) }
+}
+
 func scanOnce(ctx context.Context, fn func(Found)) error {
 	var (
 		mu      sync.Mutex
@@ -86,10 +99,7 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 		defer mu.Unlock()
 		stopped = stopped || adapter.StopScan() == nil
 	}
-	go func() {
-		<-ctx.Done()
-		stop()
-	}()
+	defer stopOnDone(ctx, stop)()
 	err := adapter.Scan(func(_ *bluetooth.Adapter, r bluetooth.ScanResult) {
 		if ctx.Err() != nil {
 			stop()

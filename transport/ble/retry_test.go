@@ -3,9 +3,36 @@ package ble
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
 	"time"
 )
+
+func TestStopOnDoneLeavesNoGoroutine(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	before := runtime.NumGoroutine()
+	for range 50 {
+		stopOnDone(ctx, func() {})()
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := runtime.NumGoroutine() - before; n > 5 {
+		t.Fatalf("%d goroutines left after 50 released scans", n)
+	}
+}
+
+func TestStopOnDoneStopsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	release := stopOnDone(ctx, func() { close(stopped) })
+	defer release()
+	cancel()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("stop not called after cancel")
+	}
+}
 
 func TestConnectWithin(t *testing.T) {
 	old := connectTimeout
