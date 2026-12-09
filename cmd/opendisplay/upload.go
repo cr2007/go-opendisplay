@@ -63,7 +63,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	fs.StringVar(&a.preview, "preview", "", "write the dithered image to `FILE.png`")
 	fs.BoolVar(&a.dryRun, "dry-run", false, "connect, read the config and prepare, but send nothing")
 	fs.BoolVar(&a.exact, "exact", false, "send the pixels as they are: the image must be pure black and white at the\npanel size; no fit, resize or dither")
-	fs.IntVar(&a.fullAfter, "full-after", 5, "with -state, send a full frame after `N` partial refreshes in a row; 0 never does.\nPartial refreshes fade the black and leave a ghost")
+	fs.IntVar(&a.fullAfter, "full-after", defaultFullAfter, "with -state, send a full frame after `N` partial refreshes in a row; 0 never does.\nPartial refreshes fade the black and leave a ghost")
 	fs.BoolVar(&a.exif, "exif", false, "turn a JPEG upright as its EXIF orientation tag says (py-opendisplay does not)")
 	fs.StringVar(&a.stateFile, "state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
 	return func(ctx context.Context, args []string, open opener) error {
@@ -122,17 +122,14 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 		return nil
 	}
 	var sent time.Time
-	uo := opendisplay.UploadOptions{
-		Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
-		Partial: imaging.PartialUpdateSupport(disp.PartialUpdateSupport), Scheme: imaging.ColorScheme(target.ColorScheme),
-		FullAfter: a.fullAfter, Rebooted: l.rebooted,
-		Progress: func(n, total int) {
-			st.stage(sendingText(n, total))
-			if n >= total && sent.IsZero() {
-				sent = time.Now()
-				st.stage("Refreshing panel")
-			}
-		},
+	uo := panelUpload(disp, target.ColorScheme, a.fullAfter)
+	uo.Rebooted = l.rebooted
+	uo.Progress = func(n, total int) {
+		st.stage(sendingText(n, total))
+		if n >= total && sent.IsZero() {
+			sent = time.Now()
+			st.stage("Refreshing panel")
+		}
 	}
 	res, err := a.send(l, f, idx, &state, uo)
 	if err != nil {
@@ -346,6 +343,17 @@ func applyProfile(img image.Image, file []byte, name string) image.Image {
 	rgba := imaging.Normalize(img)
 	p.ToSRGB(rgba)
 	return rgba
+}
+
+const defaultFullAfter = 5
+
+// panelUpload returns the UploadOptions that disp allows, for upload and preview.
+func panelUpload(disp config.DisplayConfig, scheme, fullAfter int) opendisplay.UploadOptions {
+	return opendisplay.UploadOptions{
+		Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
+		Partial: imaging.PartialUpdateSupport(disp.PartialUpdateSupport), Scheme: imaging.ColorScheme(scheme),
+		FullAfter: fullAfter,
+	}
 }
 
 func exactOptions(rotate int, ideal bool) opendisplay.PrepareOptions {
