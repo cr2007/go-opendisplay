@@ -125,6 +125,7 @@ func TestUsageErrorsExit2(t *testing.T) {
 		{[]string{"upload", "a.png", "-d", "AA:BB:CC:DD:EE:FF"}, "put the flags before"},
 		{[]string{"upload", "-fit", "zoom", "a.png"}, "fit"},
 		{[]string{"info", "extra"}, "takes no arguments"},
+		{[]string{"preview", "-"}, "cannot read the image from stdin"},
 		{[]string{"raw"}, "-cmd"},
 		{[]string{"sleep", "-s", "70000"}, "65535"},
 		{[]string{"upload", "-state", "s.bin", "-no-compress", "a.png"}, "-state cannot go with -no-compress"},

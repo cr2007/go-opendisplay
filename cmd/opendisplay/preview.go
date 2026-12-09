@@ -47,19 +47,28 @@ the image shows as shade glyphs.`,
 
 func init() { commands = append(commands, previewCmd) }
 
+// checkPreviewStart returns a usage error when preview cannot start with this mode and file.
+func checkPreviewStart(mode, file string) error {
+	switch {
+	case !slices.Contains([]string{"auto", "kitty", "blocks"}, mode):
+		return usagef("-image must be auto, kitty or blocks")
+	case file == "-":
+		return usagef("preview cannot read the image from stdin; pass a file")
+	case !isTerminal(os.Stdin) || !isTerminal(os.Stdout):
+		return usagef("preview needs a terminal; use upload in scripts")
+	case serving():
+		return usagef("serve runs: stop it before preview, which holds its own link")
+	}
+	return nil
+}
+
 func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	mode := fs.String("image", "auto", "draw images with `MODE`: auto, kitty or blocks")
 	still := fs.Bool("no-motion", false, "show every change at once, with no animation")
 	return func(ctx context.Context, args []string, _ opener) error {
-		if !slices.Contains([]string{"auto", "kitty", "blocks"}, *mode) {
-			return usagef("-image must be auto, kitty or blocks")
-		}
-		if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
-			return usagef("preview needs a terminal; use upload in scripts")
-		}
-		if serving() {
-			return usagef("serve runs: stop it before preview, which holds its own link")
+		if err := checkPreviewStart(*mode, args[0]); err != nil {
+			return err
 		}
 		src, err := decodeImage(args[0])
 		if err != nil {
