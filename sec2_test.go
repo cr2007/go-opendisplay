@@ -275,6 +275,20 @@ func TestSec2ThreeBadTagsEndSession(t *testing.T) {
 	}
 }
 
+func TestSec2GoodRecordResetsBadTags(t *testing.T) {
+	v := loadSec2Vectors(t)
+	s := recordSession(t, v)
+	good := unhex(t, v.Records.D2H[0].Frame)
+	bad := append([]byte(nil), good...)
+	bad[len(bad)-1] ^= 1
+	for i, f := range [][]byte{bad, good, bad, good, bad} {
+		s.recv = 0
+		if _, err := s.open(f); errors.Is(err, ErrSessionLost) {
+			t.Fatalf("frame %d: %v, want the session to stay open", i+1, err)
+		}
+	}
+}
+
 type strayRW struct{ reads int }
 
 func (s *strayRW) write([]byte, bool) error { return nil }

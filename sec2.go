@@ -117,7 +117,7 @@ func (s *sec2Session) open(raw []byte) ([]byte, error) {
 		}
 		return nil, errDiscard
 	}
-	s.recv = ctr
+	s.recv, s.failures = ctr, 0
 	return pt, nil
 }
 
