@@ -370,7 +370,7 @@ func byRSSI(a, b ble.Found) int {
 }
 
 func matches(f ble.Found, target string) bool {
-	return strings.EqualFold(f.Address, target) || f.Name == target
+	return f.Matches(target)
 }
 
 func onlyError(err error) error {

@@ -118,13 +118,19 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 	return err
 }
 
+// Matches reports whether target is the address (any letter case) or the
+// exact advertised name of f.
+func (f Found) Matches(target string) bool {
+	return strings.EqualFold(f.Address, target) || f.Name == target
+}
+
 // Find scans for a device by address (AA:BB:...) or advertised name.
 func Find(ctx context.Context, target string) (Found, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var hit *Found
 	err := Scan(ctx, func(f Found) {
-		if hit == nil && (strings.EqualFold(f.Address, target) || f.Name == target) {
+		if hit == nil && f.Matches(target) {
 			hit = &f
 			cancel()
 		}

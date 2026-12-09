@@ -21,6 +21,18 @@ func TestStopOnDoneLeavesNoGoroutine(t *testing.T) {
 	}
 }
 
+func TestFoundMatches(t *testing.T) {
+	f := Found{Address: "AA:BB:CC:DD:EE:FF", Name: "Desk"}
+	for target, want := range map[string]bool{
+		"AA:BB:CC:DD:EE:FF": true, "aa:bb:cc:dd:ee:ff": true, "Desk": true,
+		"desk": false, "AA:BB": false, "": false,
+	} {
+		if got := f.Matches(target); got != want {
+			t.Errorf("Matches(%q) = %v, want %v", target, got, want)
+		}
+	}
+}
+
 func TestStopOnDoneStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
