@@ -46,15 +46,22 @@ func watch(c *Conn) func() {
 	return sync.OnceFunc(func() { close(stop) })
 }
 
-func dropped(s *dbus.Signal, path dbus.ObjectPath, owner string) bool {
+// changed returns the changed properties of iface when s is a
+// PropertiesChanged signal that BlueZ (owner) sent for path.
+func changed(s *dbus.Signal, path dbus.ObjectPath, owner, iface string) (map[string]dbus.Variant, bool) {
 	if s == nil || s.Sender != owner || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
-		return false
+		return nil, false
 	}
-	if iface, _ := s.Body[0].(string); iface != "org.bluez.Device1" {
-		return false
+	if i, _ := s.Body[0].(string); i != iface {
+		return nil, false
 	}
-	changed, _ := s.Body[1].(map[string]dbus.Variant)
-	v, ok := changed["Connected"]
+	m, ok := s.Body[1].(map[string]dbus.Variant)
+	return m, ok
+}
+
+func dropped(s *dbus.Signal, path dbus.ObjectPath, owner string) bool {
+	props, _ := changed(s, path, owner, "org.bluez.Device1")
+	v, ok := props["Connected"]
 	up, isBool := v.Value().(bool)
 	return ok && isBool && !up
 }
@@ -139,6 +146,7 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 	}), nil
 }
 
+// bluezOwner returns the unique bus name of BlueZ, or "" when it is not on the bus.
 func bluezOwner(bus *dbus.Conn) string {
 	var owner string
 	_ = bus.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, "org.bluez").Store(&owner)
@@ -166,14 +174,8 @@ func charPath(bus *dbus.Conn, dev dbus.ObjectPath, uuid string) (dbus.ObjectPath
 }
 
 func notifyValue(s *dbus.Signal, path dbus.ObjectPath, owner string) ([]byte, bool) {
-	if s == nil || s.Sender != owner || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
-		return nil, false
-	}
-	if iface, _ := s.Body[0].(string); iface != "org.bluez.GattCharacteristic1" {
-		return nil, false
-	}
-	changed, _ := s.Body[1].(map[string]dbus.Variant)
-	v, ok := changed["Value"].Value().([]byte)
+	props, _ := changed(s, path, owner, "org.bluez.GattCharacteristic1")
+	v, ok := props["Value"].Value().([]byte)
 	return v, ok
 }
 
