@@ -276,9 +276,16 @@ func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 		t.Fatalf("good config: %v", err)
 	}
 	if _, err := readConfigFile(bad); err == nil {
-		t.Fatal("config with a typo in the key (zero key) accepted")
-	} else if !strings.Contains(err.Error(), "all-zero key") {
+		t.Fatal("config with a typo in the key accepted")
+	} else if !strings.Contains(err.Error(), "encryption_key") {
 		t.Fatalf("wrong error: %v", err)
+	}
+	empty := filepath.Join(dir, "empty.json")
+	if err := os.WriteFile(empty, []byte(strings.Replace(string(js), "000102030405060708090a0b0c0d0e0f", "", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readConfigFile(empty); err == nil || !strings.Contains(err.Error(), "all-zero key") {
+		t.Fatalf("empty key with encryption on: got %v, want the all-zero key error", err)
 	}
 }
 

@@ -19,7 +19,7 @@ The device config is a list of packets in the packed little-endian firmware layo
 
 4. **Same text.** `ExportJSON` writes the text of Python `json.dumps(indent=2)`; `pyQuote` quotes as `ensure_ascii=True` does.
 5. **Same reading rules.** `pyInt` ports `_parse_int`: an integer, or a string in decimal or `0x` hex. `pyIntID` ports `int(packet["id"])`: a number truncates, a string reads decimal only. `pyStr` ports `str(value)` for JSON scalars. `bits` requires the range that `struct.pack` and `int.to_bytes` require, and `mask8` masks with `& 0xFF` where Python does. `hexInto` ports `_parse_hex_bytes`: truncate or pad with zeros. `pyFromHex` ports `bytes.fromhex`, with the CPython error text. `reprJSON` formats a value as Python `repr` of the `json.loads` result, with keys in their order. Error messages match the Python text; `checkErr` allows only the lower-case start of Go errors.
-6. **Bad key.** Like Python, `ImportJSON` turns a bad hex key into zeros. The CLI refuses such a key (`readConfigFile`). The error text never holds the key.
+6. **Bad key.** Python turns a bad hex key into zeros and pads or cuts a key to 16 bytes. Then a typo turns encryption off, and a short key gives a weak key, with no error. `ImportJSON` differs from Python here: it refuses a key that is not empty and not 16 bytes of hex (2026-12-10). An empty key, null, false or 0 still gives the zero key. The CLI also refuses encryption with an all-zero key (`readConfigFile`). The error text never holds the key. The oracle goldens use only keys that both accept.
 
 ## Consequences
 

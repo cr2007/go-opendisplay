@@ -335,7 +335,8 @@ func pyQuote(s string) string {
 // ImportJSON decodes a Config Builder JSON document, with the same rules and
 // defaults as py-opendisplay config_from_json. It needs system, manufacturer,
 // power, and at least one display. A value that does not fit its wire field is
-// an error (Python fails later, in serialize_config).
+// an error (Python fails later, in serialize_config), and so is an encryption key
+// that is not empty and not 16 bytes of hex (Python pads it or makes it zero).
 func ImportJSON(data []byte) (*Config, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
@@ -717,7 +718,15 @@ func (r *fieldReader) hexInto(dst []byte, key string) {
 func (r *fieldReader) key() []byte {
 	switch v := r.get("encryption_key", "").(type) {
 	case string:
-		if b, err := pyFromHex(v); err == nil {
+		b, err := pyFromHex(v)
+		switch {
+		case v == "":
+			return nil
+		case err != nil:
+			r.fail("encryption_key", err)
+		case len(b) != 16:
+			r.fail("encryption_key", fmt.Errorf("key has %d bytes, want 16", len(b)))
+		default:
 			return b
 		}
 		return nil
