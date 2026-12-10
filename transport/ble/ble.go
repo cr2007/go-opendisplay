@@ -214,14 +214,25 @@ func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Fou
 	return d, f, err
 }
 
+var (
+	dial = func(f Found) (opendisplay.Transport, error) {
+		c, err := Connect(f)
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
+	openKeyFile = opendisplay.OpenKeyFile
+)
+
 // OpenFound connects to a display that a scan found and opens it with its key file
 // ([opendisplay.OpenKeyFile]). On any error, [opendisplay.ErrUnclaimed] included, it closes the link.
 func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
-	conn, err := Connect(f)
+	conn, err := dial(f)
 	if err != nil {
 		return nil, err
 	}
-	d, _, err := opendisplay.OpenKeyFile(conn, keyPath, f.Address)
+	d, _, err := openKeyFile(conn, keyPath, f.Address)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
