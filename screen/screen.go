@@ -7,6 +7,7 @@ package screen
 import (
 	"image"
 	"image/color"
+	"sort"
 )
 
 // The size of the og screen.
@@ -165,16 +166,26 @@ func (c *Canvas) paint(area image.Rectangle, g Gray, origin image.Point, clip im
 	}
 	radius = min(radius, clip.Dx()/2, clip.Dy()/2)
 	for y := vis.Min.Y; y < vis.Max.Y; y++ {
-		row := c.Pix[c.PixOffset(vis.Min.X, y):][:vis.Dx()]
-		inner := radius <= 0 || y >= clip.Min.Y+radius && y < clip.Max.Y-radius
-		for i := range row {
-			x := vis.Min.X + i
-			if !inner && !inRounded(clip, radius, x, y) {
-				continue
-			}
-			row[i] = c.level(g.Ink(x-origin.X, y-origin.Y))
+		x0, x1 := span(clip, radius, y)
+		x0, x1 = max(x0, vis.Min.X), min(x1, vis.Max.X)
+		for x := x0; x < x1; x++ {
+			c.Pix[c.PixOffset(x, y)] = c.level(g.Ink(x-origin.X, y-origin.Y))
 		}
 	}
+}
+
+// span gives the x range [x0, x1) of row y that inRounded holds. It
+// searches the left corner by halves and mirrors the result to the right.
+func span(r image.Rectangle, radius, y int) (int, int) {
+	if y < r.Min.Y || y >= r.Max.Y {
+		return r.Min.X, r.Min.X
+	}
+	radius = min(radius, r.Dx()/2, r.Dy()/2)
+	if radius <= 0 || y >= r.Min.Y+radius && y < r.Max.Y-radius {
+		return r.Min.X, r.Max.X
+	}
+	i := sort.Search(radius, func(i int) bool { return inRounded(r, radius, r.Min.X+i, y) })
+	return r.Min.X + i, r.Max.X - i
 }
 
 func (c *Canvas) level(ink bool) uint8 {

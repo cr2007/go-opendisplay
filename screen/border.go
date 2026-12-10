@@ -52,8 +52,10 @@ func (c *Canvas) StrokeRounded(r image.Rectangle, radius int) {
 	c.mark(r, kindBorder)
 	in := r.Inset(1)
 	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			if inRounded(r, radius, x, y) && !inRounded(in, radius-1, x, y) {
+		x0, x1 := span(r, radius, y)
+		h0, h1 := span(in, radius-1, y)
+		for x := x0; x < x1; x++ {
+			if x < h0 || x >= h1 {
 				c.set(x, y, true)
 			}
 		}
