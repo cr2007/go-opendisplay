@@ -6,8 +6,6 @@ import "tinygo.org/x/bluetooth"
 
 func watch(*Conn) func() { return func() {} }
 
-func endDiscovery() {}
-
 func cancelConnect(bluetooth.Address) {}
 
 func notify(c *Conn, cb func([]byte)) (func(), error) {

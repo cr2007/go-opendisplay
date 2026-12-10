@@ -1,0 +1,203 @@
+package ble
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/godbus/dbus/v5"
+	"tinygo.org/x/bluetooth"
+
+	"github.com/cr2007/go-opendisplay/protocol"
+)
+
+const adapterPath = dbus.ObjectPath("/org/bluez/hci0")
+
+var serviceUUID = strings.ToLower(serviceID.String())
+
+type scanState struct {
+	owner   string
+	devices map[dbus.ObjectPath]map[string]dbus.Variant
+}
+
+func newScanState(owner string) *scanState {
+	return &scanState{owner: owner, devices: map[dbus.ObjectPath]map[string]dbus.Variant{}}
+}
+
+// start keeps the devices of the adapter from a GetManagedObjects reply and gives a
+// cached report for each connected OpenDisplay: it sends no adverts.
+func (st *scanState) start(objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant) []Found {
+	var out []Found
+	for p, ifaces := range objs {
+		props, ok := ifaces["org.bluez.Device1"]
+		if !ok || !strings.HasPrefix(string(p), string(adapterPath)+"/") {
+			continue
+		}
+		st.devices[p] = props
+		if up, _ := props["Connected"].Value().(bool); up {
+			if f, ok := foundFrom(props, true); ok {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// handle reads one D-Bus signal. It gives a report only for new advert data: a new
+// device, or a change of ManufacturerData or RSSI. It fails when the scan stops.
+func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
+	if s == nil || s.Sender != st.owner {
+		return Found{}, false, nil
+	}
+	switch s.Name {
+	case "org.freedesktop.DBus.ObjectManager.InterfacesAdded":
+		p, _ := s.Body[0].(dbus.ObjectPath)
+		ifaces, _ := s.Body[1].(map[string]map[string]dbus.Variant)
+		props, ok := ifaces["org.bluez.Device1"]
+		if !ok || !strings.HasPrefix(string(p), string(adapterPath)+"/") {
+			return Found{}, false, nil
+		}
+		st.devices[p] = props
+		f, ok := foundFrom(props, false)
+		return f, ok, nil
+	case "org.freedesktop.DBus.Properties.PropertiesChanged":
+		if len(s.Body) < 2 {
+			return Found{}, false, nil
+		}
+		iface, _ := s.Body[0].(string)
+		changes, _ := s.Body[1].(map[string]dbus.Variant)
+		if iface == "org.bluez.Adapter1" && s.Path == adapterPath {
+			return Found{}, false, adapterStopped(changes)
+		}
+		return st.deviceChanged(s.Path, iface, changes)
+	}
+	return Found{}, false, nil
+}
+
+// deviceChanged merges changes into the known device and reports it when they hold advert data.
+func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[string]dbus.Variant) (Found, bool, error) {
+	props, ok := st.devices[p]
+	if iface != "org.bluez.Device1" || !ok {
+		return Found{}, false, nil
+	}
+	for k, v := range changes {
+		props[k] = v
+	}
+	_, md := changes["ManufacturerData"]
+	_, rssi := changes["RSSI"]
+	if !md && !rssi {
+		return Found{}, false, nil
+	}
+	f, ok := foundFrom(props, false)
+	return f, ok, nil
+}
+
+// adapterStopped gives an error when the adapter stops discovery or powers off.
+func adapterStopped(changes map[string]dbus.Variant) error {
+	if on, ok := changes["Powered"].Value().(bool); ok && !on {
+		return errors.New("bluetooth adapter is powered off")
+	}
+	if on, ok := changes["Discovering"].Value().(bool); ok && !on {
+		return errors.New("scan was stopped unexpectedly")
+	}
+	return nil
+}
+
+// foundFrom makes a report from BlueZ device properties. It is false for a device
+// that is not an OpenDisplay.
+func foundFrom(props map[string]dbus.Variant, cached bool) (Found, bool) {
+	addr, _ := props["Address"].Value().(string)
+	mac, err := bluetooth.ParseMAC(addr)
+	if err != nil {
+		return Found{}, false
+	}
+	var msd []byte
+	if m, ok := props["ManufacturerData"].Value().(map[uint16]dbus.Variant); ok {
+		msd, _ = m[protocol.ManufacturerID].Value().([]byte)
+	}
+	uuids, _ := props["UUIDs"].Value().([]string)
+	if msd == nil && !slices.ContainsFunc(uuids, func(u string) bool { return strings.EqualFold(u, serviceUUID) }) {
+		return Found{}, false
+	}
+	a := bluetooth.Address{MACAddress: bluetooth.MACAddress{MAC: mac}}
+	at, _ := props["AddressType"].Value().(string)
+	a.SetRandom(at == "random")
+	name, _ := props["Name"].Value().(string)
+	rssi, _ := props["RSSI"].Value().(int16)
+	return Found{Address: a.String(), Name: name, RSSI: rssi, MSD: slices.Clone(msd), Cached: cached, addr: a}, true
+}
+
+// listen subscribes to the BlueZ signals of a scan on a buffered channel, which keeps their order.
+func listen(bus *dbus.Conn) (<-chan *dbus.Signal, func(), error) {
+	match := [][]dbus.MatchOption{
+		{dbus.WithMatchSender("org.bluez"), dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
+			dbus.WithMatchMember("PropertiesChanged"), dbus.WithMatchPathNamespace(adapterPath)},
+		{dbus.WithMatchSender("org.bluez"), dbus.WithMatchInterface("org.freedesktop.DBus.ObjectManager"),
+			dbus.WithMatchMember("InterfacesAdded")},
+	}
+	var added [][]dbus.MatchOption
+	stop := func() {
+		for _, m := range added {
+			_ = bus.RemoveMatchSignal(m...)
+		}
+	}
+	for _, m := range match {
+		if err := bus.AddMatchSignal(m...); err != nil {
+			stop()
+			return nil, nil, err
+		}
+		added = append(added, m)
+	}
+	ch := make(chan *dbus.Signal, 1024)
+	bus.Signal(ch)
+	return ch, func() { bus.RemoveSignal(ch); stop() }, nil
+}
+
+// scanOnce runs one BlueZ discovery and reports new advert data until ctx ends
+// (ADR 8). A connected display comes once, as a cached report.
+func scanOnce(ctx context.Context, fn func(Found)) error {
+	bus, err := dbus.SystemBus()
+	if err != nil {
+		return err
+	}
+	// Step 1: listen for BlueZ signals before the device list is read.
+	ch, stop, err := listen(bus)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	// Step 2: start discovery for LE only, and report the connected displays.
+	st := newScanState(bluezOwner(bus))
+	a := bus.Object("org.bluez", adapterPath)
+	if err := a.Call("org.bluez.Adapter1.SetDiscoveryFilter", 0, map[string]any{"Transport": "le"}).Err; err != nil {
+		return err
+	}
+	defer a.Call("org.bluez.Adapter1.SetDiscoveryFilter", 0, map[string]any{})
+	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
+	if err := bus.Object("org.bluez", "/").Call("org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0).Store(&objs); err != nil {
+		return err
+	}
+	for _, f := range st.start(objs) {
+		fn(f)
+	}
+	if err := a.Call("org.bluez.Adapter1.StartDiscovery", 0).Err; err != nil {
+		return err
+	}
+	defer a.Call("org.bluez.Adapter1.StopDiscovery", 0)
+	// Step 3: report each advert until ctx ends or the adapter stops.
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case s := <-ch:
+			f, ok, err := st.handle(s)
+			if err != nil {
+				return err
+			}
+			if ok {
+				fn(f)
+			}
+		}
+	}
+}

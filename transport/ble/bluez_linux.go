@@ -66,19 +66,6 @@ func dropped(s *dbus.Signal, path dbus.ObjectPath, owner string) bool {
 	return ok && isBool && !up
 }
 
-func endDiscovery() {
-	bus, err := dbus.SystemBus()
-	if err != nil {
-		return
-	}
-	a := bus.Object("org.bluez", "/org/bluez/hci0")
-	awaitStopped(func() { a.Call("org.bluez.Adapter1.StopDiscovery", 0) }, func() bool {
-		v, err := a.GetProperty("org.bluez.Adapter1.Discovering")
-		on, _ := v.Value().(bool)
-		return err == nil && on
-	}, 1500*time.Millisecond)
-}
-
 func cancelConnect(addr bluetooth.Address) {
 	bus, err := dbus.SystemBus()
 	if err != nil {
@@ -177,13 +164,4 @@ func notifyValue(s *dbus.Signal, path dbus.ObjectPath, owner string) ([]byte, bo
 	props, _ := changed(s, path, owner, "org.bluez.GattCharacteristic1")
 	v, ok := props["Value"].Value().([]byte)
 	return v, ok
-}
-
-func awaitStopped(stop func(), discovering func() bool, limit time.Duration) {
-	for end := time.Now().Add(limit); ; time.Sleep(50 * time.Millisecond) {
-		stop()
-		if !discovering() || time.Now().After(end) {
-			return
-		}
-	}
 }

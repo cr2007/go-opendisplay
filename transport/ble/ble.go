@@ -37,17 +37,11 @@ type Found struct {
 	Name    string
 	RSSI    int16
 	// MSD is the manufacturer data for company 0x2446, without the company ID.
-	MSD  []byte
-	addr bluetooth.Address
-}
-
-func isOpenDisplay(r bluetooth.ScanResult) ([]byte, bool) {
-	for _, m := range r.ManufacturerData() {
-		if m.CompanyID == protocol.ManufacturerID {
-			return m.Data, true
-		}
-	}
-	return nil, r.HasServiceUUID(serviceID)
+	MSD []byte
+	// Cached is true for a display that BlueZ had a link to when the scan
+	// started. It sends no adverts then, so MSD can be old: a button tracker skips it.
+	Cached bool
+	addr   bluetooth.Address
 }
 
 // Scan reports OpenDisplay advertisements until ctx ends. fn runs for every
@@ -87,35 +81,6 @@ func stopOnDone(ctx context.Context, stop func()) (release func()) {
 		}
 	}()
 	return func() { close(done) }
-}
-
-func scanOnce(ctx context.Context, fn func(Found)) error {
-	var (
-		mu      sync.Mutex
-		stopped bool
-	)
-	stop := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		stopped = stopped || adapter.StopScan() == nil
-	}
-	defer stopOnDone(ctx, stop)()
-	err := adapter.Scan(func(_ *bluetooth.Adapter, r bluetooth.ScanResult) {
-		if ctx.Err() != nil {
-			stop()
-			return
-		}
-		if msd, ok := isOpenDisplay(r); ok {
-			fn(Found{r.Address.String(), r.LocalName(), r.RSSI, append([]byte(nil), msd...), r.Address})
-		}
-	})
-	if ctx.Err() != nil {
-		return nil
-	}
-	if err != nil {
-		endDiscovery()
-	}
-	return err
 }
 
 // Matches reports whether target is the address (any letter case) or the
