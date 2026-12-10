@@ -37,6 +37,8 @@ func (r UpdateResult) String() string {
 // Update sends a full frame. When the new frame equals the stale frame,
 // Update sends nothing: the display has no command that reports its etag.
 // Invalidate state after such an upload. After a reboot, set o.Rebooted.
+// An error can come after the display got the frame, for example a lost refresh
+// reply. Update then clears state, so the next Update sends a full frame.
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {
 	support := o.Partial
 	n := state.Partials

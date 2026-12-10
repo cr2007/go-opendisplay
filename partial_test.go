@@ -234,3 +234,23 @@ func TestBytesSentCountsEachUpdate(t *testing.T) {
 		t.Fatalf("partial sent %d bytes, full sent %d; want 0 < partial < full", sent[1], sent[0])
 	}
 }
+
+func TestUpdateRefreshErrorAfterFrameSendsFullNext(t *testing.T) {
+	fw, d := pipeFake(t)
+	var s imaging.PartialState
+	p1, p2 := monoFrame(image.Rect(10, 10, 50, 50)), monoFrame(image.Rect(10, 10, 60, 50))
+	if _, err := d.Update(p1, frameOf(t, p1), &s, monoOpts); err != nil {
+		t.Fatal(err)
+	}
+	fw.refreshFails = 1
+	if _, err := d.Update(p2, frameOf(t, p2), &s, monoOpts); !errors.Is(err, ErrRefreshTimeout) {
+		t.Fatalf("error %v, want ErrRefreshTimeout", err)
+	}
+	if fw.partials != 1 || s.Etag != 0 {
+		t.Fatalf("%d partials, state etag %08x; want the frame on the display and no state", fw.partials, s.Etag)
+	}
+	fw.refreshFails = 0
+	if res, err := d.Update(p2, frameOf(t, p2), &s, monoOpts); err != nil || res != UpdatedFull {
+		t.Fatalf("resend gave %v, %v; want a full frame", res, err)
+	}
+}

@@ -30,6 +30,7 @@ type fakeFW struct {
 	pipeBusy         int
 	authFails        int
 	dropLink         bool
+	refreshFails     byte
 	strayChallenge   bool
 	notConfig        bool
 	nackData         bool
@@ -209,7 +210,7 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 		}
 	}
 	f.reply([]byte{0x00, echo})
-	f.reply([]byte{0x00, 0x73})
+	f.reply([]byte{0x00, 0x73 + f.refreshFails})
 }
 
 func (f *fakeFW) pipeStart(p []byte) {
@@ -299,7 +300,7 @@ func (f *fakeFW) pipeData(p []byte) {
 		f.ack()
 		f.image, f.refresh, f.etag = f.raw, -1, nil
 		f.reply([]byte{0x00, 0x82})
-		f.reply([]byte{0x00, 0x73})
+		f.reply([]byte{0x00, 0x73 + f.refreshFails})
 		return
 	}
 	if f.sinceACK >= f.nEff {
