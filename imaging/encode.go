@@ -37,19 +37,26 @@ func rows(p *image.Paletted, f func(row []uint8)) {
 	}
 }
 
-func packBits(p *image.Paletted, bit func(v uint8) bool) []byte {
-	stride := (p.Rect.Dx() + 7) / 8
-	out := make([]byte, 0, stride*p.Rect.Dy())
+// packRows gives each row of p and its zeroed stride-byte line of one output
+// buffer to pack, and returns the buffer.
+func packRows(p *image.Paletted, stride int, pack func(row []uint8, line []byte)) []byte {
+	out := make([]byte, stride*p.Rect.Dy())
+	i := 0
 	rows(p, func(row []uint8) {
-		out = out[:len(out)+stride]
-		line := out[len(out)-stride:]
+		pack(row, out[i:i+stride])
+		i += stride
+	})
+	return out
+}
+
+func packBits(p *image.Paletted, bit func(v uint8) bool) []byte {
+	return packRows(p, (p.Rect.Dx()+7)/8, func(row []uint8, line []byte) {
 		for x, v := range row {
 			if bit(v) {
 				line[x/8] |= 0x80 >> (x % 8)
 			}
 		}
 	})
-	return out
 }
 
 // Encode1bpp packs 8 pixels per byte, MSB first. A non-zero index is white (1).
@@ -60,11 +67,7 @@ func Encode1bpp(p *image.Paletted) []byte {
 // Encode2bpp packs 4 pixels per byte, MSB first. codes maps index to the
 // stored 2-bit code. A nil codes table is the identity.
 func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
-	stride := (p.Rect.Dx() + 3) / 4
-	out := make([]byte, 0, stride*p.Rect.Dy())
-	rows(p, func(row []uint8) {
-		out = out[:len(out)+stride]
-		line := out[len(out)-stride:]
+	return packRows(p, (p.Rect.Dx()+3)/4, func(row []uint8, line []byte) {
 		for x, v := range row {
 			c := v & 3
 			if codes != nil {
@@ -73,7 +76,6 @@ func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
 			line[x/4] |= c << (6 - 2*(x%4))
 		}
 	})
-	return out
 }
 
 // Encode4bpp packs 2 pixels per byte, high nibble first. bwgbry applies the
@@ -82,11 +84,7 @@ func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
 func Encode4bpp(p *image.Paletted, bwgbry, halfPlanes bool) []byte {
 	w := p.Rect.Dx()
 	pack := func(x0, x1 int) []byte {
-		stride := (x1 - x0 + 1) / 2
-		out := make([]byte, 0, stride*p.Rect.Dy())
-		rows(p, func(row []uint8) {
-			out = out[:len(out)+stride]
-			line := out[len(out)-stride:]
+		return packRows(p, (x1-x0+1)/2, func(row []uint8, line []byte) {
 			for x, v := range row[x0:x1] {
 				v &= 0x0F
 				if bwgbry {
@@ -95,7 +93,6 @@ func Encode4bpp(p *image.Paletted, bwgbry, halfPlanes bool) []byte {
 				line[x/2] |= v << (4 - 4*(x%2))
 			}
 		})
-		return out
 	}
 	if halfPlanes {
 		return append(pack(0, w/2), pack(w/2, w)...)
