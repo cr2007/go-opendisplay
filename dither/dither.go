@@ -97,10 +97,50 @@ func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("dither: empty image")
 	}
-	// Step 2: Convert the image to RGB bytes and map each pixel.
-	out := image.NewPaletted(image.Rect(0, 0, w, h), p.Preview())
-	out.Pix = ditherRGB(toRGB(img), w, h, p, o)
-	return out, nil
+	// Step 2: Take the inks of a paletted image of inks, else convert the image to RGB bytes and map each pixel.
+	pix := snapPaletted(img, p, o)
+	if pix == nil {
+		pix = ditherRGB(toRGB(img), w, h, p, o)
+	}
+	return &image.Paletted{Pix: pix, Stride: w, Rect: image.Rect(0, 0, w, h), Palette: p.Preview()}, nil
+}
+
+// snapPaletted returns the ink index of each pixel when o.Snap is set and img
+// is an *image.Paletted whose used colours are all opaque inks, else nil.
+func snapPaletted(img image.Image, p Palette, o Options) []uint8 {
+	src, ok := img.(*image.Paletted)
+	if !ok || !o.Snap {
+		return nil
+	}
+	// Step 1: Find the ink of each opaque palette entry.
+	rgb := make([]byte, 3*len(src.Palette))
+	for i, c := range src.Palette {
+		n := color.NRGBAModel.Convert(c).(color.NRGBA)
+		rgb[3*i], rgb[3*i+1], rgb[3*i+2] = n.R, n.G, n.B
+	}
+	ink := snapMask(rgb, p)
+	if ink == nil {
+		return nil
+	}
+	for i, c := range src.Palette {
+		if _, _, _, a := c.RGBA(); a != 0xffff {
+			ink[i] = 0
+		}
+	}
+	// Step 2: Map each pixel through the entry table.
+	var lut [256]uint16
+	copy(lut[:], ink)
+	w, h := src.Rect.Dx(), src.Rect.Dy()
+	out := make([]uint8, 0, w*h)
+	for y := range h {
+		for _, c := range src.Pix[y*src.Stride:][:w] {
+			if lut[c] == 0 {
+				return nil
+			}
+			out = append(out, uint8(lut[c]-1))
+		}
+	}
+	return out
 }
 
 // checkOptions returns an error for an empty palette, an unknown mode or an

@@ -50,20 +50,15 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 	if int64(t.Width)*int64(t.Height) > MaxPanelPixels {
 		return nil, nil, fmt.Errorf("panel %dx%d is above the %d pixel limit", t.Width, t.Height, MaxPanelPixels)
 	}
-	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation(((t.Rotation+o.Rotate)%360+360)%360))
+	src, err := fitted(img, t, o)
 	if err != nil {
 		return nil, nil, err
-	}
-	if rgba.Bounds().Dx() != t.Width || rgba.Bounds().Dy() != t.Height {
-		if rgba, err = imaging.Fit(rgba, t.Width, t.Height, o.Fit); err != nil {
-			return nil, nil, err
-		}
 	}
 	pal, err := palettes.ForDisplay(t.PanelIC, t.ColorScheme, !o.Ideal)
 	if err != nil {
 		return nil, nil, err
 	}
-	idx, err := dither.Dither(rgba, pal, o.Dither)
+	idx, err := dither.Dither(src, pal, o.Dither)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -77,6 +72,20 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 	gray := palettes.Gray4Codes(t.PanelIC)
 	data, err := imaging.EncodeFrame(idx, imaging.ColorScheme(t.ColorScheme), u8x4(bwry), *u8x4(gray))
 	return data, idx, err
+}
+
+// fitted returns img opaque, rotated and fitted to the panel. An opaque
+// paletted image at the panel size with no rotation comes back as it is.
+func fitted(img image.Image, t Target, o PrepareOptions) (image.Image, error) {
+	rot := ((t.Rotation+o.Rotate)%360 + 360) % 360
+	if p, ok := img.(*image.Paletted); ok && rot == 0 && p.Rect.Dx() == t.Width && p.Rect.Dy() == t.Height && p.Opaque() {
+		return p, nil
+	}
+	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation(rot))
+	if err != nil || rgba.Bounds().Dx() == t.Width && rgba.Bounds().Dy() == t.Height {
+		return rgba, err
+	}
+	return imaging.Fit(rgba, t.Width, t.Height, o.Fit)
 }
 
 func u8x4(v [4]int) *[4]uint8 { return &[4]uint8{uint8(v[0]), uint8(v[1]), uint8(v[2]), uint8(v[3])} }
