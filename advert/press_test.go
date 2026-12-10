@@ -16,6 +16,7 @@ var recorded = []byte{0x0a, 0x92, 0x12, 0x9a, 0x1a, 0xa2, 0x22, 0xaa, 0x2a, 0x89
 
 func feedAll(tr *PressTracker, bs []byte) []int {
 	var ids []int
+	tr.Feed(v1(0, false, bs[0]))
 	for i, b := range bs {
 		for _, p := range tr.Feed(v1(i, false, b)) {
 			for range p.Count {
@@ -45,6 +46,7 @@ func TestPressTrackerRecorded(t *testing.T) {
 func TestPressTrackerFirstPressOfNewIDIsReleaseOnly(t *testing.T) {
 	tr := NewPressTracker(0)
 	tr.Feed(v1(0, false, 0x19))
+	tr.Feed(v1(0, false, 0x19))
 	got := tr.Feed(v1(1, false, 0x3a))
 	if len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1 {
 		t.Fatalf("got %+v, want one press of id 2", got)
@@ -53,6 +55,7 @@ func TestPressTrackerFirstPressOfNewIDIsReleaseOnly(t *testing.T) {
 
 func TestPressTrackerIgnoresStaleAdvert(t *testing.T) {
 	tr := NewPressTracker(0)
+	tr.Feed(v1(4, false, 0x2a))
 	tr.Feed(v1(4, false, 0x2a))
 	tr.Feed(v1(5, false, 0x89))
 	if got := tr.Feed(v1(4, false, 0x2a)); got != nil {
@@ -66,6 +69,7 @@ func TestPressTrackerIgnoresStaleAdvert(t *testing.T) {
 func TestPressTrackerRebootCountsWakeClick(t *testing.T) {
 	tr := NewPressTracker(0)
 	tr.Feed(v1(3, false, 0x3a))
+	tr.Feed(v1(3, false, 0x3a))
 	got := tr.Feed(v1(0, true, 0x0a))
 	if len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1 {
 		t.Fatalf("got %+v, want the wake click of id 2", got)
@@ -78,6 +82,7 @@ func TestPressTrackerRebootCountsWakeClick(t *testing.T) {
 func TestPressTrackerSharedCountReset(t *testing.T) {
 	tr := NewPressTracker(0)
 	tr.Feed(v1(0, false, 0x09))
+	tr.Feed(v1(0, false, 0x09))
 	got := tr.Feed(v1(1, false, 0x89))
 	if len(got) != 1 || got[0].ButtonID != 1 {
 		t.Fatalf("got %+v, want a press of id 1 after the 5 s count reset", got)
@@ -88,6 +93,7 @@ func TestPressTrackerSkipsOtherBytesAndPayloads(t *testing.T) {
 	tr := NewPressTracker(0)
 	a := v1(0, false, 0x0a)
 	a.DynamicData[3] = 0x55
+	tr.Feed(a)
 	tr.Feed(a)
 	a = v1(1, false, 0x0a)
 	a.DynamicData[3] = 0x77
@@ -100,7 +106,8 @@ func TestPressTrackerSkipsOtherBytesAndPayloads(t *testing.T) {
 }
 
 // FuzzPressTracker models GPIO buttons that share byte 0 and checks that each press
-// counts once, when each press shows in at least one advert and adverts can repeat.
+// counts once, when each press shows in at least one advert, adverts can repeat,
+// and an older advert can come again.
 func FuzzPressTracker(f *testing.F) {
 	f.Add(uint64(1), recorded)
 	f.Add(uint64(7), []byte{0x00, 0x13, 0x42, 0xff})
@@ -110,11 +117,21 @@ func FuzzPressTracker(f *testing.F) {
 		loop, b0 := 0, byte(0)
 		tr := NewPressTracker(0)
 		got, want := [8]int{}, [8]int{}
-		send := func() {
-			for _, p := range tr.Feed(v1(loop, false, b0)) {
+		type report struct {
+			loop int
+			b0   byte
+		}
+		var sent []report
+		feed := func(r report) {
+			for _, p := range tr.Feed(v1(r.loop, false, r.b0)) {
 				got[p.ButtonID] += p.Count
 			}
 		}
+		send := func() {
+			sent = append(sent, report{loop, b0})
+			feed(sent[len(sent)-1])
+		}
+		send()
 		send()
 		for _, step := range plan {
 			id := int(step & 7)
@@ -123,7 +140,7 @@ func FuzzPressTracker(f *testing.F) {
 			press := byte(id) | byte(counts[id])<<3
 			loop++
 			b0 = press | 0x80
-			if step&0x40 == 0 {
+			if step&0x40 == 0 || press == 0 {
 				send()
 			}
 			loop++
@@ -131,6 +148,9 @@ func FuzzPressTracker(f *testing.F) {
 			send()
 			for range r.IntN(3) {
 				send()
+			}
+			if step&0x20 != 0 && len(sent) > 2 {
+				feed(sent[len(sent)-2-r.IntN(min(len(sent)-2, 3))])
 			}
 		}
 		if got != want {
@@ -142,7 +162,63 @@ func FuzzPressTracker(f *testing.F) {
 func TestPressTrackerRepeatedIndexCountsOnce(t *testing.T) {
 	tr := NewPressTracker(0, 0)
 	tr.Feed(v1(0, false, 0x0a))
+	tr.Feed(v1(0, false, 0x0a))
 	if got := tr.Feed(v1(1, false, 0x12)); len(got) != 1 {
 		t.Fatalf("got %+v, want one press", got)
+	}
+}
+
+func TestPressTrackerStaleRepeatStaysDropped(t *testing.T) {
+	tr := NewPressTracker(0)
+	tr.Feed(v1(5, false, 0x2a))
+	tr.Feed(v1(5, false, 0x2a))
+	tr.Feed(v1(6, false, 0xb2))
+	for range 2 {
+		if got := tr.Feed(v1(5, false, 0x2a)); got != nil {
+			t.Fatalf("stale advert or its repeat gave %+v", got)
+		}
+	}
+	if got := tr.Feed(v1(7, false, 0x32)); got != nil {
+		t.Fatalf("release of the counted press gave %+v", got)
+	}
+}
+
+func TestPressTrackerDropsOldReplay(t *testing.T) {
+	tr := NewPressTracker(0)
+	tr.Feed(v1(1, false, 0x0a))
+	tr.Feed(v1(1, false, 0x0a))
+	for i, b := range []byte{0x12, 0x1a, 0x22, 0x2a, 0x32} {
+		tr.Feed(v1(2+i, false, b))
+	}
+	if got := tr.Feed(v1(1, false, 0x0a)); got != nil {
+		t.Fatalf("replay of a report 5 publishes old gave %+v", got)
+	}
+}
+
+func TestPressTrackerCachedFirstReportIsNoBaseline(t *testing.T) {
+	tr := NewPressTracker(0)
+	tr.Feed(v1(3, false, 0x12))
+	for range 2 {
+		if got := tr.Feed(v1(9, false, 0x08)); got != nil {
+			t.Fatalf("fresh report after a cached one gave %+v", got)
+		}
+	}
+	if got := tr.Feed(v1(10, false, 0x92)); len(got) != 1 || got[0].ButtonID != 2 {
+		t.Fatalf("got %+v, want a press of id 2", got)
+	}
+}
+
+func TestPressTrackerUnseenRestart(t *testing.T) {
+	tr := NewPressTracker(0)
+	tr.Feed(v1(7, false, 0x19))
+	tr.Feed(v1(7, false, 0x19))
+	if got := tr.Feed(v1(0, false, 0x00)); got != nil {
+		t.Fatalf("byte 0 after a restart gave %+v", got)
+	}
+	if got := tr.Feed(v1(1, false, 0x0a)); len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1 {
+		t.Fatalf("got %+v, want one press of id 2", got)
+	}
+	if got := tr.Feed(v1(2, false, 0x09)); len(got) != 1 || got[0].ButtonID != 1 || got[0].Count != 1 {
+		t.Fatalf("got %+v, want one press of id 1", got)
 	}
 }

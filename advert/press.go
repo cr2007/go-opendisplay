@@ -11,14 +11,17 @@ type Press struct {
 }
 
 // PressTracker turns the button bytes of adverts and ReadMSD records into presses.
-// The first report sets the baseline; a press before it does not count.
+// The baseline is the first report that comes twice in a row: a press before it
+// does not count, and a cached first report cannot be the baseline.
 // It is not safe for concurrent use.
 type PressTracker struct {
-	index  []int
-	slots  []*pressSlot
-	loop   int
-	reboot bool
-	seen   bool
+	index   []int
+	slots   []*pressSlot
+	recent  []string
+	pending string
+	loop    int
+	reboot  bool
+	seen    bool
 }
 
 type pressSlot struct {
@@ -26,7 +29,10 @@ type pressSlot struct {
 	counts [8]int
 }
 
-const unknownCount = -1
+const (
+	unknownCount = -1
+	recentKeys   = 8
+)
 
 // NewPressTracker returns a tracker for the given dynamic byte indices, as the
 // device config assigns them to buttons (binary input button_data_byte_index).
@@ -43,36 +49,78 @@ func NewPressTracker(byteIndices ...int) *PressTracker {
 }
 
 // Feed reads one report and returns the presses since the last report, or nil.
-// It drops a report whose loop counter is 1 to 4 behind the last one (a stale
-// advert), unless the report is the first with the reboot flag.
+// It drops a stale report: one equal to one of the last 8 reports but not the
+// last, or, unless it is the first with the reboot flag, one 1 to 4 loop steps
+// behind the last. A dropped report changes nothing.
 func (t *PressTracker) Feed(a Advertisement) []Press {
 	if !a.slots() {
 		return nil
 	}
-	// Step 1: drop a stale report, and see a new reboot.
-	rebooted := t.seen && a.RebootFlag && !t.reboot
-	behind := (t.loop - a.LoopCounter) & 15
-	stale := t.seen && !rebooted && behind >= 1 && behind <= 4
-	first := !t.seen
-	t.seen, t.loop, t.reboot = true, a.LoopCounter, a.RebootFlag
-	if stale {
+	// Step 1: set the baseline from a repeated report, and drop a stale report.
+	first, rebooted, ok := t.accept(a)
+	if !ok {
 		return nil
 	}
 	// Step 2: compare each button byte with the last one.
 	var out []Press
-	for k, i := range t.index {
+	for n, i := range t.index {
 		if i < 0 || i >= len(a.DynamicData) {
 			continue
 		}
-		if t.slots[k] == nil || rebooted {
-			t.slots[k] = newPressSlot(rebooted)
+		if t.slots[n] == nil || rebooted {
+			t.slots[n] = newPressSlot(rebooted)
 		}
-		s := t.slots[k]
-		if n := s.update(DecodeButtonEvent(a.DynamicData[i], i), first); n > 0 {
-			out = append(out, Press{ByteIndex: i, ButtonID: int(a.DynamicData[i] & 7), Count: n})
+		if c := t.slots[n].update(DecodeButtonEvent(a.DynamicData[i], i), first); c > 0 {
+			out = append(out, Press{ByteIndex: i, ButtonID: int(a.DynamicData[i] & 7), Count: c})
 		}
 	}
 	return out
+}
+
+// accept checks a and keeps it as the last report. It is false for a report to drop.
+func (t *PressTracker) accept(a Advertisement) (first, rebooted, ok bool) {
+	k := t.key(a)
+	if !t.seen && k != t.pending {
+		t.pending = k
+		return false, false, false
+	}
+	if t.seen && t.stale(a, k) {
+		return false, false, false
+	}
+	first, rebooted = !t.seen, t.seen && a.RebootFlag && !t.reboot
+	t.seen, t.loop, t.reboot = true, a.LoopCounter, a.RebootFlag
+	if len(t.recent) == 0 || t.recent[len(t.recent)-1] != k {
+		t.recent = append(t.recent, k)
+		if len(t.recent) > recentKeys {
+			t.recent = t.recent[1:]
+		}
+	}
+	return first, rebooted, true
+}
+
+// key gives the loop counter, the reboot flag and the button bytes of a as one string.
+func (t *PressTracker) key(a Advertisement) string {
+	b := []byte{byte(a.LoopCounter)}
+	if a.RebootFlag {
+		b[0] |= 0x80
+	}
+	for _, i := range t.index {
+		if i >= 0 && i < len(a.DynamicData) {
+			b = append(b, a.DynamicData[i])
+		}
+	}
+	return string(b)
+}
+
+// stale reports a report that is behind the last one or that repeats an older one.
+// A new reboot flag restarts the loop counter, so then only a repeat is stale.
+func (t *PressTracker) stale(a Advertisement, k string) bool {
+	old := k != t.recent[len(t.recent)-1] && slices.Contains(t.recent, k)
+	if a.RebootFlag && !t.reboot {
+		return old
+	}
+	behind := (t.loop - a.LoopCounter) & 15
+	return old || behind >= 1 && behind <= 4
 }
 
 // newPressSlot gives a slot with unknown counts, or after a reboot the boot state: byte 0, all counts 0.
@@ -85,11 +133,16 @@ func newPressSlot(boot bool) *pressSlot {
 }
 
 // update stores e and returns the number of new presses it shows; a baseline shows none.
+// Byte 0 shows a restart: the counts of the other ids are then unknown.
 func (s *pressSlot) update(e ButtonEvent, baseline bool) int {
 	last, known := s.raw, s.counts[e.ButtonID]
 	s.raw, s.counts[e.ButtonID] = e.Raw, e.PressCount
 	switch {
 	case baseline:
+		return 0
+	case e.Raw == 0 && last != 0x80:
+		*s = *newPressSlot(false)
+		s.counts[0] = 0
 		return 0
 	case known == unknownCount:
 		return 1

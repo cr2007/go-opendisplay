@@ -223,7 +223,8 @@ _ = dev.SetBuzzerVolume(cfg, 20)
 
 Buttons: with no link, read them from the advert (`ble.Find`). While a link is held, the display
 sends no adverts, so poll `ReadMSD`. Feed both to one `advert.PressTracker`: it finds each
-press once, also a quick tap that shows only as a release
+press once, also a quick tap that shows only as a release. Its baseline is the first report that
+comes twice, so poll or scan at least twice before the first press counts
 ([ADR 11](docs/adr/0011-device-commands.md) items 10 to 12).
 
 ```go
