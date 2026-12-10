@@ -156,3 +156,26 @@ func TestOpenKeyFileRefusesUnclaimedPeer(t *testing.T) {
 	}
 }
 
+func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const own, other = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
+	if err := CheckNamed("panel", other); err != nil {
+		t.Fatalf("no key files: %v", err)
+	}
+	if err := SaveKey(KeyPath(own), bytes.Repeat([]byte{7}, 16)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		target, mac string
+		ok          bool
+	}{
+		{"panel", own, true},
+		{"", other, true},
+		{strings.ToLower(other), other, true},
+		{"panel", other, false},
+	} {
+		if err := CheckNamed(c.target, c.mac); (err == nil) != c.ok {
+			t.Errorf("CheckNamed(%q, %s) = %v, want ok %v", c.target, c.mac, err, c.ok)
+		}
+	}
+}

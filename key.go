@@ -21,6 +21,23 @@ func KeyPath(mac string) string {
 	return filepath.Join(home, ".config", "go-opendisplay", "keys", strings.ToUpper(strings.ReplaceAll(mac, ":", ""))+".key")
 }
 
+// CheckNamed refuses a display that a name target found when it has no key
+// file but the key folder holds keys of other displays: it can be a spoof
+// with the same name. An address target, "" or a display with a key passes.
+func CheckNamed(target, mac string) error {
+	path := KeyPath(mac)
+	if target == "" || strings.EqualFold(target, mac) || path == "" {
+		return nil
+	}
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	if keys, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*.key")); len(keys) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%q found %s, which has no key file, but other displays have one; target %s by address to use it without a key", target, mac, mac)
+}
+
 // LoadKey reads a 16-byte key stored as 32 hex characters. An empty path
 // means KeyPath(mac), and a missing default file means no key (nil, nil). A
 // missing explicit path is an error. Errors do not name the file, because the

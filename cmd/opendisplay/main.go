@@ -399,6 +399,11 @@ func warnOpenKey(path string) {
 
 func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	explicit := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
+	if explicit == "" {
+		if err := opendisplay.CheckNamed(cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE")), f.Address); err != nil {
+			return nil, err
+		}
+	}
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
 	_, kerr := os.Stat(path)
 	if kerr == nil {
