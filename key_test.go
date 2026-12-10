@@ -10,9 +10,16 @@ import (
 	"testing"
 )
 
-func TestLoadKey(t *testing.T) {
+// tempHome makes a new folder the home folder of os.UserHomeDir on all systems.
+func tempHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	return home
+}
+
+func TestLoadKey(t *testing.T) {
+	home := tempHome(t)
 	const mac = "aa:bb:cc:dd:ee:ff"
 	if k, err := LoadKey("", mac); k != nil || err != nil {
 		t.Fatalf("missing default file: key %x, err %v; want no key", k, err)
@@ -157,7 +164,7 @@ func TestOpenKeyFileRefusesUnclaimedPeer(t *testing.T) {
 }
 
 func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	const own, other = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
 	if err := CheckNamed("panel", other); err != nil {
 		t.Fatalf("no key files: %v", err)
