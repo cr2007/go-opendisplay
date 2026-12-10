@@ -29,7 +29,7 @@ var (
 	powerModes  = map[int]string{1: "battery", 2: "USB", 3: "solar"}
 	ledTypes    = map[int]string{0: "RGB", 1: "single", 2: "red/yellow", 3: "four separate"}
 	sensorTypes = map[int]string{1: "temperature", 2: "humidity", 3: "AXP2101", 4: "SHT40", 5: "BQ27220", 6: "nPM1300", 7: "AHT20", 8: "PCF8563"}
-	inputTypes  = map[int]string{1: "button", 2: "switch"}
+	inputTypes  = map[int]string{1: "button", 2: "switch", 3: "ADC ladder"}
 )
 
 func typeName(names map[int]string, v int) string {
