@@ -41,13 +41,13 @@ func packBits(p *image.Paletted, bit func(v uint8) bool) []byte {
 	stride := (p.Rect.Dx() + 7) / 8
 	out := make([]byte, 0, stride*p.Rect.Dy())
 	rows(p, func(row []uint8) {
-		line := make([]byte, stride)
+		out = out[:len(out)+stride]
+		line := out[len(out)-stride:]
 		for x, v := range row {
 			if bit(v) {
 				line[x/8] |= 0x80 >> (x % 8)
 			}
 		}
-		out = append(out, line...)
 	})
 	return out
 }
@@ -63,7 +63,8 @@ func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
 	stride := (p.Rect.Dx() + 3) / 4
 	out := make([]byte, 0, stride*p.Rect.Dy())
 	rows(p, func(row []uint8) {
-		line := make([]byte, stride)
+		out = out[:len(out)+stride]
+		line := out[len(out)-stride:]
 		for x, v := range row {
 			c := v & 3
 			if codes != nil {
@@ -71,7 +72,6 @@ func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
 			}
 			line[x/4] |= c << (6 - 2*(x%4))
 		}
-		out = append(out, line...)
 	})
 	return out
 }
@@ -85,7 +85,8 @@ func Encode4bpp(p *image.Paletted, bwgbry, halfPlanes bool) []byte {
 		stride := (x1 - x0 + 1) / 2
 		out := make([]byte, 0, stride*p.Rect.Dy())
 		rows(p, func(row []uint8) {
-			line := make([]byte, stride)
+			out = out[:len(out)+stride]
+			line := out[len(out)-stride:]
 			for x, v := range row[x0:x1] {
 				v &= 0x0F
 				if bwgbry {
@@ -93,7 +94,6 @@ func Encode4bpp(p *image.Paletted, bwgbry, halfPlanes bool) []byte {
 				}
 				line[x/2] |= v << (4 - 4*(x%2))
 			}
-			out = append(out, line...)
 		})
 		return out
 	}
