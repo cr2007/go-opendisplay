@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestRedactAddress(t *testing.T) {
@@ -59,4 +60,33 @@ func TestRedactName(t *testing.T) {
 			t.Errorf("name %q: Redact(%q) = %q, want %q", c.name, c.in, got, c.want)
 		}
 	}
+}
+
+func TestRedactInvalidUTF8Name(t *testing.T) {
+	for _, c := range []struct{ name, in string }{
+		{"\x83Board", "write \x83Board failed"},
+		{"\xb5\xb5\xb5Desk", "dev \xf0\xb5\xb5\xb5Desk gone"},
+	} {
+		got := Redact(errors.New(c.in), Found{Name: c.name}).Error()
+		if strings.Contains(got, "Board") || strings.Contains(got, "Desk") || !strings.Contains(got, "<display>") {
+			t.Errorf("name %q: Redact(%q) = %q", c.name, c.in, got)
+		}
+	}
+}
+
+func FuzzRedact(f *testing.F) {
+	f.Add("AA:BB:CC:DD:EE:FF", "\xb5\xb5\xb5Desk", "dev \xf0\xb5\xb5\xb5Desk at aabbccddeeff gone")
+	f.Fuzz(func(t *testing.T, addr, name, msg string) {
+		if strings.Contains(addr+name, "\x00") {
+			return
+		}
+		got := Redact(errors.New(msg), Found{Address: addr, Name: name})
+		rest := strings.ReplaceAll(got.Error(), "<display>", "\x00")
+		if !utf8.ValidString(name) && utf8.RuneCountInString(name) >= 4 && strings.Contains(rest, name) {
+			t.Fatalf("name %q still in %q", name, got.Error())
+		}
+		if addr != "" && strings.Contains(rest, addr) {
+			t.Fatalf("address %q still in %q", addr, got.Error())
+		}
+	})
 }
