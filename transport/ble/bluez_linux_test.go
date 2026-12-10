@@ -7,9 +7,10 @@ import (
 )
 
 func TestDropped(t *testing.T) {
+	const bluez = ":1.5"
 	const path = dbus.ObjectPath("/org/bluez/hci0/dev_00_11_22_33_44_55")
 	sig := func(p dbus.ObjectPath, name, iface string, changes map[string]dbus.Variant) *dbus.Signal {
-		return &dbus.Signal{Path: p, Name: name, Body: []any{iface, changes, []string{}}}
+		return &dbus.Signal{Sender: bluez, Path: p, Name: name, Body: []any{iface, changes, []string{}}}
 	}
 	const pc = "org.freedesktop.DBus.Properties.PropertiesChanged"
 	off := map[string]dbus.Variant{"Connected": dbus.MakeVariant(false)}
@@ -24,23 +25,25 @@ func TestDropped(t *testing.T) {
 		{"other device", sig(path+"0", pc, "org.bluez.Device1", off), false},
 		{"other interface", sig(path, pc, "org.bluez.GattCharacteristic1", off), false},
 		{"other signal", sig(path, "org.freedesktop.DBus.ObjectManager.InterfacesAdded", "org.bluez.Device1", off), false},
-		{"short body", &dbus.Signal{Path: path, Name: pc, Body: []any{"org.bluez.Device1"}}, false},
+		{"short body", &dbus.Signal{Sender: bluez, Path: path, Name: pc, Body: []any{"org.bluez.Device1"}}, false},
 		{"nil", nil, false},
+		{"other sender", &dbus.Signal{Sender: ":1.99", Path: path, Name: pc, Body: []any{"org.bluez.Device1", off, []string{}}}, false},
 	} {
-		if got := dropped(tc.s, path); got != tc.want {
+		if got := dropped(tc.s, path, bluez); got != tc.want {
 			t.Errorf("%s: dropped = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
 
 func TestNotifyValue(t *testing.T) {
+	const bluez = ":1.5"
 	const path = dbus.ObjectPath("/org/bluez/hci0/dev_00_11_22_33_44_55/service000a/char000b")
 	const pc = "org.freedesktop.DBus.Properties.PropertiesChanged"
 	val := map[string]dbus.Variant{"Value": dbus.MakeVariant([]byte{0x00, 0x40, 0x01})}
 	sig := func(p dbus.ObjectPath, iface string, changes map[string]dbus.Variant) *dbus.Signal {
-		return &dbus.Signal{Path: p, Name: pc, Body: []any{iface, changes, []string{}}}
+		return &dbus.Signal{Sender: bluez, Path: p, Name: pc, Body: []any{iface, changes, []string{}}}
 	}
-	if v, ok := notifyValue(sig(path, "org.bluez.GattCharacteristic1", val), path); !ok || string(v) != "\x00\x40\x01" {
+	if v, ok := notifyValue(sig(path, "org.bluez.GattCharacteristic1", val), path, bluez); !ok || string(v) != "\x00\x40\x01" {
 		t.Fatalf("value: % x, %v", v, ok)
 	}
 	for name, s := range map[string]*dbus.Signal{
@@ -50,8 +53,9 @@ func TestNotifyValue(t *testing.T) {
 		"other signal":         {Path: path, Name: "org.freedesktop.DBus.ObjectManager.InterfacesAdded", Body: []any{"org.bluez.GattCharacteristic1", val}},
 		"short body":           {Path: path, Name: pc, Body: []any{"org.bluez.GattCharacteristic1"}},
 		"nil":                  nil,
+		"other sender":         {Sender: ":1.99", Path: path, Name: pc, Body: []any{"org.bluez.GattCharacteristic1", val, []string{}}},
 	} {
-		if v, ok := notifyValue(s, path); ok {
+		if v, ok := notifyValue(s, path, bluez); ok {
 			t.Errorf("%s: got % x", name, v)
 		}
 	}

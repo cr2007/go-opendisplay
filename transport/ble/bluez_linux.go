@@ -16,7 +16,7 @@ func watch(c *Conn) func() {
 	if err != nil {
 		return func() {}
 	}
-	path := devicePath(c)
+	path, owner := devicePath(c), bluezOwner(bus)
 	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path),
 		dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")}
 	if bus.AddMatchSignal(match...) != nil {
@@ -36,7 +36,7 @@ func watch(c *Conn) func() {
 			case <-stop:
 				return
 			case s, ok := <-ch:
-				if !ok || dropped(s, path) {
+				if !ok || dropped(s, path, owner) {
 					c.shut()
 					return
 				}
@@ -46,8 +46,8 @@ func watch(c *Conn) func() {
 	return sync.OnceFunc(func() { close(stop) })
 }
 
-func dropped(s *dbus.Signal, path dbus.ObjectPath) bool {
-	if s == nil || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
+func dropped(s *dbus.Signal, path dbus.ObjectPath, owner string) bool {
+	if s == nil || s.Sender != owner || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
 		return false
 	}
 	if iface, _ := s.Body[0].(string); iface != "org.bluez.Device1" {
@@ -101,6 +101,7 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	owner := bluezOwner(bus)
 	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path),
 		dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")}
 	if err := bus.AddMatchSignal(match...); err != nil {
@@ -124,7 +125,7 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 				if !ok {
 					return
 				}
-				if v, ok := notifyValue(s, path); ok {
+				if v, ok := notifyValue(s, path, owner); ok {
 					cb(v)
 				}
 			}
@@ -136,6 +137,12 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 		_ = bus.RemoveMatchSignal(match...)
 		close(done)
 	}), nil
+}
+
+func bluezOwner(bus *dbus.Conn) string {
+	var owner string
+	_ = bus.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, "org.bluez").Store(&owner)
+	return owner
 }
 
 func devicePath(c *Conn) dbus.ObjectPath { return macPath(c.dev.Address.MAC.String()) }
@@ -158,8 +165,8 @@ func charPath(bus *dbus.Conn, dev dbus.ObjectPath, uuid string) (dbus.ObjectPath
 	return "", fmt.Errorf("characteristic %s not found in BlueZ", uuid)
 }
 
-func notifyValue(s *dbus.Signal, path dbus.ObjectPath) ([]byte, bool) {
-	if s == nil || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
+func notifyValue(s *dbus.Signal, path dbus.ObjectPath, owner string) ([]byte, bool) {
+	if s == nil || s.Sender != owner || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
 		return nil, false
 	}
 	if iface, _ := s.Body[0].(string); iface != "org.bluez.GattCharacteristic1" {
