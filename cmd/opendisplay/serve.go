@@ -132,6 +132,7 @@ type request struct {
 }
 
 const (
+	maxFrame   = 1 << 20
 	frameOut   = 'o'
 	frameErr   = 'e'
 	frameExit  = 'x'
@@ -148,18 +149,39 @@ type frameWriter struct {
 	typ byte
 }
 
+// Write sends p in frames of at most maxFrame bytes.
 func (f frameWriter) Write(p []byte) (int, error) {
-	if err := writeFrame(f.w, f.typ, p); err != nil {
-		return 0, err
+	for n := 0; ; {
+		k := min(len(p)-n, maxFrame)
+		if err := writeFrame(f.w, f.typ, p[n:n+k]); err != nil {
+			return n, err
+		}
+		if n += k; n == len(p) {
+			return n, nil
+		}
 	}
-	return len(p), nil
+}
+
+// readFrame reads one frame from r. It refuses a frame over maxFrame bytes.
+func readFrame(r *bufio.Reader) (byte, []byte, error) {
+	var h [5]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil {
+		return 0, nil, err
+	}
+	n := binary.BigEndian.Uint32(h[1:])
+	if n > maxFrame {
+		return 0, nil, fmt.Errorf("frame of %d bytes is over the limit", n)
+	}
+	p := make([]byte, n)
+	_, err := io.ReadFull(r, p)
+	return h[0], p, err
 }
 
 func (s *shell) handle(ctx context.Context, c net.Conn) {
 	defer c.Close()
 	var req request
 	_ = c.SetReadDeadline(time.Now().Add(requestTimeout))
-	if err := json.NewDecoder(c).Decode(&req); err != nil || len(req.Args) == 0 {
+	if err := json.NewDecoder(io.LimitReader(c, maxFrame)).Decode(&req); err != nil || len(req.Args) == 0 {
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
@@ -221,19 +243,14 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	}
 	r := bufio.NewReader(conn)
 	for {
-		var h [5]byte
-		_, err := io.ReadFull(r, h[:])
-		p := make([]byte, binary.BigEndian.Uint32(h[1:]))
-		if err == nil {
-			_, err = io.ReadFull(r, p)
-		}
+		typ, p, err := readFrame(r)
 		if err != nil {
 			if ctx.Err() != nil {
 				return 0, true, ctx.Err()
 			}
 			return 0, true, errors.New("serve closed the link before the command ended")
 		}
-		switch h[0] {
+		switch typ {
 		case frameOut:
 			out.Write(p)
 		case frameErr:
