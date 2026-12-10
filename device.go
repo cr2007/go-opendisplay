@@ -67,6 +67,7 @@ type Device struct {
 	pipeProbed, pipeOK bool
 	sec2               bool
 	renewing, lost     bool
+	sent               uint64
 }
 
 // Open wraps a connected transport. With a key it authenticates first: the
@@ -138,6 +139,10 @@ func (d *Device) drain() (closed bool) {
 	}
 }
 
+// BytesSent returns the number of bytes written to the transport since Open,
+// after encryption. The difference before and after a call is its cost.
+func (d *Device) BytesSent() uint64 { return d.sent }
+
 func (d *Device) write(frame []byte, withResponse bool) error {
 	if d.sess != nil {
 		var err error
@@ -149,6 +154,7 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 	if err := d.t.Write(frame, withResponse); err != nil {
 		return d.dropped(err)
 	}
+	d.sent += uint64(len(frame))
 	return nil
 }
 

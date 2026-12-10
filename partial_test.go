@@ -214,3 +214,23 @@ func TestUpdateLostLinkDoesNotGoFull(t *testing.T) {
 		t.Fatalf("%d more STARTs, %d partials, state etag %08x; want only the partial START and no state", n, fw.partials, s.Etag)
 	}
 }
+
+func TestBytesSentCountsEachUpdate(t *testing.T) {
+	fw, d := pipeFake(t)
+	var s imaging.PartialState
+	var sent [2]uint64
+	for i, box := range []image.Rectangle{image.Rect(10, 10, 50, 50), image.Rect(10, 10, 60, 50)} {
+		p := monoFrame(box)
+		before, wire := d.BytesSent(), fw.wireBytes
+		if _, err := d.Update(p, frameOf(t, p), &s, monoOpts); err != nil {
+			t.Fatal(err)
+		}
+		sent[i] = d.BytesSent() - before
+		if want := uint64(fw.wireBytes - wire); sent[i] != want {
+			t.Fatalf("update %d: BytesSent grew by %d, the transport got %d", i, sent[i], want)
+		}
+	}
+	if sent[1] == 0 || sent[1] >= sent[0] {
+		t.Fatalf("partial sent %d bytes, full sent %d; want 0 < partial < full", sent[1], sent[0])
+	}
+}

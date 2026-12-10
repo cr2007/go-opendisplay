@@ -43,6 +43,7 @@ type fakeFW struct {
 	etag         []byte
 	image        []byte
 	writes       int
+	wireBytes    int
 	plain        int
 	pipeStarts   int
 	directStarts int
@@ -83,6 +84,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		return errors.New("fake: link closed")
 	}
 	f.writes++
+	f.wireBytes += len(frame)
 	if f.strayChallenge {
 		f.strayChallenge = false
 		f.notes <- append(append([]byte{0x00, 0x50, protocol.AuthOK}, bytes.Repeat([]byte{0x5B}, 16)...), 0, 0, 0, 1)
