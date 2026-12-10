@@ -151,7 +151,9 @@ a slow dither still shows a busy text.
 ### Serve
 
 `opendisplay serve` connects once and holds the link. Then it waits on a Unix socket:
-`$XDG_RUNTIME_DIR/opendisplay.sock`, else `opendisplay-UID.sock` in the temp folder (mode 0600).
+`$XDG_RUNTIME_DIR/opendisplay.sock`, else `opendisplay.sock` in the folder `opendisplay-UID` of the temp
+folder. The socket has mode 0600. serve and its callers refuse a folder that is a link, belongs to another
+user or is open to other users.
 While it runs, `info`, `upload`, `buzz`, `volume`, `export-config`, `reboot`, `sleep` and `raw`
 in other terminals or scripts use its link. They skip the connect. A command for another display
 (`-d` or `$OPENDISPLAY_DEVICE`) connects on its own, as usual.

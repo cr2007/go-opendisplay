@@ -32,7 +32,11 @@ func fakeServe(t *testing.T) *served {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("XDG_RUNTIME_DIR", dir)
-	ln, err := listenSocket(socketPath())
+	path, err := socketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := listenSocket(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +179,11 @@ func TestServeCancel(t *testing.T) {
 
 func TestListenSocket(t *testing.T) {
 	fakeServe(t)
-	if _, err := listenSocket(socketPath()); err == nil {
+	path, err := socketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := listenSocket(path); err == nil {
 		t.Fatal("a second serve took the socket")
 	}
 	dir, err := os.MkdirTemp("", "od")

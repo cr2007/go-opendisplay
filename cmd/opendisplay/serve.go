@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,8 +21,8 @@ var serveCmd = &command{
 	name: "serve", args: "[flags]",
 	summary: "Hold the link, and run the commands of other calls on it.",
 	details: `serve connects once, then waits on a Unix socket:
-$XDG_RUNTIME_DIR/opendisplay.sock, else opendisplay-UID.sock in the temp
-folder. While it runs, info, upload, buzz, volume, export-config, reboot,
+$XDG_RUNTIME_DIR/opendisplay.sock, else opendisplay.sock in the folder
+opendisplay-UID of the temp folder (mode 0700). While it runs, info, upload, buzz, volume, export-config, reboot,
 sleep and raw use its link, so they skip the connect (5 to 9 s). A command
 for another display connects on its own, as usual.
 Commands run one at a time, in the folder of the caller. Ctrl-C in the
@@ -39,7 +40,10 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		if err := d.pinKeyFile(); err != nil {
 			return err
 		}
-		path := socketPath()
+		path, err := socketPath()
+		if err != nil {
+			return err
+		}
 		ln, err := listenSocket(path)
 		if err != nil {
 			return err
@@ -74,19 +78,37 @@ func (d *devFlags) pinKeyFile() (err error) {
 	return err
 }
 
-func socketPath() string {
-	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "opendisplay.sock")
+// socketPath gives the serve socket in $XDG_RUNTIME_DIR, else in the folder
+// opendisplay-UID of the temp folder, which it makes. The folder must be private.
+func socketPath() (string, error) {
+	d := os.Getenv("XDG_RUNTIME_DIR")
+	if d == "" {
+		d = filepath.Join(os.TempDir(), fmt.Sprintf("opendisplay-%d", os.Getuid()))
+		if err := os.Mkdir(d, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
 	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("opendisplay-%d.sock", os.Getuid()))
+	if err := privateDir(d); err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "opendisplay.sock"), nil
 }
 
 func serving() bool {
-	c, err := dialSocket(socketPath())
+	c, err := dial()
 	if err == nil {
 		c.Close()
 	}
 	return err == nil
+}
+
+// dial connects to the serve socket.
+func dial() (net.Conn, error) {
+	path, err := socketPath()
+	if err != nil {
+		return nil, err
+	}
+	return dialSocket(path)
 }
 
 // dialSocket connects to the serve socket at path. It refuses a socket of
@@ -232,7 +254,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if req.Cwd, err = os.Getwd(); err != nil {
 		return 0, false, nil
 	}
-	conn, err := dialSocket(socketPath())
+	conn, err := dial()
 	if err != nil {
 		return 0, false, nil
 	}
