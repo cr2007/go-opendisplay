@@ -150,17 +150,25 @@ func OpenKeyFile(t Transport, path, mac string) (d *Device, promoted bool, err e
 }
 
 // PromoteKey makes the staged key path+".new" the key file and keeps the old
-// key as path+".old". When the move fails, the old key goes back into path.
+// key as path+".old". It writes both with SaveKey, so path always holds a whole
+// key, and it refuses a staged file that holds no key.
 func PromoteKey(path string) error {
-	err := os.Rename(path, path+".old")
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("cannot keep the old key file")
+	staged, err := LoadKey(path+".new", "")
+	if err != nil {
+		return errors.New("the staged key file holds no key")
 	}
-	if nerr := os.Rename(path+".new", path); nerr != nil {
-		if err == nil {
-			_ = os.Rename(path+".old", path)
+	old, err := LoadKey(path, "")
+	switch {
+	case err == nil:
+		if SaveKey(path+".old", old) != nil {
+			return errors.New("cannot keep the old key file")
 		}
+	case !errors.Is(err, os.ErrNotExist):
+		return errors.New("cannot read the old key file")
+	}
+	if SaveKey(path, staged) != nil {
 		return errors.New("cannot move the new key into the key file")
 	}
+	_ = os.Remove(path + ".new")
 	return nil
 }
