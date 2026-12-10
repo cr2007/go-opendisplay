@@ -1,6 +1,10 @@
 package advert
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/cr2007/go-opendisplay/config"
+)
 
 // Press is a button press that a [PressTracker] found. Count is 1, or more
 // when reports between two presses were missed.
@@ -16,6 +20,7 @@ type Press struct {
 // It is not safe for concurrent use.
 type PressTracker struct {
 	index   []int
+	shared  []bool
 	slots   []*pressSlot
 	recent  []string
 	pending string
@@ -26,26 +31,47 @@ type PressTracker struct {
 
 type pressSlot struct {
 	raw    byte
+	shared bool
 	counts [8]int
 }
 
 const (
 	unknownCount = -1
 	recentKeys   = 8
+	adcLadder    = 3
 )
 
-// NewPressTracker returns a tracker for the given dynamic byte indices, as the
-// device config assigns them to buttons (binary input button_data_byte_index).
-// A repeated index counts once.
+// NewPressTracker returns a tracker for the given dynamic byte indices of GPIO
+// buttons, as the device config assigns them (binary input button_data_byte_index).
+// A repeated index counts once. Use [PressTrackerFor] when the config is at hand.
 func NewPressTracker(byteIndices ...int) *PressTracker {
 	t := &PressTracker{}
 	for _, i := range byteIndices {
-		if !slices.Contains(t.index, i) {
-			t.index = append(t.index, i)
-		}
+		t.add(i, false)
 	}
 	t.slots = make([]*pressSlot, len(t.index))
 	return t
+}
+
+// PressTrackerFor returns a tracker for the binary inputs of a device config.
+// The buttons of an ADC ladder (input type 3) share one count.
+func PressTrackerFor(inputs []config.BinaryInputs) *PressTracker {
+	t := &PressTracker{}
+	for _, in := range inputs {
+		t.add(int(in.ButtonDataByteIndex), in.InputType == adcLadder)
+	}
+	t.slots = make([]*pressSlot, len(t.index))
+	return t
+}
+
+// add tracks byte index i once; shared marks a byte whose buttons share one count.
+func (t *PressTracker) add(i int, shared bool) {
+	n := slices.Index(t.index, i)
+	if n < 0 {
+		t.index, t.shared = append(t.index, i), append(t.shared, false)
+		n = len(t.index) - 1
+	}
+	t.shared[n] = t.shared[n] || shared
 }
 
 // Feed reads one report and returns the presses since the last report, or nil.
@@ -68,7 +94,7 @@ func (t *PressTracker) Feed(a Advertisement) []Press {
 			continue
 		}
 		if t.slots[n] == nil || rebooted {
-			t.slots[n] = newPressSlot(rebooted)
+			t.slots[n] = newPressSlot(rebooted, t.shared[n])
 		}
 		if c := t.slots[n].update(DecodeButtonEvent(a.DynamicData[i], i), first); c > 0 {
 			out = append(out, Press{ByteIndex: i, ButtonID: int(a.DynamicData[i] & 7), Count: c})
@@ -124,8 +150,8 @@ func (t *PressTracker) stale(a Advertisement, k string) bool {
 }
 
 // newPressSlot gives a slot with unknown counts, or after a reboot the boot state: byte 0, all counts 0.
-func newPressSlot(boot bool) *pressSlot {
-	s := &pressSlot{}
+func newPressSlot(boot, shared bool) *pressSlot {
+	s := &pressSlot{shared: shared}
 	if !boot {
 		s.counts = [8]int{unknownCount, unknownCount, unknownCount, unknownCount, unknownCount, unknownCount, unknownCount, unknownCount}
 	}
@@ -134,22 +160,37 @@ func newPressSlot(boot bool) *pressSlot {
 
 // update stores e and returns the number of new presses it shows; a baseline shows none.
 // Byte 0 shows a restart: the counts of the other ids are then unknown.
+// A shared slot keeps its one count in counts[0].
 func (s *pressSlot) update(e ButtonEvent, baseline bool) int {
-	last, known := s.raw, s.counts[e.ButtonID]
-	s.raw, s.counts[e.ButtonID] = e.Raw, e.PressCount
+	c := e.ButtonID
+	if s.shared {
+		c = 0
+	}
+	last, known := s.raw, s.counts[c]
+	s.raw, s.counts[c] = e.Raw, e.PressCount
 	switch {
 	case baseline:
 		return 0
 	case e.Raw == 0 && last != 0x80:
-		*s = *newPressSlot(false)
+		*s = *newPressSlot(false, s.shared)
 		s.counts[0] = 0
 		return 0
 	case known == unknownCount:
 		return 1
 	case e.PressCount != known:
-		return (e.PressCount - known) & 15
-	case e.Pressed && last == e.Raw&0x7f:
+		return s.step(known, e.PressCount)
+	case e.Pressed && last == e.Raw&0x7f, s.shared && e.Raw&7 != last&7:
 		return 1
 	}
 	return 0
+}
+
+// step gives the presses from count known to count n. A shared count restarts
+// at 1 after a pause, so there it gives the smaller of the step and n.
+func (s *pressSlot) step(known, n int) int {
+	d := (n - known) & 15
+	if s.shared && n > 0 {
+		return min(d, n)
+	}
+	return d
 }
