@@ -107,36 +107,61 @@ func dot3(a, b [3]float64) float64 {
 
 func sub3(a, b [3]float64) [3]float64 { return [3]float64{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
 
-func gamutCompress(px [][3]float64, pal [][3]float64, strength float64) {
-	if strength <= 0 {
-		return
-	}
-	type edge struct{ aLab, bLab, aLin, bLin [3]float64 }
+type gamutEdge struct {
+	aLab, ed, aLin, bLin [3]float64
+	l2                   float64
+}
+
+// gamutEdges gives each palette pair as an Oklab segment with its vector and squared length.
+func gamutEdges(pal [][3]float64) []gamutEdge {
 	labs := make([][3]float64, len(pal))
 	for i, c := range pal {
 		o := rgbToOklab(c)
 		labs[i] = [3]float64{o.l, o.a, o.b}
 	}
-	var edges []edge
+	var edges []gamutEdge
 	for i := range pal {
 		for j := i + 1; j < len(pal); j++ {
-			edges = append(edges, edge{labs[i], labs[j], pal[i], pal[j]})
+			ed := sub3(labs[j], labs[i])
+			edges = append(edges, gamutEdge{labs[i], ed, pal[i], pal[j], dot3(ed, ed)})
 		}
 	}
+	return edges
+}
+
+// nearestEdge gives the squared distance, index and position of the edge nearest to p.
+// It stops at the first edge closer than inside, where the blend is 0.
+func nearestEdge(edges []gamutEdge, p [3]float64, inside float64) (bestD float64, best int, bestT float64) {
+	bestD, best = math.Inf(1), -1
+	for k := range edges {
+		e := &edges[k]
+		t := 0.0
+		if !(e.l2 < 1e-10) {
+			t = clamp(dot3(sub3(p, e.aLab), e.ed)/e.l2, 0, 1)
+		}
+		d := sub3(p, [3]float64{e.aLab[0] + float64(t*e.ed[0]), e.aLab[1] + float64(t*e.ed[1]), e.aLab[2] + float64(t*e.ed[2])})
+		if dd := dot3(d, d); dd < bestD {
+			bestD, best, bestT = dd, k, t
+			if dd <= inside {
+				break
+			}
+		}
+	}
+	return bestD, best, bestT
+}
+
+func gamutCompress(px [][3]float64, pal [][3]float64, strength float64) {
+	if strength <= 0 {
+		return
+	}
+	edges := gamutEdges(pal)
+	inside := float64(gamutLo*gamutLo) * (1 - 1e-12)
 	for i, c := range px {
 		o := rgbToOklab(c)
-		p := [3]float64{o.l, o.a, o.b}
-		bestD, target := math.Inf(1), c
-		for _, e := range edges {
-			t := 0.0
-			ed := sub3(e.bLab, e.aLab)
-			if l2 := dot3(ed, ed); !(l2 < 1e-10) {
-				t = clamp(dot3(sub3(p, e.aLab), ed)/l2, 0, 1)
-			}
-			d := sub3(p, lerp3(e.aLab, e.bLab, t))
-			if dd := dot3(d, d); dd < bestD {
-				bestD, target = dd, lerp3(e.aLin, e.bLin, t)
-			}
+		bestD, best, bestT := nearestEdge(edges, [3]float64{o.l, o.a, o.b}, inside)
+		target := c
+		if best >= 0 {
+			target = lerp3(edges[best].aLin, edges[best].bLin, bestT)
 		}
 		s := clamp((math.Sqrt(bestD)-gamutLo)/(gamutHi-gamutLo), 0, 1)
 		blend := float64(float64(s*s)*(3.0-float64(2.0*s))) * strength

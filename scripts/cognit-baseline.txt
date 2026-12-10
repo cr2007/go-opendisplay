@@ -4,7 +4,6 @@ config.pyFromHex 17
 config.reprJSON 22
 dither.LoadPalette 17
 dither.dbsRefine 23
-dither.gamutCompress 16
 dither.libmCbrt 16
 dither.newPalette 23
 dither.toRGB 16
