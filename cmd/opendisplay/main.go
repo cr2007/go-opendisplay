@@ -328,7 +328,10 @@ func statusLine(text string, prev int) string {
 	return "\r" + text + pad
 }
 
-type devFlags struct{ target, keyFile string }
+type devFlags struct {
+	target, keyFile string
+	claiming        bool
+}
 
 func deviceFlags(fs *flag.FlagSet) *devFlags {
 	d := &devFlags{}
@@ -415,12 +418,9 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	if promoted {
 		st.println("The display has the key of the last rotation; the key file now holds it.")
 	}
-	if err != nil {
+	if err != nil && !(d.claiming && errors.Is(err, opendisplay.ErrUnclaimed)) {
 		_ = conn.Close()
 		return nil, err
-	}
-	if dev.Unclaimed() {
-		st.println("warning: the display is unclaimed and open to all; the key is not in use. Run \"opendisplay claim\"")
 	}
 	a, err := advert.Parse(f.MSD)
 	return &link{dev: dev, conn: conn, f: f, rebooted: err == nil && a.RebootFlag}, nil

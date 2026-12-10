@@ -48,6 +48,7 @@ var (
 	ErrRefreshTimeout = errors.New("opendisplay: display refresh timed out (0x74)")
 	ErrNeedsMigration = errors.New("opendisplay: device needs a firmware 3.0 config migration")
 	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
+	ErrUnclaimed      = errors.New("opendisplay: display is unclaimed, so the key is not in use; claim it again or delete the key file")
 )
 
 type frameRW interface {
@@ -73,6 +74,8 @@ type Device struct {
 // Open wraps a connected transport. With a key it authenticates first: the
 // 2.x handshake, or SEC2 when a firmware 3.x display refuses it as claimed.
 // Without a key it works only with a device that has encryption off.
+// With a key and an unclaimed display, it returns the device and
+// ErrUnclaimed: use the device only to claim it.
 func Open(t Transport, key []byte) (*Device, error) {
 	d := &Device{t: t, key: key}
 	if key != nil {
@@ -81,6 +84,9 @@ func Open(t Transport, key []byte) (*Device, error) {
 			return nil, err
 		}
 		d.sess = s
+	}
+	if d.Unclaimed() {
+		return d, ErrUnclaimed
 	}
 	return d, nil
 }

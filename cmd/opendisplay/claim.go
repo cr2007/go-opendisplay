@@ -136,6 +136,7 @@ func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
 	if path == "" {
 		return nil, "", errors.New("no key file: the home directory is unknown; pass -key-file")
 	}
+	d.claiming = true
 	l, err := d.open(ctx, f)
 	return l, path, err
 }

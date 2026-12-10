@@ -166,7 +166,7 @@ func (k *keyFiles) open(r *keyRig) (*Device, error) {
 			k.promote()
 		}
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrUnclaimed) {
 		l.Close()
 	}
 	return d, err
@@ -227,6 +227,10 @@ func (k *keyFiles) check(t *testing.T, r *keyRig, i int) {
 		t.Fatalf("after step %d the display has key %x; the key file has %x and the staged file %x", i, s.kDev, k.file, k.staged)
 	}
 	d, err := k.open(r)
+	if errors.Is(err, ErrUnclaimed) && !claimed {
+		d.Close()
+		return
+	}
 	if err != nil {
 		t.Fatalf("after step %d a valid key exists (claimed %v, key file %x), but open fails: %v", i, claimed, k.file, err)
 	}
@@ -266,7 +270,7 @@ func FuzzKeyHeldAndOpens(f *testing.F) {
 			if h := int(op >> 4); h > 0 {
 				r.dropAt, r.dropReply = r.writes+(h-1)/2+1, h&1 == 1
 			}
-			if d, err := k.open(r); err == nil {
+			if d, err := k.open(r); err == nil || errors.Is(err, ErrUnclaimed) {
 				k.step(t, r, d, op)
 				d.Close()
 			}

@@ -143,3 +143,16 @@ func TestOpenKeyFileKeepsKeyWithoutSession(t *testing.T) {
 		t.Fatal("the staged key file changed")
 	}
 }
+
+func TestOpenKeyFileRefusesUnclaimedPeer(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	path := filepath.Join(t.TempDir(), "k")
+	if err := SaveKey(path, key); err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := OpenKeyFile(sec2Fake(t, key, 0), path, "")
+	if !errors.Is(err, ErrUnclaimed) || d == nil || !d.Unclaimed() {
+		t.Fatalf("got %v; want ErrUnclaimed and the unclaimed device", err)
+	}
+}
+

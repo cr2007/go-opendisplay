@@ -195,8 +195,8 @@ func TestSec2WrongKey(t *testing.T) {
 func TestSec2UnclaimedWithKey(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
 	d, err := Open(sec2Fake(t, key, 0), key)
-	if err != nil {
-		t.Fatalf("open: %v", err)
+	if !errors.Is(err, ErrUnclaimed) || d == nil {
+		t.Fatalf("open: %v; want ErrUnclaimed and the device", err)
 	}
 	if d.Encrypted() || !d.Unclaimed() {
 		t.Fatalf("encrypted %v, unclaimed %v; want an open, unclaimed display", d.Encrypted(), d.Unclaimed())
