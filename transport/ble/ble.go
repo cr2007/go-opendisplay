@@ -181,11 +181,12 @@ func only(seen []Found) (Found, error) {
 
 // Open finds a display by address or name ("" means the only display in
 // range), connects, and opens it with opendisplay.OpenKeyFile and keyPath
-// ("" means the default key file; then a name target must not find a display
-// without a key, see opendisplay.CheckNamed). It scans for up to 20 s (5 s for "").
-// To reconnect after opendisplay.ErrDisconnected or ErrSessionLost, close the
-// old device and call Open again.
+// ("" means the default key file; then [opendisplay.CheckNamed] applies). It
+// scans for up to 20 s (5 s for ""). To reconnect after
+// [opendisplay.ErrDisconnected] or [opendisplay.ErrSessionLost], close the old
+// device and call Open again.
 func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Found, error) {
+	// Step 1: Find the display.
 	wait := 20 * time.Second
 	if target == "" {
 		wait = 5 * time.Second
@@ -202,11 +203,13 @@ func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Fou
 	if err = cmp.Or(ctx.Err(), err); err != nil {
 		return nil, f, err
 	}
+	// Step 2: Refuse a display that a name found but that has no key.
 	if keyPath == "" {
 		if err := opendisplay.CheckNamed(target, f.Address); err != nil {
 			return nil, f, err
 		}
 	}
+	// Step 3: Connect and open it with its key.
 	conn, err := Connect(f)
 	if err != nil {
 		return nil, f, err

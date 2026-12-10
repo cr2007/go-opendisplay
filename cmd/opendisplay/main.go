@@ -397,7 +397,10 @@ func warnOpenKey(path string) {
 	}
 }
 
+// open connects to f and opens it with its key file. Only claim and unclaim
+// (d.claiming) go on with an unclaimed display that has a key.
 func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
+	// Step 1: Pick the key file; refuse a display that a name found but that has no key.
 	explicit := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
 	if explicit == "" {
 		if err := opendisplay.CheckNamed(cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE")), f.Address); err != nil {
@@ -409,6 +412,7 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	if kerr == nil {
 		warnOpenKey(path)
 	}
+	// Step 2: Connect and authenticate.
 	st.stage("Connecting")
 	conn, err := ble.Connect(f)
 	if err != nil {
@@ -427,6 +431,7 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 		_ = conn.Close()
 		return nil, err
 	}
+	// Step 3: Read the reboot flag from the advert.
 	a, err := advert.Parse(f.MSD)
 	return &link{dev: dev, conn: conn, f: f, rebooted: err == nil && a.RebootFlag}, nil
 }

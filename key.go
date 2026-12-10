@@ -22,8 +22,8 @@ func KeyPath(mac string) string {
 }
 
 // CheckNamed refuses a display that a name target found when it has no key
-// file but the key folder holds keys of other displays: it can be a spoof
-// with the same name. An address target, "" or a display with a key passes.
+// file ([KeyPath]) but the key folder holds keys of other displays: it can be
+// a spoof with the same name. An address target, "" or a display with a key passes.
 func CheckNamed(target, mac string) error {
 	path := KeyPath(mac)
 	if target == "" || strings.EqualFold(target, mac) || path == "" {

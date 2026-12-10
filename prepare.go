@@ -47,6 +47,7 @@ type PrepareOptions struct {
 // plus o.Rotate, fits it to the panel, dithers it and encodes the frame. It
 // returns the uncompressed frame and the dithered palette indexes.
 func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Paletted, error) {
+	// Step 1: Check the panel size, then fit the image to the panel.
 	if int64(t.Width)*int64(t.Height) > MaxPanelPixels {
 		return nil, nil, fmt.Errorf("panel %dx%d is above the %d pixel limit", t.Width, t.Height, MaxPanelPixels)
 	}
@@ -54,6 +55,7 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 	if err != nil {
 		return nil, nil, err
 	}
+	// Step 2: Dither it to the panel palette.
 	pal, err := palettes.ForDisplay(t.PanelIC, t.ColorScheme, !o.Ideal)
 	if err != nil {
 		return nil, nil, err
@@ -62,6 +64,7 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 	if err != nil {
 		return nil, nil, err
 	}
+	// Step 3: Encode the frame with the panel codes.
 	bwry := palettes.BWRYCodes(t.PanelIC)
 	if t.BWRYCodes != nil {
 		if s := slices.Sorted(slices.Values(t.BWRYCodes[:])); !slices.Equal(s, []int{0, 1, 2, 3}) {

@@ -75,7 +75,7 @@ type Device struct {
 // 2.x handshake, or SEC2 when a firmware 3.x display refuses it as claimed.
 // Without a key it works only with a device that has encryption off.
 // With a key and an unclaimed display, it returns the device and
-// ErrUnclaimed: use the device only to claim it.
+// [ErrUnclaimed]: use the device only to claim it.
 func Open(t Transport, key []byte) (*Device, error) {
 	d := &Device{t: t, key: key}
 	if key != nil {
@@ -145,8 +145,9 @@ func (d *Device) drain() (closed bool) {
 	}
 }
 
-// BytesSent returns the number of bytes written to the transport since Open,
-// after encryption. The difference before and after a call is its cost.
+// BytesSent returns the number of bytes written to the transport since [Open],
+// after encryption. The difference before and after a call, such as
+// [Device.Update], is its cost.
 func (d *Device) BytesSent() uint64 { return d.sent }
 
 func (d *Device) write(frame []byte, withResponse bool) error {

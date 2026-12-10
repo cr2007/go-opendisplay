@@ -97,7 +97,7 @@ func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("dither: empty image")
 	}
-	// Step 2: Take the inks of a paletted image of inks, else convert the image to RGB bytes and map each pixel.
+	// Step 2: Map the pixels: a paletted image of inks by its palette, else as RGB.
 	pix := snapPaletted(img, p, o)
 	if pix == nil {
 		pix = ditherRGB(toRGB(img), w, h, p, o)
