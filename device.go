@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
@@ -278,13 +279,17 @@ func (d *Device) FirmwareVersion() (payload.FirmwareVersion, error) {
 	return payload.ParseFirmwareVersion(resp)
 }
 
-// ReadConfig reads the raw TLV config (0x0040), reassembled.
+// ReadConfig reads the raw TLV config (0x0040), reassembled. When the config
+// has a security block, it also sets the session timeout from it ([Device.SetSessionTimeout]).
 func (d *Device) ReadConfig() ([]byte, error) {
 	resp, err := d.roundTrip(protocol.Frame(protocol.CmdConfigRead), ackTimeout)
 	var r protocol.ConfigReader
 	for err == nil {
 		var done bool
 		if done, err = r.Add(resp); done {
+			if c, perr := config.Parse(r.Bytes(), false); perr == nil && c.Security != nil {
+				d.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
+			}
 			return r.Bytes(), nil
 		}
 		if err == nil {

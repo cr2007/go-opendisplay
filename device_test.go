@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/imaging"
 )
 
@@ -150,5 +151,22 @@ func TestStrayChallengeIsSkipped(t *testing.T) {
 	fw.strayChallenge = true
 	if _, err := d.FirmwareVersion(); err != nil {
 		t.Fatalf("FirmwareVersion after a stray challenge: %v", err)
+	}
+}
+
+func TestReadConfigSetsSessionTimeout(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{4}, 16)
+	raw, err := config.Serialize(&config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}, Security: &config.SecurityConfig{SessionTimeoutSeconds: 600}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.cfg = raw
+	d := openFake(t, fw)
+	if _, err := d.ReadConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if d.timeout != 10*time.Minute {
+		t.Fatalf("session timeout %v, want 10m", d.timeout)
 	}
 }
