@@ -210,16 +210,23 @@ func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Fou
 		}
 	}
 	// Step 3: Connect and open it with its key.
+	d, err := OpenFound(f, keyPath)
+	return d, f, err
+}
+
+// OpenFound connects to a display that a scan found and opens it with its key file
+// ([opendisplay.OpenKeyFile]). On any error, [opendisplay.ErrUnclaimed] included, it closes the link.
+func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
 	conn, err := Connect(f)
 	if err != nil {
-		return nil, f, err
+		return nil, err
 	}
 	d, _, err := opendisplay.OpenKeyFile(conn, keyPath, f.Address)
 	if err != nil {
 		_ = conn.Close()
-		return nil, f, err
+		return nil, err
 	}
-	return d, f, nil
+	return d, nil
 }
 
 // Conn is a connected OpenDisplay GATT link. It implements opendisplay.Transport.
