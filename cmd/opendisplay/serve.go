@@ -36,6 +36,9 @@ func init() { commands = append(commands, serveCmd) }
 func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	return func(ctx context.Context, _ []string, _ opener) error {
+		if err := d.pinKeyFile(); err != nil {
+			return err
+		}
 		path := socketPath()
 		ln, err := listenSocket(path)
 		if err != nil {
@@ -60,6 +63,15 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		fmt.Fprintln(stderr, "Stopped.")
 		return nil
 	}
+}
+
+// pinKeyFile makes the key file of the flag or of $OPENDISPLAY_KEY_FILE
+// absolute, so that a reconnect after a request changes the folder still finds it.
+func (d *devFlags) pinKeyFile() (err error) {
+	if d.keyFile = cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE")); d.keyFile != "" {
+		d.keyFile, err = filepath.Abs(d.keyFile)
+	}
+	return err
 }
 
 func socketPath() string {

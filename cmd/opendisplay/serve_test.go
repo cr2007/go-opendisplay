@@ -239,3 +239,22 @@ func TestServeSocketIsPrivateFromTheStart(t *testing.T) {
 		t.Fatalf("socket mode %v, want 0600", fi.Mode().Perm())
 	}
 }
+
+func TestServeKeyFileStaysInStartFolder(t *testing.T) {
+	start := t.TempDir()
+	t.Chdir(start)
+	for _, tc := range []struct{ flag, env, want string }{
+		{"k.key", "", filepath.Join(start, "k.key")},
+		{"", "e.key", filepath.Join(start, "e.key")},
+		{"", "", ""},
+	} {
+		t.Setenv("OPENDISPLAY_KEY_FILE", tc.env)
+		d := &devFlags{keyFile: tc.flag}
+		if err := d.pinKeyFile(); err != nil {
+			t.Fatal(err)
+		}
+		if d.keyFile != tc.want {
+			t.Errorf("flag %q, env %q: key file %q, want %q", tc.flag, tc.env, d.keyFile, tc.want)
+		}
+	}
+}
