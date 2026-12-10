@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,13 +42,25 @@ func hwKey(t *testing.T, mac string) []byte {
 	return k
 }
 
+// hwTarget returns $OPENDISPLAY_DEVICE, else the address of the only display
+// in range, found once. The address stays in the process and is not logged.
 func hwTarget(t *testing.T) string {
-	target := os.Getenv("OPENDISPLAY_DEVICE")
-	if target == "" {
-		t.Skip("set OPENDISPLAY_DEVICE")
+	if target := os.Getenv("OPENDISPLAY_DEVICE"); target != "" {
+		return target
 	}
-	return target
+	addr, err := onlyDisplay()
+	if err != nil {
+		t.Skip("set OPENDISPLAY_DEVICE: no single display in range")
+	}
+	return addr
 }
+
+var onlyDisplay = sync.OnceValues(func() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	f, err := ble.FindOnly(ctx)
+	return f.Address, err
+})
 
 func hwDial(t *testing.T) (*opendisplay.Device, *ble.Conn) {
 	target := hwTarget(t)
@@ -169,7 +182,7 @@ func advertAfter(t *testing.T, t0 time.Time, limit time.Duration, ok func(ble.Fo
 func TestHardwareUploadInterrupt(t *testing.T) {
 	target, bin := hwTarget(t), cli(t)
 	upload := func() *steep.Harness {
-		return steep.NewExecHarness(t, exec.Command(bin, "upload", "-d", target, "testdata/bench/photo.png"), steep.WithTimeout(3*time.Minute))
+		return steep.NewExecHarness(t, exec.Command(bin, "upload", "-d", target, "-fit", "cover", "testdata/bench/photo.png"), steep.WithTimeout(3*time.Minute))
 	}
 	h := upload()
 	h.Wait("Sending").KeyCtrlC()
@@ -368,7 +381,7 @@ func TestHardwareShell(t *testing.T) {
 	}
 	uploaded := make(chan struct{})
 	go func() {
-		io.WriteString(inW, "buzz\ninfo\nupload testdata/bench/photo.png\n")
+		io.WriteString(inW, "buzz\ninfo\nupload -fit cover testdata/bench/photo.png\n")
 		<-uploaded
 		io.WriteString(inW, "raw -cmd 000f -wait 0\n")
 		time.Sleep(3 * time.Second)
@@ -421,7 +434,7 @@ func TestHardwareShellTerminal(t *testing.T) {
 	}
 	h.Type("buzz").Key("enter").Wait("Buzzer 0 plays")
 	h.AssertNot("unknown command")
-	h.Type("upload testdata/bench/photo.png").Key("enter").Wait("Sending").KeyCtrlC().Wait("interrupted")
+	h.Type("upload -fit cover testdata/bench/photo.png").Key("enter").Wait("Sending").KeyCtrlC().Wait("interrupted")
 	h.Type("info").Key("enter").Wait("Firmware").AssertNot("Link lost").AssertNot("Done in")
 	h.KeyCtrlD()
 	if s := h.ExitStatus(); s != 0 {
