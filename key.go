@@ -86,7 +86,7 @@ func SaveKey(path string, key []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(f.Name(), path)
+		err = replaceFile(f.Name(), path)
 	}
 	if err == nil && runtime.GOOS != "windows" {
 		err = syncDir(dir)
