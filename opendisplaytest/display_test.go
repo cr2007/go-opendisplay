@@ -1,0 +1,118 @@
+package opendisplaytest_test
+
+import (
+	"errors"
+	"image"
+	"image/color"
+	"testing"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/opendisplaytest"
+)
+
+var opts = opendisplay.UploadOptions{Pipe: true, Partial: imaging.PartialRegions, Scheme: imaging.SchemeMono}
+
+func panel(t *testing.T) (*opendisplaytest.Display, *opendisplay.Device) {
+	t.Helper()
+	fd, err := opendisplaytest.New(&config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fd, open(t, fd)
+}
+
+func open(t *testing.T, fd *opendisplaytest.Display) *opendisplay.Device {
+	t.Helper()
+	d, err := opendisplay.Open(fd.Connect(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func box(r image.Rectangle) (*image.Paletted, opendisplay.Frame) {
+	p := image.NewPaletted(image.Rect(0, 0, 800, 480), color.Palette{color.White, color.Black})
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			p.SetColorIndex(x, y, 1)
+		}
+	}
+	data, _ := imaging.EncodeImage(p, imaging.SchemeMono)
+	return p, opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)}
+}
+
+func update(t *testing.T, d *opendisplay.Device, s *imaging.PartialState, r image.Rectangle) (opendisplay.UpdateResult, error) {
+	t.Helper()
+	p, f := box(r)
+	return d.Update(p, f, s, opts)
+}
+
+func TestFullThenPartialThenUnchanged(t *testing.T) {
+	fd, d := panel(t)
+	var s imaging.PartialState
+	for i, want := range []opendisplay.UpdateResult{opendisplay.UpdatedFull, opendisplay.UpdatedPartial, opendisplay.Unchanged} {
+		r := image.Rect(10, 10, 50, 50)
+		if i > 0 {
+			r.Max.X = 60
+		}
+		if res, err := update(t, d, &s, r); err != nil || res != want {
+			t.Fatalf("update %d: %v, %v; want %v", i, res, err, want)
+		}
+	}
+	u := fd.Uploads()
+	if len(u) != 2 || u[0].Partial || !u[1].Partial || !u[0].Pipe || !u[0].Shown || !u[1].Shown {
+		t.Fatalf("uploads %+v, want one full and one partial pipe upload", u)
+	}
+	if u[1].Rect != image.Rect(48, 10, 64, 50) || u[1].WireBytes >= u[0].WireBytes || u[1].Frames < 3 {
+		t.Fatalf("partial upload %+v", u[1])
+	}
+}
+
+func TestFaults(t *testing.T) {
+	for _, c := range []struct {
+		f     opendisplaytest.Fault
+		err   error
+		shown bool
+	}{
+		{opendisplaytest.LinkDrop, opendisplay.ErrDisconnected, false},
+		{opendisplaytest.LostEndACK, opendisplay.ErrDisconnected, true},
+		{opendisplaytest.RefreshError, opendisplay.ErrRefreshTimeout, true},
+		{opendisplaytest.PanelBusy, opendisplay.ErrPanelBusy, false},
+	} {
+		fd, d := panel(t)
+		fd.Fail(1, c.f)
+		var s imaging.PartialState
+		if _, err := update(t, d, &s, image.Rect(0, 0, 40, 40)); !errors.Is(err, c.err) {
+			t.Fatalf("fault %d gave %v, want %v", c.f, err, c.err)
+		}
+		if u := fd.Uploads(); len(u) != 1 || u[0].Shown != c.shown || u[0].Fault != c.f {
+			t.Fatalf("fault %d: uploads %+v", c.f, u)
+		}
+	}
+}
+
+func TestReconnectAfterLostEndACKSendsFull(t *testing.T) {
+	fd, d := panel(t)
+	fd.Fail(2, opendisplaytest.LostEndACK)
+	var s imaging.PartialState
+	update(t, d, &s, image.Rect(0, 0, 40, 40))
+	if _, err := update(t, d, &s, image.Rect(0, 0, 80, 40)); err == nil {
+		t.Fatal("lost END ack gave no error")
+	}
+	if res, err := update(t, open(t, fd), &s, image.Rect(0, 0, 80, 60)); err != nil || res != opendisplay.UpdatedFull {
+		t.Fatalf("update after reconnect: %v, %v; want full", res, err)
+	}
+}
+
+func TestDirectWrite(t *testing.T) {
+	fd, d := panel(t)
+	_, f := box(image.Rect(0, 0, 40, 40))
+	if err := d.Send(f, opendisplay.UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if u := fd.Uploads(); len(u) != 1 || u[0].Pipe || !u[0].Shown || u[0].Frames != 2 || !u[0].Compressed || u[0].Refresh != 0 {
+		t.Fatalf("uploads %+v, want one shown direct write", u)
+	}
+}

@@ -1,0 +1,270 @@
+// Package opendisplaytest gives a fake OpenDisplay firmware for app tests.
+//
+// A test runs the real [opendisplay.Device] (Send, Update) on it and reads
+// what went over the link: the refresh kind, the partial rectangle, the
+// frames and the wire bytes of each upload. The fake has no encryption.
+package opendisplaytest
+
+import (
+	"encoding/binary"
+	"errors"
+	"image"
+	"sync"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/protocol"
+)
+
+// Fault is an error that the fake gives during one upload.
+type Fault int
+
+// Fault values.
+const (
+	NoFault      Fault = iota
+	LinkDrop           // the link drops at the first data frame; the frame does not show
+	LostEndACK         // the frame shows, then the link drops before the END ack
+	RefreshError       // the frame shows, then the refresh fails (0x74)
+	PanelBusy          // the display refuses the START: the panel is busy
+)
+
+// Upload is one image upload: a START that the display took or refused with a fault.
+type Upload struct {
+	Partial    bool            // a partial refresh (pipe with a partial rectangle)
+	Rect       image.Rectangle // the partial rectangle
+	Pipe       bool            // pipe write, else direct write
+	Compressed bool
+	Refresh    int  // the refresh mode of the END frame, or -1 for an auto end
+	Frames     int  // frames from the START to the refresh reply
+	WireBytes  int  // bytes of those frames
+	Shown      bool // the display took the whole frame
+	Fault      Fault
+}
+
+// Display is a fake display. It keeps its state (the etag of the shown frame)
+// over links, so a test can drop the link and connect again.
+type Display struct {
+	mu      sync.Mutex
+	cfg     []byte
+	etag    []byte
+	faults  map[int]Fault
+	uploads []Upload
+	link    *link
+}
+
+// New gives a fake display with the configuration cfg.
+func New(cfg *config.Config) (*Display, error) {
+	raw, err := config.Serialize(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Display{cfg: raw, faults: map[int]Fault{}}, nil
+}
+
+// Connect gives a new link to the display, for [opendisplay.Open] with a nil key.
+func (d *Display) Connect() opendisplay.Transport {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.link = &link{d: d, notes: make(chan []byte, 4096)}
+	return d.link
+}
+
+// Fail makes upload n (counted from 1 over all links) give fault f.
+func (d *Display) Fail(n int, f Fault) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.faults[n] = f
+}
+
+// Uploads gives a copy of all uploads so far.
+func (d *Display) Uploads() []Upload {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]Upload(nil), d.uploads...)
+}
+
+var errClosed = errors.New("opendisplaytest: link closed")
+
+type link struct {
+	d      *Display
+	notes  chan []byte
+	closed bool
+
+	cur                     *Upload
+	total, got, nEff, since int
+	next                    int
+}
+
+func (l *link) Notifications() <-chan []byte { return l.notes }
+func (l *link) MaxFrame() int                { return protocol.DefaultMaxFrame }
+
+func (l *link) Close() error {
+	l.d.mu.Lock()
+	defer l.d.mu.Unlock()
+	l.drop()
+	return nil
+}
+
+// drop closes the link once.
+func (l *link) drop() {
+	if !l.closed {
+		l.closed = true
+		close(l.notes)
+	}
+}
+
+// Write takes one frame from the device and queues the replies.
+func (l *link) Write(frame []byte, _ bool) error {
+	l.d.mu.Lock()
+	defer l.d.mu.Unlock()
+	if l.closed {
+		return errClosed
+	}
+	if l.cur != nil {
+		l.cur.Frames++
+		l.cur.WireBytes += len(frame)
+	}
+	op, p := protocol.Code(frame), frame[2:]
+	switch op {
+	case protocol.CmdFirmwareVersion:
+		sha := []byte("0123456789abcdef0123456789abcdef01234567")
+		l.notes <- append(append([]byte{0x00, 0x43, 3, 0, byte(len(sha))}, sha...), 1)
+	case protocol.CmdConfigRead:
+		l.notes <- append(binary.LittleEndian.AppendUint16([]byte{0x00, 0x40, 0, 0}, uint16(len(l.d.cfg))), l.d.cfg...)
+	case protocol.CmdDirectWriteStart:
+		l.directStart(frame)
+	case protocol.CmdDirectWriteData:
+		l.data()
+	case protocol.CmdDirectWriteEnd:
+		l.end(p, 0x72)
+	case protocol.CmdPipeWriteStart:
+		l.pipeStart(frame)
+	case protocol.CmdPipeWriteData:
+		l.pipeData(p)
+	case protocol.CmdPipeWriteEnd:
+		l.ack()
+		l.end(p, 0x82)
+	case protocol.CmdReboot:
+		l.d.etag = nil
+		l.drop()
+	default:
+		l.notes <- []byte{0x00, byte(op)}
+	}
+	return nil
+}
+
+// begin starts upload u with its START frame. It is false when a fault refuses the START.
+func (l *link) begin(u Upload, start []byte, op byte) bool {
+	l.d.uploads = append(l.d.uploads, u)
+	l.cur = &l.d.uploads[len(l.d.uploads)-1]
+	l.cur.Refresh, l.cur.Frames, l.cur.WireBytes = -1, 1, len(start)
+	l.cur.Fault = l.d.faults[len(l.d.uploads)]
+	if l.cur.Fault != PanelBusy {
+		return true
+	}
+	l.cur = nil
+	l.notes <- []byte{0xFF, op, protocol.StartNACKPanelBusy, 0x00}
+	return false
+}
+
+func (l *link) directStart(frame []byte) {
+	if l.begin(Upload{Compressed: len(frame) > 2}, frame, 0x70) {
+		l.notes <- []byte{0x00, 0x70}
+	}
+}
+
+// data handles a direct write DATA frame.
+func (l *link) data() {
+	if l.faulted(LinkDrop) {
+		return
+	}
+	l.notes <- []byte{0x00, 0x71}
+}
+
+// faulted drops the link when the current upload has fault f.
+func (l *link) faulted(f Fault) bool {
+	if l.cur == nil || l.cur.Fault != f {
+		return false
+	}
+	l.cur = nil
+	l.drop()
+	return true
+}
+
+// end shows the frame: it keeps the etag of end and sends the END ack and the refresh reply.
+func (l *link) end(end []byte, echo byte) {
+	if l.cur == nil {
+		l.notes <- []byte{0xFF, echo}
+		return
+	}
+	l.d.etag = nil
+	if len(end) > 0 {
+		l.cur.Refresh = int(end[0])
+		if len(end) > 1 {
+			l.d.etag = append([]byte(nil), end[1:]...)
+		}
+	}
+	l.cur.Shown = true
+	if l.faulted(LostEndACK) {
+		return
+	}
+	l.notes <- []byte{0x00, echo}
+	if l.cur.Fault == RefreshError {
+		l.notes <- []byte{0x00, 0x74}
+	} else {
+		l.notes <- []byte{0x00, 0x73}
+	}
+	l.cur = nil
+}
+
+func (l *link) pipeStart(frame []byte) {
+	p := frame[2:]
+	flags, w, n := p[1], p[2], p[3]
+	u := Upload{Pipe: true, Compressed: flags&protocol.PipeFlagCompressed != 0, Partial: flags&protocol.PipeFlagPartial != 0}
+	if u.Partial {
+		old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
+		if old == 0 || len(l.d.etag) != 4 || binary.BigEndian.Uint32(l.d.etag) != old {
+			l.d.etag = nil
+			l.notes <- []byte{0xFF, 0x80, protocol.PipeStartNACKEtag, 0x00}
+			return
+		}
+		u.Rect = image.Rect(g(0), g(1), g(0)+g(2), g(1)+g(3))
+	}
+	if !l.begin(u, frame, 0x80) {
+		return
+	}
+	l.total, l.got, l.since, l.next = int(binary.LittleEndian.Uint32(p[6:])), 0, 0, 0
+	l.nEff = max(1, min(int(n), 8, int(w), 32))
+	l.notes <- []byte{0x00, 0x80, protocol.PipeVersion, 32, 8, byte(protocol.DefaultMaxFrame), byte(protocol.DefaultMaxFrame >> 8), 0}
+}
+
+// pipeData takes chunks in order. A repeat (the tail probe of the device) gets an ACK.
+func (l *link) pipeData(p []byte) {
+	if l.cur == nil || l.faulted(LinkDrop) {
+		return
+	}
+	if int(p[0]) != l.next%256 {
+		l.ack()
+		return
+	}
+	l.next++
+	l.got += len(p) - 1
+	l.since++
+	if !l.cur.Compressed && l.got >= l.total {
+		l.ack()
+		l.end(nil, 0x82)
+		return
+	}
+	if l.since >= l.nEff {
+		l.ack()
+	}
+}
+
+// ack sends a pipe ACK for all chunks so far.
+func (l *link) ack() {
+	if l.next == 0 {
+		return
+	}
+	l.since = 0
+	l.notes <- binary.LittleEndian.AppendUint32([]byte{0x00, 0x81, byte((l.next - 1) % 256)}, 0xFFFFFFFF)
+}
