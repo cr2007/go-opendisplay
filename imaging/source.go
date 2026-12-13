@@ -114,6 +114,9 @@ func Fit(img *image.RGBA, w, h int, mode FitMode) (*image.RGBA, error) {
 		return nil, fmt.Errorf("imaging: bad target size %dx%d", w, h)
 	}
 	sw, sh := img.Rect.Dx(), img.Rect.Dy()
+	if sw < 1 || sh < 1 {
+		return nil, fmt.Errorf("imaging: empty source image %dx%d", sw, sh)
+	}
 	switch mode {
 	case FitStretch:
 		return resize(img, w, h, [4]float32{0, 0, float32(sw), float32(sh)}), nil

@@ -542,3 +542,13 @@ func TestPartialStateCountTrailer(t *testing.T) {
 		t.Fatalf("Python bytes: %v, %d partials, etag %d", err, r.Partials, r.Etag)
 	}
 }
+
+func TestFitRefusesEmptySource(t *testing.T) {
+	for _, src := range []image.Rectangle{image.Rect(0, 0, 0, 0), image.Rect(0, 0, 0, 5), image.Rect(0, 0, 5, 0)} {
+		for _, mode := range []FitMode{FitStretch, FitContain, FitCover, FitCrop} {
+			if _, err := Fit(image.NewRGBA(src), 8, 8, mode); err == nil {
+				t.Errorf("Fit of a %v source, mode %v: no error", src, mode)
+			}
+		}
+	}
+}
