@@ -127,12 +127,12 @@ func bareErr(err error) error {
 // path+".new" holds the key of a rotation, it opens t with that key and
 // moves it into path with PromoteKey; promoted is then true.
 func OpenKeyFile(t Transport, path, mac string) (d *Device, promoted bool, err error) {
-	if path == "" {
-		path = KeyPath(mac)
-	}
 	key, err := LoadKey(path, mac)
 	if err != nil {
 		return nil, false, err
+	}
+	if path == "" {
+		path = KeyPath(mac)
 	}
 	d, err = Open(t, key)
 	se, ok := errors.AsType[*Sec2Error](err)

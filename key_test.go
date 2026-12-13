@@ -186,3 +186,11 @@ func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenKeyFileNoDefaultKeyFile(t *testing.T) {
+	tempHome(t)
+	d, promoted, err := OpenKeyFile(newFakeFW(t), "", "aa:bb:cc:dd:ee:ff")
+	if err != nil || d == nil || promoted {
+		t.Fatalf("device %v, promoted %v, error %v; want a plain session with no key", d != nil, promoted, err)
+	}
+}
