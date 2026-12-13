@@ -204,7 +204,7 @@ func (c *Claim) sendConfirm(tag []byte) ([]byte, error) {
 			}
 			return reply, err
 		}
-		if time.Now().After(deadline) {
+		if !time.Now().Before(deadline) {
 			return nil, c.abort(fmt.Errorf("claim: no accept hold in time: %w", err))
 		}
 		if !prompted && c.OnAcceptPending != nil {
