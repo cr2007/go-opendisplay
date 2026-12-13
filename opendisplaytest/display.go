@@ -237,7 +237,7 @@ func (l *link) end(end []byte, echo byte) {
 func (l *link) pipeStart(frame []byte) {
 	p := frame[2:]
 	if code := l.d.panel.PipeStartNACK(p, l.d.etag); code != 0 {
-		if len(p) > 1 && p[1]&protocol.PipeFlagPartial != 0 {
+		if len(p) > 1 && p[1]&protocol.PipeFlagPartial != 0 && fwsim.StartNACKClearsEtag(code) {
 			l.d.etag = nil
 		}
 		l.notes <- fwsim.StartNACK(code)

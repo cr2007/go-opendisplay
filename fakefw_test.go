@@ -284,7 +284,7 @@ func (f *fakeFW) pipeStart(p []byte) {
 		return
 	}
 	if code := f.panel.PipeStartNACK(p, f.etag); code != 0 {
-		if f.partial {
+		if f.partial && fwsim.StartNACKClearsEtag(code) {
 			f.etag = nil
 		}
 		f.startNACKs++

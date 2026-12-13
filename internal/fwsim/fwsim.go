@@ -121,6 +121,10 @@ func (p Panel) Bytes() int {
 // StartNACK gives the 4-byte NACK of a 0x80 START: [FF 80][code][00].
 func StartNACK(code byte) []byte { return []byte{0xFF, 0x80, code, 0x00} }
 
+// StartNACKClearsEtag reports if a partial 0x80 START NACK with code clears
+// the shown etag: the partial checks do, a bad header or an unknown flag does not.
+func StartNACKClearsEtag(code byte) bool { return code != 0x01 && code != 0x02 }
+
 // NACKSize is the code of a 0x80 START whose total size is wrong.
 const NACKSize = 0x03
 

@@ -160,3 +160,11 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
+
+func TestStartNACKClearsEtag(t *testing.T) {
+	for code, want := range map[byte]bool{0x01: false, 0x02: false, 0x03: true, 0x05: true, 0x06: true, 0x07: true} {
+		if got := StartNACKClearsEtag(code); got != want {
+			t.Errorf("START NACK 0x%02x clears the etag: %v, want %v (firmware 2.27.1 display_service.cpp:2837-2903)", code, got, want)
+		}
+	}
+}
