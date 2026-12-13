@@ -18,7 +18,8 @@ var opts = opendisplay.UploadOptions{Pipe: true, Partial: imaging.PartialRegions
 
 func panel(t *testing.T) (*opendisplaytest.Display, *opendisplay.Device) {
 	t.Helper()
-	fd, err := opendisplaytest.New(&config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
+	fd, err := opendisplaytest.New(&config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1},
+		Displays: []config.DisplayConfig{{PixelWidth: 800, PixelHeight: 480}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,5 +195,18 @@ func TestUnknownOpcodeGetsNoReply(t *testing.T) {
 	fd, _ := panel(t)
 	if got := exchange(t, fd.Connect(), protocol.Frame(0x7777)); len(got) != 0 {
 		t.Fatalf("reply % x to an unknown opcode, want none", got)
+	}
+}
+
+func TestConfigReadFramesHaveAtMost100Bytes(t *testing.T) {
+	fd, _ := panel(t)
+	got := exchange(t, fd.Connect(), protocol.Frame(protocol.CmdConfigRead))
+	if len(got) < 2 {
+		t.Fatalf("%d frames, want the config in 2 or more", len(got))
+	}
+	for i, f := range got {
+		if len(f) > 100 {
+			t.Errorf("frame %d has %d bytes, want at most 100", i, len(f))
+		}
 	}
 }

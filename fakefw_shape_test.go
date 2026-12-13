@@ -43,3 +43,17 @@ func TestFakeDataNACKCodeIsOneFirmwareCode(t *testing.T) {
 		t.Fatalf("reply % x, want an 8-byte FF 81 NACK with code 02, 03 or 04", got)
 	}
 }
+
+func TestFakeConfigReadFramesHaveAtMost100Bytes(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.cfg = bytes.Repeat([]byte{7}, 300)
+	got := wire(fw, protocol.Frame(protocol.CmdConfigRead))
+	if len(got) != 4 {
+		t.Fatalf("%d frames, want 4", len(got))
+	}
+	for i, f := range got {
+		if len(f) > 100 {
+			t.Errorf("frame %d has %d bytes, want at most 100", i, len(f))
+		}
+	}
+}

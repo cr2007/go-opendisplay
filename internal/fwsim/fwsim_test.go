@@ -2,7 +2,10 @@ package fwsim
 
 import (
 	"bytes"
+	"slices"
 	"testing"
+
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 func TestPipeStartACK(t *testing.T) {
@@ -42,5 +45,30 @@ func TestReplyShapes(t *testing.T) {
 		if !bytes.Equal(c.got, c.want) {
 			t.Errorf("%s = % x, want % x", name, c.got, c.want)
 		}
+	}
+}
+
+func TestConfigRead(t *testing.T) {
+	cfg := bytes.Repeat([]byte{7}, 300)
+	frames := ConfigRead(cfg)
+	var lens []int
+	for _, f := range frames {
+		lens = append(lens, len(f))
+	}
+	if !slices.Equal(lens, []int{100, 100, 100, 18}) {
+		t.Fatalf("frame lengths %v, want [100 100 100 18]", lens)
+	}
+	var r protocol.ConfigReader
+	for i, f := range frames {
+		done, err := r.Add(f)
+		if err != nil || done != (i == len(frames)-1) {
+			t.Fatalf("frame %d: done %v, err %v", i, done, err)
+		}
+	}
+	if !bytes.Equal(r.Bytes(), cfg) {
+		t.Fatal("the reader does not give the config back")
+	}
+	if len(ConfigRead(nil)) != 0 {
+		t.Fatal("an empty config gets a reply; the firmware sends none")
 	}
 }

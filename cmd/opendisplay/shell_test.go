@@ -90,7 +90,9 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 	switch protocol.Code(frame) {
 	case protocol.CmdConfigRead:
 		f.configReads++
-		f.notes <- append(binary.LittleEndian.AppendUint16([]byte{0x00, 0x40, 0, 0}, uint16(len(f.cfg))), f.cfg...)
+		for _, c := range fwsim.ConfigRead(f.cfg) {
+			f.notes <- c
+		}
 	case protocol.CmdFirmwareVersion:
 		sha := []byte("0123456789abcdef0123456789abcdef01234567")
 		f.notes <- append(append([]byte{0x00, 0x43, 2, 27, byte(len(sha))}, sha...), 1)
@@ -311,5 +313,20 @@ func TestFakeDisplayACKsHaveFourBytes(t *testing.T) {
 		if got, want := <-fd.notes, []byte{0x00, byte(op), 0x00, 0x00}; !bytes.Equal(got, want) {
 			t.Errorf("reply to 0x%04x is % x, want % x", op, got, want)
 		}
+	}
+}
+
+func TestFakeDisplayConfigReadFramesHaveAtMost100Bytes(t *testing.T) {
+	c := fakeConfig()
+	c.Displays = []config.DisplayConfig{{PixelWidth: 800, PixelHeight: 480}}
+	fd, err := fakeDisplayWith(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fd.Write(protocol.Frame(protocol.CmdConfigRead), true); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(fd.notes); n < 2 || len(<-fd.notes) > 100 {
+		t.Fatalf("%d frames, want 2 or more of at most 100 bytes", n)
 	}
 }

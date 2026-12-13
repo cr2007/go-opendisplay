@@ -133,7 +133,9 @@ func (l *link) Write(frame []byte, _ bool) error {
 		sha := []byte("0123456789abcdef0123456789abcdef01234567")
 		l.notes <- append(append([]byte{0x00, 0x43, 3, 0, byte(len(sha))}, sha...), 1)
 	case protocol.CmdConfigRead:
-		l.notes <- append(binary.LittleEndian.AppendUint16([]byte{0x00, 0x40, 0, 0}, uint16(len(l.d.cfg))), l.d.cfg...)
+		for _, c := range fwsim.ConfigRead(l.d.cfg) {
+			l.notes <- c
+		}
 	case protocol.CmdDirectWriteStart:
 		l.directStart(frame)
 	case protocol.CmdDirectWriteData:

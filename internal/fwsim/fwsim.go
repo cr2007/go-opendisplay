@@ -58,3 +58,20 @@ func DataACK(highest byte, mask uint32) []byte {
 func DataNACK(code, highest byte, mask uint32) []byte {
 	return binary.LittleEndian.AppendUint32([]byte{0xFF, 0x81, code, highest}, mask)
 }
+
+// ConfigRead gives the reply frames to a config read: [00 40][chunk:2 LE]
+// [total:2 LE on chunk 0] and the data, 100 bytes at most in each frame. A
+// config with no bytes gets no frame.
+func ConfigRead(cfg []byte) [][]byte {
+	var frames [][]byte
+	for n := 0; len(cfg) > 0; n++ {
+		head := binary.LittleEndian.AppendUint16([]byte{0x00, 0x40}, uint16(n))
+		if n == 0 {
+			head = binary.LittleEndian.AppendUint16(head, uint16(len(cfg)))
+		}
+		k := min(len(cfg), 100-len(head))
+		frames = append(frames, append(head, cfg[:k]...))
+		cfg = cfg[k:]
+	}
+	return frames
+}

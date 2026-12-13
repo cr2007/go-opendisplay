@@ -165,7 +165,9 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.ack()
 		f.finish(p, 0x82)
 	case protocol.CmdConfigRead:
-		f.reply(append(binary.LittleEndian.AppendUint16([]byte{0x00, 0x40, 0, 0}, uint16(len(f.cfg))), f.cfg...))
+		for _, c := range fwsim.ConfigRead(f.cfg) {
+			f.reply(c)
+		}
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
 		f.cfgFrames = append(f.cfgFrames, append([]byte(nil), frame...))
 		f.reply(fwsim.ACK(op))
