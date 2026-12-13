@@ -11,6 +11,7 @@ import (
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/payload"
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 func TestFailedRenewKeepsSession(t *testing.T) {
@@ -220,5 +221,19 @@ func TestOpenKeepsOwnKeyCopy(t *testing.T) {
 	d.sess.(*session).started = time.Now().Add(-time.Hour)
 	if _, err := d.FirmwareVersion(); err != nil {
 		t.Fatalf("renew after the caller cleared its key: %v", err)
+	}
+}
+
+func TestAuthStatusErrorIsNotIntegrity(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{4}, 16)
+	fw.authError = true
+	_, err := Open(fw, fw.key)
+	var ae *protocol.AuthError
+	if !errors.As(err, &ae) || ae.Status != protocol.AuthGeneric || errors.Is(err, ErrIntegrity) {
+		t.Fatalf("open: %v; want the AuthError with status 0xff and not ErrIntegrity", err)
+	}
+	if strings.Contains(err.Error(), "decrypt") || strings.Contains(err.Error(), "0xff") {
+		t.Fatalf("open: %q; want a text that says what the display refused", err)
 	}
 }

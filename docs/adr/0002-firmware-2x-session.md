@@ -19,6 +19,7 @@ Firmware 2.x encrypts with AES-128-CCM. The key of a session comes from the 0x00
 8. **Handshake.** `authenticate` runs the two steps on a plaintext link and checks the device proof, so a peer without the key cannot fake success. At a new handshake the device drops the old session and sends a fresh challenge. `deriveSessionKey` follows the firmware function of that name. Golden vectors come from py-opendisplay through `tools/oracle/gen_crypto.py` (`TestSessionCryptoGolden`).
 9. **Handshake answers.** `00 50 03` means that encryption is off. A 2.x display with encryption off refuses a key (`TestNotConfigTwoX`). A command that fails the tag check gets `[00][op][FF]`, and the firmware does not run it.
 10. **Panic on a bad key length.** `cmac` panics, because the callers check the key length first.
+11. **AUTH_STATUS_ERROR.** `[00][50][FF]` is the generic AUTHENTICATE error, not a failed tag check. Firmware 2.27.1 sends it for a server nonce older than 30 s, a failed CMAC or key derivation, and a request of a wrong length (`src/encryption.cpp:640`, `:653`, `:669`, `:684`, `:709`, `:721`). `plainErr` leaves it to the handshake, which reports an `AuthError` with status `0xFF`. Before, it became `ErrIntegrity`, and `opendisplay` told the user that the key file was wrong (`TestAuthStatusErrorIsNotIntegrity`).
 
 ## Consequences
 

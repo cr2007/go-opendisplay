@@ -209,7 +209,7 @@ func (d *Device) plainErr(raw []byte) error {
 		return fmt.Errorf("%w: the display asks for the key again", ErrSessionLost)
 	case protocol.IsAuthRequired(raw):
 		return ErrAuthRequired
-	case protocol.IsIntegrityFailure(raw):
+	case protocol.IsIntegrityFailure(raw) && protocol.Code(raw) != protocol.CmdAuthenticate:
 		return fmt.Errorf("command 0x%04x: %w", protocol.Code(raw), ErrIntegrity)
 	}
 	return nil

@@ -30,6 +30,7 @@ type fakeFW struct {
 	noSHA            bool
 	pipeBusy         int
 	authFails        int
+	authError        bool
 	dropLink         bool
 	refreshFails     byte
 	strayChallenge   bool
@@ -184,6 +185,10 @@ func (f *fakeFW) auth(p []byte) {
 		return
 	}
 	cn, mac := p[:16], p[16:32]
+	if f.authError {
+		f.reply([]byte{0x00, 0x50, protocol.AuthGeneric})
+		return
+	}
 	dev := []byte{0, 0, 0, 1}
 	if !bytes.Equal(mac, cmac(f.key, f.sn, cn, dev)) {
 		f.reply([]byte{0x00, 0x50, protocol.AuthWrongKey})

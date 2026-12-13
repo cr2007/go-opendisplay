@@ -203,6 +203,8 @@ func (e *AuthError) Error() string {
 		return "authentication rate limit exceeded, wait before you try again"
 	case AuthV2Required:
 		return "authentication: device requires firmware 3.0 security (SEC2)"
+	case AuthGeneric:
+		return "authentication error: the display refused the request, for example an old challenge or a bad length; try again"
 	}
 	return fmt.Sprintf("authentication failed with status 0x%02x", e.Status)
 }
