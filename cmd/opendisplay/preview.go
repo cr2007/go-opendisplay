@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -80,7 +81,8 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		defer cancel()
 		name := visible(filepath.Base(args[0]))
 		m := newPreview(ctx, name, src, useKitty, !*still)
-		connect := sync.OnceValue(func() linkMsg { return connectPreview(ctx, d) })
+		var started atomic.Bool
+		connect := sync.OnceValue(func() linkMsg { started.Store(true); return connectPreview(ctx, d) })
 		m.connect = func() tea.Msg { return connect() }
 		oldErr, oldTTY := stderr, st.tty
 		stderr, st.tty = io.Discard, false
@@ -90,16 +92,24 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		_, err = p.Run()
 		fmt.Fprint(os.Stdout, m.freeAll())
 		cancel()
-		if late := connect(); late.sh != nil && late.sh != m.sh {
-			late.sh.l.dev.Close()
-		}
-		if m.sh != nil && m.sh.l != nil {
-			m.sh.l.dev.Close()
-		}
+		closePreviewLinks(m.sh, started.Load(), connect)
 		if err == nil {
 			err = m.linkErr
 		}
 		return err
+	}
+}
+
+// closePreviewLinks closes the link of the program and a link that a connect
+// started before the quit made too late. A connect that never started stays off.
+func closePreviewLinks(sh *shell, started bool, connect func() linkMsg) {
+	if started {
+		if late := connect(); late.sh != nil && late.sh != sh {
+			late.sh.l.dev.Close()
+		}
+	}
+	if sh != nil && sh.l != nil {
+		sh.l.dev.Close()
 	}
 }
 
