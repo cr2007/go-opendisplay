@@ -61,6 +61,12 @@ func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
 		st.devices[p] = props
 		f, ok := foundFrom(props, false)
 		return f, ok, nil
+	case "org.freedesktop.DBus.ObjectManager.InterfacesRemoved":
+		p, _ := s.Body[0].(dbus.ObjectPath)
+		if names, _ := s.Body[1].([]string); slices.Contains(names, "org.bluez.Device1") {
+			delete(st.devices, p)
+		}
+		return Found{}, false, nil
 	case "org.freedesktop.DBus.Properties.PropertiesChanged":
 		if len(s.Body) < 2 {
 			return Found{}, false, nil
@@ -135,6 +141,8 @@ func listen(bus *dbus.Conn) (<-chan *dbus.Signal, func(), error) {
 			dbus.WithMatchMember("PropertiesChanged"), dbus.WithMatchPathNamespace(adapterPath)},
 		{dbus.WithMatchSender("org.bluez"), dbus.WithMatchInterface("org.freedesktop.DBus.ObjectManager"),
 			dbus.WithMatchMember("InterfacesAdded")},
+		{dbus.WithMatchSender("org.bluez"), dbus.WithMatchInterface("org.freedesktop.DBus.ObjectManager"),
+			dbus.WithMatchMember("InterfacesRemoved")},
 	}
 	var added [][]dbus.MatchOption
 	stop := func() {

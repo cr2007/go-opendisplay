@@ -102,3 +102,20 @@ func TestScanStateAdapterStops(t *testing.T) {
 		t.Errorf("Discovering true: %v", err)
 	}
 }
+
+func TestScanStateForgetsRemovedDevice(t *testing.T) {
+	st := newScanState(testBlueZ)
+	added := &dbus.Signal{Sender: testBlueZ, Path: "/", Name: "org.freedesktop.DBus.ObjectManager.InterfacesAdded",
+		Body: []any{testDev, map[string]map[string]dbus.Variant{"org.bluez.Device1": testProps([]byte{3}, false)}}}
+	removed := &dbus.Signal{Sender: testBlueZ, Path: "/", Name: "org.freedesktop.DBus.ObjectManager.InterfacesRemoved",
+		Body: []any{testDev, []string{"org.freedesktop.DBus.Properties", "org.bluez.Device1"}}}
+	for range 3 {
+		_, _, _ = st.handle(added)
+		if _, ok, err := st.handle(removed); ok || err != nil {
+			t.Fatalf("removal: report %v, error %v", ok, err)
+		}
+	}
+	if len(st.devices) != 0 {
+		t.Fatalf("%d devices kept after BlueZ removed them", len(st.devices))
+	}
+}
