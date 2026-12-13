@@ -361,7 +361,8 @@ func (d *Device) ReadIdent() (payload.DeviceIdent, error) {
 func (d *Device) Reboot() error { return d.fireAndForget(protocol.Frame(protocol.CmdReboot)) }
 
 // DeepSleep puts the device to sleep. seconds > 0 sets a one-shot wake timer.
-// A NACK means the device refused and is still awake.
+// The firmware raises a timer below 60 s to 60 s. A NACK means the device
+// refused and is still awake.
 func (d *Device) DeepSleep(seconds int) error {
 	if seconds < 0 || seconds > 0xFFFF {
 		return fmt.Errorf("deep sleep: %d seconds is not in 0 to 65535", seconds)

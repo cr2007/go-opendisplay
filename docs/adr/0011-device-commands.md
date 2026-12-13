@@ -19,7 +19,7 @@ The client checks each command against the firmware limits before it sends it. T
 
 ### Deep sleep
 
-6. **Firmware rules.** The floor for a host override is 60 s (`device_control.cpp:1005-1009`). The firmware refuses when `power_mode` is not battery or `deep_sleep_time_seconds` is 0 (1010-1021). It stops advertising and sleeps for the override (`main.cpp:1243-1250`). The timer field is 16 bits: a value above 65535 s is an error, not a wrap (`TestDeepSleepRejectsLongTimer`).
+6. **Firmware rules.** The floor for a host override is 60 s (`device_control.cpp:1005-1009`). The firmware raises a timer of 1 to 59 s to 60 s and does not refuse it, and the spec allows it, so `DeepSleep` sends it and its doc says so. The firmware refuses when `power_mode` is not battery or `deep_sleep_time_seconds` is 0 (1010-1021). It stops advertising and sleeps for the override (`main.cpp:1243-1250`). The timer field is 16 bits: a value above 65535 s is an error, not a wrap (`TestDeepSleepRejectsLongTimer`).
 
 ### LED and sensors
 
