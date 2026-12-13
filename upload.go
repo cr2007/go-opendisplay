@@ -48,7 +48,7 @@ func (d *Device) Send(f Frame, o UploadOptions) error {
 func (d *Device) send(f Frame, o UploadOptions) (auto bool, err error) {
 	o = withDefaults(o)
 	compressed := f.Compressed != nil && (o.StreamingDecompress || len(f.Compressed) < protocol.MaxCompressedSize)
-	if o.Pipe && d.t.MaxFrame() <= protocol.DefaultMaxFrame && !d.noPipe {
+	if d.pipeAllowed(o) {
 		p, useCompr, err := d.negotiatePipe(compressed, len(f.Data), o, nil)
 		if err != nil {
 			return false, err
@@ -63,6 +63,12 @@ func (d *Device) send(f Frame, o UploadOptions) (auto bool, err error) {
 		}
 	}
 	return d.directWrite(f, compressed, o.Progress)
+}
+
+// pipeAllowed says whether an upload may try the pipe: the caller asks for it,
+// the link frame fits it and the display did not ignore it before.
+func (d *Device) pipeAllowed(o UploadOptions) bool {
+	return o.Pipe && d.t.MaxFrame() <= protocol.DefaultMaxFrame && !d.noPipe
 }
 
 func withDefaults(o UploadOptions) UploadOptions {

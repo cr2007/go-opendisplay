@@ -272,3 +272,39 @@ func TestUpdateRefreshErrorAfterFrameSendsFullNext(t *testing.T) {
 		t.Fatalf("resend gave %v, %v; want a full frame", res, err)
 	}
 }
+
+type wideLink struct{ *fakeFW }
+
+func (wideLink) MaxFrame() int { return protocol.DefaultMaxFrame + 1 }
+
+func TestUpdatePartialFollowsPipeRule(t *testing.T) {
+	for name, setup := range map[string]func(fw *fakeFW) *Device{
+		"wide link": func(fw *fakeFW) *Device {
+			d, err := Open(wideLink{fw}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d
+		},
+		"pipe off": func(fw *fakeFW) *Device {
+			d := openFake(t, fw)
+			d.noPipe = true
+			return d
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fw := newFakeFW(t)
+			fw.pipe = true
+			d := setup(fw)
+			var s imaging.PartialState
+			p1, p2 := monoFrame(image.Rect(10, 10, 50, 50)), monoFrame(image.Rect(10, 10, 60, 50))
+			if _, err := d.Update(p1, frameOf(t, p1), &s, monoOpts); err != nil {
+				t.Fatal(err)
+			}
+			res, err := d.Update(p2, frameOf(t, p2), &s, monoOpts)
+			if err != nil || res != UpdatedFull || fw.pipeStarts != 0 {
+				t.Fatalf("%v, %v, %d pipe starts; want a full direct write and none", res, err, fw.pipeStarts)
+			}
+		})
+	}
+}

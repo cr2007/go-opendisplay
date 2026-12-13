@@ -42,7 +42,7 @@ func (r UpdateResult) String() string {
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {
 	support := o.Partial
 	n := state.Partials
-	if !o.Pipe || o.FullAfter > 0 && n >= uint32(o.FullAfter) {
+	if !d.pipeAllowed(o) || o.FullAfter > 0 && n >= uint32(o.FullAfter) {
 		support = imaging.PartialNone
 	}
 	r, res := imaging.ComputePartialRegion(p, state, support, o.Scheme)
