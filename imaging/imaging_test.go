@@ -552,3 +552,19 @@ func TestFitRefusesEmptySource(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodeSegmentWireFrameRelative(t *testing.T) {
+	at0 := image.NewPaletted(image.Rect(0, 0, 32, 8), color.Palette{color.White, color.Black})
+	for i := range at0.Pix {
+		at0.Pix[i] = uint8(i*7%5) & 1
+	}
+	moved := &image.Paletted{Pix: at0.Pix, Stride: at0.Stride, Rect: image.Rect(8, 8, 40, 16), Palette: at0.Palette}
+	r := image.Rect(8, 2, 24, 5)
+	want, err := EncodeSegmentWire(at0, r, SchemeMono)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := EncodeSegmentWire(moved, r, SchemeMono); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("frame with origin (8,8): % x, %v; want % x, as at origin (0,0)", got, err, want)
+	}
+}

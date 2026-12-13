@@ -114,11 +114,12 @@ func ComputePartialRegion(p *image.Paletted, state *PartialState,
 	return r, PartialRegion
 }
 
-// EncodeSegmentWire packs rectangle r of p for the partial stream. Unlike the
-// full-frame encoders, it packs flat across rows with no row padding.
+// EncodeSegmentWire packs rectangle r of p, relative to the frame origin as
+// [BoundingRect] gives it, for the partial stream. Unlike the full-frame
+// encoders, it packs flat across rows with no row padding.
 func EncodeSegmentWire(p *image.Paletted, r image.Rectangle, scheme ColorScheme) ([]byte, error) {
-	sub, ok := p.SubImage(r).(*image.Paletted)
-	if !ok || sub.Rect != r {
+	sub, ok := p.SubImage(r.Add(p.Rect.Min)).(*image.Paletted)
+	if !ok || sub.Rect != r.Add(p.Rect.Min) {
 		return nil, fmt.Errorf("imaging: segment %v is outside the image", r)
 	}
 	var flat []byte
