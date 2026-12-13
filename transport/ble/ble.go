@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -370,6 +371,23 @@ func (c *Conn) Notifications() <-chan []byte { return c.notes }
 
 // MaxFrame is the client frame ceiling (the HA native GATT write limit).
 func (c *Conn) MaxFrame() int { return protocol.DefaultMaxFrame }
+
+// NotifyPayload is the largest notification that the link carries, from the
+// ATT MTU. It is 20, the size at the minimum MTU 23, when the stack does not say.
+func (c *Conn) NotifyPayload() int {
+	mtu, err := c.char.GetMTU()
+	return notifyPayload(mtu, err, runtime.GOOS)
+}
+
+func notifyPayload(mtu uint16, err error, goos string) int {
+	if err != nil {
+		return 20
+	}
+	if goos == "darwin" {
+		return max(int(mtu), 20)
+	}
+	return max(int(mtu)-3, 20)
+}
 
 // Close stops notifications and disconnects. After a drop it still stops
 // the notifications, so BlueZ does not keep the old subscription.

@@ -77,7 +77,7 @@ func (d *Device) BeginClaim() (*Claim, error) {
 	if _, err := rand.Read(nc); err != nil {
 		return nil, err
 	}
-	c := &Claim{d: d, rw: d, uid: st[7:15], fragMax: sec2Frag(d.t.MaxFrame())}
+	c := &Claim{d: d, rw: d, uid: st[7:15], fragMax: d.fragMax()}
 	if err := c.begin(priv); err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (c *Claim) Abort() error {
 
 // ExitClaimMode ends claim mode without a claim. The display reboots into
 // normal mode and stays unclaimed.
-func (d *Device) ExitClaimMode() error { return exitClaimMode(d, sec2Frag(d.t.MaxFrame())) }
+func (d *Device) ExitClaimMode() error { return exitClaimMode(d, d.fragMax()) }
 
 func exitClaimMode(rw frameRW, fragMax int) error {
 	_, err := sec2Exchange(rw, byte(cmdSecClaim), claimExit, nil, 0, fragMax)

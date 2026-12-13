@@ -252,3 +252,28 @@ func TestUnclaimedFirmwareWithoutSHA(t *testing.T) {
 		t.Fatalf("version %+v, %v; want 3.x with no SHA", v, err)
 	}
 }
+
+type sizedLink struct {
+	*fakeFW
+	payload int
+}
+
+func (l sizedLink) NotifyPayload() int { return l.payload }
+
+func TestSec2FragMaxFollowsTheLink(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	for _, c := range []struct{ payload, want int }{{20, 20}, {185, 185}, {517, 244}, {5, 20}} {
+		fw := sec2Fake(t, key, secClaimed)
+		d, err := Open(sizedLink{fw, c.payload}, key)
+		if err != nil || !d.Encrypted() {
+			t.Fatalf("payload %d: open %v", c.payload, err)
+		}
+		if fw.sec2.fragMax != c.want {
+			t.Errorf("payload %d: HELLO frag_max %d, want %d", c.payload, fw.sec2.fragMax, c.want)
+		}
+	}
+	fw := sec2Fake(t, key, secClaimed)
+	if _, err := Open(fw, key); err != nil || fw.sec2.fragMax != 244 {
+		t.Errorf("link without a size: frag_max %d, %v; want 244", fw.sec2.fragMax, err)
+	}
+}

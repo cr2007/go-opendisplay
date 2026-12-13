@@ -119,11 +119,20 @@ func (d *Device) authenticate() (sealer, error) {
 		}
 		d.sec2 = true
 	}
-	s, err := sec2Authenticate(d, d.key, d.t.MaxFrame())
+	s, err := sec2Authenticate(d, d.key, d.fragMax())
 	if s == nil {
 		return nil, err
 	}
 	return s, err
+}
+
+// fragMax is the SEC2 fragment size: the notification size that the link
+// reports through NotifyPayload, or MaxFrame when it reports none.
+func (d *Device) fragMax() int {
+	if n, ok := d.t.(interface{ NotifyPayload() int }); ok {
+		return sec2Frag(n.NotifyPayload())
+	}
+	return sec2Frag(d.t.MaxFrame())
 }
 
 // Close ends the session and the link.
