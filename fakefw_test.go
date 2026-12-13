@@ -9,6 +9,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -273,11 +274,7 @@ func (f *fakeFW) pipeStart(p []byte) {
 	f.nEff = max(1, min(int(n), int(f.maxACK), weff))
 	f.raw, f.got, f.sinceACK, f.ooo, f.nextIdx, f.highest, f.gapOpen = nil, map[int][]byte{}, 0, 0, 0, -1, false
 	f.attempts = map[int]int{}
-	var sel byte
-	if f.selective {
-		sel = 1
-	}
-	f.reply([]byte{0x00, 0x80, protocol.PipeVersion, f.maxWindow, f.maxACK, byte(f.maxFrame), byte(f.maxFrame >> 8), sel})
+	f.reply(fwsim.PipeStartACK(f.maxWindow, f.maxACK, f.maxFrame, f.selective, f.partial))
 }
 
 func (f *fakeFW) pipeData(p []byte) {

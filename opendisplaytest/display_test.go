@@ -10,6 +10,7 @@ import (
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/opendisplaytest"
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 var opts = opendisplay.UploadOptions{Pipe: true, Partial: imaging.PartialRegions, Scheme: imaging.SchemeMono}
@@ -114,5 +115,33 @@ func TestDirectWrite(t *testing.T) {
 	}
 	if u := fd.Uploads(); len(u) != 1 || u[0].Pipe || !u[0].Shown || u[0].Frames != 2 || !u[0].Compressed || u[0].Refresh != 0 {
 		t.Fatalf("uploads %+v, want one shown direct write", u)
+	}
+}
+
+func exchange(t *testing.T, l opendisplay.Transport, frame []byte) [][]byte {
+	t.Helper()
+	if err := l.Write(frame, true); err != nil {
+		t.Fatal(err)
+	}
+	var got [][]byte
+	for {
+		select {
+		case n := <-l.Notifications():
+			got = append(got, n)
+		default:
+			return got
+		}
+	}
+}
+
+func TestPipeStartSetsSelectiveRepeat(t *testing.T) {
+	fd, _ := panel(t)
+	start, err := protocol.PipeStart(false, 32, 8, 244, 48000, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := exchange(t, fd.Connect(), start)
+	if len(got) != 1 || len(got[0]) != 8 || got[0][7]&0x01 == 0 {
+		t.Fatalf("START reply % x, want 8 bytes with flags bit 0 set", got)
 	}
 }

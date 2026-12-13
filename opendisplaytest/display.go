@@ -13,6 +13,7 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -235,7 +236,7 @@ func (l *link) pipeStart(frame []byte) {
 	}
 	l.total, l.got, l.since, l.next = int(binary.LittleEndian.Uint32(p[6:])), 0, 0, 0
 	l.nEff = max(1, min(int(n), 8, int(w), 32))
-	l.notes <- []byte{0x00, 0x80, protocol.PipeVersion, 32, 8, byte(protocol.DefaultMaxFrame), byte(protocol.DefaultMaxFrame >> 8), 0}
+	l.notes <- fwsim.PipeStartACK(32, 8, protocol.DefaultMaxFrame, true, u.Partial)
 }
 
 // pipeData takes chunks in order. A repeat (the tail probe of the device) gets an ACK.
