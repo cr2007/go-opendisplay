@@ -180,7 +180,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 
 type pipeParams struct {
 	window, ackEvery, frame int
-	selective               bool
+	selective, partial      bool
 }
 
 func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, partial *protocol.PipePartial) (*pipeParams, bool, error) {
@@ -213,6 +213,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 			ackEvery:  max(1, min(int(o.ACKEvery), int(lim.MaxACKEvery), w)),
 			frame:     min(maxFrame, int(lim.MaxFrame)),
 			selective: lim.Flags&0x01 != 0,
+			partial:   partial != nil,
 		}, compressed, nil
 	}
 }
@@ -236,7 +237,7 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 	if compressed {
 		timeout = pipeDataCompr
 	}
-	auto, err = d.sendPipe(chunks, p, compressed, timeout, len(data), progress)
+	auto, err = d.sendPipe(chunks, p, compressed || p.partial, timeout, len(data), progress)
 	if err != nil {
 		return false, err
 	}

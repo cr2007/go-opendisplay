@@ -250,7 +250,7 @@ func (l *link) pipeData(p []byte) {
 	l.next++
 	l.got += len(p) - 1
 	l.since++
-	if !l.cur.Compressed && l.got >= l.total {
+	if !l.cur.Compressed && !l.cur.Partial && l.got >= l.total {
 		l.ack()
 		l.end(nil, 0x82)
 		return

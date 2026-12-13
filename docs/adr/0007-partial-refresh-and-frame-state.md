@@ -21,6 +21,7 @@ A partial refresh sends only the changed rectangle. It is fast and has no full f
    - The CLI empties the file before it sends, so a process that stops during the send leaves no state, not a stale one (`StateCrash.cfg`, `TestStateEmptyDuringSend`).
    - `saveState` writes a temp file and renames it: a stop never leaves a file cut short.
    - A missing or damaged file is no state. A damaged file gives a warning, and the next upload sends a full frame and writes a good file (`TestLoadStateDamaged`).
+9. **A partial pipe always ends with END (2026-12-13).** The firmware ends an uncompressed pipe on its own only for a full frame: a partial transfer completes only on the explicit END (firmware 2.27.1 `display_service.cpp:3034-3040`, `:3113`). The client compresses a partial stream only when zlib makes it smaller, so a small change (one pixel gives a 2-byte stream) went uncompressed, and the client waited for an end that never came: 90 s, one probe, 90 s more, then a full frame. Both test fakes ended a raw partial on their own and hid this. Now each partial pipe sends END (`TestUpdateTinyPartialSendsEnd`), and the fakes follow the firmware.
 
 ## Consequences
 

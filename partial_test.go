@@ -70,6 +70,24 @@ func TestUpdateFullThenPartial(t *testing.T) {
 	}
 }
 
+func TestUpdateTinyPartialSendsEnd(t *testing.T) {
+	fw, d := pipeFake(t)
+	var s imaging.PartialState
+	p1 := monoFrame(image.Rect(10, 10, 50, 50))
+	if _, err := d.Update(p1, frameOf(t, p1), &s, monoOpts); err != nil {
+		t.Fatal(err)
+	}
+	p2 := monoFrame(image.Rect(10, 10, 50, 50))
+	p2.SetColorIndex(700, 400, 1)
+	res, err := d.Update(p2, frameOf(t, p2), &s, monoOpts)
+	if err != nil || res != UpdatedPartial || fw.compressed {
+		t.Fatalf("one-pixel update: %v, %v, compressed %v; want an uncompressed partial", res, err, fw.compressed)
+	}
+	if fw.refresh != protocol.RefreshPartial || binary.BigEndian.Uint32(fw.etag) != s.Etag {
+		t.Fatalf("refresh %d, device etag % x, state etag %08x", fw.refresh, fw.etag, s.Etag)
+	}
+}
+
 func TestUpdatePartialFullFrame(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState

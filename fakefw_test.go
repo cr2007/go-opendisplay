@@ -38,6 +38,7 @@ type fakeFW struct {
 	attempts         map[int]int
 
 	compressed   bool
+	partial      bool
 	total        int
 	raw          []byte
 	refresh      int
@@ -224,7 +225,7 @@ func (f *fakeFW) pipeStart(p []byte) {
 		return
 	}
 	flags, w, n := p[1], p[2], p[3]
-	f.compressed = flags&protocol.PipeFlagCompressed != 0
+	f.compressed, f.partial = flags&protocol.PipeFlagCompressed != 0, flags&protocol.PipeFlagPartial != 0
 	if f.compressed && f.refuseCompressed {
 		f.reply([]byte{0xFF, 0x80, protocol.PipeStartNACKCompr, 0x00})
 		return
@@ -296,7 +297,7 @@ func (f *fakeFW) pipeData(p []byte) {
 	if len(f.got) == 0 {
 		f.gapOpen = false
 	}
-	if !f.compressed && len(f.raw) >= f.total {
+	if !f.compressed && !f.partial && len(f.raw) >= f.total {
 		f.ack()
 		f.image, f.refresh, f.etag = f.raw, -1, nil
 		f.reply([]byte{0x00, 0x82})
