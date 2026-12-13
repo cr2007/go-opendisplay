@@ -41,3 +41,16 @@ func TestImportJSONKeepsGoodKey(t *testing.T) {
 		}
 	}
 }
+
+func TestImportJSONRefusesBadServerPort(t *testing.T) {
+	data := readGolden(t, "builder_lenient.import.json")
+	for _, port := range []string{"65536", "70000", "-1"} {
+		bad := bytes.Replace(data, []byte(`"server_port": 80`), []byte(`"server_port": `+port), 1)
+		if bytes.Equal(bad, data) {
+			t.Fatal("fixture has no server_port 80")
+		}
+		if _, err := ImportJSON(bad); err == nil || !strings.Contains(err.Error(), "server_port") {
+			t.Errorf("server_port %s: error %v, want a server_port error", port, err)
+		}
+	}
+}
