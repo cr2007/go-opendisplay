@@ -55,7 +55,9 @@ type Found struct {
 }
 
 // Scan reports OpenDisplay advertisements until ctx ends. fn runs for every
-// advertisement, so a device can appear more than once.
+// advertisement, so a device can appear more than once. fn must not block: it
+// runs on the goroutine that reads the BlueZ signals. While it blocks, the
+// 1024-slot signal channel fills, and godbus then delivers signals out of order.
 func Scan(ctx context.Context, fn func(Found)) error {
 	if err := enable(); err != nil {
 		return fmt.Errorf("enable bluetooth adapter: %w", err)
