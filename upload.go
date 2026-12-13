@@ -48,12 +48,11 @@ func (d *Device) Send(f Frame, o UploadOptions) error {
 func (d *Device) send(f Frame, o UploadOptions) (auto bool, err error) {
 	o = withDefaults(o)
 	compressed := f.Compressed != nil && (o.StreamingDecompress || len(f.Compressed) < protocol.MaxCompressedSize)
-	if o.Pipe && d.t.MaxFrame() <= protocol.DefaultMaxFrame && !(d.pipeProbed && !d.pipeOK) {
+	if o.Pipe && d.t.MaxFrame() <= protocol.DefaultMaxFrame && !d.noPipe {
 		p, useCompr, err := d.negotiatePipe(compressed, len(f.Data), o, nil)
 		if err != nil {
 			return false, err
 		}
-		d.pipeProbed = true
 		if p != nil {
 			d.pipeOK = true
 			data := f.Data
@@ -188,6 +187,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 	for retry := true; ; retry = false {
 		resp, err := d.pipeStart(compressed, uint16(maxFrame), total, o, partial)
 		if errors.Is(err, ErrTimeout) {
+			d.noPipe = !d.pipeOK
 			return nil, false, nil
 		}
 		if err != nil {

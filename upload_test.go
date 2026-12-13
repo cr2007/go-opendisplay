@@ -306,3 +306,35 @@ func TestPipeUnexpectedFrame(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 }
+
+type nackFirstPipe struct {
+	*fakeFW
+	done bool
+}
+
+func (n *nackFirstPipe) Write(frame []byte, withResponse bool) error {
+	if !n.done && protocol.Code(frame) == protocol.CmdPipeWriteStart {
+		n.done = true
+		n.fakeFW.notes <- []byte{0xFF, 0x80, 0x01, 0x00}
+		return nil
+	}
+	return n.fakeFW.Write(frame, withResponse)
+}
+
+func TestPipeNACKFallsBackForOneUpload(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe = true
+	d, err := Open(&nackFirstPipe{fakeFW: fw}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := panel()
+	for range 2 {
+		if err := d.Send(Frame{Data: data, Compressed: imaging.Compress(data)}, UploadOptions{Pipe: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fw.directStarts != 1 || fw.pipeStarts != 1 {
+		t.Fatalf("direct writes %d, pipe starts %d; want 1 and 1: a NACK must not turn the pipe off", fw.directStarts, fw.pipeStarts)
+	}
+}

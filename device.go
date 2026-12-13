@@ -66,10 +66,10 @@ type Device struct {
 	key     []byte
 	timeout time.Duration
 
-	pipeProbed, pipeOK bool
-	sec2               bool
-	renewing, lost     bool
-	sent               uint64
+	pipeOK, noPipe bool
+	sec2           bool
+	renewing, lost bool
+	sent           uint64
 }
 
 // Open wraps a connected transport. With a key it authenticates first: the
