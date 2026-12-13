@@ -66,17 +66,6 @@ func (c LedFlashConfig) Validate() error {
 	return checkRange("reserved", c.Reserved, 0, 0xff)
 }
 
-// LedFlashSingle builds a one-step mode 1 pattern.
-func LedFlashSingle(color, flashCount, loopDelayUnits, interDelayUnits, brightness, groupRepeats int) (LedFlashConfig, error) {
-	c := LedFlashConfig{
-		Mode:         1,
-		Brightness:   brightness,
-		Steps:        [3]LedFlashStep{{color, flashCount, loopDelayUnits, interDelayUnits}},
-		GroupRepeats: groupRepeats,
-	}
-	return c, c.Validate()
-}
-
 // Bytes validates c and encodes it.
 func (c LedFlashConfig) Bytes() ([]byte, error) {
 	if err := c.Validate(); err != nil {
