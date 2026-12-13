@@ -2,8 +2,7 @@
 // devices broadcast in their BLE advertisements.
 //
 // Port of py-opendisplay models/advertisement.py and battery.py.
-// OpenDisplay advertisements carry no service data payload. The service UUID
-// is given only so that a scanner can filter on it.
+// OpenDisplay advertisements carry no service data payload.
 package advert
 
 import (
@@ -12,15 +11,6 @@ import (
 	"errors"
 	"fmt"
 )
-
-// ManufacturerID is the BLE company ID of OpenDisplay MSD (0x2446).
-const ManufacturerID uint16 = 0x2446
-
-// ServiceUUID is the OpenDisplay GATT service UUID.
-const ServiceUUID = "00002446-0000-1000-8000-00805F9B34FB"
-
-// ServiceUUID16 is the 16-bit short form of ServiceUUID.
-const ServiceUUID16 uint16 = 0x2446
 
 // Advertisement formats.
 const (
