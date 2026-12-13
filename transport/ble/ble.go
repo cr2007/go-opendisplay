@@ -20,15 +20,24 @@ import (
 )
 
 var (
-	adapter    = bluetooth.DefaultAdapter
-	enableOnce sync.Once
-	enableErr  error
-	serviceID  = bluetooth.New16BitUUID(protocol.ManufacturerID)
+	adapter       = bluetooth.DefaultAdapter
+	enableAdapter = adapter.Enable
+	enableMu      sync.Mutex
+	enabled       bool
+	serviceID     = bluetooth.New16BitUUID(protocol.ManufacturerID)
 )
 
+// enable starts the adapter on the first call that succeeds. It keeps no
+// failure, so a later call tries again.
 func enable() error {
-	enableOnce.Do(func() { enableErr = adapter.Enable() })
-	return enableErr
+	enableMu.Lock()
+	defer enableMu.Unlock()
+	if enabled {
+		return nil
+	}
+	err := enableAdapter()
+	enabled = err == nil
+	return err
 }
 
 // Found is one advertising OpenDisplay device.

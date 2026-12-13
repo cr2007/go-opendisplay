@@ -131,3 +131,28 @@ func TestScanRetry(t *testing.T) {
 		t.Fatalf("ended context: %d calls, error %v", calls, err)
 	}
 }
+
+func TestEnableRetriesAfterFailure(t *testing.T) {
+	old := enableAdapter
+	t.Cleanup(func() { enableAdapter = old; enabled = false })
+	enabled = false
+	calls := 0
+	enableAdapter = func() error {
+		calls++
+		if calls == 1 {
+			return errors.New("adapter hci0 does not exist")
+		}
+		return nil
+	}
+	if err := enable(); err == nil {
+		t.Fatal("first enable: no error")
+	}
+	for range 2 {
+		if err := enable(); err != nil {
+			t.Fatalf("enable after the adapter came up: %v", err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("adapter enabled %d times, want 2 (no call after a success)", calls)
+	}
+}
