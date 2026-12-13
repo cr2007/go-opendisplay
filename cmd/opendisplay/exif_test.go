@@ -85,5 +85,6 @@ func TestMirror(t *testing.T) {
 func FuzzOrientation(f *testing.F) {
 	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 8, 0, 0, 0})
 	f.Add([]byte{0xFF, 0xD8})
+	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 0xFE, 0xFF, 0xFF, 0x7F})
 	f.Fuzz(func(t *testing.T, b []byte) { _ = orientation(b) })
 }

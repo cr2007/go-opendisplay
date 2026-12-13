@@ -61,7 +61,7 @@ func tiffOrientation(t []byte) uint16 {
 		bo = binary.BigEndian
 	}
 	ifd := int(bo.Uint32(t[4:]))
-	if ifd < 8 || ifd+2 > len(t) {
+	if ifd < 8 || ifd > len(t)-2 {
 		return 0
 	}
 	for e := range int(bo.Uint16(t[ifd:])) {
