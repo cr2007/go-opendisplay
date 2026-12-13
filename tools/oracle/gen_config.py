@@ -10,6 +10,7 @@ Each case writes some of these files under config/testdata/:
   <name>.import.json         a hand-written Config Builder JSON (import cases)
   <name>.import.bin          serialize_config(config_from_json(import.json))
 cases.json lists every case and its expected errors.
+drive_views.json holds the drive views (modes, LUTs, calibrations, panels, raw packets) of two cases and of one set of packets with a different byte in every field.
 
 All encryption keys are fake (00..0f or zero).
 """
@@ -289,11 +290,66 @@ def hdr(number: int, ptype: int) -> bytes:
     return bytes([number, ptype])
 
 
+def drive_views(cfg: GlobalConfig) -> dict:
+    """What the drive views of the Go config package must return for cfg."""
+    raw = lambda q: None if q is None else {"number": q.number, "body": q.body.hex()}  # noqa: E731
+    return {
+        "packets": [{"number": q.number, "type": q.packet_type, "body": q.body.hex()} for q in cfg.length_prefixed_packets],
+        "modes": [
+            {
+                "instance": m.instance_number, "mode_index": m.mode_index, "name": m.name,
+                "color_scheme": m.color_scheme, "passes": m.passes, "temp_min_c": m.temp_min_c,
+                "temp_max_c": m.temp_max_c, "temp_policy": m.temp_policy, "lut_slots": list(m.lut_slots),
+                "vsn1": list(m.vsn1), "sequence": m.sequence.hex(),
+            }
+            for m in cfg.display_modes
+        ],
+        "luts": [
+            {"instance": x.instance_number, "slot": x.lut_slot, "crc16": x.crc16, "data": x.data.hex(), "crc_valid": x.crc_valid}
+            for x in cfg.display_luts
+        ],
+        "calibrations": [
+            {
+                "instance": c.instance_number, "mode_index": c.mode_index, "flags": c.flags, "measured": c.measured,
+                "entries": [{"codes": e.codes, "l": e.lab_l, "a": e.lab_a, "b": e.lab_b} for e in c.entries],
+            }
+            for c in cfg.display_calibrations
+        ],
+        "panels": [
+            {
+                "instance": q.instance_number, "flags": q.flags, "busy_idle_level": q.busy_idle_level,
+                "busy_timeout_ms": q.busy_timeout_ms, "busy_fixed_delay_ms": q.busy_fixed_delay_ms,
+                "code_map": list(q.code_map), "mode_count": q.mode_count, "sleep_sequence": q.sleep_sequence.hex(),
+            }
+            for q in cfg.display_panels
+        ],
+        "action_table": raw(cfg.action_table),
+        "controllers": [raw(q) for q in cfg.display_controllers],
+    }
+
+
+def distinct_packets() -> list[LengthPrefixedPacket]:
+    """Drive packets whose every field byte differs, so a wrong offset shows."""
+    mode = bytes([0x11, 0x12]) + b"M1\x00" + bytes(range(0x41, 0x4A)) + bytes([0x15, 5, 0xF9, 0x36, 2])
+    mode += bytes(range(0x21, 0x29)) + bytes(range(0x31, 0x39)) + (3).to_bytes(2, "little") + b"\xa1\xa2\xa3"
+    lut = bytes([0x41, 0x42]) + (0x4443).to_bytes(2, "little") + b"\x51\x52\x53"
+    cal = bytes([0x61, 0x62, 0x63, 2])
+    for codes, lab in ((0x1234, (-1000, 2345, -3456)), (0xABCD, (321, -654, 987))):
+        cal += codes.to_bytes(2, "little") + b"".join(v.to_bytes(2, "little", signed=True) for v in lab)
+    panel = bytes([0x71, 0x72, 0x73]) + (0x7574).to_bytes(2, "little") + (0x7776).to_bytes(2, "little")
+    panel += bytes([0x78, 0x79, 0x7A, 0x7B, 0x7C, 2]) + b"\xb1\xb2"
+    return [
+        lp(0x21, 0xAE, mode), lp(0x22, 0xAF, lut), lp(0x23, 0xB0, cal), lp(0x24, 0xB1, panel),
+        lp(0x25, 0xB2, b"\xc1\xc2\xc3"), lp(0x26, 0xB2, b"\xc4"), lp(0x27, 0xB3, b"\xd1"), lp(0x28, 0xB3, b"\xd2\xd3"),
+    ]
+
+
 def main() -> None:
     for old in OUT.iterdir():
         if old.is_file():
             old.unlink()
     cases: list[dict] = []
+    views: dict[str, dict] = {}
 
     def add_bytes(name: str, raw: bytes, *, require_display: bool = True) -> None:
         entry: dict = {"name": name, "kind": "bytes", "require_display": require_display}
@@ -305,6 +361,8 @@ def main() -> None:
             cases.append(entry)
             return
         (OUT / f"{name}.serialized.bin").write_bytes(serialize_config(cfg))
+        if name in ("drive_packets", "bg22_fixture"):
+            views[name] = drive_views(cfg)
         text = export_text(cfg)
         (OUT / f"{name}.export.json").write_text(text)
         try:
@@ -427,6 +485,8 @@ def main() -> None:
     add_import("bad_reserved_hex", dict(builder, packets=builder["packets"][:3] + [{"id": "32", "fields": {"reserved": "0xqq"}}]))
 
     (OUT / "cases.json").write_text(json.dumps(cases, indent=2) + "\n")
+    views["distinct"] = drive_views(base_config(length_prefixed_packets=distinct_packets()))
+    (OUT / "drive_views.json").write_text(json.dumps(views, indent=2) + "\n")
     print(f"wrote {len(cases)} cases to {OUT}")
 
 

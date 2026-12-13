@@ -29,6 +29,9 @@ Other files:
 
 - `cases.json`: list of `{name, kind, ...}`. `kind` is `bytes` or `import`.
   Optional keys: `require_display` (bool), `parse_error`, `import_error`. An error key holds the Python message.
+- `drive_views.json`: the drive views of py-opendisplay (`display_modes`, `display_luts`, `display_calibrations`, `display_panels`, `action_table`, `display_controllers`)
+  for three packet sets: the `drive_packets` case, the `bg22_fixture` case and `distinct`, which has a different byte in every field.
+  Each set has its input `packets` and the expected views. `TestDriveViewsMatchPython` reads it.
 - `src/bg22_alpha_drive_packets.bin`: fixture copied from py-opendisplay tests (key zeroed upstream).
 
 A file is absent when Python failed at that step. See the error keys in `cases.json`.
