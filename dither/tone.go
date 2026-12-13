@@ -2,10 +2,7 @@ package dither
 
 import "math"
 
-func luminance(c [3]float64) float64 {
-	y := srgbToXYZ[1]
-	return float64(float64(y[0]*c[0])+float64(y[1]*c[1])) + float64(y[2]*c[2])
-}
+func luminance(c [3]float64) float64 { return dot(&srgbToXYZ[1], c[0], c[1], c[2]) }
 
 func scalePixel(c *[3]float64, s float64) {
 	for i := range c {
@@ -101,9 +98,7 @@ func lerp3(a, b [3]float64, t float64) [3]float64 {
 	return [3]float64{a[0] + float64(t*(b[0]-a[0])), a[1] + float64(t*(b[1]-a[1])), a[2] + float64(t*(b[2]-a[2]))}
 }
 
-func dot3(a, b [3]float64) float64 {
-	return float64(float64(a[0]*b[0])+float64(a[1]*b[1])) + float64(a[2]*b[2])
-}
+func dot3(a, b [3]float64) float64 { return dot(&a, b[0], b[1], b[2]) }
 
 func sub3(a, b [3]float64) [3]float64 { return [3]float64{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
 
