@@ -52,6 +52,21 @@ func TestDirectWriteUncompressed(t *testing.T) {
 	}
 }
 
+func TestDirectWriteEndsAtTheLastChunk(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.autoEnd = true
+	d := openFake(t, fw)
+	data := panel()
+	auto, err := d.send(Frame{Data: data, Refresh: protocol.RefreshFast}, UploadOptions{})
+	if err != nil || !auto {
+		t.Fatalf("send: auto %v, error %v; want the display to end the write", auto, err)
+	}
+	checkImage(t, fw, data)
+	if fw.refresh != -1 || fw.etag != nil {
+		t.Fatalf("refresh %d and etag % x after an auto end, want -1 and none", fw.refresh, fw.etag)
+	}
+}
+
 func TestDirectWriteCompressed(t *testing.T) {
 	fw := newFakeFW(t)
 	d := openFake(t, fw)

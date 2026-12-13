@@ -41,6 +41,9 @@ type fakeFW struct {
 	notConfig        bool
 	nackData         bool
 	legacyACK        bool
+	autoEnd          bool
+	panelBytes       int
+	directActive     bool
 	drop             func(idx, attempt int) bool
 	attempts         map[int]int
 
@@ -68,7 +71,7 @@ type fakeFW struct {
 }
 
 func newFakeFW(t *testing.T) *fakeFW {
-	return &fakeFW{t: t, notes: make(chan []byte, 4096), maxWindow: 32, maxACK: 8, maxFrame: 244, selective: true, refresh: -2}
+	return &fakeFW{t: t, notes: make(chan []byte, 4096), maxWindow: 32, maxACK: 8, maxFrame: 244, selective: true, refresh: -2, panelBytes: 800 * 480 / 8}
 }
 
 func (f *fakeFW) Notifications() <-chan []byte { return f.notes }
@@ -142,7 +145,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 			f.notes <- f.startNACK
 			return nil
 		}
-		f.raw, f.compressed = nil, len(p) > 0
+		f.raw, f.compressed, f.directActive = nil, len(p) > 0, true
 		if f.compressed {
 			if f.refuseCompressed {
 				f.notes <- []byte{0xFF, 0x70}
@@ -154,9 +157,16 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.reply([]byte{0x00, 0x70})
 	case protocol.CmdDirectWriteData:
 		f.raw = append(f.raw, p...)
+		if f.autoEnd && !f.compressed && len(f.raw) >= f.panelBytes {
+			f.raw = f.raw[:f.panelBytes]
+			f.finish(nil, 0x72)
+			return nil
+		}
 		f.reply([]byte{0x00, 0x71})
 	case protocol.CmdDirectWriteEnd:
-		f.finish(p, 0x72)
+		if f.directActive {
+			f.finish(p, 0x72)
+		}
 	case protocol.CmdPipeWriteStart:
 		f.pipeStart(p)
 	case protocol.CmdPipeWriteData:
@@ -222,6 +232,7 @@ func (f *fakeFW) refreshReply(echo byte) []byte {
 }
 
 func (f *fakeFW) finish(end []byte, echo byte) {
+	f.directActive = false
 	data := f.raw
 	if f.compressed {
 		r, err := zlib.NewReader(bytes.NewReader(f.raw))

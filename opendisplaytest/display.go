@@ -49,6 +49,7 @@ type Upload struct {
 type Display struct {
 	mu      sync.Mutex
 	cfg     []byte
+	panel   fwsim.Panel
 	etag    []byte
 	faults  map[int]Fault
 	uploads []Upload
@@ -61,7 +62,7 @@ func New(cfg *config.Config) (*Display, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Display{cfg: raw, faults: map[int]Fault{}}, nil
+	return &Display{cfg: raw, panel: fwsim.PanelOf(cfg), faults: map[int]Fault{}}, nil
 }
 
 // Connect gives a new link to the display, for [opendisplay.Open] with a nil key.
@@ -139,7 +140,7 @@ func (l *link) Write(frame []byte, _ bool) error {
 	case protocol.CmdDirectWriteStart:
 		l.directStart(frame)
 	case protocol.CmdDirectWriteData:
-		l.data()
+		l.data(len(p))
 	case protocol.CmdDirectWriteEnd:
 		l.end(p, 0x72)
 	case protocol.CmdPipeWriteStart:
@@ -173,14 +174,21 @@ func (l *link) begin(u Upload, start []byte, op byte) bool {
 }
 
 func (l *link) directStart(frame []byte) {
+	l.got = 0
 	if l.begin(Upload{Compressed: len(frame) > 2}, frame, 0x70) {
 		l.notes <- []byte{0x00, 0x70}
 	}
 }
 
-// data handles a direct write DATA frame.
-func (l *link) data() {
-	if l.faulted(LinkDrop) {
+// data handles a direct write DATA frame. The last chunk of an uncompressed
+// frame ends the write, so the display sends the END ack and no DATA ack.
+func (l *link) data(n int) {
+	if l.cur == nil || l.faulted(LinkDrop) {
+		return
+	}
+	l.got += n
+	if size := l.d.panel.Bytes(); !l.cur.Compressed && size > 0 && l.got >= size {
+		l.end(nil, 0x72)
 		return
 	}
 	l.notes <- []byte{0x00, 0x71}
@@ -199,7 +207,9 @@ func (l *link) faulted(f Fault) bool {
 // end shows the frame: it keeps the etag of end and sends the END ack and the refresh reply.
 func (l *link) end(end []byte, echo byte) {
 	if l.cur == nil {
-		l.notes <- []byte{0xFF, echo}
+		if echo == 0x82 {
+			l.notes <- []byte{0xFF, echo}
+		}
 		return
 	}
 	if len(end) > 0 {

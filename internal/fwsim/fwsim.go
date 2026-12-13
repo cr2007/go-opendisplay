@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"slices"
 
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -74,4 +76,35 @@ func ConfigRead(cfg []byte) [][]byte {
 		cfg = cfg[k:]
 	}
 	return frames
+}
+
+// Panel is the pixel size and colour scheme of a fake display. The zero Panel
+// is a display of unknown size: no rule that needs the size applies to it.
+type Panel struct {
+	W, H   int
+	Scheme imaging.ColorScheme
+}
+
+// PanelOf gives the panel of the first display of c, or the zero Panel.
+func PanelOf(c *config.Config) Panel {
+	if c == nil || len(c.Displays) == 0 {
+		return Panel{}
+	}
+	d := c.Displays[0]
+	return Panel{int(d.PixelWidth), int(d.PixelHeight), imaging.ColorScheme(d.ColorScheme)}
+}
+
+// Bytes gives the size of a full frame on the wire, or 0 when it is not known.
+func (p Panel) Bytes() int {
+	switch p.Scheme {
+	case imaging.SchemeMono:
+		return (p.W + 7) / 8 * p.H
+	case imaging.SchemeBWR, imaging.SchemeBWY, imaging.SchemeGray4:
+		return 2 * ((p.W + 7) / 8) * p.H
+	case imaging.SchemeBWRY:
+		return (p.W + 3) / 4 * p.H
+	case imaging.SchemeBWGBRY, imaging.SchemeGray16, imaging.SchemeSevenColor:
+		return (p.W + 1) / 2 * p.H
+	}
+	return 0
 }

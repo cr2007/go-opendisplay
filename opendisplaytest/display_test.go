@@ -210,3 +210,26 @@ func TestConfigReadFramesHaveAtMost100Bytes(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectWriteEndsAtTheLastChunk(t *testing.T) {
+	fd, d := panel(t)
+	data, _ := box(image.Rect(0, 0, 40, 40))
+	enc, _ := imaging.EncodeImage(data, imaging.SchemeMono)
+	if err := d.Send(opendisplay.Frame{Data: enc, Refresh: protocol.RefreshFast}, opendisplay.UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if u := fd.Uploads(); len(u) != 1 || !u[0].Shown || u[0].Compressed || u[0].Refresh != -1 {
+		t.Fatalf("uploads %+v, want one shown direct write that the display ended", u)
+	}
+}
+
+func TestEndWithNoUploadGetsNoReplyOnDirectWrite(t *testing.T) {
+	fd, _ := panel(t)
+	l := fd.Connect()
+	if got := exchange(t, l, protocol.DirectWriteEnd(protocol.RefreshFull, nil)); len(got) != 0 {
+		t.Errorf("reply % x to a direct write END with no upload, want none", got)
+	}
+	if got := exchange(t, l, protocol.PipeEnd(protocol.RefreshFull, nil)); len(got) != 1 || !bytes.Equal(got[0], []byte{0xFF, 0x82}) {
+		t.Errorf("reply % x to a pipe END with no upload, want FF 82", got)
+	}
+}

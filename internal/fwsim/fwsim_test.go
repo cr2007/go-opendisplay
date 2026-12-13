@@ -2,9 +2,12 @@ package fwsim
 
 import (
 	"bytes"
+	"image"
+	"image/color"
 	"slices"
 	"testing"
 
+	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -70,5 +73,21 @@ func TestConfigRead(t *testing.T) {
 	}
 	if len(ConfigRead(nil)) != 0 {
 		t.Fatal("an empty config gets a reply; the firmware sends none")
+	}
+}
+
+func TestPanelBytesMatchTheEncoder(t *testing.T) {
+	for s := imaging.SchemeMono; s <= imaging.SchemeSevenColor; s++ {
+		p := Panel{W: 122, H: 9, Scheme: s}
+		want, err := imaging.EncodeFrame(image.NewPaletted(image.Rect(0, 0, p.W, p.H), color.Palette{color.White, color.Black}), s, nil, [4]uint8{0, 1, 2, 3})
+		if err != nil {
+			t.Fatalf("scheme %d: %v", s, err)
+		}
+		if got := p.Bytes(); got != len(want) {
+			t.Errorf("scheme %d: Bytes = %d, the encoder gives %d", s, got, len(want))
+		}
+	}
+	if got := (Panel{W: 8, H: 8, Scheme: imaging.SchemeBWRY16}).Bytes(); got != 0 {
+		t.Errorf("an unknown scheme gives %d bytes, want 0", got)
 	}
 }
