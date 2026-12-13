@@ -42,6 +42,7 @@ var claimCmd = &command{
 			if err != nil {
 				return err
 			}
+			c.OnAcceptPending = func() { fmt.Fprintln(stdout, "Hold the button on the display for about 5 seconds.") }
 			if _, err := c.Confirm(typed, func(key []byte) error { return opendisplay.SaveKey(path, key) }); err != nil {
 				return err
 			}

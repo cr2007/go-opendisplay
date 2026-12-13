@@ -268,6 +268,8 @@ type Sec2Error struct{ Sub, Code byte }
 
 func (e *Sec2Error) Error() string {
 	switch e.Code {
+	case 0x02:
+		return "SEC2 refused: the step came out of order or too late; start again"
 	case 0x03:
 		return "SEC2 refused: rate limited, wait before you try again"
 	case 0x04:
@@ -280,8 +282,16 @@ func (e *Sec2Error) Error() string {
 		return "SEC2 authentication failed: wrong key"
 	case 0x0B:
 		return "SEC2 refused: the display could not store the key"
+	case 0x0C:
+		return "SEC2 refused: the display is busy; try again later"
 	case 0x0D:
 		return "SEC2 refused: no claim attempts are left; the display ends claim mode"
+	case 0x0E:
+		return "SEC2 refused: the display cannot read its key record; factory-reset it"
+	case 0x0F:
+		return "SEC2 refused: this command does not go over Bluetooth"
+	case sec2AcceptPending:
+		return "SEC2: the display waits for the accept hold of its button"
 	}
 	return fmt.Sprintf("SEC2 refused: sub 0x%02x, error 0x%02x", e.Sub, e.Code)
 }

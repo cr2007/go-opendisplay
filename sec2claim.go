@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/cr2007/go-opendisplay/internal/aesmode"
 )
@@ -21,6 +22,13 @@ const (
 	claimConfirm = 0x03
 	claimAbort   = 0x04
 	claimExit    = 0x05
+
+	sec2AcceptPending = 0x10
+)
+
+var (
+	acceptPoll   = 1500 * time.Millisecond
+	acceptWindow = 65 * time.Second
 )
 
 // ErrClaimCode is returned when the typed code is not the code of this
@@ -33,6 +41,10 @@ type Claim struct {
 	rw      frameRW
 	uid     []byte
 	fragMax int
+
+	// OnAcceptPending runs once when the display asks for the accept hold
+	// of a button claim. Tell the user to hold the button of the display.
+	OnAcceptPending func()
 
 	priv       *ecdh.PrivateKey
 	dflags     byte
@@ -166,7 +178,7 @@ func (c *Claim) confirm(typed string, save func([]byte) error) (*sec2Session, er
 		return nil, c.abort(fmt.Errorf("claim: the new key was not saved; the claim was aborted: %w", err))
 	}
 	kConf := sec2KDF(c.kDev, "OD2/k-conf", c.uid)
-	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimConfirm, sec2KDF(kConf, "OD2/claim-c", c.tc), 18, c.fragMax)
+	reply, err := c.sendConfirm(sec2KDF(kConf, "OD2/claim-c", c.tc))
 	if err != nil {
 		return nil, err
 	}
@@ -176,4 +188,29 @@ func (c *Claim) confirm(typed string, save func([]byte) error) (*sec2Session, er
 	s, err := sec2NewSession(c.prk, c.tc, c.uid, reply[16:18])
 	c.prk = nil
 	return s, err
+}
+
+// sendConfirm sends CONFIRM and repeats it every acceptPoll while the display
+// answers ACCEPT_PENDING, until the accept hold ends or acceptWindow is over.
+func (c *Claim) sendConfirm(tag []byte) ([]byte, error) {
+	deadline := time.Now().Add(acceptWindow)
+	prompted := false
+	for {
+		reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimConfirm, tag, 18, c.fragMax)
+		var se *Sec2Error
+		if !errors.As(err, &se) || se.Code != sec2AcceptPending {
+			if err != nil && prompted {
+				err = fmt.Errorf("claim: the accept hold did not finish: %w", err)
+			}
+			return reply, err
+		}
+		if time.Now().After(deadline) {
+			return nil, c.abort(fmt.Errorf("claim: no accept hold in time: %w", err))
+		}
+		if !prompted && c.OnAcceptPending != nil {
+			c.OnAcceptPending()
+		}
+		prompted = true
+		time.Sleep(acceptPoll)
+	}
 }

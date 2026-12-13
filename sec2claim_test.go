@@ -248,3 +248,71 @@ func TestSec2ClaimLostReplyAborts(t *testing.T) {
 		}
 	}
 }
+
+func fastAccept(t *testing.T, window time.Duration) {
+	t.Helper()
+	poll, win := acceptPoll, acceptWindow
+	acceptPoll, acceptWindow = time.Microsecond, window
+	t.Cleanup(func() { acceptPoll, acceptWindow = poll, win })
+}
+
+func pendingClaim(t *testing.T, replies ...[]string) (*Claim, *scriptRW, string) {
+	t.Helper()
+	c := loadClaimVectors(t).Claim[0]
+	rw := &scriptRW{t: t}
+	rw.step(c.Messages["BEGIN"].H2D, c.Messages["BEGIN"].D2H)
+	rw.step(c.Messages["NONCE"].H2D, c.Messages["NONCE"].D2H)
+	for _, r := range replies {
+		rw.step(c.Messages["CONFIRM"].H2D, r)
+	}
+	cl := &Claim{rw: rw, uid: unhex(t, c.Inputs.UID), fragMax: c.FragMax}
+	if err := cl.begin(claimKey(t, c.Inputs.Dc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.nonce(unhex(t, c.Inputs.Nc)); err != nil {
+		t.Fatal(err)
+	}
+	return cl, rw, c.Display
+}
+
+func TestSec2ClaimAcceptPending(t *testing.T) {
+	c := loadClaimVectors(t).Claim[0]
+	pending := []string{"ff550310"}
+	cl, rw, code := pendingClaim(t, pending, pending, c.Messages["CONFIRM"].D2H)
+	fastAccept(t, acceptWindow)
+	saves, holds := 0, 0
+	cl.OnAcceptPending = func() { holds++ }
+	s, err := cl.confirm(code, func([]byte) error { saves++; return nil })
+	if err != nil || s == nil || saves != 1 || holds != 1 || rw.n != len(rw.writes) {
+		t.Fatalf("session %v, error %v, %d saves, %d prompts, %d of %d frames; want a session, one save, one prompt, three CONFIRM", s != nil, err, saves, holds, rw.n, len(rw.writes))
+	}
+}
+
+func TestSec2ClaimAcceptWindowCloses(t *testing.T) {
+	cl, rw, code := pendingClaim(t, []string{"ff550310"}, []string{"ff550302"})
+	fastAccept(t, acceptWindow)
+	_, err := cl.confirm(code, func([]byte) error { return nil })
+	var se *Sec2Error
+	if !errors.As(err, &se) || se.Code != 0x02 || !strings.Contains(err.Error(), "hold") || rw.n != len(rw.writes) {
+		t.Fatalf("got %v, %d of %d frames; want BAD_STATE with a text about the hold", err, rw.n, len(rw.writes))
+	}
+}
+
+func TestSec2ClaimAcceptGivesUp(t *testing.T) {
+	cl, rw, code := pendingClaim(t, []string{"ff550310"})
+	rw.step(abortStep, abortStep)
+	fastAccept(t, 0)
+	_, err := cl.confirm(code, func([]byte) error { return nil })
+	var se *Sec2Error
+	if !errors.As(err, &se) || se.Code != 0x10 || rw.n != len(rw.writes) {
+		t.Fatalf("got %v, %d of %d frames; want the pending error and ABORT", err, rw.n, len(rw.writes))
+	}
+}
+
+func TestSec2ErrorTexts(t *testing.T) {
+	for _, code := range []byte{0x02, 0x0C, 0x0E, 0x0F, 0x10} {
+		if s := (&Sec2Error{Sub: 3, Code: code}).Error(); strings.Contains(s, "error 0x") {
+			t.Errorf("code 0x%02x has no text: %s", code, s)
+		}
+	}
+}
