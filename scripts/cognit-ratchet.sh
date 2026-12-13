@@ -9,7 +9,7 @@ export LC_ALL=C
 cd "$(dirname "$0")/.."
 base=scripts/cognit-baseline.txt
 now=$({ go run github.com/uudashr/gocognit/cmd/gocognit@v1.3.0 -over 15 \
-	-ignore '_test\.go$|(^|/)testdata/|(^|/)\.claude/|(^|/)tools/' . 2>/dev/null || true; } |
+	-ignore '_test\.go$|(^|/)testdata/|(^|/)\.claude/|(^|/)tools/|(^|/)bench-results/' . 2>/dev/null || true; } |
 	awk '{print $2 "." $3, $1}' | sort)
 
 if [ "${UPDATE_COGNIT_BASELINE:-}" = 1 ]; then
