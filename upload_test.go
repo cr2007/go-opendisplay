@@ -349,3 +349,37 @@ func TestDirectWriteAcceptsLegacyACK(t *testing.T) {
 	}
 	checkImage(t, fw, data)
 }
+
+func TestGateRefusalsHaveErrors(t *testing.T) {
+	for _, c := range []struct {
+		gate byte
+		want error
+	}{{protocol.GateClaimMode, ErrClaimMode}, {protocol.GateQuarantined, ErrQuarantined}, {protocol.GateClaimFirst, ErrClaimFirst}} {
+		fw := newFakeFW(t)
+		fw.pipe, fw.gate = true, c.gate
+		d := openFake(t, fw)
+		err := d.Send(Frame{Data: panel()}, UploadOptions{Pipe: true})
+		if !errors.Is(err, c.want) {
+			t.Errorf("gate 0x%02x: send %v, want %v", c.gate, err, c.want)
+		}
+		if fw.directStarts != 0 {
+			t.Errorf("gate 0x%02x: the client fell back to direct write", c.gate)
+		}
+		if err := d.LEDStop(0); !errors.Is(err, c.want) {
+			t.Errorf("gate 0x%02x: LED stop %v, want %v", c.gate, err, c.want)
+		}
+	}
+}
+
+func TestSealedGateRefusal(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	fw := sec2Fake(t, key, secClaimed)
+	d, err := Open(fw, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.gate = protocol.GateClaimMode
+	if err := d.Send(Frame{Data: panel()}, UploadOptions{}); !errors.Is(err, ErrClaimMode) {
+		t.Fatalf("send %v, want ErrClaimMode", err)
+	}
+}

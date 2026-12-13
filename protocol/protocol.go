@@ -59,6 +59,14 @@ const (
 	StatusAuthRequired = 0xFE
 )
 
+// Gate refusals [0xFF][cmd][code] of firmware 3.x: the display is in claim mode,
+// ENTER_DFU came before a claim, or a failed claim has the display in quarantine.
+const (
+	GateClaimMode   = 0xFD
+	GateClaimFirst  = 0xFC
+	GateQuarantined = 0xFB
+)
+
 // AUTHENTICATE status (byte 2 of a 0x50 response).
 const (
 	AuthOK          = 0x00

@@ -51,6 +51,9 @@ var (
 	ErrNeedsMigration = errors.New("opendisplay: device needs a firmware 3.0 config migration")
 	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
 	ErrUnclaimed      = errors.New("opendisplay: display is unclaimed, so the key is not in use; claim it again or delete the key file")
+	ErrClaimMode      = errors.New("opendisplay: the display is in claim mode and refuses this command; claim it or leave claim mode")
+	ErrClaimFirst     = errors.New("opendisplay: the display is not claimed and refuses this command; claim it first")
+	ErrQuarantined    = errors.New("opendisplay: a claim failed less than 10 minutes ago and the display refuses this command; wait, power-cycle it, or claim it")
 )
 
 type frameRW interface {
@@ -185,7 +188,7 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 					continue
 				}
 				d.lost = errors.Is(err, ErrSessionLost)
-				return pt, err
+				return pt, cmp.Or(err, gateErr(pt))
 			}
 			if d.sess != nil && !d.sess.acceptPlain(raw) {
 				continue
@@ -212,7 +215,26 @@ func (d *Device) plainErr(raw []byte) error {
 	case protocol.IsIntegrityFailure(raw) && protocol.Code(raw) != protocol.CmdAuthenticate:
 		return fmt.Errorf("command 0x%04x: %w", protocol.Code(raw), ErrIntegrity)
 	}
-	return nil
+	return gateErr(raw)
+}
+
+// gateErr returns the error for a gate refusal [FF][cmd][FD, FC or FB], or nil.
+func gateErr(raw []byte) error {
+	if len(raw) != 3 || raw[0] != protocol.StatusNACK {
+		return nil
+	}
+	var err error
+	switch raw[2] {
+	case protocol.GateClaimMode:
+		err = ErrClaimMode
+	case protocol.GateClaimFirst:
+		err = ErrClaimFirst
+	case protocol.GateQuarantined:
+		err = ErrQuarantined
+	default:
+		return nil
+	}
+	return fmt.Errorf("command 0x%04x: %w", protocol.Code(raw)&0xFF, err)
 }
 
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {

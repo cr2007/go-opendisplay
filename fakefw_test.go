@@ -31,6 +31,7 @@ type fakeFW struct {
 	pipeBusy         int
 	authFails        int
 	authError        bool
+	gate             byte
 	dropLink         bool
 	refreshFails     byte
 	strayChallenge   bool
@@ -112,6 +113,10 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	} else if f.key != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
 		f.plain++
 		f.notes <- []byte{0x00, byte(op), protocol.StatusAuthRequired}
+		return nil
+	}
+	if f.gate != 0 && op != protocol.CmdFirmwareVersion && op != protocol.CmdAuthenticate && op != protocol.CmdReboot {
+		f.reply([]byte{0xFF, byte(op), f.gate})
 		return nil
 	}
 	p := frame[2:]

@@ -25,6 +25,7 @@ A frame goes to the display in one of two ways. Direct write (0x70 to 0x72) send
 9. **Trust no ACK for frames not sent.** A stale or forged ACK can name frames that were not sent yet. The client ignores those bits, or it would never resend those frames when they get lost (`TestPipeIgnoresACKForUnsentFrames`). In a session a plaintext ACK is dropped (ADR 2).
 10. **End.** A tail-flush ACK can come before the END ACK.
 11. **State stays a slice and a map, rejected change.** The state of 1000 chunks (`acked []bool`, `pending map[int]int`) took 9 us in total for a fake ACK stream with a hole in every seventh window (11 allocs, 88 B). A full upload takes about 15 s. A bitset and a slice could save less than 6e-7 of that, so they are not worth the change (2026-12-09).
+12. **Gate refusals.** A 3.x display in claim mode or in quarantine refuses each command that claim mode does not allow, among them every upload START (direct write, partial and pipe), with `[FF][cmd][FD]` or `[FF][cmd][FB]`. `[FF][51][FC]` refuses ENTER_DFU on an unclaimed display (`shared/core/od_gate.c:92-107`, `docs/SECURITY_V2.md` 3.4 and 7.12). A claimed display sends the refusal sealed. `read` gives `ErrClaimMode`, `ErrQuarantined` or `ErrClaimFirst` for both forms. A refused pipe START does not fall back to direct write, because the gate refuses that too. Before, the START fell through to direct write and the error was "direct write START refused: ff 70 fd" (`TestGateRefusalsHaveErrors`, `TestSealedGateRefusal`).
 
 ## Consequences
 
