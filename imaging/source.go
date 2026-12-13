@@ -229,11 +229,6 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 			cur = passH(cur, w, h, 0, ksh, bh, kh)
 		}
 	}
-	if cur == in {
-		out := image.NewRGBA(in.Rect)
-		copy(out.Pix, in.Pix)
-		return out
-	}
 	return cur
 }
 
