@@ -195,7 +195,10 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case s := <-ch:
+		case s, open := <-ch:
+			if !open {
+				return errors.New("the D-Bus connection closed")
+			}
 			f, ok, err := st.handle(s)
 			if err != nil {
 				return err

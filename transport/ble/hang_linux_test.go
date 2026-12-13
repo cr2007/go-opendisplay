@@ -104,3 +104,37 @@ func TestScanEndsWhenBlueZHangs(t *testing.T) {
 		})
 	}
 }
+
+func TestScanEndsWhenBusCloses(t *testing.T) {
+	addr := privateBus(t)
+	bluez := busConn(t, addr)
+	if _, err := bluez.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+	if err := bluez.Export(&fakeAdapter{}, adapterPath, "org.bluez.Adapter1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bluez.Export(fakeObjects{}, "/", "org.freedesktop.DBus.ObjectManager"); err != nil {
+		t.Fatal(err)
+	}
+	client := busConn(t, addr)
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- scanBus(context.Background(), client, func(Found) {})
+	}()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		close(started)
+		_ = client.Close()
+	}()
+	<-started
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("scan ended with no error after the bus closed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("scan still runs 5 s after the bus closed")
+	}
+}
