@@ -170,3 +170,24 @@ func TestReadConfigSetsSessionTimeout(t *testing.T) {
 		t.Fatalf("session timeout %v, want 10m", d.timeout)
 	}
 }
+
+func TestFireAndForgetRenewsAndSeesLostSession(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	fw := sec2Fake(t, key, secClaimed)
+	d, err := Open(fw, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := d.sess
+	d.sess.(*sec2Session).started = time.Now().Add(-2 * time.Hour)
+	if err := d.Reboot(); err != nil || d.sess == old || fw.reboots != 1 {
+		t.Fatalf("reboot on an old session: %v, renewed %v, reboots %d; want a renew, then the reboot", err, d.sess != old, fw.reboots)
+	}
+	if d, err = Open(fw, key); err != nil {
+		t.Fatal(err)
+	}
+	fw.sec2.sess = nil
+	if err := d.DeepSleep(60); !errors.Is(err, ErrSessionLost) {
+		t.Fatalf("deep sleep after the display dropped the session: %v; want ErrSessionLost", err)
+	}
+}

@@ -377,6 +377,9 @@ func (d *Device) PowerOff() error {
 }
 
 func (d *Device) fireAndForget(frame []byte) error {
+	if err := d.renew(); err != nil {
+		return err
+	}
 	if d.drain() {
 		return ErrDisconnected
 	}
@@ -391,8 +394,11 @@ func (d *Device) fireAndForgetNACK(frame []byte, op uint16, reasons map[byte]str
 		return err
 	}
 	resp, err := d.read(2 * time.Second)
-	if err != nil {
+	if errors.Is(err, ErrTimeout) || errors.Is(err, ErrDisconnected) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	if code, ok := protocol.NACK(resp, op); ok {
 		if r, ok := reasons[code]; ok {
