@@ -45,8 +45,13 @@ func (st *scanState) start(objs map[dbus.ObjectPath]map[string]map[string]dbus.V
 }
 
 // handle reads one D-Bus signal. It gives a report only for new advert data: a new
-// device, or a change of ManufacturerData or RSSI. It fails when the scan stops.
+// device, or a change of ManufacturerData or RSSI. It fails when the scan stops
+// or BlueZ restarts.
 func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
+	if s != nil && s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" &&
+		len(s.Body) > 0 && s.Body[0] == "org.bluez" {
+		return Found{}, false, errors.New("BlueZ restarted")
+	}
 	if s == nil || s.Sender != st.owner {
 		return Found{}, false, nil
 	}
@@ -143,6 +148,8 @@ func listen(bus *dbus.Conn) (<-chan *dbus.Signal, func(), error) {
 			dbus.WithMatchMember("InterfacesAdded")},
 		{dbus.WithMatchSender("org.bluez"), dbus.WithMatchInterface("org.freedesktop.DBus.ObjectManager"),
 			dbus.WithMatchMember("InterfacesRemoved")},
+		{dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchInterface("org.freedesktop.DBus"),
+			dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, "org.bluez")},
 	}
 	var added [][]dbus.MatchOption
 	stop := func() {
@@ -199,6 +206,11 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	}
 	defer call(context.Background(), a, "org.bluez.Adapter1.StopDiscovery")
 	// Step 3: report each advert until ctx ends or the adapter stops.
+	return st.report(ctx, ch, fn)
+}
+
+// report reads the scan signals on ch and reports each advert until ctx ends.
+func (st *scanState) report(ctx context.Context, ch <-chan *dbus.Signal, fn func(Found)) error {
 	for {
 		select {
 		case <-ctx.Done():
