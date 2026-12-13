@@ -35,9 +35,6 @@ func ParseFirmwareVersion(data []byte) (FirmwareVersion, error) {
 		return FirmwareVersion{}, fmt.Errorf("payload: firmware version echo mismatch: expected 0x0043, got 0x%04x", binary.BigEndian.Uint16(data))
 	}
 	n := int(data[4])
-	if n == 0 {
-		return FirmwareVersion{}, fmt.Errorf("payload: firmware version missing SHA hash (shaLength is 0)")
-	}
 	if len(data) < 5+n {
 		return FirmwareVersion{}, fmt.Errorf("payload: firmware version response incomplete: expected %d bytes, got %d", 5+n, len(data))
 	}

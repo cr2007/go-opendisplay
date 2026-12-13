@@ -22,7 +22,7 @@ func FuzzParseFirmwareVersion(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		v, err := ParseFirmwareVersion(data)
-		if err == nil && (v.SHA == "" || len(v.SHA) != int(data[4])) {
+		if err == nil && len(v.SHA) != int(data[4]) {
 			t.Fatalf("bad SHA %q for %x", v.SHA, data)
 		}
 	})

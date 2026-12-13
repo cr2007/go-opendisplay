@@ -239,3 +239,16 @@ func TestDroppedSessionRecovers(t *testing.T) {
 		checkImage(t, fw, data)
 	}
 }
+
+func TestUnclaimedFirmwareWithoutSHA(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	fw := sec2Fake(t, key, 0)
+	fw.noSHA = true
+	d, err := Open(fw, key)
+	if !errors.Is(err, ErrUnclaimed) || d == nil {
+		t.Fatalf("open: %v; want ErrUnclaimed and the device", err)
+	}
+	if v, err := d.FirmwareVersion(); err != nil || v.Major != 3 || v.SHA != "" {
+		t.Fatalf("version %+v, %v; want 3.x with no SHA", v, err)
+	}
+}

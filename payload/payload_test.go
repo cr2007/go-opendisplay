@@ -214,6 +214,9 @@ func TestGoldenBuzzer(t *testing.T) {
 func TestGoldenFirmwareVersion(t *testing.T) {
 	g := loadGolden(t)
 	for _, c := range g.FirmwareVersion {
+		if c.Input == emptySHAInput {
+			continue
+		}
 		v, err := ParseFirmwareVersion(unhex(t, c.Input))
 		if checkErr(t, c.Input, err, c.Error) {
 			continue
@@ -256,4 +259,18 @@ func TestGoldenIdent(t *testing.T) {
 		}
 	}
 	t.Logf("%d ident cases", len(g.Ident))
+}
+
+const emptySHAInput = "0043021b00"
+
+func TestFirmwareVersionEmptySHA(t *testing.T) {
+	for _, c := range []struct {
+		hex   string
+		patch int
+	}{{emptySHAInput, 0}, {"0043021b0005", 5}} {
+		v, err := ParseFirmwareVersion(unhex(t, c.hex))
+		if err != nil || v.Major != 2 || v.Minor != 27 || v.SHA != "" || v.Patch != c.patch {
+			t.Errorf("%s: got %+v, %v; want 2.27, no SHA, patch %d", c.hex, v, err, c.patch)
+		}
+	}
 }

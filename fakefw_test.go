@@ -27,6 +27,7 @@ type fakeFW struct {
 	selective        bool
 	refuseCompressed bool
 	startNACK        []byte
+	noSHA            bool
 	pipeBusy         int
 	authFails        int
 	dropLink         bool
@@ -116,6 +117,9 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	switch op {
 	case protocol.CmdFirmwareVersion:
 		sha := []byte("0123456789abcdef0123456789abcdef01234567")
+		if f.noSHA {
+			sha = nil
+		}
 		major := byte(2)
 		if f.sec2 != nil {
 			major = 3
