@@ -60,6 +60,7 @@ type fakeDisplay struct {
 	out         string
 	onStart     func()
 	msd         []byte
+	onClose     func()
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -138,7 +139,12 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 
 func (f *fakeDisplay) Notifications() <-chan []byte { return f.notes }
 func (f *fakeDisplay) MaxFrame() int                { return protocol.DefaultMaxFrame }
-func (f *fakeDisplay) Close() error                 { return nil }
+func (f *fakeDisplay) Close() error {
+	if f.onClose != nil {
+		f.onClose()
+	}
+	return nil
+}
 
 func fakeShell(t *testing.T) (*shell, *fakeDisplay, *int, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()

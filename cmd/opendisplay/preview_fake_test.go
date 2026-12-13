@@ -35,12 +35,14 @@ func (p panel) target(t *testing.T) opendisplay.Target {
 	return opendisplay.TargetFor(caps)
 }
 
+var previewClosed func()
+
 func fakePreviewShell(ctx context.Context, p panel, out string) (*shell, error) {
 	fd, err := fakeDisplayWith(p.config())
 	if err != nil {
 		return nil, err
 	}
-	fd.out = out
+	fd.out, fd.onClose = out, previewClosed
 	dev, err := opendisplay.Open(fd, nil)
 	if err != nil {
 		return nil, err

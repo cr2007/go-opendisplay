@@ -34,6 +34,11 @@ func previewChild(spec string) int {
 		if msg, ok := strings.CutPrefix(spec, "fail:"); ok {
 			return nil, errors.New(msg)
 		}
+		if file, ok := strings.CutPrefix(spec, "slow:"); ok {
+			time.Sleep(time.Second)
+			previewClosed = func() { _ = os.WriteFile(file, nil, 0o600) }
+			return fakePreviewShell(ctx, mono, "")
+		}
 		var p panel
 		if _, err := fmt.Sscanf(spec, "%d %dx%d", &p.scheme, &p.w, &p.h); err != nil {
 			return nil, err
@@ -229,6 +234,18 @@ func TestPreviewLinkError(t *testing.T) {
 	}
 	term.AssertGoldenStyled(t, "preview-link-error")
 	quitWith(t, term, 1, "error: no display in range")
+}
+
+func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
+	closed := filepath.Join(t.TempDir(), "closed")
+	term := startPreview(t, "slow:"+closed, 120, 36, stripes(t, mono, "s.png"))
+	if err := term.WaitForText("waiting for the display", 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	quit(t, term)
+	if _, err := os.Stat(closed); err != nil {
+		t.Errorf("the link opened during the quit was not closed: %v", err)
+	}
 }
 
 func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {

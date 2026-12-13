@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -79,7 +80,8 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		defer cancel()
 		name := visible(filepath.Base(args[0]))
 		m := newPreview(ctx, name, src, useKitty, !*still)
-		m.connect = func() tea.Msg { return connectPreview(ctx, d) }
+		connect := sync.OnceValue(func() linkMsg { return connectPreview(ctx, d) })
+		m.connect = func() tea.Msg { return connect() }
 		oldErr, oldTTY := stderr, st.tty
 		stderr, st.tty = io.Discard, false
 		defer func() { stderr, st.tty = oldErr, oldTTY }()
@@ -87,6 +89,10 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		m.post = p.Send
 		_, err = p.Run()
 		fmt.Fprint(os.Stdout, m.freeAll())
+		cancel()
+		if late := connect(); late.sh != nil && late.sh != m.sh {
+			late.sh.l.dev.Close()
+		}
 		if m.sh != nil && m.sh.l != nil {
 			m.sh.l.dev.Close()
 		}
