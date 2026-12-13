@@ -242,3 +242,17 @@ func TestDitherRejectsBadOptions(t *testing.T) {
 		t.Errorf("Dither on an offset image: %v, %v", out.Bounds(), err)
 	}
 }
+
+func TestLoadPaletteRefusesBadAppearance(t *testing.T) {
+	doc := func(a string) []byte {
+		return []byte(`{"format":"epaper-palette","version":1,"entries":[{"appearance":[0,0,0]},{"appearance":` + a + `}]}`)
+	}
+	if _, err := LoadPalette(doc("[90,0,0]")); err != nil {
+		t.Fatalf("base document: %v", err)
+	}
+	for _, a := range []string{"[0,0]", "[]", "[0,0,0,9]", "[null,0,0]"} {
+		if _, err := LoadPalette(doc(a)); err == nil {
+			t.Errorf("appearance %s was accepted", a)
+		}
+	}
+}

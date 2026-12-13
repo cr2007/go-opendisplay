@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 )
 
@@ -29,6 +30,14 @@ func (e paletteEntry) isInk() bool { return e.name != "" }
 
 const whiteTolerance = 0.5
 
+// appearance reads the Lab "appearance" of entry i: exactly 3 numbers.
+func appearance(a []*float64, i int) (lab, error) {
+	if len(a) != 3 || slices.Contains(a, nil) {
+		return lab{}, fmt.Errorf(`invalid palette file: entry %d needs an "appearance" of 3 numbers`, i)
+	}
+	return lab{*a[0], *a[1], *a[2]}, nil
+}
+
 // LoadPalette parses an "epaper-palette" version 1 JSON document. Unknown keys are ignored.
 func LoadPalette(data []byte) (Palette, error) {
 	var head struct {
@@ -50,9 +59,9 @@ func LoadPalette(data []byte) (Palette, error) {
 	}
 	var file struct {
 		Entries []struct {
-			Appearance *[3]float64 `json:"appearance"`
-			Name       *string     `json:"name"`
-			Nominal    *string     `json:"nominal"`
+			Appearance []*float64 `json:"appearance"`
+			Name       *string    `json:"name"`
+			Nominal    *string    `json:"nominal"`
 		} `json:"entries"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
@@ -63,10 +72,9 @@ func LoadPalette(data []byte) (Palette, error) {
 	}
 	entries := make([]paletteEntry, len(file.Entries))
 	for i, e := range file.Entries {
-		if e.Appearance == nil {
-			return Palette{}, fmt.Errorf(`invalid palette file: entry %d has no "appearance"`, i)
+		if entries[i].appearance, err = appearance(e.Appearance, i); err != nil {
+			return Palette{}, err
 		}
-		entries[i].appearance = lab{e.Appearance[0], e.Appearance[1], e.Appearance[2]}
 		switch {
 		case (e.Name == nil) != (e.Nominal == nil):
 			return Palette{}, fmt.Errorf("invalid palette file: entry %d needs both a name and a nominal, or neither", i)
