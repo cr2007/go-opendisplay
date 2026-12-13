@@ -232,13 +232,11 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 		}
 	}
 	f.image = data
-	f.refresh, f.etag = -1, nil
+	f.refresh = -1
 	if len(end) > 0 {
 		f.refresh = int(end[0])
-		if len(end) > 1 {
-			f.etag = end[1:]
-		}
 	}
+	f.etag = fwsim.EndEtag(f.etag, end, f.refreshFails == 0)
 	f.reply([]byte{0x00, echo})
 	f.reply(f.refreshReply(echo))
 }
@@ -324,7 +322,8 @@ func (f *fakeFW) pipeData(p []byte) {
 	}
 	if !f.compressed && !f.partial && len(f.raw) >= f.total {
 		f.ack()
-		f.image, f.refresh, f.etag = f.raw, -1, nil
+		f.image, f.refresh = f.raw, -1
+		f.etag = fwsim.EndEtag(f.etag, nil, f.refreshFails == 0)
 		f.reply([]byte{0x00, 0x82})
 		f.reply(f.refreshReply(0x82))
 		return

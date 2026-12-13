@@ -264,8 +264,8 @@ func TestUpdateRefreshErrorAfterFrameSendsFullNext(t *testing.T) {
 	if _, err := d.Update(p2, frameOf(t, p2), &s, monoOpts); !errors.Is(err, ErrRefreshTimeout) {
 		t.Fatalf("error %v, want ErrRefreshTimeout", err)
 	}
-	if fw.partials != 1 || s.Etag != 0 {
-		t.Fatalf("%d partials, state etag %08x; want the frame on the display and no state", fw.partials, s.Etag)
+	if fw.partials != 1 || s.Etag != 0 || fw.etag != nil {
+		t.Fatalf("%d partials, state etag %08x, device etag % x; want the frame on the display, no state and no etag", fw.partials, s.Etag, fw.etag)
 	}
 	fw.refreshFails = 0
 	if res, err := d.Update(p2, frameOf(t, p2), &s, monoOpts); err != nil || res != UpdatedFull {

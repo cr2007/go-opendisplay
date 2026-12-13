@@ -16,3 +16,19 @@ func TestPipeStartACK(t *testing.T) {
 		}
 	}
 }
+
+func TestEndEtag(t *testing.T) {
+	old, end, none := []byte{9, 9, 9, 9}, []byte{0, 1, 2, 3, 4}, []byte{0}
+	for _, c := range []struct {
+		end  []byte
+		ok   bool
+		want []byte
+	}{
+		{end, true, end[1:]}, {end, false, nil}, {none, true, nil}, {none, false, old},
+		{[]byte{0, 0, 0, 0, 0}, true, nil}, {nil, false, old},
+	} {
+		if got := EndEtag(old, c.end, c.ok); !bytes.Equal(got, c.want) {
+			t.Errorf("EndEtag(end % x, ok %v) = % x, want % x", c.end, c.ok, got, c.want)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package opendisplaytest_test
 
 import (
+	"bytes"
 	"errors"
 	"image"
 	"image/color"
@@ -143,5 +144,37 @@ func TestPipeStartSetsSelectiveRepeat(t *testing.T) {
 	got := exchange(t, fd.Connect(), start)
 	if len(got) != 1 || len(got[0]) != 8 || got[0][7]&0x01 == 0 {
 		t.Fatalf("START reply % x, want 8 bytes with flags bit 0 set", got)
+	}
+}
+
+func fullUpload(t *testing.T, l opendisplay.Transport, etag uint32) [][]byte {
+	t.Helper()
+	start, _ := protocol.PipeStart(true, 32, 8, 244, 48000, nil)
+	got := exchange(t, l, start)
+	got = append(got, exchange(t, l, protocol.PipeData(0, []byte{1}))...)
+	return append(got, exchange(t, l, protocol.PipeEnd(protocol.RefreshFull, &etag))...)
+}
+
+func partialStart(t *testing.T, l opendisplay.Transport, etag uint32) []byte {
+	t.Helper()
+	start, err := protocol.PipeStart(false, 32, 8, 244, 16, &protocol.PipePartial{OldEtag: etag, W: 8, H: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exchange(t, l, start)[0]
+}
+
+func TestFailedRefreshClearsEtag(t *testing.T) {
+	for _, c := range []struct {
+		fault opendisplaytest.Fault
+		want  []byte
+	}{{opendisplaytest.NoFault, []byte{0x00, 0x80}}, {opendisplaytest.RefreshError, []byte{0xFF, 0x80, protocol.PipeStartNACKEtag}}} {
+		fd, _ := panel(t)
+		fd.Fail(1, c.fault)
+		l := fd.Connect()
+		fullUpload(t, l, 0x01020304)
+		if got := partialStart(t, l, 0x01020304); !bytes.HasPrefix(got, c.want) {
+			t.Errorf("fault %d: partial START reply % x, want prefix % x", c.fault, got, c.want)
+		}
 	}
 }

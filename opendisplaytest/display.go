@@ -198,13 +198,10 @@ func (l *link) end(end []byte, echo byte) {
 		l.notes <- []byte{0xFF, echo}
 		return
 	}
-	l.d.etag = nil
 	if len(end) > 0 {
 		l.cur.Refresh = int(end[0])
-		if len(end) > 1 {
-			l.d.etag = append([]byte(nil), end[1:]...)
-		}
 	}
+	l.d.etag = fwsim.EndEtag(l.d.etag, end, l.cur.Fault != RefreshError)
 	l.cur.Shown = true
 	if l.faulted(LostEndACK) {
 		return
