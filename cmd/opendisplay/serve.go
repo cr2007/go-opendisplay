@@ -57,12 +57,12 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		s.served, s.held = true, s.l.f
 		fmt.Fprintf(stderr, "Serving %s on %s. Ctrl-C stops.\n", cmp.Or(s.held.Name, s.held.Address), path)
 		context.AfterFunc(ctx, func() { ln.Close() })
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				break
-			}
+		var c net.Conn
+		for c, err = ln.Accept(); err == nil; c, err = ln.Accept() {
 			s.handle(ctx, c)
+		}
+		if ctx.Err() == nil {
+			return fmt.Errorf("serve: %w", err)
 		}
 		fmt.Fprintln(stderr, "Stopped.")
 		return nil
