@@ -9,20 +9,6 @@ import (
 	"image"
 )
 
-// Partial update NACK error codes, as the firmware sends them.
-const (
-	ErrEtagMismatch       = 0x01
-	ErrMixedData          = 0x02
-	ErrRectOOB            = 0x03
-	ErrRectAlign          = 0x04
-	ErrPartialFlags       = 0x05
-	ErrPartialStream      = 0x06
-	ErrPartialUnsupported = 0x07
-
-	NackPrefix            = 0xFF
-	PartialFlagCompressed = 0x01 // bit 0 of the 0x76 flags: the stream is zlib data
-)
-
 // PartialUpdateSupport is the display.partial_update_support config value.
 type PartialUpdateSupport int
 
@@ -32,14 +18,6 @@ const (
 	PartialRegions   PartialUpdateSupport = 1
 	PartialFullFrame PartialUpdateSupport = 2 // the stream must cover the whole panel
 )
-
-// ParseNack returns the opcode and error code of a {0xFF, op, err, 0x00} NACK.
-func ParseNack(resp []byte) (opcode, code byte, ok bool) {
-	if len(resp) == 4 && resp[0] == NackPrefix && resp[3] == 0 {
-		return resp[1], resp[2], true
-	}
-	return 0, 0, false
-}
 
 // BoundingRect returns the changed pixels of two same-size frames as
 // [x0, x1) x [y0, y1), relative to the frame origin. ok is false when the

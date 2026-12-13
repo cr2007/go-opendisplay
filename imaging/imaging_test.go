@@ -318,9 +318,6 @@ func TestPartialState(t *testing.T) {
 			t.Errorf("UnmarshalBinary accepted %x", bad)
 		}
 	}
-	if op, code, ok := ParseNack([]byte{0xFF, 0x76, ErrRectAlign, 0}); !ok || op != 0x76 || code != ErrRectAlign {
-		t.Errorf("ParseNack: %x %x %v", op, code, ok)
-	}
 	if GenerateEtag() == 0 {
 		t.Error("GenerateEtag returned 0")
 	}
