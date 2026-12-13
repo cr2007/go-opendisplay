@@ -7,8 +7,9 @@ import (
 	"strings"
 )
 
-// MaxConfigSize is the largest config the firmware accepts, wrapper and CRC included.
-const MaxConfigSize = 4096
+// MaxConfigSize is the largest config the firmware accepts, wrapper and CRC
+// included: 20 chunks of 200 bytes.
+const MaxConfigSize = 4000
 
 const maxInstances = 4
 

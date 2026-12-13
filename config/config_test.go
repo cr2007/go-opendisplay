@@ -237,3 +237,21 @@ func TestCString(t *testing.T) {
 		}
 	}
 }
+
+func TestBytesRefusesConfigAboveFirmwareChunks(t *testing.T) {
+	c, err := Parse(readGolden(t, "bg22_fixture.input.bin"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.UnparsedTail = nil
+	base, err := Serialize(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for size, ok := range map[int]bool{4000: true, 4001: false} {
+		c.UnparsedTail = make([]byte, size-len(base))
+		if _, err := Serialize(c); (err == nil) != ok {
+			t.Errorf("config of %d bytes: error %v, want ok %v (the firmware takes 20 chunks of 200 bytes)", size, err, ok)
+		}
+	}
+}
