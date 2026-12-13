@@ -383,3 +383,22 @@ func TestSealedGateRefusal(t *testing.T) {
 		t.Fatalf("send %v, want ErrClaimMode", err)
 	}
 }
+
+func TestRefreshFailureNACK(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		pipe  bool
+		compr bool
+	}{{"direct write", false, false}, {"pipe, END sent by the display", true, false}, {"pipe, END sent by the client", true, true}} {
+		fw := newFakeFW(t)
+		fw.pipe, fw.refreshNACK = c.pipe, true
+		data := panel()
+		f := Frame{Data: data}
+		if c.compr {
+			f.Compressed = imaging.Compress(data)
+		}
+		if err := openFake(t, fw).Send(f, UploadOptions{Pipe: c.pipe}); !errors.Is(err, ErrRefreshFailed) {
+			t.Errorf("%s: got %v, want ErrRefreshFailed", c.name, err)
+		}
+	}
+}

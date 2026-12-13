@@ -48,6 +48,7 @@ var (
 	ErrAuthRequired   = errors.New("opendisplay: device requires an encryption key")
 	ErrIntegrity      = errors.New("opendisplay: device could not decrypt the command (not executed)")
 	ErrRefreshTimeout = errors.New("opendisplay: display refresh timed out (0x74)")
+	ErrRefreshFailed  = errors.New("opendisplay: display refresh failed; the display refused it after it took the frame")
 	ErrNeedsMigration = errors.New("opendisplay: device needs a firmware 3.0 config migration")
 	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
 	ErrUnclaimed      = errors.New("opendisplay: display is unclaimed, so the key is not in use; claim it again or delete the key file")
@@ -286,9 +287,16 @@ func (d *Device) renew() error {
 }
 
 func (d *Device) expectACK(frame []byte, op uint16, timeout time.Duration) error {
+	return d.expectACKReasons(frame, op, timeout, nil)
+}
+
+func (d *Device) expectACKReasons(frame []byte, op uint16, timeout time.Duration, reasons map[byte]string) error {
 	resp, err := d.roundTrip(frame, timeout)
 	if err != nil {
 		return err
+	}
+	if code, ok := protocol.NACK(resp, op); ok {
+		return nackErr(op, code, reasons)
 	}
 	if !protocol.IsACK(resp, op) {
 		return fmt.Errorf("command 0x%04x: unexpected reply % x", op, resp)
@@ -428,13 +436,34 @@ func (d *Device) fireAndForgetNACK(frame []byte, op uint16, reasons map[byte]str
 		return err
 	}
 	if code, ok := protocol.NACK(resp, op); ok {
-		if r, ok := reasons[code]; ok {
-			return errors.New(r)
-		}
-		return fmt.Errorf("command 0x%04x refused (0x%02x)", op, code)
+		return nackErr(op, code, reasons)
 	}
 	return nil
 }
+
+func nackErr(op uint16, code byte, reasons map[byte]string) error {
+	if r, ok := reasons[code]; ok {
+		return errors.New(r)
+	}
+	return fmt.Errorf("command 0x%04x refused (0x%02x)", op, code)
+}
+
+var (
+	ledReasons = map[byte]string{
+		0x01: "LED command refused: it is too short",
+		0x02: "LED command refused: the display has no LED with that number",
+	}
+	ledStopReasons = map[byte]string{0x02: "LED stop refused: the pattern runs on another LED"}
+	buzzerReasons  = map[byte]string{
+		0x01: "buzzer command refused: it is too short",
+		0x02: "buzzer command refused: the display has no buzzer with that number",
+		0x03: "buzzer command refused: the buzzer has no drive pin in the config",
+		0x04: "buzzer command refused: it holds no pattern",
+		0x05: "buzzer command refused: a pattern is cut short, or the command is too long",
+		0x06: "buzzer command refused: it has bytes after its last pattern",
+		0x07: "buzzer command refused: this display has no buzzer",
+	}
+)
 
 // LED starts an LED flash pattern (0x0073).
 func (d *Device) LED(instance byte, cfg payload.LedFlashConfig) error {
@@ -442,12 +471,12 @@ func (d *Device) LED(instance byte, cfg payload.LedFlashConfig) error {
 	if err != nil {
 		return err
 	}
-	return d.expectACK(protocol.Frame(protocol.CmdLEDActivate, []byte{instance}, b), protocol.CmdLEDActivate, 30*time.Second)
+	return d.expectACKReasons(protocol.Frame(protocol.CmdLEDActivate, []byte{instance}, b), protocol.CmdLEDActivate, 30*time.Second, ledReasons)
 }
 
 // LEDStop stops an LED pattern (0x0075).
 func (d *Device) LEDStop(instance byte) error {
-	return d.expectACK(protocol.Frame(protocol.CmdLEDStop, []byte{instance}), protocol.CmdLEDStop, ackTimeout)
+	return d.expectACKReasons(protocol.Frame(protocol.CmdLEDStop, []byte{instance}), protocol.CmdLEDStop, ackTimeout, ledStopReasons)
 }
 
 // Buzzer plays a buzzer pattern (0x0077).
@@ -456,7 +485,7 @@ func (d *Device) Buzzer(instance byte, cfg payload.BuzzerActivateConfig) error {
 	if err != nil {
 		return err
 	}
-	return d.expectACK(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, b), protocol.CmdBuzzer, 30*time.Second)
+	return d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, b), protocol.CmdBuzzer, 30*time.Second, buzzerReasons)
 }
 
 // Raw sends one plaintext frame (sealed if a session is active) and returns

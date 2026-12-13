@@ -32,6 +32,8 @@ type fakeFW struct {
 	authFails        int
 	authError        bool
 	gate             byte
+	refreshNACK      bool
+	deviceNACK       byte
 	dropLink         bool
 	refreshFails     byte
 	strayChallenge   bool
@@ -168,6 +170,8 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.reply([]byte{0x00, byte(op)})
 	case protocol.CmdReboot:
 		f.reboots++
+	case protocol.CmdLEDActivate, protocol.CmdLEDStop, protocol.CmdBuzzer:
+		f.reply([]byte{0xFF, byte(op), f.deviceNACK, 0x00})
 	default:
 		f.t.Errorf("fake firmware: unexpected opcode 0x%04x", op)
 	}
@@ -207,6 +211,13 @@ func (f *fakeFW) auth(p []byte) {
 	f.sess = s
 }
 
+func (f *fakeFW) refreshReply(echo byte) []byte {
+	if f.refreshNACK {
+		return []byte{0xFF, echo}
+	}
+	return []byte{0x00, 0x73 + f.refreshFails}
+}
+
 func (f *fakeFW) finish(end []byte, echo byte) {
 	data := f.raw
 	if f.compressed {
@@ -228,7 +239,7 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 		}
 	}
 	f.reply([]byte{0x00, echo})
-	f.reply([]byte{0x00, 0x73 + f.refreshFails})
+	f.reply(f.refreshReply(echo))
 }
 
 func (f *fakeFW) pipeStart(p []byte) {
@@ -318,7 +329,7 @@ func (f *fakeFW) pipeData(p []byte) {
 		f.ack()
 		f.image, f.refresh, f.etag = f.raw, -1, nil
 		f.reply([]byte{0x00, 0x82})
-		f.reply([]byte{0x00, 0x73 + f.refreshFails})
+		f.reply(f.refreshReply(0x82))
 		return
 	}
 	if f.sinceACK >= f.nEff {

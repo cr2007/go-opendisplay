@@ -237,3 +237,26 @@ func TestAuthStatusErrorIsNotIntegrity(t *testing.T) {
 		t.Fatalf("open: %q; want a text that says what the display refused", err)
 	}
 }
+
+func TestDeviceNACKsHaveReasons(t *testing.T) {
+	led := payload.LedFlashConfig{Mode: 1, Brightness: 8, GroupRepeats: 1}
+	buzz := payload.BuzzerActivateConfig{Patterns: []payload.BuzzerPattern{{Steps: []payload.BuzzerStep{{FrequencyIndex: 10, DurationUnits: 5}}}}, OuterRepeats: 1}
+	for _, c := range []struct {
+		name string
+		code byte
+		run  func(*Device) error
+		want string
+	}{
+		{"LED", 0x02, func(d *Device) error { return d.LED(0, led) }, "no LED"},
+		{"LED stop", 0x02, func(d *Device) error { return d.LEDStop(0) }, "another LED"},
+		{"buzzer", 0x03, func(d *Device) error { return d.Buzzer(0, buzz) }, "no drive pin"},
+		{"buzzer on BG22", 0x07, func(d *Device) error { return d.Buzzer(0, buzz) }, "no buzzer"},
+		{"unknown code", 0x42, func(d *Device) error { return d.Buzzer(0, buzz) }, "refused (0x42)"},
+	} {
+		fw := newFakeFW(t)
+		fw.deviceNACK = c.code
+		if err := c.run(openFake(t, fw)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want a text with %q", c.name, err, c.want)
+		}
+	}
+}
