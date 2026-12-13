@@ -4,7 +4,9 @@
 // what went over the link: the refresh kind, the partial rectangle, the
 // frames and the wire bytes of each upload. The fake has no encryption. It
 // answers the commands of an upload, the config, the firmware version and the
-// buzzer, and gives no reply to any other opcode, as the firmware does.
+// buzzer, and gives no reply to any other opcode, as the firmware does. When
+// the config has a display, the fake also checks the sizes and the partial
+// rectangle of a START, as the firmware does.
 package opendisplaytest
 
 import (

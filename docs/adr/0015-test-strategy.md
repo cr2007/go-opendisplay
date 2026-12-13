@@ -21,6 +21,15 @@ The client must give the same bytes as py-opendisplay and must work on hardware 
 ### Fake firmware
 
 4. `fakefw_test.go` and `fakesec2_test.go` follow the firmware rules of ADR 2, 3, 6 and 7, so the unit tests run the real client code against them.
+4b. **Shared rules.** `internal/fwsim` holds the rules of firmware 2.27.1 that the three fakes share: `fakefw_test.go`, `opendisplaytest` and `fakeDisplay` in `cmd/opendisplay`. A test of the fake checks each rule on the wire. Sources are in `src/display_service.cpp` and `src/communication.cpp`:
+   - The 0x80 START reply sets flags bit 0 (selective repeat), and bit 1 for a partial START (line 2973).
+   - A failed refresh clears the etag when the END has one, and keeps the old etag when it has none (lines 2590 to 2603; firmware 3.5.0 `od_xfer_direct.c` lines 296 to 300).
+   - The ACK of a config write, config chunk, config clear or buzzer command has 4 bytes (`communication.cpp` line 587, `buzzer_control.cpp` line 357). A pipe DATA NACK has 8 bytes and the code 02, 03 or 04 (line 2735).
+   - The 0x40 reply has frames of at most 100 bytes (`communication.cpp` lines 504 to 540).
+   - A START gets NACK 03 for a wrong total size, 06 for a partial START on a colour panel, 05 for a wrong etag and 07 for a rectangle that is empty, not byte aligned or out of the panel. A refused partial START clears the etag (lines 2849 to 2907). A DATA frame out of the window on both sides gets 04, and a frame over 248 bytes gets 03. Each NACK ends the upload (lines 3001 to 3090). A compressed direct START with a wrong size gets `FF 70` (line 2280).
+   - An unknown opcode gets no reply (`communication.cpp` line 923). An END with no direct upload gets no reply (line 2503).
+   - The last 0x71 of an uncompressed direct write ends the write: the display sends `00 72`, then `00 73` after a full refresh with no etag (line 2457). `fakeFW.autoEnd` and `opendisplaytest` do this, and `TestDirectWriteEndsAtTheLastChunk` covers the client branch.
+4c. **Limits of the fakes.** The size and bounds rules need the panel size. `opendisplaytest` takes it from the first display of its config, and `fakeFW.panel` is 800 x 480 mono. With no display, these rules do not apply. `opendisplaytest` does not inflate zlib data and does not check an END that comes early. `fakeDisplay` in `cmd/opendisplay` stays a small direct write fake: the CLI tests need its counters (config reads, buzzer steps, written config, reboots, the image bytes and a hook on START), and `opendisplaytest` would need all of them as public API.
 
 ### Property tests
 
