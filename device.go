@@ -280,7 +280,7 @@ func (d *Device) renew() error { return d.renewFor(0) }
 
 func uploadMargin(frame []byte) time.Duration {
 	switch protocol.Code(frame) {
-	case protocol.CmdDirectWriteStart, protocol.CmdPartialWriteStart, protocol.CmdPipeWriteStart:
+	case protocol.CmdDirectWriteStart, protocol.CmdPipeWriteStart:
 		return uploadSessionMargin
 	}
 	return 0

@@ -103,7 +103,8 @@ func (d *Device) awaitRefresh() error {
 		return nil
 	case protocol.IsACK(resp, protocol.RespRefreshTimeout):
 		return ErrRefreshTimeout
-	case protocol.StatusNACK<<8 | protocol.CmdDirectWriteEnd, protocol.StatusNACK<<8 | protocol.CmdPipeWriteEnd:
+	case protocol.Code(resp) == protocol.StatusNACK<<8|protocol.CmdDirectWriteEnd,
+		protocol.Code(resp) == protocol.StatusNACK<<8|protocol.CmdPipeWriteEnd:
 		return ErrRefreshFailed
 	}
 	return fmt.Errorf("waiting for refresh: unexpected reply % x", resp)
