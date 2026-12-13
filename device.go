@@ -39,6 +39,8 @@ const (
 	pipeDataCompr    = 5 * time.Second
 	pipeDataRaw      = 90 * time.Second
 	pipeTailFlush    = 500 * time.Millisecond
+
+	uploadSessionMargin = 2 * time.Minute
 )
 
 // Errors a caller may want to tell apart.
@@ -239,7 +241,7 @@ func gateErr(raw []byte) error {
 }
 
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
-	if err := d.renew(); err != nil {
+	if err := d.renewFor(uploadMargin(frame)); err != nil {
 		return nil, err
 	}
 	if d.drain() {
@@ -265,12 +267,28 @@ func (d *Device) dropped(err error) error {
 	return err
 }
 
-func (d *Device) renew() error {
+func (d *Device) renew() error { return d.renewFor(0) }
+
+func uploadMargin(frame []byte) time.Duration {
+	switch protocol.Code(frame) {
+	case protocol.CmdDirectWriteStart, protocol.CmdPartialWriteStart, protocol.CmdPipeWriteStart:
+		return uploadSessionMargin
+	}
+	return 0
+}
+
+// renewFor opens a new session when less than a tenth of its life is left, or
+// less than margin (but never before half of the life has passed).
+func (d *Device) renewFor(margin time.Duration) error {
 	if d.sess == nil || d.renewing {
 		return nil
 	}
 	life := cmp.Or(d.timeout, d.sess.lifetime())
-	if !d.lost && (life == 0 || time.Since(d.sess.since()) < life*9/10) {
+	keep := life * 9 / 10
+	if margin > 0 {
+		keep = min(keep, life-min(margin, life/2))
+	}
+	if !d.lost && (life == 0 || time.Since(d.sess.since()) < keep) {
 		return nil
 	}
 	d.renewing = true

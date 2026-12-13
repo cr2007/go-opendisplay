@@ -260,3 +260,27 @@ func TestDeviceNACKsHaveReasons(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadRenewsAShortSessionEarly(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		age   time.Duration
+		renew bool
+	}{{"new session", 0, false}, {"half of one minute used", 40 * time.Second, true}} {
+		fw := newFakeFW(t)
+		fw.key = bytes.Repeat([]byte{4}, 16)
+		d := openFake(t, fw)
+		d.SetSessionTimeout(time.Minute)
+		old := d.sess
+		d.sess.(*session).started = time.Now().Add(-c.age)
+		if _, err := d.FirmwareVersion(); err != nil || d.sess != old {
+			t.Fatalf("%s: a version read renewed the session: %v", c.name, err)
+		}
+		if err := d.Send(Frame{Data: panel()}, UploadOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if renewed := d.sess != old; renewed != c.renew {
+			t.Errorf("%s: renewed %v, want %v", c.name, renewed, c.renew)
+		}
+	}
+}
