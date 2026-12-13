@@ -206,3 +206,19 @@ func TestWriteRefusesFrameAboveLinkMax(t *testing.T) {
 		t.Fatalf("120-step melody: error %v, %d bytes sent; want a refusal before the write", err, d.BytesSent()-sent)
 	}
 }
+
+func TestOpenKeepsOwnKeyCopy(t *testing.T) {
+	key := bytes.Repeat([]byte{4}, 16)
+	fw := newFakeFW(t)
+	fw.key = bytes.Clone(key)
+	d, err := Open(fw, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(key)
+	d.SetSessionTimeout(time.Minute)
+	d.sess.(*session).started = time.Now().Add(-time.Hour)
+	if _, err := d.FirmwareVersion(); err != nil {
+		t.Fatalf("renew after the caller cleared its key: %v", err)
+	}
+}

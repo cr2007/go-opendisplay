@@ -5,6 +5,7 @@
 package opendisplay
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -78,7 +79,7 @@ type Device struct {
 // With a key and an unclaimed display, it returns the device and
 // [ErrUnclaimed]: use the device only to claim it.
 func Open(t Transport, key []byte) (*Device, error) {
-	d := &Device{t: t, key: key}
+	d := &Device{t: t, key: bytes.Clone(key)}
 	if key != nil {
 		s, err := d.authenticate()
 		if err != nil {
