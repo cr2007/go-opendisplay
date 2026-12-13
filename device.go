@@ -159,6 +159,9 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 			return err
 		}
 	}
+	if max := d.t.MaxFrame(); len(frame) > max {
+		return fmt.Errorf("frame of %d bytes is above the link maximum of %d", len(frame), max)
+	}
 	if err := d.t.Write(frame, withResponse); err != nil {
 		return d.dropped(err)
 	}

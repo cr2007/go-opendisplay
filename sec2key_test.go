@@ -58,7 +58,7 @@ func (l *vecLink) Write(frame []byte, _ bool) error {
 }
 
 func (l *vecLink) Notifications() <-chan []byte { return l.notes }
-func (l *vecLink) MaxFrame() int                { return 20 }
+func (l *vecLink) MaxFrame() int                { return 244 }
 func (l *vecLink) Close() error                 { return nil }
 
 func rotationDevice(t *testing.T, v *rotationVectors, l *vecLink) *Device {

@@ -3,12 +3,14 @@ package opendisplay
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/payload"
 )
 
 func TestFailedRenewKeepsSession(t *testing.T) {
@@ -189,5 +191,18 @@ func TestFireAndForgetRenewsAndSeesLostSession(t *testing.T) {
 	fw.sec2.sess = nil
 	if err := d.DeepSleep(60); !errors.Is(err, ErrSessionLost) {
 		t.Fatalf("deep sleep after the display dropped the session: %v; want ErrSessionLost", err)
+	}
+}
+
+func TestWriteRefusesFrameAboveLinkMax(t *testing.T) {
+	cfg, err := payload.BuzzerMelody(strings.Repeat("A5:50 ", 120), payload.DefaultMelodyOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	sent := d.BytesSent()
+	if err := d.Buzzer(0, cfg); err == nil || d.BytesSent() != sent {
+		t.Fatalf("120-step melody: error %v, %d bytes sent; want a refusal before the write", err, d.BytesSent()-sent)
 	}
 }
