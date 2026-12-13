@@ -131,8 +131,7 @@ func (l *link) Write(frame []byte, _ bool) error {
 	op, p := protocol.Code(frame), frame[2:]
 	switch op {
 	case protocol.CmdFirmwareVersion:
-		sha := []byte("0123456789abcdef0123456789abcdef01234567")
-		l.notes <- append(append([]byte{0x00, 0x43, 3, 0, byte(len(sha))}, sha...), 1)
+		l.notes <- fwsim.FirmwareVersion(3, 0, 1)
 	case protocol.CmdConfigRead:
 		for _, c := range fwsim.ConfigRead(l.d.cfg) {
 			l.notes <- c

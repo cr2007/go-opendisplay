@@ -49,6 +49,12 @@ const (
 	DataNACKWindow = 0x04 // a seq number is out of the window on both sides
 )
 
+// FirmwareVersion gives the 0x43 reply: the version, a fixed commit hash and the patch number.
+func FirmwareVersion(major, minor, patch byte) []byte {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	return append(append([]byte{0x00, 0x43, major, minor, byte(len(sha))}, sha...), patch)
+}
+
 // ACK gives the 4-byte ACK of a config, config chunk, config clear or buzzer
 // command: [00 op 00 00].
 func ACK(op uint16) []byte { return []byte{0x00, byte(op), 0x00, 0x00} }

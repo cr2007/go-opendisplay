@@ -130,15 +130,15 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	p := frame[2:]
 	switch op {
 	case protocol.CmdFirmwareVersion:
-		sha := []byte("0123456789abcdef0123456789abcdef01234567")
-		if f.noSHA {
-			sha = nil
-		}
 		major := byte(2)
 		if f.sec2 != nil {
 			major = 3
 		}
-		f.reply(append(append([]byte{0x00, 0x43, major, 27, byte(len(sha))}, sha...), 1))
+		if f.noSHA {
+			f.reply([]byte{0x00, 0x43, major, 27, 0, 1})
+			return nil
+		}
+		f.reply(fwsim.FirmwareVersion(major, 27, 1))
 	case protocol.CmdAuthenticate:
 		f.auth(p)
 	case protocol.CmdDirectWriteStart:

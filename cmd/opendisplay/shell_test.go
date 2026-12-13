@@ -94,8 +94,7 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 			f.notes <- c
 		}
 	case protocol.CmdFirmwareVersion:
-		sha := []byte("0123456789abcdef0123456789abcdef01234567")
-		f.notes <- append(append([]byte{0x00, 0x43, 2, 27, byte(len(sha))}, sha...), 1)
+		f.notes <- fwsim.FirmwareVersion(2, 27, 1)
 	case protocol.CmdConfigWrite:
 		p := frame[2:]
 		if n := int(binary.LittleEndian.Uint16(p)); len(p) >= 2 && n > len(p)-2 {

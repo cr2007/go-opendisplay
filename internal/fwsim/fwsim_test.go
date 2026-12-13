@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -36,6 +37,13 @@ func TestEndEtag(t *testing.T) {
 		if got := EndEtag(old, c.end, c.ok); !bytes.Equal(got, c.want) {
 			t.Errorf("EndEtag(end % x, ok %v) = % x, want % x", c.end, c.ok, got, c.want)
 		}
+	}
+}
+
+func TestFirmwareVersion(t *testing.T) {
+	v, err := payload.ParseFirmwareVersion(FirmwareVersion(2, 27, 1))
+	if err != nil || v.Major != 2 || v.Minor != 27 || v.Patch != 1 || len(v.SHA) != 40 {
+		t.Fatalf("ParseFirmwareVersion = %+v, %v; want 2.27.1 and a 40-character hash", v, err)
 	}
 }
 
