@@ -313,10 +313,6 @@ func (d *Device) renewFor(margin time.Duration) error {
 	return nil
 }
 
-func (d *Device) expectACK(frame []byte, op uint16, timeout time.Duration) error {
-	return d.expectACKReasons(frame, op, timeout, nil)
-}
-
 func (d *Device) expectACKReasons(frame []byte, op uint16, timeout time.Duration, reasons map[byte]string) error {
 	resp, err := d.roundTrip(frame, timeout)
 	if err != nil {
@@ -390,7 +386,7 @@ func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 
 // ClearConfig erases the stored config (0x0045).
 func (d *Device) ClearConfig() error {
-	return d.expectACK(protocol.Frame(protocol.CmdConfigClear), protocol.CmdConfigClear, ackTimeout)
+	return d.expectACKReasons(protocol.Frame(protocol.CmdConfigClear), protocol.CmdConfigClear, ackTimeout, nil)
 }
 
 // ReadMSD reads the 16-byte manufacturer data record (0x0044).
