@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"slices"
 	"testing"
 )
@@ -264,6 +265,20 @@ func TestExtractBroken(t *testing.T) {
 	} {
 		if got, err := Extract(file); err == nil {
 			t.Errorf("%s: got %d bytes and no error", name, len(got))
+		}
+	}
+}
+
+func TestParseBigCurveTable(t *testing.T) {
+	for _, n := range []int{4096, 32770, 70000} {
+		s := specs[3]
+		s.trc = curvTable(n, func(x float64) float64 { return math.Pow(x, 2.4) })
+		p, err := Parse(s.build())
+		if err != nil {
+			t.Fatalf("%d entries: %v", n, err)
+		}
+		if got, want := p.trc[0][128], math.Pow(128.0/255, 2.4); math.Abs(got-want) > 1e-3 {
+			t.Errorf("%d entries: curve at 128 is %.5f, want %.5f", n, got, want)
 		}
 	}
 }
