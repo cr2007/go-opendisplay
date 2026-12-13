@@ -34,6 +34,7 @@ type fakeFW struct {
 	strayChallenge   bool
 	notConfig        bool
 	nackData         bool
+	legacyACK        bool
 	drop             func(idx, attempt int) bool
 	attempts         map[int]int
 
@@ -76,6 +77,8 @@ func (f *fakeFW) reply(frame []byte) {
 	code := protocol.Code(frame)
 	if f.sess != nil && code != protocol.CmdFirmwareVersion && code != protocol.CmdAuthenticate {
 		frame = f.sess.seal(frame)
+	} else if f.legacyACK && frame[0] == 0x00 {
+		frame = append([]byte{0x80}, frame[1:]...)
 	}
 	f.notes <- frame
 }

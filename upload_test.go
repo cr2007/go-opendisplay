@@ -338,3 +338,14 @@ func TestPipeNACKFallsBackForOneUpload(t *testing.T) {
 		t.Fatalf("direct writes %d, pipe starts %d; want 1 and 1: a NACK must not turn the pipe off", fw.directStarts, fw.pipeStarts)
 	}
 }
+
+func TestDirectWriteAcceptsLegacyACK(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	fw.legacyACK = true
+	data := panel()
+	if err := d.Send(Frame{Data: data, Refresh: protocol.RefreshFast}, UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+}

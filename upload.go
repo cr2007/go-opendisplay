@@ -92,10 +92,10 @@ func (d *Device) awaitRefresh() error {
 	if err != nil {
 		return err
 	}
-	switch protocol.Code(resp) {
-	case protocol.RespRefreshSuccess:
+	switch {
+	case protocol.IsACK(resp, protocol.RespRefreshSuccess):
 		return nil
-	case protocol.RespRefreshTimeout:
+	case protocol.IsACK(resp, protocol.RespRefreshTimeout):
 		return ErrRefreshTimeout
 	}
 	return fmt.Errorf("waiting for refresh: unexpected reply % x", resp)
@@ -156,9 +156,9 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		if err != nil {
 			return false, err
 		}
-		switch protocol.Code(resp) {
-		case protocol.CmdDirectWriteData:
-		case protocol.CmdDirectWriteEnd:
+		switch {
+		case protocol.IsACK(resp, protocol.CmdDirectWriteData):
+		case protocol.IsACK(resp, protocol.CmdDirectWriteEnd):
 			return true, d.awaitRefresh()
 		default:
 			return false, fmt.Errorf("direct write DATA: unexpected reply % x", resp)
