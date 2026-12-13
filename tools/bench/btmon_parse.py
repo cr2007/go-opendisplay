@@ -160,7 +160,8 @@ def summarize(c: dict, label: str) -> dict:
 
 
 def runs() -> list[dict]:
-    idx = [json.loads(x) for x in (SERIES / "index.jsonl").read_text().splitlines() if x.strip()]
+    rows = [json.loads(x) for x in (SERIES / "index.jsonl").read_text().splitlines() if x.strip()]
+    idx = [r for r in rows if r["kind"] == "lib"]
     lib = {k: [json.loads(x) for x in (SERIES / f"lib_{k}.jsonl").read_text().splitlines() if x.strip()] for k in ("go", "py")}
     seen, out = {"go": 0, "py": 0}, []
     for r in idx:  # the nth index row of an impl is run n of its lib file
