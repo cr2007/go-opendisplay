@@ -59,6 +59,7 @@ type fakeDisplay struct {
 	image       []byte
 	out         string
 	onStart     func()
+	msd         []byte
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -106,6 +107,8 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 	case protocol.CmdConfigChunk:
 		f.written = append(f.written, frame[2:]...)
 		f.notes <- fwsim.ACK(protocol.CmdConfigChunk)
+	case protocol.CmdReadMSD:
+		f.notes <- append([]byte{0x00, 0x44}, f.msd...)
 	case protocol.CmdReboot:
 		f.reboots++
 	case protocol.CmdBuzzer:

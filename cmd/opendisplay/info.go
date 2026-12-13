@@ -173,6 +173,7 @@ func infoFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		if err != nil {
 			return err
 		}
+		f.MSD, _ = dev.ReadMSD()
 		in := buildInfo(f, v, dev.Encrypted(), c)
 		st.stage("")
 		if *asJSON {

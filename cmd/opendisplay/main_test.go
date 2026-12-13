@@ -364,3 +364,31 @@ func TestSessionLostHint(t *testing.T) {
 		t.Errorf("hint %q, want: run the command again", h)
 	}
 }
+
+func msdWithBattery(mv int) []byte {
+	v := mv / 10
+	m := make([]byte, 16)
+	m[0], m[1], m[14], m[15] = 0x46, 0x24, byte(v), byte(v>>8)
+	return m
+}
+
+func TestInfoReadsFreshBattery(t *testing.T) {
+	s, fd, _, out, _ := fakeShell(t)
+	l, _ := s.open(t.Context())
+	l.f.MSD = msdWithBattery(2900)
+	fd.msd = msdWithBattery(3300)
+	if err := s.run(strings.NewReader("info -json\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"battery_mv": 3300`) {
+		t.Errorf("info has no fresh 3300 mV:\n%s", out)
+	}
+	out.Reset()
+	fd.msd = nil
+	if err := s.run(strings.NewReader("info -json\n")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "battery_mv") {
+		t.Errorf("info shows the old advert value after a failed read:\n%s", out)
+	}
+}
