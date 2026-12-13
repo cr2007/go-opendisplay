@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -32,7 +33,14 @@ func CheckNamed(target, mac string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	}
-	if keys, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*.key")); len(keys) == 0 {
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("cannot read the key folder: %w", bareErr(err))
+	}
+	if !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".key") }) {
 		return nil
 	}
 	return fmt.Errorf("%q found %s, which has no key file, but other displays have one; target %s by address to use it without a key", target, mac, mac)

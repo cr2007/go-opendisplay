@@ -194,3 +194,15 @@ func TestOpenKeyFileNoDefaultKeyFile(t *testing.T) {
 		t.Fatalf("device %v, promoted %v, error %v; want a plain session with no key", d != nil, promoted, err)
 	}
 }
+
+func TestCheckNamedGlobCharInHome(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "a[b")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := SaveKey(KeyPath("AA:BB:CC:DD:EE:01"), bytes.Repeat([]byte{7}, 16)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckNamed("panel", "AA:BB:CC:DD:EE:02"); err == nil {
+		t.Fatal("a display with no key file passed, although another display has one")
+	}
+}
