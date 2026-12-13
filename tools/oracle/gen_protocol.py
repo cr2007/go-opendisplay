@@ -22,10 +22,6 @@ for refresh in (0, 1):
     add("dw_end", [refresh, 0xDEADBEEF], c.build_direct_write_end_with_etag(refresh, 0xDEADBEEF))
     add("pipe_end", [refresh, -1], c.build_pipe_write_end_command(refresh))
     add("pipe_end", [refresh, 0x01020304], c.build_pipe_write_end_command(refresh, 0x01020304))
-for n in (0, 100, 181, 182, 500):
-    stream = bytes((i * 3) & 0xFF for i in range(n))
-    start, rest = c.build_direct_write_partial_start(0x11223344, 0x55667788, 1, 8, 16, 64, 32, stream)
-    add("partial_start", [n], start + b"|" + rest)
 for comp in (False, True):
     for part in (None, c.PipePartialRequest(0xA1B2C3D4, 8, 9, 800, 480)):
         f = c.build_pipe_write_start_command(comp, 32, 8, 244, 48000, partial=part)

@@ -20,30 +20,29 @@ const (
 
 // Command opcodes (16-bit, big-endian on the wire).
 const (
-	CmdReboot            uint16 = 0x000F
-	CmdConfigRead        uint16 = 0x0040
-	CmdConfigWrite       uint16 = 0x0041
-	CmdConfigChunk       uint16 = 0x0042
-	CmdFirmwareVersion   uint16 = 0x0043
-	CmdReadMSD           uint16 = 0x0044
-	CmdConfigClear       uint16 = 0x0045
-	CmdReadIdent         uint16 = 0x0046
-	CmdAuthenticate      uint16 = 0x0050
-	CmdEnterDFU          uint16 = 0x0051
-	CmdPowerOff          uint16 = 0x0052
-	CmdDeepSleep         uint16 = 0x0053
-	CmdDirectWriteStart  uint16 = 0x0070
-	CmdDirectWriteData   uint16 = 0x0071
-	CmdDirectWriteEnd    uint16 = 0x0072
-	CmdLEDActivate       uint16 = 0x0073
-	CmdLEDStop           uint16 = 0x0075
-	CmdPartialWriteStart uint16 = 0x0076
-	CmdBuzzer            uint16 = 0x0077
-	CmdPipeWriteStart    uint16 = 0x0080
-	CmdPipeWriteData     uint16 = 0x0081
-	CmdPipeWriteEnd      uint16 = 0x0082
-	CmdNFC               uint16 = 0x0083
-	CmdDriveWriteStart   uint16 = 0x0085
+	CmdReboot           uint16 = 0x000F
+	CmdConfigRead       uint16 = 0x0040
+	CmdConfigWrite      uint16 = 0x0041
+	CmdConfigChunk      uint16 = 0x0042
+	CmdFirmwareVersion  uint16 = 0x0043
+	CmdReadMSD          uint16 = 0x0044
+	CmdConfigClear      uint16 = 0x0045
+	CmdReadIdent        uint16 = 0x0046
+	CmdAuthenticate     uint16 = 0x0050
+	CmdEnterDFU         uint16 = 0x0051
+	CmdPowerOff         uint16 = 0x0052
+	CmdDeepSleep        uint16 = 0x0053
+	CmdDirectWriteStart uint16 = 0x0070
+	CmdDirectWriteData  uint16 = 0x0071
+	CmdDirectWriteEnd   uint16 = 0x0072
+	CmdLEDActivate      uint16 = 0x0073
+	CmdLEDStop          uint16 = 0x0075
+	CmdBuzzer           uint16 = 0x0077
+	CmdPipeWriteStart   uint16 = 0x0080
+	CmdPipeWriteData    uint16 = 0x0081
+	CmdPipeWriteEnd     uint16 = 0x0082
+	CmdNFC              uint16 = 0x0083
+	CmdDriveWriteStart  uint16 = 0x0085
 )
 
 // Device-to-host codes that are not command echoes.
@@ -357,20 +356,6 @@ func DirectWriteEnd(refresh byte, etag *uint32) []byte {
 		return Frame(CmdDirectWriteEnd, []byte{refresh})
 	}
 	return Frame(CmdDirectWriteEnd, []byte{refresh}, be32(*etag))
-}
-
-// PartialStart builds the 17-byte big-endian 0x76 header plus as much of
-// stream as fits in maxStart, and returns the rest.
-func PartialStart(oldEtag, newEtag uint32, flags byte, x, y, w, h uint16, stream []byte, maxStart int) (start, rest []byte) {
-	fixed := make([]byte, 0, 17)
-	fixed = append(fixed, flags)
-	fixed = append(fixed, be32(oldEtag)...)
-	fixed = append(fixed, be32(newEtag)...)
-	for _, v := range []uint16{x, y, w, h} {
-		fixed = append(fixed, be16(v)...)
-	}
-	n := min(len(stream), max(0, maxStart-2-len(fixed)))
-	return Frame(CmdPartialWriteStart, fixed, stream[:n]), stream[n:]
 }
 
 // PipePartial is the geometry appended to a partial 0x80 START.

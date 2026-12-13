@@ -59,9 +59,6 @@ func TestBuildersGolden(t *testing.T) {
 			got = DirectWriteEnd(byte(a[0]), etag(a[1]))
 		case "pipe_end":
 			got = PipeEnd(byte(a[0]), etag(a[1]))
-		case "partial_start":
-			s, r := PartialStart(0x11223344, 0x55667788, 1, 8, 16, 64, 32, pat(int(a[0]), 3), MaxStartPayload)
-			got = join(s, r)
 		case "pipe_start":
 			var p *PipePartial
 			if a[1] == 1 {

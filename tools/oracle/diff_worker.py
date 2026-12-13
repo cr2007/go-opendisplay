@@ -126,8 +126,6 @@ def frame(q: dict) -> dict:
         parts = [c.build_direct_write_end_command(a[0]) if a[1] < 0 else c.build_direct_write_end_with_etag(*a)]
     elif name == "pipe_end":
         parts = [c.build_pipe_write_end_command(a[0], None if a[1] < 0 else a[1])]
-    elif name == "partial_start":
-        parts = list(c.build_direct_write_partial_start(*a[:7], data, a[7]))
     elif name == "pipe_start":
         part = c.PipePartialRequest(*a[5:10]) if len(a) > 5 else None
         parts = [c.build_pipe_write_start_command(bool(a[0]), a[1], a[2], a[3], a[4], partial=part)]

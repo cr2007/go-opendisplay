@@ -31,7 +31,7 @@ func randomFrame(r *rand.Rand) (req map[string]any, got [][]byte) {
 		return &u
 	}
 	req = map[string]any{"op": "frame", "data": data}
-	switch r.IntN(8) {
+	switch r.IntN(7) {
 	case 0:
 		s := []int{0, 1, 60, 65535, r.IntN(0x10000)}[r.IntN(5)]
 		req["name"], req["args"] = "deep_sleep", []int{s}
@@ -55,13 +55,6 @@ func randomFrame(r *rand.Rand) (req map[string]any, got [][]byte) {
 			got = [][]byte{PipeEnd(byte(refresh), etag(e))}
 		}
 	case 5:
-		old, nw, flags := u32(), u32(), r.IntN(256)
-		x, y, w, h := u16(), u16(), u16(), u16()
-		mx := []int{MaxStartPayload, 154, 20 + r.IntN(300)}[r.IntN(3)]
-		s, rest := PartialStart(uint32(old), uint32(nw), byte(flags), uint16(x), uint16(y), uint16(w), uint16(h), data, mx)
-		req["name"], req["args"] = "partial_start", []int64{old, nw, int64(flags), int64(x), int64(y), int64(w), int64(h), int64(mx)}
-		got = [][]byte{s, rest}
-	case 6:
 		comp, win, ack, mf, total := r.IntN(2), r.IntN(256), r.IntN(256), u16(), u32()
 		args := []int64{int64(comp), int64(win), int64(ack), int64(mf), total}
 		var p *PipePartial
