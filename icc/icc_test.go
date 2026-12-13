@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -280,5 +281,26 @@ func TestParseBigCurveTable(t *testing.T) {
 		if got, want := p.trc[0][128], math.Pow(128.0/255, 2.4); math.Abs(got-want) > 1e-3 {
 			t.Errorf("%d entries: curve at 128 is %.5f, want %.5f", n, got, want)
 		}
+	}
+}
+
+func TestParseBigTagTableAllocatesLittle(t *testing.T) {
+	const n = 1 << 20
+	b := make([]byte, 132+12*n)
+	copy(b[16:], "RGB XYZ ")
+	copy(b[36:], "acsp")
+	binary.BigEndian.PutUint32(b[128:], n)
+	for i := range n {
+		binary.BigEndian.PutUint32(b[132+12*i:], uint32(i))
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := Parse(b)
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("got %v, want ErrUnsupported", err)
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > 1<<20 {
+		t.Fatalf("Parse allocated %d bytes for %d tags it does not use; want at most 1 MiB", got, n)
 	}
 }

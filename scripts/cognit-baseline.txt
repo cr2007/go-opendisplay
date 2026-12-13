@@ -7,7 +7,7 @@ dither.dbsRefine 23
 dither.libmCbrt 16
 dither.newPalette 23
 dither.toRGB 16
-icc.Parse 20
+icc.Parse 17
 icc.curve 21
 icc.fromJPEG 22
 icc.fromPNG 16

@@ -129,6 +129,32 @@ type Profile struct {
 	m    [9]float64
 }
 
+var usedTags = map[string]bool{
+	"A2B0": true, "A2B1": true, "D2B0": true, "D2B1": true, "desc": true,
+	"rXYZ": true, "gXYZ": true, "bXYZ": true, "rTRC": true, "gTRC": true, "bTRC": true,
+}
+
+// readTags returns the data of the tags in usedTags, after it checks every tag of
+// the table.
+func readTags(b []byte) (map[string][]byte, error) {
+	n := uint64(be.Uint32(b[128:]))
+	if n > uint64(len(b)-132)/12 {
+		return nil, unsupported("tag table is cut")
+	}
+	tags := make(map[string][]byte, len(usedTags))
+	for i := range n {
+		e := b[132+12*i:]
+		off, size := uint64(be.Uint32(e[4:])), uint64(be.Uint32(e[8:]))
+		if off+size > uint64(len(b)) {
+			return nil, unsupported("tag %q is out of range", e[:4])
+		}
+		if usedTags[string(e[:4])] {
+			tags[string(e[:4])] = b[off : off+size]
+		}
+	}
+	return tags, nil
+}
+
 // Parse reads the colorants and tone curves of an RGB matrix profile.
 func Parse(b []byte) (*Profile, error) {
 	if len(b) < 132 || string(b[36:40]) != "acsp" {
@@ -137,18 +163,9 @@ func Parse(b []byte) (*Profile, error) {
 	if space, pcs := string(b[16:20]), string(b[20:24]); space != "RGB " || pcs != "XYZ " {
 		return nil, unsupported("colour space %q with PCS %q", space, pcs)
 	}
-	n := uint64(be.Uint32(b[128:]))
-	if n > uint64(len(b)-132)/12 {
-		return nil, unsupported("tag table is cut")
-	}
-	tags := make(map[string][]byte, n)
-	for i := range n {
-		e := b[132+12*i:]
-		off, size := uint64(be.Uint32(e[4:])), uint64(be.Uint32(e[8:]))
-		if off+size > uint64(len(b)) {
-			return nil, unsupported("tag %q is out of range", e[:4])
-		}
-		tags[string(e[:4])] = b[off : off+size]
+	tags, err := readTags(b)
+	if err != nil {
+		return nil, err
 	}
 	for _, s := range []string{"A2B0", "A2B1", "D2B0", "D2B1"} {
 		if _, ok := tags[s]; ok {
