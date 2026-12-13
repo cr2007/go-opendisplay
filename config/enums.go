@@ -109,16 +109,6 @@ const (
 	RefreshPartial RefreshMode = 2 // true partial update, if the panel supports it
 )
 
-// PartialUpdateSupport is DisplayConfig.PartialUpdateSupport.
-type PartialUpdateSupport uint8
-
-// Partial update support levels.
-const (
-	PartialNone      PartialUpdateSupport = 0 // full updates only
-	PartialRegion    PartialUpdateSupport = 1 // partial region updates
-	PartialFullFrame PartialUpdateSupport = 2 // partial protocol, but the stream must cover the whole panel
-)
-
 // Transmission mode bits of DisplayConfig.TransmissionModes.
 const (
 	TransmissionStreamingDecompression = 0x01
@@ -137,11 +127,6 @@ func (d DisplayConfig) SupportsZip() bool { return d.TransmissionModes&Transmiss
 // SupportsPipeWrite reports bit 0x10: sliding-window PIPE_WRITE.
 func (d DisplayConfig) SupportsPipeWrite() bool {
 	return d.TransmissionModes&TransmissionPipeWrite != 0
-}
-
-// PartialUpdate returns the partial update support level.
-func (d DisplayConfig) PartialUpdate() PartialUpdateSupport {
-	return PartialUpdateSupport(d.PartialUpdateSupport)
 }
 
 // RotationDegrees returns the rotation in degrees. The firmware stores an index

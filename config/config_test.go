@@ -197,7 +197,7 @@ func TestCapabilities(t *testing.T) {
 		t.Fatalf("got %+v, %v", caps, err)
 	}
 	d := c.Displays[0]
-	if !d.SupportsStreamingDecompression() || !d.SupportsZip() || !d.SupportsPipeWrite() || d.PartialUpdate() != PartialRegion {
+	if !d.SupportsStreamingDecompression() || !d.SupportsZip() || !d.SupportsPipeWrite() || d.PartialUpdateSupport != 1 {
 		t.Fatalf("display flags: %+v", d)
 	}
 

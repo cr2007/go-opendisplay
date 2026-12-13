@@ -6,12 +6,13 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/imaging"
 )
 
 func TestPreviewUploadOptionsMatchUpload(t *testing.T) {
 	p := panel{0, 64, 32}
 	cfg := p.config()
-	cfg.Displays[0].TransmissionModes, cfg.Displays[0].PartialUpdateSupport = config.TransmissionPipeWrite, uint8(config.PartialRegion)
+	cfg.Displays[0].TransmissionModes, cfg.Displays[0].PartialUpdateSupport = config.TransmissionPipeWrite, uint8(imaging.PartialRegions)
 	old := previewShell
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
 		fd, err := fakeDisplayWith(cfg)

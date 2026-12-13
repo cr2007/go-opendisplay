@@ -108,7 +108,7 @@ func FuzzStateFileTrue(f *testing.F) {
 		boot := false
 		connect := func() {
 			c := p.config()
-			c.Displays[0].TransmissionModes, c.Displays[0].PartialUpdateSupport = config.TransmissionPipeWrite, uint8(config.PartialRegion)
+			c.Displays[0].TransmissionModes, c.Displays[0].PartialUpdateSupport = config.TransmissionPipeWrite, uint8(imaging.PartialRegions)
 			fd, err := fakeDisplayWith(c)
 			if err != nil {
 				t.Fatal(err)
