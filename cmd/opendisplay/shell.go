@@ -209,7 +209,7 @@ func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err e
 	}
 	body, err := c.parse(rest, s.open)
 	if body != nil {
-		err = s.runBody(c, body, sigs)
+		err = s.runBody(body, sigs)
 	}
 	if ue, ok := errors.AsType[*usageError](err); ok && ue.hint == "" {
 		ue.hint = `type "help ` + c.name + `"`
@@ -220,7 +220,7 @@ func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err e
 	return false, err
 }
 
-func (s *shell) runBody(c *command, body func(context.Context) error, sigs <-chan os.Signal) error {
+func (s *shell) runBody(body func(context.Context) error, sigs <-chan os.Signal) error {
 	ctx, cancel := context.WithCancel(s.base)
 	defer cancel()
 	res := make(chan error, 1)
