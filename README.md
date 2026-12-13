@@ -243,7 +243,7 @@ for _, p := range tr.Feed(a) {
 |---------|----------|
 | `opendisplay` | `Device`: auth, config read/write, upload (direct write and pipe), reboot, sleep, LED, buzzer and its volume, `Prepare`, `CheckExact`, `OpenKeyFile` |
 | `protocol` | Wire constants, frame builders, response parsers |
-| `transport/ble` | Scan, find (`FindOnly`), connect, `Open` (find, connect and open with the key file), `OpenFound` (open a scanned display), `Redact` (errors without the address or name) |
+| `transport/ble` | Scan, find (`FindOnly`), connect, `Open` (find, connect and open with the key file), `FindTarget`, `OpenFound` and `OpenWith` (open a scanned display), `Redact` (errors without the address or name) |
 | `config` | TLV config parse, serialize, JSON import/export |
 | `imaging` | Normalize, rotate, Pillow-exact fit, encoders, 9-bit-window zlib, partial-update helpers |
 | `icc` | Read the ICC profile of a PNG or JPEG, convert RGB matrix profiles to sRGB |

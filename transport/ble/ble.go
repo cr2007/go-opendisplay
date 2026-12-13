@@ -154,14 +154,9 @@ func only(seen []Found) (Found, error) {
 	return Found{}, &SeveralError{seen}
 }
 
-// Open finds a display by address or name ("" means the only display in
-// range), connects, and opens it with opendisplay.OpenKeyFile and keyPath
-// ("" means the default key file; then [opendisplay.CheckNamed] applies). It
-// scans for up to 20 s (5 s for ""). To reconnect after
-// [opendisplay.ErrDisconnected] or [opendisplay.ErrSessionLost], close the old
-// device and call Open again.
-func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Found, error) {
-	// Step 1: Find the display.
+// FindTarget finds a display by address or name ("" means the only display
+// in range). It scans for up to 20 s (5 s for "").
+func FindTarget(ctx context.Context, target string) (Found, error) {
 	wait := 20 * time.Second
 	if target == "" {
 		wait = 5 * time.Second
@@ -175,44 +170,88 @@ func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Fou
 	} else {
 		f, err = Find(sctx, target)
 	}
-	if err = cmp.Or(ctx.Err(), err); err != nil {
+	return f, cmp.Or(ctx.Err(), err)
+}
+
+// Open finds a display with [FindTarget], connects, and opens it with
+// opendisplay.OpenKeyFile and keyPath ("" means the default key file; then
+// [opendisplay.CheckNamed] applies). To reconnect after
+// [opendisplay.ErrDisconnected] or [opendisplay.ErrSessionLost], close the old
+// device and call Open again. It reads no environment variable: the caller
+// passes the target and the key path.
+func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Found, error) {
+	f, err := FindTarget(ctx, target)
+	if err != nil {
 		return nil, f, err
 	}
-	// Step 2: Refuse a display that a name found but that has no key.
-	if keyPath == "" {
-		if err := opendisplay.CheckNamed(target, f.Address); err != nil {
-			return nil, f, err
-		}
-	}
-	// Step 3: Connect and open it with its key.
-	d, err := OpenFound(f, keyPath)
-	return d, f, err
+	o, err := OpenWith(ctx, f, OpenOptions{Target: target, KeyPath: keyPath})
+	return o.Device, f, err
+}
+
+// OpenOptions are the settings of [OpenWith].
+type OpenOptions struct {
+	// Target is the address or name that found the display. It is the
+	// argument of [opendisplay.CheckNamed], which runs when KeyPath is "".
+	Target  string
+	KeyPath string
+	// KeepUnclaimed keeps the link of a display that is not claimed and
+	// returns no error: [opendisplay.Device.Unclaimed] is true then. Only
+	// claim and unclaim go on with it.
+	KeepUnclaimed bool
+	// Connected, if set, runs with the link after the connect and before the
+	// key is opened, so it also sees the link of a failed open.
+	Connected func(*Conn)
+}
+
+// Opened is the result of [OpenWith]. On an error Device is nil and the link
+// is closed. Promoted is true when the display used the staged key and the key
+// file was changed to it, also when that change failed.
+type Opened struct {
+	Device   *opendisplay.Device
+	Conn     *Conn
+	Promoted bool
 }
 
 var (
-	dial = func(f Found) (opendisplay.Transport, error) {
-		c, err := Connect(f)
-		if err != nil {
-			return nil, err
-		}
-		return c, nil
-	}
+	dial        = Connect
 	openKeyFile = opendisplay.OpenKeyFile
 )
+
+// OpenWith connects to a display that a scan found and opens it with its key
+// file ([opendisplay.OpenKeyFile]). On any error it closes the link, except
+// for [opendisplay.ErrUnclaimed] with KeepUnclaimed.
+func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
+	// Step 1: Refuse a display that a name found but that has no key.
+	if opt.KeyPath == "" {
+		if err := opendisplay.CheckNamed(opt.Target, f.Address); err != nil {
+			return Opened{}, err
+		}
+	}
+	// Step 2: Connect.
+	conn, err := dial(f)
+	if err != nil {
+		return Opened{}, err
+	}
+	if opt.Connected != nil {
+		opt.Connected(conn)
+	}
+	// Step 3: Open it with its key.
+	d, promoted, err := openKeyFile(conn, opt.KeyPath, f.Address)
+	if errors.Is(err, opendisplay.ErrUnclaimed) && opt.KeepUnclaimed {
+		err = nil
+	}
+	if err != nil {
+		_ = conn.Close()
+		d = nil
+	}
+	return Opened{Device: d, Conn: conn, Promoted: promoted}, err
+}
 
 // OpenFound connects to a display that a scan found and opens it with its key file
 // ([opendisplay.OpenKeyFile]). On any error, [opendisplay.ErrUnclaimed] included, it closes the link.
 func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
-	conn, err := dial(f)
-	if err != nil {
-		return nil, err
-	}
-	d, _, err := openKeyFile(conn, keyPath, f.Address)
-	if err != nil {
-		_ = conn.Close()
-		return nil, err
-	}
-	return d, nil
+	o, err := OpenWith(context.Background(), f, OpenOptions{KeyPath: keyPath})
+	return o.Device, err
 }
 
 // Conn is a connected OpenDisplay GATT link. It implements opendisplay.Transport.

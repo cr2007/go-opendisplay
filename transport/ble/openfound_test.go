@@ -2,41 +2,82 @@ package ble
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
-type closeCounter struct {
-	opendisplay.Transport
-	closes int
+func fakeLink(t *testing.T, closes *int, shared bool, open error) {
+	t.Helper()
+	conn := &Conn{shared: shared, release: func() error { *closes++; return nil }}
+	dial = func(Found) (*Conn, error) { return conn, nil }
+	openKeyFile = func(opendisplay.Transport, string, string) (*opendisplay.Device, bool, error) {
+		return &opendisplay.Device{}, true, open
+	}
+	t.Cleanup(func() { dial, openKeyFile = Connect, opendisplay.OpenKeyFile })
 }
-
-func (c *closeCounter) Close() error { c.closes++; return nil }
 
 func TestOpenFoundClosesOnError(t *testing.T) {
 	for _, want := range []error{opendisplay.ErrUnclaimed, errors.New("wrong key")} {
-		conn := &closeCounter{}
-		dial = func(Found) (opendisplay.Transport, error) { return conn, nil }
-		openKeyFile = func(opendisplay.Transport, string, string) (*opendisplay.Device, bool, error) {
-			return &opendisplay.Device{}, false, want
-		}
-		t.Cleanup(func() {
-			dial = func(f Found) (opendisplay.Transport, error) { return Connect(f) }
-			openKeyFile = opendisplay.OpenKeyFile
-		})
+		closes := 0
+		fakeLink(t, &closes, false, want)
 		d, err := OpenFound(Found{Address: "AA:BB:CC:DD:EE:FF"}, "")
-		if d != nil || !errors.Is(err, want) || conn.closes != 1 {
-			t.Errorf("error %v: device %v, err %v, %d closes; want nil, the error, 1 close", want, d, err, conn.closes)
+		if d != nil || !errors.Is(err, want) || closes != 1 {
+			t.Errorf("error %v: device %v, err %v, %d closes; want nil, the error, 1 close", want, d, err, closes)
 		}
 	}
 }
 
 func TestOpenFoundDialError(t *testing.T) {
 	want := errors.New("no link")
-	dial = func(Found) (opendisplay.Transport, error) { return nil, want }
-	t.Cleanup(func() { dial = func(f Found) (opendisplay.Transport, error) { return Connect(f) } })
+	dial = func(Found) (*Conn, error) { return nil, want }
+	t.Cleanup(func() { dial = Connect })
 	if d, err := OpenFound(Found{}, ""); d != nil || !errors.Is(err, want) {
 		t.Fatalf("device %v, err %v; want nil and the dial error", d, err)
+	}
+}
+
+func TestOpenWithKeepsUnclaimedLink(t *testing.T) {
+	closes := 0
+	fakeLink(t, &closes, false, opendisplay.ErrUnclaimed)
+	o, err := OpenWith(t.Context(), Found{}, OpenOptions{KeepUnclaimed: true})
+	if err != nil || o.Device == nil || o.Conn == nil || !o.Promoted || closes != 0 {
+		t.Fatalf("got %+v, err %v, %d closes; want a device, a link, Promoted, no error and no close", o, err, closes)
+	}
+}
+
+func TestOpenWithConnectedSeesLinkBeforeKey(t *testing.T) {
+	closes := 0
+	fakeLink(t, &closes, true, errors.New("wrong key"))
+	var seen *Conn
+	called := false
+	o, err := OpenWith(t.Context(), Found{}, OpenOptions{Connected: func(c *Conn) { seen, called = c, true }})
+	if err == nil || !called || seen == nil || !seen.Shared() || closes != 1 || o.Device != nil || !o.Promoted {
+		t.Fatalf("got %+v, err %v, called %v, %d closes; want an error, the callback with the shared link, 1 close, no device", o, err, called, closes)
+	}
+}
+
+func TestOpenWithChecksNamedTarget(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	keys := filepath.Join(home, ".config", "go-opendisplay", "keys")
+	if err := os.MkdirAll(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keys, "000000000001.key"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dialled := false
+	dial = func(Found) (*Conn, error) { dialled = true; return nil, errors.New("no link") }
+	t.Cleanup(func() { dial = Connect })
+	f := Found{Address: "AA:BB:CC:DD:EE:FF"}
+	if _, err := OpenWith(t.Context(), f, OpenOptions{Target: "kitchen"}); err == nil || dialled {
+		t.Fatalf("name target without key: err %v, dialled %v; want a refusal and no connect", err, dialled)
+	}
+	if _, err := OpenWith(t.Context(), f, OpenOptions{Target: "kitchen", KeyPath: "x.key"}); err == nil || !dialled {
+		t.Fatalf("name target with a key path: err %v, dialled %v; want the connect to run", err, dialled)
 	}
 }

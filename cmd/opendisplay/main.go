@@ -344,28 +344,20 @@ func deviceFlags(fs *flag.FlagSet) *devFlags {
 func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	target := cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
 	st.stage("Scanning")
-	if target == "" {
-		sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		f, err := ble.FindOnly(sctx)
-		if err = cmp.Or(ctx.Err(), err); err != nil {
-			return f, onlyError(err)
-		}
+	f, err := ble.FindTarget(ctx, target)
+	switch {
+	case err == nil:
 		chosen = f.Address
-		st.println(fmt.Sprintf("Using %s (%s), the only display in range", f.Name, f.Address))
-		return f, nil
-	}
-	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	f, err := ble.Find(sctx, target)
-	if err = cmp.Or(ctx.Err(), err); err != nil {
-		if errors.Is(err, ble.ErrNotFound) || errors.Is(err, context.DeadlineExceeded) {
-			return f, fmt.Errorf("%w: %s did not answer", errNotFound, target)
+		if target == "" {
+			st.println(fmt.Sprintf("Using %s (%s), the only display in range", f.Name, f.Address))
 		}
-		return f, err
+		return f, nil
+	case target == "":
+		return f, onlyError(err)
+	case errors.Is(err, ble.ErrNotFound) || errors.Is(err, context.DeadlineExceeded):
+		return f, fmt.Errorf("%w: %s did not answer", errNotFound, target)
 	}
-	chosen = f.Address
-	return f, nil
+	return f, err
 }
 
 func byRSSI(a, b ble.Found) int {
@@ -400,40 +392,36 @@ func warnOpenKey(path string) {
 // open connects to f and opens it with its key file. Only claim and unclaim
 // (d.claiming) go on with an unclaimed display that has a key.
 func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
-	// Step 1: Pick the key file; refuse a display that a name found but that has no key.
+	// Step 1: Warn about a key file that other users can read.
 	explicit := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
-	if explicit == "" {
-		if err := opendisplay.CheckNamed(cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE")), f.Address); err != nil {
-			return nil, err
-		}
-	}
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
 	_, kerr := os.Stat(path)
 	if kerr == nil {
 		warnOpenKey(path)
 	}
-	// Step 2: Connect and authenticate.
+	// Step 2: Connect and open it with its key.
 	st.stage("Connecting")
-	conn, err := ble.Connect(f)
-	if err != nil {
-		return nil, err
-	}
-	sharedLink = conn.Shared()
-	context.AfterFunc(ctx, func() { _ = conn.Close() })
-	if kerr == nil {
-		st.stage("Authenticating")
-	}
-	dev, promoted, err := opendisplay.OpenKeyFile(conn, explicit, f.Address)
-	if promoted {
+	o, err := ble.OpenWith(ctx, f, ble.OpenOptions{
+		Target:        cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE")),
+		KeyPath:       explicit,
+		KeepUnclaimed: d.claiming,
+		Connected: func(c *ble.Conn) {
+			sharedLink = c.Shared()
+			context.AfterFunc(ctx, func() { _ = c.Close() })
+			if kerr == nil {
+				st.stage("Authenticating")
+			}
+		},
+	})
+	if o.Promoted {
 		st.println("The display has the key of the last rotation; the key file now holds it.")
 	}
-	if err != nil && !(d.claiming && errors.Is(err, opendisplay.ErrUnclaimed)) {
-		_ = conn.Close()
+	if err != nil {
 		return nil, err
 	}
 	// Step 3: Read the reboot flag from the advert.
 	a, err := advert.Parse(f.MSD)
-	return &link{dev: dev, conn: conn, f: f, rebooted: err == nil && a.RebootFlag}, nil
+	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: err == nil && a.RebootFlag}, nil
 }
 
 func (d *devFlags) connect(ctx context.Context) (*link, error) {
