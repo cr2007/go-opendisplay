@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -49,6 +50,24 @@ func TestSaveStateReplaces(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
 		t.Fatalf("%d files in the folder, want 1 (no temp file left)", len(ents))
+	}
+}
+
+func TestSaveStateIsPrivateAndKeepsFixedNameFree(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "state.bin")
+	if err := os.Mkdir(f+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveState(f, imaging.PartialState{}); err != nil {
+		t.Fatalf("saveState with a folder at FILE.tmp: %v", err)
+	}
+	fi, err := os.Stat(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %o, want 600", fi.Mode().Perm())
 	}
 }
 

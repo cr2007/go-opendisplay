@@ -383,9 +383,5 @@ func saveState(file string, s imaging.PartialState) error {
 	if err != nil {
 		return err
 	}
-	tmp := file + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, file)
+	return writePrivate(file, b)
 }
