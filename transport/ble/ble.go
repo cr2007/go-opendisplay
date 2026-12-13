@@ -233,15 +233,6 @@ type Conn struct {
 // then use the same link, and each one reads the replies of the other.
 func (c *Conn) Shared() bool { return c.shared }
 
-// Dial finds and connects to a device, then subscribes to notifications.
-func Dial(ctx context.Context, target string) (*Conn, error) {
-	f, err := Find(ctx, target)
-	if err != nil {
-		return nil, err
-	}
-	return Connect(f)
-}
-
 var (
 	connectAttempts = 4
 	connectBackoff  = 250 * time.Millisecond
