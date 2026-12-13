@@ -2,6 +2,7 @@ package opendisplay
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -54,6 +55,61 @@ func TestFakeConfigReadFramesHaveAtMost100Bytes(t *testing.T) {
 	for i, f := range got {
 		if len(f) > 100 {
 			t.Errorf("frame %d has %d bytes, want at most 100", i, len(f))
+		}
+	}
+}
+
+func TestFakeStartIsCheckedLikeTheFirmware(t *testing.T) {
+	good := protocol.PipePartial{OldEtag: 0x01020304, X: 8, Y: 4, W: 16, H: 10}
+	for name, c := range map[string]struct {
+		g     protocol.PipePartial
+		total uint32
+		want  byte
+	}{
+		"x not by 8":      {protocol.PipePartial{OldEtag: good.OldEtag, X: 9, Y: 4, W: 16, H: 10}, 40, protocol.PipeStartNACKRect},
+		"past the right":  {protocol.PipePartial{OldEtag: good.OldEtag, X: 792, Y: 4, W: 16, H: 10}, 40, protocol.PipeStartNACKRect},
+		"past the bottom": {protocol.PipePartial{OldEtag: good.OldEtag, X: 8, Y: 475, W: 16, H: 10}, 40, protocol.PipeStartNACKRect},
+		"wrong size":      {good, 41, 0x03},
+	} {
+		fw := newFakeFW(t)
+		fw.pipe, fw.etag = true, []byte{1, 2, 3, 4}
+		start, _ := protocol.PipeStart(false, 32, 8, 244, c.total, &c.g)
+		if got := wire(fw, start); len(got) != 1 || !bytes.HasPrefix(got[0], []byte{0xFF, 0x80, c.want}) {
+			t.Errorf("%s: reply % x, want NACK %02x", name, got, c.want)
+		}
+		if fw.etag != nil {
+			t.Errorf("%s: the display keeps the etag after the NACK", name)
+		}
+	}
+	fw := newFakeFW(t)
+	fw.pipe = true
+	start, _ := protocol.PipeStart(false, 32, 8, 244, 47999, nil)
+	if got := wire(fw, start); len(got) != 1 || !bytes.HasPrefix(got[0], []byte{0xFF, 0x80, 0x03}) {
+		t.Errorf("a full START with a wrong size got % x, want the size NACK", got)
+	}
+}
+
+func TestFakeDataOutOfTheWindowIsRefused(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.pipe = true
+	start, _ := protocol.PipeStart(true, 32, 8, 244, 48000, nil)
+	wire(fw, start)
+	wire(fw, protocol.PipeData(0, []byte{1}))
+	got := wire(fw, protocol.PipeData(100, []byte{1}))
+	if len(got) != 1 || !bytes.HasPrefix(got[0], []byte{0xFF, 0x81, 0x04}) {
+		t.Fatalf("chunk 100 after chunk 0 got % x, want an 8-byte NACK with code 04", got)
+	}
+	if got := wire(fw, protocol.PipeData(1, []byte{1})); len(got) != 0 {
+		t.Errorf("a frame after the NACK got % x, want silence", got)
+	}
+}
+
+func TestFakeDirectStartWithAWrongSizeIsRefused(t *testing.T) {
+	for total, want := range map[uint32][]byte{47999: {0xFF, 0x70}, 48000: {0x00, 0x70}} {
+		fw := newFakeFW(t)
+		got := wire(fw, protocol.Frame(protocol.CmdDirectWriteStart, binary.LittleEndian.AppendUint32(nil, total), []byte{1, 2}))
+		if len(got) != 1 || !bytes.Equal(got[0], want) {
+			t.Errorf("START with size %d got % x, want % x", total, got, want)
 		}
 	}
 }

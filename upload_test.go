@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -261,7 +262,7 @@ func TestPipeTailProbeNoIdleWait(t *testing.T) {
 
 func pipeRun(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool) (bool, error) {
 	t.Helper()
-	fw.pipe = true
+	fw.pipe, fw.panel = true, fwsim.Panel{}
 	d := openFake(t, fw)
 	p, _, err := d.negotiatePipe(false, total, withDefaults(UploadOptions{Pipe: true}), nil)
 	if err != nil || p == nil {

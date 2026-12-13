@@ -2,6 +2,7 @@ package opendisplaytest_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -24,6 +25,12 @@ func panel(t *testing.T) (*opendisplaytest.Display, *opendisplay.Device) {
 		t.Fatal(err)
 	}
 	return fd, open(t, fd)
+}
+
+func newPanel(t *testing.T) *opendisplaytest.Display {
+	t.Helper()
+	fd, _ := panel(t)
+	return fd
 }
 
 func open(t *testing.T, fd *opendisplaytest.Display) *opendisplay.Device {
@@ -156,9 +163,9 @@ func fullUpload(t *testing.T, l opendisplay.Transport, etag uint32) [][]byte {
 	return append(got, exchange(t, l, protocol.PipeEnd(protocol.RefreshFull, &etag))...)
 }
 
-func partialStart(t *testing.T, l opendisplay.Transport, etag uint32) []byte {
+func partialStart(t *testing.T, l opendisplay.Transport, total uint32, g protocol.PipePartial) []byte {
 	t.Helper()
-	start, err := protocol.PipeStart(false, 32, 8, 244, 16, &protocol.PipePartial{OldEtag: etag, W: 8, H: 1})
+	start, err := protocol.PipeStart(false, 32, 8, 244, total, &g)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +181,7 @@ func TestFailedRefreshClearsEtag(t *testing.T) {
 		fd.Fail(1, c.fault)
 		l := fd.Connect()
 		fullUpload(t, l, 0x01020304)
-		if got := partialStart(t, l, 0x01020304); !bytes.HasPrefix(got, c.want) {
+		if got := partialStart(t, l, 2, protocol.PipePartial{OldEtag: 0x01020304, W: 8, H: 1}); !bytes.HasPrefix(got, c.want) {
 			t.Errorf("fault %d: partial START reply % x, want prefix % x", c.fault, got, c.want)
 		}
 	}
@@ -231,5 +238,60 @@ func TestEndWithNoUploadGetsNoReplyOnDirectWrite(t *testing.T) {
 	}
 	if got := exchange(t, l, protocol.PipeEnd(protocol.RefreshFull, nil)); len(got) != 1 || !bytes.Equal(got[0], []byte{0xFF, 0x82}) {
 		t.Errorf("reply % x to a pipe END with no upload, want FF 82", got)
+	}
+}
+
+func TestStartIsCheckedLikeTheFirmware(t *testing.T) {
+	good := protocol.PipePartial{OldEtag: 0x01020304, X: 8, Y: 4, W: 16, H: 10}
+	for name, c := range map[string]struct {
+		g     protocol.PipePartial
+		total uint32
+		want  byte
+	}{
+		"x not by 8":      {protocol.PipePartial{OldEtag: good.OldEtag, X: 9, Y: 4, W: 16, H: 10}, 40, protocol.PipeStartNACKRect},
+		"width not by 8":  {protocol.PipePartial{OldEtag: good.OldEtag, X: 8, Y: 4, W: 12, H: 10}, 40, protocol.PipeStartNACKRect},
+		"past the right":  {protocol.PipePartial{OldEtag: good.OldEtag, X: 792, Y: 4, W: 16, H: 10}, 40, protocol.PipeStartNACKRect},
+		"past the bottom": {protocol.PipePartial{OldEtag: good.OldEtag, X: 8, Y: 475, W: 16, H: 10}, 40, protocol.PipeStartNACKRect},
+		"wrong size":      {good, 41, 0x03},
+	} {
+		fd, _ := panel(t)
+		l := fd.Connect()
+		fullUpload(t, l, good.OldEtag)
+		if got := partialStart(t, l, c.total, c.g); !bytes.HasPrefix(got, []byte{0xFF, 0x80, c.want}) {
+			t.Errorf("%s: reply % x, want NACK %02x", name, got, c.want)
+		}
+		if got := partialStart(t, l, 40, good); !bytes.HasPrefix(got, []byte{0xFF, 0x80, protocol.PipeStartNACKEtag}) {
+			t.Errorf("%s: a good START after the NACK got % x, want the etag NACK", name, got)
+		}
+	}
+	start, _ := protocol.PipeStart(true, 32, 8, 244, 47999, nil)
+	if got := exchange(t, newPanel(t).Connect(), start); len(got) != 1 || !bytes.HasPrefix(got[0], []byte{0xFF, 0x80, 0x03}) {
+		t.Errorf("a full START with a wrong size got % x, want the size NACK", got)
+	}
+}
+
+func TestDataOutOfTheWindowIsRefused(t *testing.T) {
+	fd, _ := panel(t)
+	l := fd.Connect()
+	start, _ := protocol.PipeStart(true, 32, 8, 244, 48000, nil)
+	exchange(t, l, start)
+	exchange(t, l, protocol.PipeData(0, []byte{1}))
+	got := exchange(t, l, protocol.PipeData(100, []byte{1}))
+	if len(got) != 1 || !bytes.HasPrefix(got[0], []byte{0xFF, 0x81, 0x04}) {
+		t.Fatalf("chunk 100 after chunk 0 got % x, want an 8-byte NACK with code 04", got)
+	}
+	if got := exchange(t, l, protocol.PipeData(1, []byte{1})); len(got) != 0 {
+		t.Errorf("a frame after the NACK got % x, want silence", got)
+	}
+}
+
+func TestDirectStartWithAWrongSizeIsRefused(t *testing.T) {
+	fd, _ := panel(t)
+	l := fd.Connect()
+	for total, want := range map[uint32][]byte{47999: {0xFF, 0x70}, 48000: {0x00, 0x70}} {
+		got := exchange(t, l, protocol.Frame(protocol.CmdDirectWriteStart, binary.LittleEndian.AppendUint32(nil, total), []byte{1, 2}))
+		if len(got) != 1 || !bytes.Equal(got[0], want) {
+			t.Errorf("START with size %d got % x, want % x", total, got, want)
+		}
 	}
 }

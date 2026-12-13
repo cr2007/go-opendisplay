@@ -42,8 +42,10 @@ type fakeFW struct {
 	nackData         bool
 	legacyACK        bool
 	autoEnd          bool
-	panelBytes       int
+	panel            fwsim.Panel
 	directActive     bool
+	window           int
+	dead             bool
 	drop             func(idx, attempt int) bool
 	attempts         map[int]int
 
@@ -71,7 +73,7 @@ type fakeFW struct {
 }
 
 func newFakeFW(t *testing.T) *fakeFW {
-	return &fakeFW{t: t, notes: make(chan []byte, 4096), maxWindow: 32, maxACK: 8, maxFrame: 244, selective: true, refresh: -2, panelBytes: 800 * 480 / 8}
+	return &fakeFW{t: t, notes: make(chan []byte, 4096), maxWindow: 32, maxACK: 8, maxFrame: 244, selective: true, refresh: -2, panel: fwsim.Panel{W: 800, H: 480}}
 }
 
 func (f *fakeFW) Notifications() <-chan []byte { return f.notes }
@@ -145,6 +147,10 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 			f.notes <- f.startNACK
 			return nil
 		}
+		if !f.panel.DirectStartOK(p) {
+			f.reply([]byte{0xFF, 0x70})
+			return nil
+		}
 		f.raw, f.compressed, f.directActive = nil, len(p) > 0, true
 		if f.compressed {
 			if f.refuseCompressed {
@@ -157,8 +163,8 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.reply([]byte{0x00, 0x70})
 	case protocol.CmdDirectWriteData:
 		f.raw = append(f.raw, p...)
-		if f.autoEnd && !f.compressed && len(f.raw) >= f.panelBytes {
-			f.raw = f.raw[:f.panelBytes]
+		if size := f.panel.Bytes(); f.autoEnd && size > 0 && !f.compressed && len(f.raw) >= size {
+			f.raw = f.raw[:size]
 			f.finish(nil, 0x72)
 			return nil
 		}
@@ -270,43 +276,54 @@ func (f *fakeFW) pipeStart(p []byte) {
 		f.reply([]byte{0xFF, 0x80, protocol.PipeStartNACKCompr, 0x00})
 		return
 	}
-	f.total = int(binary.LittleEndian.Uint32(p[6:]))
-	if flags&protocol.PipeFlagPartial != 0 {
-		old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
-		if old == 0 || len(f.etag) != 4 || binary.BigEndian.Uint32(f.etag) != old {
+	if code := f.panel.PipeStartNACK(p, f.etag); code != 0 {
+		if f.partial {
 			f.etag = nil
-			f.reply([]byte{0xFF, 0x80, protocol.PipeStartNACKEtag, 0x00})
-			return
 		}
+		f.reply(fwsim.StartNACK(code))
+		return
+	}
+	f.total = int(binary.LittleEndian.Uint32(p[6:]))
+	if f.partial {
+		g := func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
 		f.partials++
 		f.partialRect = image.Rect(g(0), g(1), g(0)+g(2), g(1)+g(3))
 	}
 	weff := max(1, min(int(w), int(f.maxWindow), 32))
 	f.nEff = max(1, min(int(n), int(f.maxACK), weff))
+	f.window, f.dead = weff, false
 	f.raw, f.got, f.sinceACK, f.ooo, f.nextIdx, f.highest, f.gapOpen = nil, map[int][]byte{}, 0, 0, 0, -1, false
 	f.attempts = map[int]int{}
 	f.reply(fwsim.PipeStartACK(f.maxWindow, f.maxACK, f.maxFrame, f.selective, f.partial))
 }
 
 func (f *fakeFW) pipeData(p []byte) {
-	if f.nackData {
-		f.nackData, f.etag = false, nil
-		f.reply(fwsim.DataNACK(fwsim.DataNACKSize, 0, 0))
+	if f.dead {
 		return
 	}
-	seq, data := int(p[0]), p[1:]
-	delta := (seq - f.nextIdx%256 + 256) % 256
-	if delta > 128 {
+	data := p[1:]
+	v, idx := fwsim.Classify(p[0], f.nextIdx, f.window)
+	switch {
+	case f.nackData:
+		f.nackData = false
+		f.nack(fwsim.DataNACKSize)
+		return
+	case len(data) > fwsim.MaxChunk:
+		f.nack(fwsim.DataNACKSize)
+		return
+	case v == fwsim.Violation:
+		f.nack(fwsim.DataNACKWindow)
+		return
+	case v == fwsim.Duplicate:
 		f.ack()
 		return
 	}
-	idx := f.nextIdx + delta
 	f.attempts[idx]++
 	if f.drop != nil && f.drop(idx, f.attempts[idx]) {
 		return
 	}
 	if idx != f.nextIdx {
-		if _, dup := f.got[idx]; !dup && f.selective && idx < f.nextIdx+33 {
+		if _, dup := f.got[idx]; !dup && f.selective {
 			f.got[idx] = append([]byte(nil), data...)
 		}
 		f.highest = max(f.highest, idx)
@@ -350,13 +367,25 @@ func (f *fakeFW) ack() {
 	if f.highest < 0 {
 		return
 	}
-	var mask uint32
+	f.sinceACK, f.ooo = 0, 0
+	f.reply(fwsim.DataACK(f.position()))
+}
+
+func (f *fakeFW) nack(code byte) {
+	f.dead = true
+	if f.partial {
+		f.etag = nil
+	}
+	h, m := f.position()
+	f.reply(fwsim.DataNACK(code, h, m))
+}
+
+func (f *fakeFW) position() (highest byte, mask uint32) {
 	for i := range 32 {
 		j := f.highest - 1 - i
 		if j >= 0 && (j < f.nextIdx || f.got[j] != nil) {
 			mask |= 1 << i
 		}
 	}
-	f.sinceACK, f.ooo = 0, 0
-	f.reply(fwsim.DataACK(byte(f.highest%256), mask))
+	return byte(max(f.highest, 0) % 256), mask
 }

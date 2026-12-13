@@ -96,7 +96,7 @@ type link struct {
 
 	cur                     *Upload
 	total, got, nEff, since int
-	next                    int
+	next, win               int
 }
 
 func (l *link) Notifications() <-chan []byte { return l.notes }
@@ -174,6 +174,10 @@ func (l *link) begin(u Upload, start []byte, op byte) bool {
 }
 
 func (l *link) directStart(frame []byte) {
+	if !l.d.panel.DirectStartOK(frame[2:]) {
+		l.notes <- []byte{0xFF, 0x70}
+		return
+	}
 	l.got = 0
 	if l.begin(Upload{Compressed: len(frame) > 2}, frame, 0x70) {
 		l.notes <- []byte{0x00, 0x70}
@@ -231,22 +235,25 @@ func (l *link) end(end []byte, echo byte) {
 
 func (l *link) pipeStart(frame []byte) {
 	p := frame[2:]
+	if code := l.d.panel.PipeStartNACK(p, l.d.etag); code != 0 {
+		if len(p) > 1 && p[1]&protocol.PipeFlagPartial != 0 {
+			l.d.etag = nil
+		}
+		l.notes <- fwsim.StartNACK(code)
+		return
+	}
 	flags, w, n := p[1], p[2], p[3]
 	u := Upload{Pipe: true, Compressed: flags&protocol.PipeFlagCompressed != 0, Partial: flags&protocol.PipeFlagPartial != 0}
 	if u.Partial {
-		old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
-		if old == 0 || len(l.d.etag) != 4 || binary.BigEndian.Uint32(l.d.etag) != old {
-			l.d.etag = nil
-			l.notes <- []byte{0xFF, 0x80, protocol.PipeStartNACKEtag, 0x00}
-			return
-		}
+		g := func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
 		u.Rect = image.Rect(g(0), g(1), g(0)+g(2), g(1)+g(3))
 	}
 	if !l.begin(u, frame, 0x80) {
 		return
 	}
 	l.total, l.got, l.since, l.next = int(binary.LittleEndian.Uint32(p[6:])), 0, 0, 0
-	l.nEff = max(1, min(int(n), 8, int(w), 32))
+	l.win = max(1, min(int(w), 32))
+	l.nEff = max(1, min(int(n), 8, l.win))
 	l.notes <- fwsim.PipeStartACK(32, 8, protocol.DefaultMaxFrame, true, u.Partial)
 }
 
@@ -255,7 +262,15 @@ func (l *link) pipeData(p []byte) {
 	if l.cur == nil || l.faulted(LinkDrop) {
 		return
 	}
-	if int(p[0]) != l.next%256 {
+	v, _ := fwsim.Classify(p[0], l.next, l.win)
+	switch {
+	case len(p)-1 > fwsim.MaxChunk:
+		l.nack(fwsim.DataNACKSize)
+		return
+	case v == fwsim.Violation:
+		l.nack(fwsim.DataNACKWindow)
+		return
+	case v != fwsim.InOrder:
 		l.ack()
 		return
 	}
@@ -270,6 +285,15 @@ func (l *link) pipeData(p []byte) {
 	if l.since >= l.nEff {
 		l.ack()
 	}
+}
+
+// nack sends a pipe DATA NACK. It ends the upload, and a partial upload clears the etag.
+func (l *link) nack(code byte) {
+	if l.cur.Partial {
+		l.d.etag = nil
+	}
+	l.cur = nil
+	l.notes <- fwsim.DataNACK(code, byte(max(l.next-1, 0)), 0xFFFFFFFF)
 }
 
 // ack sends a pipe ACK for all chunks so far.

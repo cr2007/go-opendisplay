@@ -91,3 +91,64 @@ func TestPanelBytesMatchTheEncoder(t *testing.T) {
 		t.Errorf("an unknown scheme gives %d bytes, want 0", got)
 	}
 }
+
+func start(flags byte, total uint32, partial *protocol.PipePartial) []byte {
+	b, err := protocol.PipeStart(flags&protocol.PipeFlagCompressed != 0, 32, 8, 244, total, partial)
+	if err != nil {
+		panic(err)
+	}
+	return b[2:]
+}
+
+func TestPipeStartNACK(t *testing.T) {
+	pn, etag := Panel{W: 800, H: 480}, []byte{1, 2, 3, 4}
+	good := &protocol.PipePartial{OldEtag: 0x01020304, X: 8, Y: 4, W: 16, H: 10}
+	with := func(f func(*protocol.PipePartial)) *protocol.PipePartial {
+		c := *good
+		f(&c)
+		return &c
+	}
+	for name, c := range map[string]struct {
+		pn   Panel
+		p    []byte
+		etag []byte
+		want byte
+	}{
+		"full":                             {pn, start(0, 48000, nil), nil, 0},
+		"full, wrong size":                 {pn, start(0, 47999, nil), nil, NACKSize},
+		"full, unknown panel":              {Panel{}, start(0, 5, nil), nil, 0},
+		"partial":                          {pn, start(0, 40, good), etag, 0},
+		"partial, bad etag":                {pn, start(0, 40, good), []byte{9, 9, 9, 9}, protocol.PipeStartNACKEtag},
+		"partial, no etag":                 {pn, start(0, 40, good), nil, protocol.PipeStartNACKEtag},
+		"partial, x not by 8":              {pn, start(0, 40, with(func(g *protocol.PipePartial) { g.X = 9 })), etag, protocol.PipeStartNACKRect},
+		"partial, w not by 8":              {pn, start(0, 40, with(func(g *protocol.PipePartial) { g.W = 12 })), etag, protocol.PipeStartNACKRect},
+		"partial, empty":                   {pn, start(0, 0, with(func(g *protocol.PipePartial) { g.H = 0 })), etag, protocol.PipeStartNACKRect},
+		"partial, past right":              {pn, start(0, 40, with(func(g *protocol.PipePartial) { g.X = 792 })), etag, protocol.PipeStartNACKRect},
+		"partial, past bottom":             {pn, start(0, 40, with(func(g *protocol.PipePartial) { g.Y = 475 })), etag, protocol.PipeStartNACKRect},
+		"partial, wrong size":              {pn, start(0, 41, good), etag, NACKSize},
+		"partial, colour":                  {Panel{W: 800, H: 480, Scheme: imaging.SchemeBWR}, start(0, 40, good), etag, protocol.PipeStartNACKPartial},
+		"partial, unknown panel, not by 8": {Panel{}, start(0, 40, with(func(g *protocol.PipePartial) { g.X = 9 })), etag, protocol.PipeStartNACKRect},
+	} {
+		if got := c.pn.PipeStartNACK(c.p, c.etag); got != c.want {
+			t.Errorf("%s: NACK %02x, want %02x", name, got, c.want)
+		}
+	}
+}
+
+func TestClassify(t *testing.T) {
+	for _, c := range []struct {
+		seq      byte
+		expected int
+		w        int
+		want     Verdict
+		idx      int
+	}{
+		{5, 5, 8, InOrder, 5}, {12, 5, 8, Ahead, 12}, {13, 5, 8, Violation, 0}, {4, 5, 8, Duplicate, 0},
+		{255, 261, 8, Duplicate, 0}, {4, 258, 8, Ahead, 260}, {20, 5, 8, Violation, 0}, {200, 5, 8, Violation, 0},
+		{2, 258, 8, InOrder, 258},
+	} {
+		if v, idx := Classify(c.seq, c.expected, c.w); v != c.want || c.want == Ahead && idx != c.idx {
+			t.Errorf("Classify(%d, %d, %d) = %d, %d; want %d", c.seq, c.expected, c.w, v, idx, c.want)
+		}
+	}
+}

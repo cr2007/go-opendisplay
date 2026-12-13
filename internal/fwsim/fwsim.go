@@ -39,6 +39,9 @@ func EndEtag(old, end []byte, refreshOK bool) []byte {
 	return old
 }
 
+// MaxChunk is the most data bytes in a pipe DATA frame that the display takes.
+const MaxChunk = 248
+
 // Codes of a pipe DATA NACK. Every such NACK ends the transfer.
 const (
 	DataNACKStream = 0x02 // the zlib stream failed
@@ -107,4 +110,79 @@ func (p Panel) Bytes() int {
 		return (p.W + 1) / 2 * p.H
 	}
 	return 0
+}
+
+// StartNACK gives the 4-byte NACK of a 0x80 START: [FF 80][code][00].
+func StartNACK(code byte) []byte { return []byte{0xFF, 0x80, code, 0x00} }
+
+// NACKSize is the code of a 0x80 START whose total size is wrong.
+const NACKSize = 0x03
+
+// PipeStartNACK checks a 0x80 START body p (the bytes after the opcode) as the
+// firmware does and gives the NACK code, or 0 when the START is good. etag is
+// the etag on the display. The size and bounds rules need the Panel size.
+func (pn Panel) PipeStartNACK(p, etag []byte) byte {
+	if len(p) < 10 || p[0] != protocol.PipeVersion {
+		return 0x01
+	}
+	flags, total := p[1], int(binary.LittleEndian.Uint32(p[6:]))
+	if flags&^(protocol.PipeFlagCompressed|protocol.PipeFlagPartial) != 0 {
+		return 0x02
+	}
+	if flags&protocol.PipeFlagPartial == 0 {
+		if size := pn.Bytes(); size > 0 && total != size {
+			return NACKSize
+		}
+		return 0
+	}
+	if len(p) < 22 {
+		return 0x01
+	}
+	old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
+	x, y, w, h := g(0), g(1), g(2), g(3)
+	switch {
+	case pn.W > 0 && pn.Scheme != imaging.SchemeMono:
+		return protocol.PipeStartNACKPartial
+	case old == 0 || len(etag) != 4 || binary.BigEndian.Uint32(etag) != old:
+		return protocol.PipeStartNACKEtag
+	case w == 0 || h == 0 || x&7 != 0 || w&7 != 0 || pn.W > 0 && (x+w > pn.W || y+h > pn.H):
+		return protocol.PipeStartNACKRect
+	case total != 2*(w/8)*h:
+		return NACKSize
+	}
+	return 0
+}
+
+// DirectStartOK checks the body p of a 0x70 START. A compressed START carries
+// the size of the frame, and the display refuses a size that is not the panel size.
+func (pn Panel) DirectStartOK(p []byte) bool {
+	size := pn.Bytes()
+	return len(p) < 4 || size == 0 || int(binary.LittleEndian.Uint32(p)) == size
+}
+
+// Verdict says what the display does with a pipe DATA frame.
+type Verdict int
+
+// Verdict values.
+const (
+	InOrder   Verdict = iota // the next chunk: stream it
+	Ahead                    // a later chunk in the window: hold it
+	Duplicate                // an old chunk: ACK only
+	Violation                // out of the window on both sides: NACK DataNACKWindow
+)
+
+// Classify gives the verdict on a DATA frame with seq number seq when the
+// display waits for chunk number expected (counted without a wrap) and the
+// window is w. For Ahead it also gives the chunk number of the frame.
+func Classify(seq byte, expected, w int) (Verdict, int) {
+	fwd, back := int(byte(seq-byte(expected))), int(byte(byte(expected)-seq))
+	switch {
+	case fwd == 0:
+		return InOrder, expected
+	case fwd < w:
+		return Ahead, expected + fwd
+	case back <= w:
+		return Duplicate, 0
+	}
+	return Violation, 0
 }
