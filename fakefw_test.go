@@ -46,6 +46,7 @@ type fakeFW struct {
 	directActive     bool
 	window           int
 	dead             bool
+	startNACKs       int
 	drop             func(idx, attempt int) bool
 	attempts         map[int]int
 
@@ -280,6 +281,7 @@ func (f *fakeFW) pipeStart(p []byte) {
 		if f.partial {
 			f.etag = nil
 		}
+		f.startNACKs++
 		f.reply(fwsim.StartNACK(code))
 		return
 	}

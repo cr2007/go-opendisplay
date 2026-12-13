@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -306,5 +307,39 @@ func TestUpdatePartialFollowsPipeRule(t *testing.T) {
 				t.Fatalf("%v, %v, %d pipe starts; want a full direct write and none", res, err, fw.pipeStarts)
 			}
 		})
+	}
+}
+
+func TestUpdateNeverSendsAStartTheFirmwareRefuses(t *testing.T) {
+	for _, size := range []image.Point{{800, 480}, {122, 250}, {250, 122}, {296, 128}, {7, 9}, {8, 8}} {
+		fw, d := pipeFake(t)
+		fw.panel = fwsim.Panel{W: size.X, H: size.Y}
+		var s imaging.PartialState
+		var prev *image.Paletted
+		for i, box := range []image.Rectangle{
+			image.Rect(0, 0, 3, 3), image.Rect(1, 1, 6, 7), image.Rect(size.X-3, size.Y-3, size.X, size.Y),
+			image.Rect(size.X/2-2, 0, size.X/2+3, size.Y), image.Rect(0, 0, size.X, size.Y),
+		} {
+			p := image.NewPaletted(image.Rect(0, 0, size.X, size.Y), color.Palette{color.White, color.Black})
+			if prev != nil {
+				copy(p.Pix, prev.Pix)
+			}
+			for y := box.Min.Y; y < box.Max.Y; y++ {
+				for x := box.Min.X; x < box.Max.X; x++ {
+					p.SetColorIndex(x, y, uint8(1-p.ColorIndexAt(x, y)))
+				}
+			}
+			data, err := imaging.EncodeImage(p, imaging.SchemeMono)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.Update(p, Frame{Data: data, Compressed: imaging.Compress(data)}, &s, monoOpts); err != nil {
+				t.Fatalf("%v update %d: %v", size, i, err)
+			}
+			prev = p
+		}
+		if fw.startNACKs != 0 {
+			t.Errorf("%v: the display refused %d START frames", size, fw.startNACKs)
+		}
 	}
 }
