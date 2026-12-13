@@ -145,13 +145,13 @@ func (d DisplayConfig) PartialUpdate() PartialUpdateSupport {
 }
 
 // RotationDegrees returns the rotation in degrees. The firmware stores an index
-// (0..3); the value 90 is also read as degrees. It returns false for other values.
+// (0..3); the values 90 and 180 are also read as degrees. It returns false for other values.
 func (d DisplayConfig) RotationDegrees() (int, bool) {
 	switch d.Rotation {
 	case 0, 1, 2, 3:
 		return int(d.Rotation) * 90, true
-	case 90:
-		return 90, true
+	case 90, 180:
+		return int(d.Rotation), true
 	}
 	return 0, false
 }

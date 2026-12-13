@@ -255,3 +255,14 @@ func TestBytesRefusesConfigAboveFirmwareChunks(t *testing.T) {
 		}
 	}
 }
+
+func TestRotationDegreesReadsDegrees(t *testing.T) {
+	for raw, want := range map[uint8]int{0: 0, 1: 90, 2: 180, 3: 270, 90: 90, 180: 180} {
+		if got, ok := (DisplayConfig{Rotation: raw}).RotationDegrees(); !ok || got != want {
+			t.Errorf("rotation byte %d: %d, %v; want %d, as Python Rotation(raw)", raw, got, ok, want)
+		}
+	}
+	if _, ok := (DisplayConfig{Rotation: 45}).RotationDegrees(); ok {
+		t.Error("rotation byte 45 was read")
+	}
+}
