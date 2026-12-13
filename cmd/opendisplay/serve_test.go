@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"net"
 	"os"
 	"path/filepath"
@@ -264,5 +265,41 @@ func TestServeKeyFileStaysInStartFolder(t *testing.T) {
 		if d.keyFile != tc.want {
 			t.Errorf("flag %q, env %q: key file %q, want %q", tc.flag, tc.env, d.keyFile, tc.want)
 		}
+	}
+}
+
+func TestServeConnectFailureLetsWaitingCallsFallBack(t *testing.T) {
+	dir, err := os.MkdirTemp("", "od")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	type result struct {
+		ok  bool
+		err error
+	}
+	done := make(chan result, 1)
+	noDisplay := errors.New("no display in range")
+	serveShell = func(context.Context, *devFlags) (*shell, error) {
+		go func() {
+			var o, e bytes.Buffer
+			_, ok, err := forward(context.Background(), buzzCmd, nil, &o, &e, false)
+			done <- result{ok, err}
+		}()
+		time.Sleep(300 * time.Millisecond)
+		return nil, noDisplay
+	}
+	t.Cleanup(func() { serveShell = connectShell })
+	if err := serveFlags(flag.NewFlagSet("serve", flag.ContinueOnError))(context.Background(), nil, nil); !errors.Is(err, noDisplay) {
+		t.Fatalf("serve error %v, want the connect error", err)
+	}
+	select {
+	case r := <-done:
+		if r.ok || r.err != nil {
+			t.Errorf("call that waited for serve: ok %v, err %v; want a fall back to its own link", r.ok, r.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call that waited for serve did not end")
 	}
 }

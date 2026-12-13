@@ -34,6 +34,8 @@ A lost link connects again before the next command.`,
 
 func init() { commands = append(commands, serveCmd) }
 
+var serveShell = connectShell
+
 func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	return func(ctx context.Context, _ []string, _ opener) error {
@@ -49,8 +51,9 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 			return err
 		}
 		defer ln.Close()
-		s, err := connectShell(ctx, d)
+		s, err := serveShell(ctx, d)
 		if err != nil {
+			refuseWaiting(ln)
 			return err
 		}
 		defer func() { s.l.dev.Close() }()
@@ -142,6 +145,20 @@ func listenSocket(path string) (net.Listener, error) {
 		}
 	}
 	return ln, nil
+}
+
+// refuseWaiting answers the calls that wait for serve with "other", so that
+// each one connects on its own. It takes only the calls that are queued now.
+func refuseWaiting(ln net.Listener) {
+	if l, ok := ln.(interface{ SetDeadline(time.Time) error }); ok {
+		_ = l.SetDeadline(time.Now().Add(100 * time.Millisecond))
+	}
+	for c, err := ln.Accept(); err == nil; c, err = ln.Accept() {
+		_ = c.SetReadDeadline(time.Now().Add(requestTimeout))
+		_ = json.NewDecoder(io.LimitReader(c, maxFrame)).Decode(&request{})
+		_ = writeFrame(c, frameOther, nil)
+		c.Close()
+	}
 }
 
 var requestTimeout = 5 * time.Second

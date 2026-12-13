@@ -38,6 +38,7 @@
 16. **Input caps.** A small file can declare a huge image, and stdin has no size, so the CLI caps both.
 17. **Completion.** `completionCmd` is not in `commands`, so the help and the shell do not list it. The scripts follow the Bash manual (Programmable Completion Builtins, Bash Variables, bash-completion FAQ), the zsh manual (Completion System, Completion Widgets, Expansion), and the fish docs (completions, `complete`, wildcards). In fish single quotes, only `\` and `'` need a backslash. `COMP_WORDBREAKS` splits `AA:BB` into three words, and readline replaces only `BB`.
 18. **Version.** Release builds set `version` with `-ldflags "-X main.version=vX.Y.Z"`. Else the module version from the build info is used.
+19. **Listen before connect (2026-12-13).** `serve` listens first, so a second serve is refused and `serving()` is true while serve connects. A call in that window waits for the serve connect, which is as long as its own connect. If the serve connect fails, `refuseWaiting` answers the queued calls with `frameOther`, and each one connects on its own (`TestServeConnectFailureLetsWaitingCallsFallBack`). To listen after the connect would let a call connect at the same time as serve, and both would then use one link.
 
 ## Consequences
 
