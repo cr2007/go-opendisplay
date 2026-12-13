@@ -32,3 +32,15 @@ func TestEndEtag(t *testing.T) {
 		}
 	}
 }
+
+func TestReplyShapes(t *testing.T) {
+	for name, c := range map[string]struct{ got, want []byte }{
+		"ACK":     {ACK(0x77), []byte{0x00, 0x77, 0x00, 0x00}},
+		"DataACK": {DataACK(5, 0x01020304), []byte{0x00, 0x81, 5, 4, 3, 2, 1}},
+		"NACK":    {DataNACK(DataNACKWindow, 5, 0x01020304), []byte{0xFF, 0x81, 4, 5, 4, 3, 2, 1}},
+	} {
+		if !bytes.Equal(c.got, c.want) {
+			t.Errorf("%s = % x, want % x", name, c.got, c.want)
+		}
+	}
+}

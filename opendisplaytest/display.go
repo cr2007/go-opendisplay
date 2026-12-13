@@ -145,6 +145,8 @@ func (l *link) Write(frame []byte, _ bool) error {
 	case protocol.CmdPipeWriteEnd:
 		l.ack()
 		l.end(p, 0x82)
+	case protocol.CmdConfigWrite, protocol.CmdConfigChunk, protocol.CmdConfigClear, protocol.CmdBuzzer:
+		l.notes <- fwsim.ACK(op)
 	case protocol.CmdReboot:
 		l.d.etag = nil
 		l.drop()
@@ -264,5 +266,5 @@ func (l *link) ack() {
 		return
 	}
 	l.since = 0
-	l.notes <- binary.LittleEndian.AppendUint32([]byte{0x00, 0x81, byte((l.next - 1) % 256)}, 0xFFFFFFFF)
+	l.notes <- fwsim.DataACK(byte((l.next-1)%256), 0xFFFFFFFF)
 }

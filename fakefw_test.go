@@ -168,7 +168,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.reply(append(binary.LittleEndian.AppendUint16([]byte{0x00, 0x40, 0, 0}, uint16(len(f.cfg))), f.cfg...))
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
 		f.cfgFrames = append(f.cfgFrames, append([]byte(nil), frame...))
-		f.reply([]byte{0x00, byte(op)})
+		f.reply(fwsim.ACK(op))
 	case protocol.CmdReboot:
 		f.reboots++
 	case protocol.CmdLEDActivate, protocol.CmdLEDStop, protocol.CmdBuzzer:
@@ -278,7 +278,7 @@ func (f *fakeFW) pipeStart(p []byte) {
 func (f *fakeFW) pipeData(p []byte) {
 	if f.nackData {
 		f.nackData, f.etag = false, nil
-		f.reply([]byte{0xFF, 0x81, 0x01, 0x00, 0, 0, 0, 0})
+		f.reply(fwsim.DataNACK(fwsim.DataNACKSize, 0, 0))
 		return
 	}
 	seq, data := int(p[0]), p[1:]
@@ -345,5 +345,5 @@ func (f *fakeFW) ack() {
 		}
 	}
 	f.sinceACK, f.ooo = 0, 0
-	f.reply(binary.LittleEndian.AppendUint32([]byte{0x00, 0x81, byte(f.highest % 256)}, mask))
+	f.reply(fwsim.DataACK(byte(f.highest%256), mask))
 }

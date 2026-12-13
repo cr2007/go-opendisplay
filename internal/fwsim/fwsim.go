@@ -36,3 +36,25 @@ func EndEtag(old, end []byte, refreshOK bool) []byte {
 	}
 	return old
 }
+
+// Codes of a pipe DATA NACK. Every such NACK ends the transfer.
+const (
+	DataNACKStream = 0x02 // the zlib stream failed
+	DataNACKSize   = 0x03 // a frame or the stream is too big
+	DataNACKWindow = 0x04 // a seq number is out of the window on both sides
+)
+
+// ACK gives the 4-byte ACK of a config, config chunk, config clear or buzzer
+// command: [00 op 00 00].
+func ACK(op uint16) []byte { return []byte{0x00, byte(op), 0x00, 0x00} }
+
+// DataACK gives the pipe DATA ACK: [00 81][highest seq][mask:4 LE], where bit
+// i of mask is set when the chunk i+1 below highest is on the display.
+func DataACK(highest byte, mask uint32) []byte {
+	return binary.LittleEndian.AppendUint32([]byte{0x00, 0x81, highest}, mask)
+}
+
+// DataNACK gives the 8-byte pipe DATA NACK: [FF 81][code][highest][mask:4 LE].
+func DataNACK(code, highest byte, mask uint32) []byte {
+	return binary.LittleEndian.AppendUint32([]byte{0xFF, 0x81, code, highest}, mask)
+}

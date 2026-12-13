@@ -13,6 +13,7 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
@@ -100,16 +101,16 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		} else {
 			f.wantWrite, f.written = len(p), append([]byte(nil), p...)
 		}
-		f.notes <- []byte{0x00, 0x41}
+		f.notes <- fwsim.ACK(protocol.CmdConfigWrite)
 	case protocol.CmdConfigChunk:
 		f.written = append(f.written, frame[2:]...)
-		f.notes <- []byte{0x00, 0x42}
+		f.notes <- fwsim.ACK(protocol.CmdConfigChunk)
 	case protocol.CmdReboot:
 		f.reboots++
 	case protocol.CmdBuzzer:
 		f.buzzes++
 		f.steps = append(f.steps, int(frame[5]))
-		f.notes <- []byte{0x00, 0x77}
+		f.notes <- fwsim.ACK(protocol.CmdBuzzer)
 	case protocol.CmdDirectWriteStart:
 		if f.onStart != nil {
 			f.onStart()
@@ -297,6 +298,18 @@ func TestShellRestartMarksLink(t *testing.T) {
 		}
 		if want := line != "buzz"; l.closing != want {
 			t.Errorf("%s: closing %v, want %v", line, l.closing, want)
+		}
+	}
+}
+
+func TestFakeDisplayACKsHaveFourBytes(t *testing.T) {
+	fd := newFakeDisplay(t)
+	for _, op := range []uint16{protocol.CmdConfigWrite, protocol.CmdConfigChunk, protocol.CmdBuzzer} {
+		if err := fd.Write(protocol.Frame(op, []byte{0, 0, 0, 0, 0, 1}), true); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := <-fd.notes, []byte{0x00, byte(op), 0x00, 0x00}; !bytes.Equal(got, want) {
+			t.Errorf("reply to 0x%04x is % x, want % x", op, got, want)
 		}
 	}
 }
