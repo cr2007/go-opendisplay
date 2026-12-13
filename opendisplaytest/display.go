@@ -2,7 +2,9 @@
 //
 // A test runs the real [opendisplay.Device] (Send, Update) on it and reads
 // what went over the link: the refresh kind, the partial rectangle, the
-// frames and the wire bytes of each upload. The fake has no encryption.
+// frames and the wire bytes of each upload. The fake has no encryption. It
+// answers the commands of an upload, the config, the firmware version and the
+// buzzer, and gives no reply to any other opcode, as the firmware does.
 package opendisplaytest
 
 import (
@@ -150,8 +152,6 @@ func (l *link) Write(frame []byte, _ bool) error {
 	case protocol.CmdReboot:
 		l.d.etag = nil
 		l.drop()
-	default:
-		l.notes <- []byte{0x00, byte(op)}
 	}
 	return nil
 }

@@ -189,3 +189,10 @@ func TestCommandACKsHaveFourBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownOpcodeGetsNoReply(t *testing.T) {
+	fd, _ := panel(t)
+	if got := exchange(t, fd.Connect(), protocol.Frame(0x7777)); len(got) != 0 {
+		t.Fatalf("reply % x to an unknown opcode, want none", got)
+	}
+}
