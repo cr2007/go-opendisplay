@@ -3,6 +3,8 @@ package imaging
 import (
 	"fmt"
 	"image"
+
+	"github.com/cr2007/go-opendisplay/config"
 )
 
 // ColorScheme is the firmware color_scheme wire value.
@@ -25,7 +27,7 @@ const (
 const SchemeBWRY16 ColorScheme = 10
 
 // MaxPasses is the pass limit of a calibration entry's 16-bit code field.
-const MaxPasses = 8
+const MaxPasses = config.MaxPasses
 
 var bwgbryLUT = [16]uint8{0, 1, 2, 3, 5, 6}
 
@@ -180,7 +182,7 @@ func EncodeMultipass(p *image.Paletted, entryCodes []uint16, passes int) ([]byte
 	for pass := range passes {
 		for y := p.Rect.Min.Y; y < p.Rect.Max.Y; y++ {
 			for x := p.Rect.Min.X; x < p.Rect.Max.X; x++ {
-				codes.SetColorIndex(x, y, uint8(entryCodes[p.ColorIndexAt(x, y)]>>(2*pass))&3)
+				codes.SetColorIndex(x, y, config.PassCode(entryCodes[p.ColorIndexAt(x, y)], pass))
 			}
 		}
 		out = append(out, Encode2bpp(codes, nil)...)

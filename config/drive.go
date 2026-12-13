@@ -22,7 +22,8 @@ const (
 	ColorSchemeInherit = 0xFF
 	// LUTSlotNone in DisplayMode.LUTSlots means "no custom waveform for this pass".
 	LUTSlotNone = 0xFF
-	maxPasses   = 8
+	// MaxPasses is the pass limit of a calibration entry's 16-bit code field.
+	MaxPasses = 8
 )
 
 // LengthPrefixedPacket is one packet of types 0x80..0xFF, kept verbatim.
@@ -78,8 +79,11 @@ type CalibrationEntry struct {
 	LabL, LabA, LabB float64
 }
 
+// PassCode returns the 2-bit panel code of pass p (0-based) in packed codes.
+func PassCode(codes uint16, p int) uint8 { return uint8(codes>>(2*p)) & 0x03 }
+
 // CodeForPass returns the 2-bit panel code of pass p (0-based).
-func (e CalibrationEntry) CodeForPass(p int) uint8 { return uint8(e.Codes>>(2*p)) & 0x03 }
+func (e CalibrationEntry) CodeForPass(p int) uint8 { return PassCode(e.Codes, p) }
 
 // DisplayCalibration is a read-only view of packet 0xB0: the measured palette of one mode.
 type DisplayCalibration struct {
@@ -113,7 +117,7 @@ func parseDisplayMode(b []byte) (DisplayMode, bool) {
 	if len(b) < head+seqLen {
 		return DisplayMode{}, false
 	}
-	used := min(int(b[15]), maxPasses)
+	used := min(int(b[15]), MaxPasses)
 	name := b[2:14]
 	if i := strings.IndexByte(string(name), 0); i >= 0 {
 		name = name[:i]
