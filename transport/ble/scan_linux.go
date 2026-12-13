@@ -161,6 +161,11 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 	if err != nil {
 		return err
 	}
+	return scanBus(ctx, bus, fn)
+}
+
+// scanBus runs scanOnce on bus.
+func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	// Step 1: listen for BlueZ signals before the device list is read.
 	ch, stop, err := listen(bus)
 	if err != nil {
@@ -170,21 +175,21 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 	// Step 2: start discovery for LE only, and report the connected displays.
 	st := newScanState(bluezOwner(bus))
 	a := bus.Object("org.bluez", adapterPath)
-	if err := a.Call("org.bluez.Adapter1.SetDiscoveryFilter", 0, map[string]any{"Transport": "le"}).Err; err != nil {
+	if err := call(ctx, a, "org.bluez.Adapter1.SetDiscoveryFilter", map[string]any{"Transport": "le"}).Err; err != nil {
 		return err
 	}
-	defer a.Call("org.bluez.Adapter1.SetDiscoveryFilter", 0, map[string]any{})
+	defer call(context.Background(), a, "org.bluez.Adapter1.SetDiscoveryFilter", map[string]any{})
 	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
-	if err := bus.Object("org.bluez", "/").Call("org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0).Store(&objs); err != nil {
+	if err := call(ctx, bus.Object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager.GetManagedObjects").Store(&objs); err != nil {
 		return err
 	}
 	for _, f := range st.start(objs) {
 		fn(f)
 	}
-	if err := a.Call("org.bluez.Adapter1.StartDiscovery", 0).Err; err != nil {
+	if err := call(ctx, a, "org.bluez.Adapter1.StartDiscovery").Err; err != nil {
 		return err
 	}
-	defer a.Call("org.bluez.Adapter1.StopDiscovery", 0)
+	defer call(context.Background(), a, "org.bluez.Adapter1.StopDiscovery")
 	// Step 3: report each advert until ctx ends or the adapter stops.
 	for {
 		select {

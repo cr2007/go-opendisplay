@@ -11,6 +11,15 @@ import (
 	"tinygo.org/x/bluetooth"
 )
 
+var busTimeout = 30 * time.Second
+
+// call runs a BlueZ method. It stops after busTimeout or when ctx ends.
+func call(ctx context.Context, o dbus.BusObject, method string, args ...any) *dbus.Call {
+	ctx, cancel := context.WithTimeout(ctx, busTimeout)
+	defer cancel()
+	return o.CallWithContext(ctx, method, 0, args...)
+}
+
 func watch(c *Conn) func() {
 	bus, err := dbus.SystemBus()
 	if err != nil {
@@ -81,8 +90,9 @@ func connected(addr bluetooth.Address) bool {
 	if err != nil {
 		return false
 	}
-	v, err := bus.Object("org.bluez", macPath(addr.MAC.String())).GetProperty("org.bluez.Device1.Connected")
-	b, _ := v.Value().(bool)
+	var b bool
+	err = call(context.Background(), bus.Object("org.bluez", macPath(addr.MAC.String())),
+		"org.freedesktop.DBus.Properties.Get", "org.bluez.Device1", "Connected").Store(&b)
 	return err == nil && b
 }
 
@@ -104,7 +114,7 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 	ch := make(chan *dbus.Signal, 4096)
 	bus.Signal(ch)
 	obj := bus.Object("org.bluez", path)
-	if err := obj.Call("org.bluez.GattCharacteristic1.StartNotify", 0).Err; err != nil {
+	if err := call(context.Background(), obj, "org.bluez.GattCharacteristic1.StartNotify").Err; err != nil {
 		bus.RemoveSignal(ch)
 		_ = bus.RemoveMatchSignal(match...)
 		return nil, err
@@ -126,7 +136,7 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 		}
 	}()
 	return sync.OnceFunc(func() {
-		_ = obj.Call("org.bluez.GattCharacteristic1.StopNotify", 0).Err
+		_ = call(context.Background(), obj, "org.bluez.GattCharacteristic1.StopNotify").Err
 		bus.RemoveSignal(ch)
 		_ = bus.RemoveMatchSignal(match...)
 		close(done)
@@ -148,7 +158,7 @@ func macPath(mac string) dbus.ObjectPath {
 
 func charPath(bus *dbus.Conn, dev dbus.ObjectPath, uuid string) (dbus.ObjectPath, error) {
 	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
-	if err := bus.Object("org.bluez", "/").Call("org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0).Store(&objs); err != nil {
+	if err := call(context.Background(), bus.Object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager.GetManagedObjects").Store(&objs); err != nil {
 		return "", err
 	}
 	for p, ifaces := range objs {
