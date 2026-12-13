@@ -42,7 +42,7 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		if err := d.pinKeyFile(); err != nil {
 			return err
 		}
-		path, err := socketPath()
+		path, err := socketPath(true)
 		if err != nil {
 			return err
 		}
@@ -82,13 +82,15 @@ func (d *devFlags) pinKeyFile() (err error) {
 }
 
 // socketPath gives the serve socket in $XDG_RUNTIME_DIR, else in the folder
-// opendisplay-UID of the temp folder, which it makes. The folder must be private.
-func socketPath() (string, error) {
+// opendisplay-UID of the temp folder, which it makes when create is true. The folder must be private.
+func socketPath(create bool) (string, error) {
 	d := os.Getenv("XDG_RUNTIME_DIR")
 	if d == "" {
 		d = filepath.Join(os.TempDir(), fmt.Sprintf("opendisplay-%d", os.Getuid()))
-		if err := os.Mkdir(d, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", err
+		if create {
+			if err := os.Mkdir(d, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+				return "", err
+			}
 		}
 	}
 	if err := privateDir(d); err != nil {
@@ -107,7 +109,7 @@ func serving() bool {
 
 // dial connects to the serve socket.
 func dial() (net.Conn, error) {
-	path, err := socketPath()
+	path, err := socketPath(false)
 	if err != nil {
 		return nil, err
 	}

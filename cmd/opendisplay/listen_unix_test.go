@@ -62,7 +62,7 @@ func TestSocketPathWithoutRuntimeDir(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("TMPDIR", tmp)
-	p, err := socketPath()
+	p, err := socketPath(true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,11 +72,11 @@ func TestSocketPathWithoutRuntimeDir(t *testing.T) {
 	if err := os.Chmod(filepath.Dir(p), 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := socketPath(); err == nil {
+	if _, err := socketPath(true); err == nil {
 		t.Fatal("folder open to all accepted")
 	}
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Dir(p))
-	if _, err := socketPath(); err == nil {
+	if _, err := socketPath(true); err == nil {
 		t.Fatal("runtime folder open to all accepted")
 	}
 }
@@ -88,7 +88,20 @@ func TestSocketPathRefusesLinkedFolder(t *testing.T) {
 	if err := os.Symlink(other, filepath.Join(tmp, fmt.Sprintf("opendisplay-%d", os.Getuid()))); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := socketPath(); err == nil {
+	if p, err := socketPath(true); err == nil {
 		t.Fatalf("linked folder accepted: %s", p)
+	}
+}
+
+func TestDialMakesNoFolder(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("TMPDIR", tmp)
+	if c, err := dial(); err == nil {
+		c.Close()
+		t.Fatal("dial found a serve in an empty temp folder")
+	}
+	if ents, _ := os.ReadDir(tmp); len(ents) != 0 {
+		t.Fatalf("dial made %d entries in the temp folder, want none", len(ents))
 	}
 }

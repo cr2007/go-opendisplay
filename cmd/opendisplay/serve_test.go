@@ -33,7 +33,7 @@ func fakeServe(t *testing.T) *served {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("XDG_RUNTIME_DIR", dir)
-	path, err := socketPath()
+	path, err := socketPath(true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestServeCancel(t *testing.T) {
 
 func TestListenSocket(t *testing.T) {
 	fakeServe(t)
-	path, err := socketPath()
+	path, err := socketPath(true)
 	if err != nil {
 		t.Fatal(err)
 	}
