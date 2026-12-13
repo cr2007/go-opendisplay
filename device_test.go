@@ -284,3 +284,16 @@ func TestUploadRenewsAShortSessionEarly(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceReadMSDClearConfigPowerOff(t *testing.T) {
+	d := openFake(t, newFakeFW(t))
+	if msd, err := d.ReadMSD(); err != nil || !bytes.Equal(msd, bytes.Repeat([]byte{0x5A}, 16)) {
+		t.Fatalf("ReadMSD: % x, %v; want the 16 data bytes", msd, err)
+	}
+	if err := d.ClearConfig(); err != nil {
+		t.Fatalf("ClearConfig: %v", err)
+	}
+	if err := d.PowerOff(); err == nil || !strings.Contains(err.Error(), "not supported") {
+		t.Fatalf("PowerOff on a board with no latch: %v; want the not-supported reason", err)
+	}
+}

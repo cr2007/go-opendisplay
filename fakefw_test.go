@@ -190,6 +190,12 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.reply(fwsim.ACK(op))
 	case protocol.CmdReboot:
 		f.reboots++
+	case protocol.CmdReadMSD:
+		f.reply(append([]byte{0x00, 0x44}, bytes.Repeat([]byte{0x5A}, 16)...))
+	case protocol.CmdConfigClear:
+		f.reply(fwsim.ACK(op))
+	case protocol.CmdPowerOff:
+		f.reply([]byte{0xFF, byte(op), 0x00, 0x00})
 	case protocol.CmdLEDActivate, protocol.CmdLEDStop, protocol.CmdBuzzer:
 		f.reply([]byte{0xFF, byte(op), f.deviceNACK, 0x00})
 	default:
