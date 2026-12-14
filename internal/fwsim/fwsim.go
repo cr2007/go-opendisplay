@@ -104,16 +104,16 @@ func PanelOf(c *config.Config) Panel {
 }
 
 // Bytes gives the size of a full frame on the wire, or 0 when it is not known.
-func (p Panel) Bytes() int {
-	switch p.Scheme {
+func (pn Panel) Bytes() int {
+	switch pn.Scheme {
 	case imaging.SchemeMono:
-		return (p.W + 7) / 8 * p.H
+		return (pn.W + 7) / 8 * pn.H
 	case imaging.SchemeBWR, imaging.SchemeBWY, imaging.SchemeGray4:
-		return 2 * ((p.W + 7) / 8) * p.H
+		return 2 * ((pn.W + 7) / 8) * pn.H
 	case imaging.SchemeBWRY:
-		return (p.W + 3) / 4 * p.H
+		return (pn.W + 3) / 4 * pn.H
 	case imaging.SchemeBWGBRY, imaging.SchemeGray16, imaging.SchemeSevenColor:
-		return (p.W + 1) / 2 * p.H
+		return (pn.W + 1) / 2 * pn.H
 	}
 	return 0
 }
@@ -123,21 +123,26 @@ func StartNACK(code byte) []byte { return []byte{0xFF, 0x80, code, 0x00} }
 
 // StartNACKClearsEtag reports if a partial 0x80 START NACK with code clears
 // the shown etag: the partial checks do, a bad header or an unknown flag does not.
-func StartNACKClearsEtag(code byte) bool { return code != 0x01 && code != 0x02 }
+func StartNACKClearsEtag(code byte) bool { return code != nackHeader && code != nackFlags }
 
 // NACKSize is the code of a 0x80 START whose total size is wrong.
 const NACKSize = 0x03
+
+const (
+	nackHeader = 0x01
+	nackFlags  = 0x02
+)
 
 // PipeStartNACK checks a 0x80 START body p (the bytes after the opcode) as the
 // firmware does and gives the NACK code, or 0 when the START is good. etag is
 // the etag on the display. The size and bounds rules need the Panel size.
 func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	if len(p) < 10 || p[0] != protocol.PipeVersion {
-		return 0x01
+		return nackHeader
 	}
 	flags, total := p[1], int(binary.LittleEndian.Uint32(p[6:]))
 	if flags&^(protocol.PipeFlagCompressed|protocol.PipeFlagPartial) != 0 {
-		return 0x02
+		return nackFlags
 	}
 	if flags&protocol.PipeFlagPartial == 0 {
 		if size := pn.Bytes(); size > 0 && total != size {
@@ -146,7 +151,7 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 		return 0
 	}
 	if len(p) < 22 {
-		return 0x01
+		return nackHeader
 	}
 	old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
 	x, y, w, h := g(0), g(1), g(2), g(3)
