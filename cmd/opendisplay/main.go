@@ -18,6 +18,7 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/devicelock"
 	"github.com/cr2007/go-opendisplay/protocol"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
@@ -425,7 +426,10 @@ func warnOpenKey(path string) {
 // open connects to f and opens it with its key file. Only claim and unclaim
 // (d.claiming) go on with an unclaimed display that has a key.
 func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
-	// Step 1: Warn about a key file that other users can read.
+	// Step 1: Take the device lock, and warn about a key file that other users can read.
+	if err := holdDeviceLock(devicelock.Path()); err != nil {
+		return nil, err
+	}
 	explicit := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
 	_, kerr := os.Stat(path)

@@ -1,0 +1,111 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/cr2007/go-opendisplay/devicelock"
+)
+
+// resetDeviceLock frees the lock of this process when the test ends.
+func resetDeviceLock(t *testing.T) {
+	t.Cleanup(func() {
+		if deviceLock.release != nil {
+			deviceLock.release()
+		}
+		deviceLock.release = nil
+	})
+}
+
+// TestHelperHoldsDeviceLock is the helper process of holdInOtherProcess.
+func TestHelperHoldsDeviceLock(t *testing.T) {
+	p := os.Getenv("OD_LOCK_HELPER")
+	if p == "" {
+		t.Skip("helper only")
+	}
+	rel, err := devicelock.Try(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rel()
+	os.Stdout.WriteString("held\n")
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+// holdInOtherProcess holds the lock file p in a helper process until the test ends.
+func holdInOtherProcess(t *testing.T, p string) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHoldsDeviceLock$")
+	cmd.Env = append(os.Environ(), "OD_LOCK_HELPER="+p)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { in.Close(); _ = cmd.Wait() })
+	if line, _ := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
+		t.Fatalf("the helper did not take the lock: %q", line)
+	}
+}
+
+func TestHoldDeviceLock(t *testing.T) {
+	resetDeviceLock(t)
+	p := filepath.Join(t.TempDir(), "device.lock")
+	if err := holdDeviceLock(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := holdDeviceLock(p); err != nil {
+		t.Fatalf("a second open in the same process: %v", err)
+	}
+	if deviceLock.release == nil {
+		t.Fatal("the CLI did not keep the lock")
+	}
+}
+
+func TestHoldDeviceLockRefusesBusy(t *testing.T) {
+	resetDeviceLock(t)
+	p := filepath.Join(t.TempDir(), "device.lock")
+	holdInOtherProcess(t, p)
+	if err := holdDeviceLock(p); !errors.Is(err, errDeviceBusy) {
+		t.Fatalf("got %v, want errDeviceBusy", err)
+	}
+}
+
+func TestHoldDeviceLockFromParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/fd")
+	}
+	resetDeviceLock(t)
+	p := filepath.Join(t.TempDir(), "device.lock")
+	holdInOtherProcess(t, p)
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := holdDeviceLock(p); err != nil {
+		t.Fatalf("a lock that flock(1) holds and passes to the CLI: %v", err)
+	}
+}
+
+func TestHoldDeviceLockGoesOnWithNoFolder(t *testing.T) {
+	resetDeviceLock(t)
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := holdDeviceLock(filepath.Join(file, "device.lock")); err != nil {
+		t.Fatalf("a lock file that cannot be made stopped the command: %v", err)
+	}
+}
