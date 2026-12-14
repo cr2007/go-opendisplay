@@ -82,11 +82,21 @@ func TestHoldDeviceLockRefusesBusy(t *testing.T) {
 	}
 }
 
-func TestHoldDeviceLockFromParent(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("no /dev/fd")
+// TestHelperOpensUnderParent is the child of TestHoldDeviceLockHeldByParent.
+func TestHelperOpensUnderParent(t *testing.T) {
+	p := os.Getenv("OD_LOCK_CHILD")
+	if p == "" {
+		t.Skip("helper only")
 	}
-	resetDeviceLock(t)
+	if err := holdDeviceLock(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHoldDeviceLockHeldByParent(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
 	p := filepath.Join(t.TempDir(), "device.lock")
 	holdInOtherProcess(t, p)
 	f, err := os.Open(p)
@@ -94,8 +104,11 @@ func TestHoldDeviceLockFromParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := holdDeviceLock(p); err != nil {
-		t.Fatalf("a lock that flock(1) holds and passes to the CLI: %v", err)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperOpensUnderParent$")
+	cmd.Env = append(os.Environ(), "OD_LOCK_CHILD="+p)
+	cmd.ExtraFiles = []*os.File{os.Stdin}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("a lock file that a parent has open (flock(1) with fd 3 replaced): %v\n%s", err, out)
 	}
 }
 

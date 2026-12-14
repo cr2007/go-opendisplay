@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/cr2007/go-opendisplay/devicelock"
@@ -32,21 +36,36 @@ func holdDeviceLock(path string) error {
 	return nil
 }
 
-// inherited reports whether an open file of this process is path, as when
-// flock(1) runs this program with the lock held.
+// inherited reports whether this process or a parent has the file path open,
+// as flock(1) has while it runs this program. It reads /proc, so it is false
+// on a system without it.
 func inherited(path string) bool {
 	want, err := os.Stat(path)
 	if err != nil {
 		return false
 	}
-	fds, err := os.ReadDir("/dev/fd")
-	if err != nil {
-		return false
-	}
-	for _, e := range fds {
-		if fi, err := os.Stat("/dev/fd/" + e.Name()); err == nil && os.SameFile(fi, want) {
-			return true
+	for pid := os.Getpid(); pid > 1; pid = parent(pid) {
+		dir := fmt.Sprintf("/proc/%d/fd/", pid)
+		fds, _ := os.ReadDir(dir)
+		for _, e := range fds {
+			if fi, err := os.Stat(dir + e.Name()); err == nil && os.SameFile(fi, want) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// parent gives the parent process of pid from /proc, or 0 when it cannot.
+func parent(pid int) int {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return 0
+	}
+	f := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
+	if len(f) < 2 {
+		return 0
+	}
+	ppid, _ := strconv.Atoi(f[1])
+	return ppid
 }
