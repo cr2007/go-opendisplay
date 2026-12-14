@@ -68,6 +68,21 @@ func busConn(t *testing.T, addr string) *dbus.Conn {
 	return c
 }
 
+// fakeBlueZ connects to the bus at addr as org.bluez with adapter a and no devices.
+func fakeBlueZ(t *testing.T, addr string, a *fakeAdapter) *dbus.Conn {
+	c := busConn(t, addr)
+	if _, err := c.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Export(a, adapterPath, "org.bluez.Adapter1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Export(fakeObjects{}, "/", "org.freedesktop.DBus.ObjectManager"); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 func TestScanEndsWhenBlueZHangs(t *testing.T) {
 	addr := privateBus(t)
 	old := busTimeout
@@ -81,17 +96,8 @@ func TestScanEndsWhenBlueZHangs(t *testing.T) {
 		t.Run(hang, func(t *testing.T) {
 			f := &fakeAdapter{hang: hang, release: make(chan struct{})}
 			defer close(f.release)
-			bluez := busConn(t, addr)
-			if _, err := bluez.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {
-				t.Fatal(err)
-			}
+			bluez := fakeBlueZ(t, addr, f)
 			defer func() { _, _ = bluez.ReleaseName("org.bluez") }()
-			if err := bluez.Export(f, adapterPath, "org.bluez.Adapter1"); err != nil {
-				t.Fatal(err)
-			}
-			if err := bluez.Export(fakeObjects{}, "/", "org.freedesktop.DBus.ObjectManager"); err != nil {
-				t.Fatal(err)
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), scanFor)
 			defer cancel()
 			done := make(chan error, 1)
@@ -107,16 +113,7 @@ func TestScanEndsWhenBlueZHangs(t *testing.T) {
 
 func TestScanEndsWhenBusCloses(t *testing.T) {
 	addr := privateBus(t)
-	bluez := busConn(t, addr)
-	if _, err := bluez.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {
-		t.Fatal(err)
-	}
-	if err := bluez.Export(&fakeAdapter{}, adapterPath, "org.bluez.Adapter1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := bluez.Export(fakeObjects{}, "/", "org.freedesktop.DBus.ObjectManager"); err != nil {
-		t.Fatal(err)
-	}
+	fakeBlueZ(t, addr, &fakeAdapter{})
 	client := busConn(t, addr)
 	started := make(chan struct{})
 	done := make(chan error, 1)
@@ -141,25 +138,12 @@ func TestScanEndsWhenBusCloses(t *testing.T) {
 
 func TestScanEndsWhenBlueZRestarts(t *testing.T) {
 	addr := privateBus(t)
-	serve := func() *dbus.Conn {
-		c := busConn(t, addr)
-		if _, err := c.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {
-			t.Fatal(err)
-		}
-		if err := c.Export(&fakeAdapter{}, adapterPath, "org.bluez.Adapter1"); err != nil {
-			t.Fatal(err)
-		}
-		if err := c.Export(fakeObjects{}, "/", "org.freedesktop.DBus.ObjectManager"); err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	old := serve()
+	old := fakeBlueZ(t, addr, &fakeAdapter{})
 	done := make(chan error, 1)
 	go func() { done <- scanBus(context.Background(), busConn(t, addr), func(Found) {}) }()
 	time.Sleep(200 * time.Millisecond)
 	_ = old.Close()
-	serve()
+	fakeBlueZ(t, addr, &fakeAdapter{})
 	select {
 	case err := <-done:
 		if err == nil {
