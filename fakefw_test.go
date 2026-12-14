@@ -73,6 +73,7 @@ type fakeFW struct {
 	got                                   map[int][]byte
 }
 
+// newFakeFW gives a fake 2.x display of 800x480 with no key and the pipe off.
 func newFakeFW(t *testing.T) *fakeFW {
 	return &fakeFW{t: t, notes: make(chan []byte, 4096), maxWindow: 32, maxACK: 8, maxFrame: 244, selective: true, refresh: -2, panel: fwsim.Panel{W: 800, H: 480}}
 }
@@ -81,6 +82,8 @@ func (f *fakeFW) Notifications() <-chan []byte { return f.notes }
 func (f *fakeFW) MaxFrame() int                { return protocol.DefaultMaxFrame }
 func (f *fakeFW) Close() error                 { return nil }
 
+// reply queues frame for the client: sealed in a session, or with the legacy
+// ACK byte when legacyACK is set.
 func (f *fakeFW) reply(frame []byte) {
 	if f.sec2 != nil {
 		f.notes <- f.sec2.seal(frame)
@@ -95,6 +98,7 @@ func (f *fakeFW) reply(frame []byte) {
 	f.notes <- frame
 }
 
+// Write runs one client frame as firmware 2.27.1 does and queues the replies.
 func (f *fakeFW) Write(frame []byte, _ bool) error {
 	if f.dropLink {
 		f.dropLink = false
@@ -204,6 +208,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	return nil
 }
 
+// auth answers a 0x50 frame: the challenge, or the session proof for the key.
 func (f *fakeFW) auth(p []byte) {
 	if f.notConfig {
 		f.reply([]byte{0x00, 0x50, protocol.AuthNotConfig})
@@ -237,6 +242,8 @@ func (f *fakeFW) auth(p []byte) {
 	f.sess = s
 }
 
+// refreshReply gives the refresh result: success, a timeout when refreshFails
+// is 1, or a NACK of echo when refreshNACK is set.
 func (f *fakeFW) refreshReply(echo byte) []byte {
 	if f.refreshNACK {
 		return []byte{0xFF, echo}
@@ -244,6 +251,8 @@ func (f *fakeFW) refreshReply(echo byte) []byte {
 	return []byte{0x00, 0x73 + f.refreshFails}
 }
 
+// finish ends an upload: it keeps the image and the etag of end, then queues
+// the END ACK of echo and the refresh result.
 func (f *fakeFW) finish(end []byte, echo byte) {
 	f.directActive = false
 	data := f.raw
@@ -267,6 +276,8 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 	f.reply(f.refreshReply(echo))
 }
 
+// pipeStart answers a 0x80 START: a NACK as the firmware gives it, or the ACK
+// with the limits of the fake.
 func (f *fakeFW) pipeStart(p []byte) {
 	f.pipeStarts++
 	if !f.pipe {
@@ -305,6 +316,8 @@ func (f *fakeFW) pipeStart(p []byte) {
 	f.reply(fwsim.PipeStartACK(f.maxWindow, f.maxACK, f.maxFrame, f.selective, f.partial))
 }
 
+// pipeData takes one 0x81 chunk and answers as the firmware does: an ACK, a
+// NACK, or the END of a full raw pipe.
 func (f *fakeFW) pipeData(p []byte) {
 	if f.dead {
 		return
@@ -371,6 +384,7 @@ func (f *fakeFW) pipeData(p []byte) {
 	}
 }
 
+// ack queues a data ACK of the chunks received so far.
 func (f *fakeFW) ack() {
 	if f.highest < 0 {
 		return
@@ -379,6 +393,8 @@ func (f *fakeFW) ack() {
 	f.reply(fwsim.DataACK(f.position()))
 }
 
+// nack queues a data NACK with code and stops the pipe. A partial pipe drops
+// the etag.
 func (f *fakeFW) nack(code byte) {
 	f.dead = true
 	if f.partial {
@@ -388,6 +404,8 @@ func (f *fakeFW) nack(code byte) {
 	f.reply(fwsim.DataNACK(code, h, m))
 }
 
+// position gives the highest chunk index and the mask of the 32 chunks below
+// it that arrived.
 func (f *fakeFW) position() (highest byte, mask uint32) {
 	for i := range 32 {
 		j := f.highest - 1 - i

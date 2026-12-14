@@ -14,6 +14,7 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
+// monoFrame gives a white 800x480 frame with box in black.
 func monoFrame(box image.Rectangle) *image.Paletted {
 	p := image.NewPaletted(image.Rect(0, 0, 800, 480), color.Palette{color.White, color.Black})
 	for y := box.Min.Y; y < box.Max.Y; y++ {
@@ -24,6 +25,7 @@ func monoFrame(box image.Rectangle) *image.Paletted {
 	return p
 }
 
+// frameOf encodes p as a mono frame with its compressed form.
 func frameOf(t *testing.T, p *image.Paletted) Frame {
 	t.Helper()
 	data, err := imaging.EncodeImage(p, imaging.SchemeMono)
@@ -33,6 +35,7 @@ func frameOf(t *testing.T, p *image.Paletted) Frame {
 	return Frame{Data: data, Compressed: imaging.Compress(data)}
 }
 
+// pipeFake gives a fake with the pipe on and a device open on it.
 func pipeFake(t *testing.T) (*fakeFW, *Device) {
 	fw := newFakeFW(t)
 	fw.pipe = true

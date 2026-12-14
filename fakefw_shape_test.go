@@ -8,6 +8,7 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
+// wire writes frame to fw and gives all the replies that it queued.
 func wire(fw *fakeFW, frame []byte) [][]byte {
 	fw.t.Helper()
 	if err := fw.Write(frame, true); err != nil {

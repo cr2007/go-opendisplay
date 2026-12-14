@@ -110,6 +110,7 @@ func TestOpenKeyFileRightKey(t *testing.T) {
 	}
 }
 
+// isWrongKey reports if err is the SEC2 wrong-key refusal (0x07).
 func isWrongKey(err error) bool {
 	se, ok := errors.AsType[*Sec2Error](err)
 	return ok && se.Code == 0x07
@@ -120,6 +121,8 @@ type flipFW struct {
 	n int
 }
 
+// Write gives b to the fake and makes the display unclaimed at the second
+// SEC_STATUS.
 func (f *flipFW) Write(b []byte, r bool) error {
 	if len(b) >= 2 && b[0] == 0 && b[1] == byte(cmdSecStatus) {
 		if f.n++; f.n == 2 {

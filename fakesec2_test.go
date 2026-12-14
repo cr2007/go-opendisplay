@@ -26,10 +26,13 @@ type fakeSec2 struct {
 	refused         int
 }
 
+// split gives the SEC_AUTH (0x56) fragments of body for sub.
 func (s *fakeSec2) split(sub byte, body []byte) [][]byte {
 	return sec2Fragments(byte(cmdSecAuth), sub, body, s.fragMax)
 }
 
+// write runs one frame on the fake SEC2 layer. It gives the plaintext frame for
+// the command layer, or nil when it answered the frame itself.
 func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	switch op := protocol.Code(frame); op {
 	case protocol.CmdAuthenticate:
@@ -78,6 +81,7 @@ func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	return nil
 }
 
+// hello answers HELLO with a new display key and nonce.
 func (s *fakeSec2) hello(t *testing.T, notes chan []byte, body []byte) {
 	s.fragMax = int(body[1])
 	qc, nc := body[2:66], body[66:82]
@@ -101,6 +105,8 @@ func (s *fakeSec2) hello(t *testing.T, notes chan []byte, body []byte) {
 	}
 }
 
+// finish checks the client proof of FINISH and opens the session, or queues
+// the wrong-key refusal.
 func (s *fakeSec2) finish(t *testing.T, notes chan []byte, tag []byte) {
 	if !bytes.Equal(tag, sec2KDF(s.prk, "OD2/auth-c", s.ta)) {
 		notes <- []byte{0xFF, 0x56, 0x02, 0x07}
@@ -116,6 +122,8 @@ func (s *fakeSec2) finish(t *testing.T, notes chan []byte, tag []byte) {
 	}
 }
 
+// secKey answers a sealed SEC_KEY (0x57) command: rotate, rotate confirm or
+// unclaim.
 func (s *fakeSec2) secKey(notes chan []byte, pt []byte) {
 	sub, body := pt[0], pt[1:]
 	switch {
@@ -133,6 +141,7 @@ func (s *fakeSec2) secKey(notes chan []byte, pt []byte) {
 	}
 }
 
+// seal seals frame for the client in a session; a plaintext opcode goes as it is.
 func (s *fakeSec2) seal(frame []byte) []byte {
 	if s.sess == nil || frame[0] == 0x00 && sec2PlainSet(frame[1]) {
 		return frame
@@ -142,6 +151,7 @@ func (s *fakeSec2) seal(frame []byte) []byte {
 	return append(out, s.sess.d2h.Seal(sec2Nonce('D', s.devSend), frame, []byte{sec2Version, sec2SealedD2H})...)
 }
 
+// sec2Fake gives a fake 3.x display with the device key key in SEC2 state state.
 func sec2Fake(t *testing.T, key []byte, state byte) *fakeFW {
 	fw := newFakeFW(t)
 	fw.sec2 = &fakeSec2{kDev: key, uid: []byte{0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77}, state: state}

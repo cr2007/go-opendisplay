@@ -40,6 +40,7 @@ type claimVectors struct {
 	} `json:"V7_negative"`
 }
 
+// loadClaimVectors reads the claim vectors of testdata/sec2_vectors.json.
 func loadClaimVectors(t *testing.T) *claimVectors {
 	t.Helper()
 	v := readJSON[claimVectors](t, "testdata/sec2_vectors.json")
@@ -49,6 +50,8 @@ func loadClaimVectors(t *testing.T) *claimVectors {
 	return &v
 }
 
+// step adds the frames h2d that the client must write, and the replies d2h
+// that follow the last one.
 func (s *scriptRW) step(h2d, d2h []string) {
 	for i, f := range h2d {
 		s.writes = append(s.writes, f)
@@ -60,6 +63,7 @@ func (s *scriptRW) step(h2d, d2h []string) {
 	}
 }
 
+// hexFrags gives the SEC2 fragments of body as hex strings.
 func hexFrags(cmd, sub byte, body []byte, fragMax int) []string {
 	var out []string
 	for _, f := range sec2Fragments(cmd, sub, body, fragMax) {
@@ -68,6 +72,7 @@ func hexFrags(cmd, sub byte, body []byte, fragMax int) []string {
 	return out
 }
 
+// claimKey gives the P-256 private key with the hex scalar dc.
 func claimKey(t *testing.T, dc string) *ecdh.PrivateKey {
 	t.Helper()
 	priv, err := ecdh.P256().NewPrivateKey(unhex(t, dc))
@@ -250,6 +255,8 @@ func TestSec2ClaimLostReplyAborts(t *testing.T) {
 	}
 }
 
+// fastAccept sets the accept poll to 1 microsecond and the accept window to
+// window until the test ends.
 func fastAccept(t *testing.T, window time.Duration) {
 	t.Helper()
 	poll, win := acceptPoll, acceptWindow
@@ -257,6 +264,8 @@ func fastAccept(t *testing.T, window time.Duration) {
 	t.Cleanup(func() { acceptPoll, acceptWindow = poll, win })
 }
 
+// pendingClaim runs BEGIN and NONCE of the first claim vector and expects one
+// CONFIRM for each of replies. It gives the claim, its script and the code.
 func pendingClaim(t *testing.T, replies ...[]string) (*Claim, *scriptRW, string) {
 	t.Helper()
 	c := loadClaimVectors(t).Claim[0]
