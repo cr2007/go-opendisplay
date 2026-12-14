@@ -238,7 +238,7 @@ func TestCString(t *testing.T) {
 	}
 }
 
-func TestBytesRefusesConfigAboveFirmwareChunks(t *testing.T) {
+func TestSerializeRefusesConfigAboveFirmwareChunks(t *testing.T) {
 	c, err := Parse(readGolden(t, "bg22_fixture.input.bin"), false)
 	if err != nil {
 		t.Fatal(err)
