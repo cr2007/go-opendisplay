@@ -217,3 +217,26 @@ func TestPreviewCompareHidesZoom(t *testing.T) {
 		t.Fatalf("zoom shows in the compare grid (pan %v, was %v):\n%s", m.pan, pan, v)
 	}
 }
+
+func TestPreviewCloseStartsNoConnect(t *testing.T) {
+	closes, calls := 0, 0
+	previewClosed = func() { closes++ }
+	t.Cleanup(func() { previewClosed = nil })
+	own, err := fakePreviewShell(t.Context(), panel{0, 64, 32}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	late, err := fakePreviewShell(t.Context(), panel{0, 64, 32}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect := func() linkMsg { calls++; return linkMsg{sh: late} }
+	closePreviewLinks(own, false, connect)
+	if calls != 0 || closes != 1 {
+		t.Fatalf("quit before the connect: %d connects, %d closes; want 0 and 1", calls, closes)
+	}
+	closePreviewLinks(own, true, connect)
+	if calls != 1 || closes != 3 {
+		t.Fatalf("quit during the connect: %d connects, %d closes; want 1 and 3", calls, closes)
+	}
+}
