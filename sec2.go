@@ -39,14 +39,18 @@ var errDiscard = errors.New("sec2: frame discarded")
 // the device dropped it, or three SEC2 frames failed the integrity check.
 var ErrSessionLost = errors.New("opendisplay: encrypted session lost")
 
+// sec2KDFInput gives the KDF input for label and ctx: counter 1, label, 0,
+// ctx and the output length of 128 bits.
 func sec2KDFInput(label string, ctx []byte) []byte {
 	b := append([]byte{0x01}, label...)
 	b = append(append(append(b, 0x00), ctx...), 0x00, 0x80)
 	return b
 }
 
+// sec2KDF derives a 16-byte key from k for label and ctx with AES-CMAC.
 func sec2KDF(k []byte, label string, ctx []byte) []byte { return cmac(k, sec2KDFInput(label, ctx)) }
 
+// sec2PlainSet reports if opcode op goes in plaintext in a SEC2 session.
 func sec2PlainSet(op byte) bool {
 	switch op {
 	case 0x43, 0x44, 0x46, 0x50, 0x54, 0x55, 0x56:
@@ -66,6 +70,8 @@ type sec2Session struct {
 	life       time.Duration
 }
 
+// newSec2Session gives a session with the key of each direction and the
+// lifetime life.
 func newSec2Session(kH2D, kD2H []byte, life time.Duration) (*sec2Session, error) {
 	h, err := aesmode.NewCCM(kH2D, 13, 12)
 	if err != nil {
@@ -78,10 +84,13 @@ func newSec2Session(kH2D, kD2H []byte, life time.Duration) (*sec2Session, error)
 	return &sec2Session{kH2D: kH2D, kD2H: kD2H, h2d: h, d2h: d, started: time.Now(), life: life}, nil
 }
 
+// sec2Nonce gives the 13-byte CCM nonce of direction dir and counter ctr.
 func sec2Nonce(dir byte, ctr uint32) []byte {
 	return append(binary.LittleEndian.AppendUint32([]byte{dir}, ctr), make([]byte, 8)...)
 }
 
+// wrap seals frame for the display; a plaintext opcode goes as it is. It fails
+// with [ErrSessionLost] when the send counter is used up.
 func (s *sec2Session) wrap(frame []byte) ([]byte, error) {
 	if len(frame) < 2 {
 		return nil, errors.New("sealed frame needs a 2-byte opcode")
@@ -101,10 +110,13 @@ func (s *sec2Session) wrap(frame []byte) ([]byte, error) {
 	return append(out, s.h2d.Seal(sec2Nonce('H', ctr), frame[2:], []byte{sec2Version, frame[0], frame[1]})...), nil
 }
 
+// isSealed reports if raw is a sealed reply of the display.
 func (s *sec2Session) isSealed(raw []byte) bool {
 	return len(raw) >= sec2D2HMin && raw[0] == sec2SealedD2H
 }
 
+// open gives the plaintext of the sealed reply raw. A replay or a bad tag gives
+// errDiscard; the third bad tag in a row gives [ErrSessionLost].
 func (s *sec2Session) open(raw []byte) ([]byte, error) {
 	ctr := binary.LittleEndian.Uint32(raw[1:5])
 	if ctr <= s.recv || ctr > sec2CtrMax {
@@ -121,6 +133,7 @@ func (s *sec2Session) open(raw []byte) ([]byte, error) {
 	return pt, nil
 }
 
+// acceptPlain reports if the plaintext reply raw may come in a session.
 func (s *sec2Session) acceptPlain(raw []byte) bool {
 	switch {
 	case len(raw) < 2:
@@ -137,6 +150,8 @@ func (s *sec2Session) overhead() int           { return sec2Overhead }
 func (s *sec2Session) since() time.Time        { return s.started }
 func (s *sec2Session) lifetime() time.Duration { return s.life }
 
+// sec2Authenticate opens a SEC2 session with the device key kDev. It gives nil
+// and no error for an unclaimed display, and an error for a locked one.
 func sec2Authenticate(rw frameRW, kDev []byte, fragMax int) (*sec2Session, error) {
 	st, err := sec2Status(rw)
 	if err != nil {
@@ -160,6 +175,8 @@ func sec2Authenticate(rw frameRW, kDev []byte, fragMax int) (*sec2Session, error
 	return sec2Handshake(rw, kDev, st[7:15], sec2Frag(fragMax), priv, nc)
 }
 
+// sec2Status reads SEC_STATUS (0x54) and gives the reply. It fails on a short
+// or wrong reply.
 func sec2Status(rw frameRW) ([]byte, error) {
 	st, err := rw.roundTrip(protocol.Frame(cmdSecStatus), sec2AuthTimeout)
 	if err != nil {
@@ -171,8 +188,12 @@ func sec2Status(rw frameRW) ([]byte, error) {
 	return st, nil
 }
 
+// sec2Frag gives the SEC2 fragment size for a link frame of maxFrame bytes:
+// 20 to 244.
 func sec2Frag(maxFrame int) int { return min(max(maxFrame, sec2FragMin), sec2FragMax) }
 
+// sec2Handshake runs HELLO and FINISH and gives the new session. It fails
+// when the display key or the display proof is wrong.
 func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.PrivateKey, nc []byte) (*sec2Session, error) {
 	qc := priv.PublicKey().Bytes()[1:]
 	hello := append(append([]byte{sec2Version, byte(fragMax)}, qc...), nc...)
@@ -204,6 +225,8 @@ func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.Private
 	return sec2NewSession(prk, ta, uid, fin[16:18])
 }
 
+// sec2NewSession derives the session keys from prk and transcript. timeout
+// holds the session life in seconds, little-endian.
 func sec2NewSession(prk, transcript, uid, timeout []byte) (*sec2Session, error) {
 	life := time.Duration(binary.LittleEndian.Uint16(timeout)) * time.Second
 	s, err := newSec2Session(sec2KDF(prk, "OD2/h2d", transcript), sec2KDF(prk, "OD2/d2h", transcript), life)
@@ -214,6 +237,7 @@ func sec2NewSession(prk, transcript, uid, timeout []byte) (*sec2Session, error) 
 	return s, nil
 }
 
+// sec2Fragments splits body into SEC2 frames of at most fragMax bytes.
 func sec2Fragments(cmd, sub byte, body []byte, fragMax int) [][]byte {
 	chunk := fragMax - 4
 	var out [][]byte
@@ -227,6 +251,8 @@ func sec2Fragments(cmd, sub byte, body []byte, fragMax int) [][]byte {
 	return out
 }
 
+// sec2Exchange sends msg as SEC2 fragments and gives the reply body of size
+// bytes. A refusal gives a [*Sec2Error]; a bad fragment fails.
 func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]byte, error) {
 	for _, f := range sec2Fragments(cmd, sub, msg, fragMax) {
 		if err := rw.write(f, true); err != nil {

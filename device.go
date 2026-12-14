@@ -99,6 +99,8 @@ func Open(t Transport, key []byte) (*Device, error) {
 	return d, nil
 }
 
+// authenticate opens a session with d.key: the 2.x handshake, or SEC2 on a
+// firmware 3.x display. It gives a nil session and no error for an unclaimed 3.x display.
 func (d *Device) authenticate() (sealer, error) {
 	if !d.sec2 {
 		s, err := authenticate(d, d.key)
@@ -149,6 +151,7 @@ func (d *Device) Unclaimed() bool { return d.key != nil && d.sec2 && d.sess == n
 // lifetime (the security config's session_timeout_seconds).
 func (d *Device) SetSessionTimeout(t time.Duration) { d.timeout = t }
 
+// drain drops the replies that wait. closed is true when the link is closed.
 func (d *Device) drain() (closed bool) {
 	for {
 		select {
@@ -167,6 +170,8 @@ func (d *Device) drain() (closed bool) {
 // [Device.Update], is its cost.
 func (d *Device) BytesSent() uint64 { return d.sent }
 
+// write seals frame when a session is open and sends it. It fails for a frame
+// above [Transport.MaxFrame], and with [ErrDisconnected] when the link drops.
 func (d *Device) write(frame []byte, withResponse bool) error {
 	if d.sess != nil {
 		var err error
@@ -185,6 +190,8 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 	return nil
 }
 
+// read gives the next reply in plaintext. It fails with [ErrTimeout],
+// [ErrDisconnected], [ErrSessionLost], an auth error or a gate error.
 func (d *Device) read(timeout time.Duration) ([]byte, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -244,6 +251,8 @@ func gateErr(raw []byte) error {
 	return fmt.Errorf("command 0x%04x: %w", raw[1], gateErrs[raw[2]])
 }
 
+// roundTrip sends frame and gives its reply. It renews an old session first,
+// and it skips up to two stray auth challenges.
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
 	if err := d.renewFor(uploadMargin(frame)); err != nil {
 		return nil, err
@@ -264,6 +273,8 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 	return resp, err
 }
 
+// dropped gives [ErrDisconnected] when the link closed after the write error
+// err, else err.
 func (d *Device) dropped(err error) error {
 	if _, rerr := d.read(time.Second); errors.Is(rerr, ErrDisconnected) {
 		return ErrDisconnected
@@ -271,8 +282,11 @@ func (d *Device) dropped(err error) error {
 	return err
 }
 
+// renew opens a new session when the old one is near its end ([Device.renewFor]).
 func (d *Device) renew() error { return d.renewFor(0) }
 
+// uploadMargin gives the session time that frame needs: [uploadSessionMargin]
+// for an upload START (0x70, 0x80), else 0.
 func uploadMargin(frame []byte) time.Duration {
 	switch protocol.Code(frame) {
 	case protocol.CmdDirectWriteStart, protocol.CmdPipeWriteStart:
@@ -305,6 +319,8 @@ func (d *Device) renewFor(margin time.Duration) error {
 	return nil
 }
 
+// expectACKReasons sends frame and expects the ACK of op. A NACK gives the
+// text that reasons holds for its code ([nackErr]).
 func (d *Device) expectACKReasons(frame []byte, op uint16, timeout time.Duration, reasons map[byte]string) error {
 	resp, err := d.roundTrip(frame, timeout)
 	if err != nil {
@@ -362,6 +378,8 @@ func (d *Device) WriteConfig(data []byte) error {
 	return nil
 }
 
+// expectConfigACK sends one config write frame and expects the ACK of op. It
+// fails on a NACK or another reply.
 func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 	resp, err := d.roundTrip(frame, ackTimeout)
 	if err != nil {
@@ -426,6 +444,8 @@ func (d *Device) PowerOff() error {
 	})
 }
 
+// fireAndForget sends frame and reads no reply. A link that drops at the write
+// is success.
 func (d *Device) fireAndForget(frame []byte) error {
 	if err := d.renew(); err != nil {
 		return err
@@ -439,6 +459,8 @@ func (d *Device) fireAndForget(frame []byte) error {
 	return nil
 }
 
+// fireAndForgetNACK sends frame and waits 2 s for a NACK of op. Silence or a
+// link drop is success; a NACK gives the text that reasons holds for its code.
 func (d *Device) fireAndForgetNACK(frame []byte, op uint16, reasons map[byte]string) error {
 	if err := d.fireAndForget(frame); err != nil {
 		return err
@@ -456,6 +478,8 @@ func (d *Device) fireAndForgetNACK(frame []byte, op uint16, reasons map[byte]str
 	return nil
 }
 
+// nackErr gives the error for NACK code of op: the text in reasons, or a
+// general refusal.
 func nackErr(op uint16, code byte, reasons map[byte]string) error {
 	if r, ok := reasons[code]; ok {
 		return errors.New(r)

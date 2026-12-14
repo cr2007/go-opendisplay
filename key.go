@@ -120,6 +120,8 @@ func syncDir(dir string) error {
 	return err
 }
 
+// bareErr removes the path from an [os.PathError] or [os.LinkError], so that
+// an error does not name the key file.
 func bareErr(err error) error {
 	if pe, ok := errors.AsType[*os.PathError](err); ok {
 		return pe.Err

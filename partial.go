@@ -73,6 +73,8 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 	return UpdatedFull, err
 }
 
+// sendPartial sends the rectangle r of p as a partial pipe refresh. ok is false
+// when no partial data went out.
 func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imaging.PartialState, o UploadOptions) (ok bool, err error) {
 	o = withDefaults(o)
 	oldSeg, err := imaging.EncodeSegmentWire(state.Last(), r, o.Scheme)

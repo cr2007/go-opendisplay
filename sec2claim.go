@@ -117,16 +117,20 @@ func (c *Claim) Abort() error {
 // normal mode and stays unclaimed.
 func (d *Device) ExitClaimMode() error { return exitClaimMode(d, d.fragMax()) }
 
+// exitClaimMode sends the claim EXIT on rw ([Device.ExitClaimMode]).
 func exitClaimMode(rw frameRW, fragMax int) error {
 	_, err := sec2Exchange(rw, byte(cmdSecClaim), claimExit, nil, 0, fragMax)
 	return err
 }
 
+// abort sends ABORT and gives err.
 func (c *Claim) abort(err error) error {
 	_ = c.Abort()
 	return err
 }
 
+// begin sends BEGIN with the public key of priv and keeps the display key. A
+// refusal or a bad display key aborts the claim.
 func (c *Claim) begin(priv *ecdh.PrivateKey) error {
 	c.priv, c.qc = priv, priv.PublicKey().Bytes()[1:]
 	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimBegin, append([]byte{sec2Version, byte(c.fragMax)}, c.qc...), 81, c.fragMax)
@@ -140,6 +144,8 @@ func (c *Claim) begin(priv *ecdh.PrivateKey) error {
 	return nil
 }
 
+// nonce sends NONCE nc, opens the wrapped key and makes the code. A wrong
+// commitment or a key that does not open aborts the claim.
 func (c *Claim) nonce(nc []byte) error {
 	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimNonce, nc, 44, c.fragMax)
 	if err != nil {
@@ -174,6 +180,8 @@ func (c *Claim) nonce(nc []byte) error {
 	return nil
 }
 
+// confirm saves the key with save, sends CONFIRM and gives the new session. A
+// wrong code or a failed save aborts the claim.
 func (c *Claim) confirm(typed string, save func([]byte) error) (*sec2Session, error) {
 	digits := strings.NewReplacer(" ", "", "-", "", ".", "").Replace(strings.TrimSpace(typed))
 	if c.kDev == nil || subtle.ConstantTimeCompare([]byte(digits), []byte(c.code)) != 1 {

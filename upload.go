@@ -45,6 +45,8 @@ func (d *Device) Send(f Frame, o UploadOptions) error {
 	return err
 }
 
+// send uploads f as [Device.Send] does. auto is true when the display ended
+// the upload itself, with no END from the client.
 func (d *Device) send(f Frame, o UploadOptions) (auto bool, err error) {
 	o = withDefaults(o)
 	compressed := f.Compressed != nil && (o.StreamingDecompress || len(f.Compressed) < protocol.MaxCompressedSize)
@@ -71,6 +73,8 @@ func (d *Device) pipeAllowed(o UploadOptions) bool {
 	return o.Pipe && d.t.MaxFrame() <= protocol.DefaultMaxFrame && !d.noPipe
 }
 
+// withDefaults gives o with the default pipe window (32) and ACK interval (8)
+// in place of zero.
 func withDefaults(o UploadOptions) UploadOptions {
 	if o.Window == 0 {
 		o.Window = 32
@@ -81,6 +85,8 @@ func withDefaults(o UploadOptions) UploadOptions {
 	return o
 }
 
+// startRefusal gives [ErrNeedsMigration] or [ErrPanelBusy] for a START NACK of
+// op with that code, else nil.
 func startRefusal(resp []byte, op uint16) error {
 	if c, ok := protocol.NACK(resp, op); ok && len(resp) >= 3 {
 		switch {
@@ -93,6 +99,8 @@ func startRefusal(resp []byte, op uint16) error {
 	return nil
 }
 
+// awaitRefresh waits for the refresh result. It fails with [ErrRefreshTimeout],
+// [ErrRefreshFailed], a read error or an error for another reply.
 func (d *Device) awaitRefresh() error {
 	resp, err := d.read(refreshTimeout)
 	if err != nil {
@@ -112,6 +120,8 @@ func (d *Device) awaitRefresh() error {
 
 var errCompressionRefused = errors.New("opendisplay: device refused compressed direct write")
 
+// directStart sends the 0x70 START and gives the data that DATA frames must
+// send. A compressed START that the display refuses gives errCompressionRefused.
 func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) {
 	start, rest := protocol.Frame(protocol.CmdDirectWriteStart), f.Data
 	if compressed {
@@ -140,6 +150,8 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 	return rest, nil
 }
 
+// directWrite uploads f with 0x70 to 0x72 and waits for the refresh. auto is
+// true when the display ended the write at the last chunk.
 func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) (auto bool, err error) {
 	rest, err := d.directStart(compressed, f)
 	if errors.Is(err, errCompressionRefused) {
@@ -191,6 +203,8 @@ type pipeParams struct {
 	selective, partial      bool
 }
 
+// negotiatePipe sends the 0x80 START and gives the pipe limits and if the data
+// goes compressed. A nil pipe and no error means: use direct write.
 func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, partial *protocol.PipePartial) (*pipeParams, bool, error) {
 	maxFrame := d.t.MaxFrame()
 	for retry := true; ; retry = false {
@@ -227,6 +241,8 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 	}
 }
 
+// runPipe sends data through the pipe p, ends it and waits for the refresh.
+// auto is true when the display ended the pipe itself.
 func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, progress func(int, int)) (auto bool, err error) {
 	size := p.frame - protocol.PipeFrameOverhead
 	if d.sess != nil {
@@ -273,6 +289,8 @@ type pipeSender struct {
 	base, next, highest, rewound, tailProbed int
 }
 
+// sendPipe sends chunks until each has an ACK. It gives true when the display
+// ended the pipe; false means the caller sends END.
 func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeout time.Duration, total int, progress func(int, int)) (bool, error) {
 	n := len(chunks)
 	s := &pipeSender{
@@ -306,10 +324,12 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 	}
 }
 
+// send writes chunk i as one 0x81 frame.
 func (s *pipeSender) send(i int) error {
 	return s.d.write(protocol.PipeData(byte(i%256), s.chunks[i]), false)
 }
 
+// spend counts one retransmit. It fails when the budget is used up.
 func (s *pipeSender) spend() error {
 	if s.retx++; s.retx > s.maxRetx {
 		return fmt.Errorf("pipe: retransmit budget %d exceeded", s.maxRetx)
@@ -317,6 +337,7 @@ func (s *pipeSender) spend() error {
 	return nil
 }
 
+// resend sends chunk i again and counts it against the budget.
 func (s *pipeSender) resend(i int) error {
 	if err := s.send(i); err != nil {
 		return err
@@ -324,6 +345,7 @@ func (s *pipeSender) resend(i int) error {
 	return s.spend()
 }
 
+// fill sends new chunks until the window is full.
 func (s *pipeSender) fill() error {
 	for ; s.next < len(s.chunks) && s.next-s.base < s.p.window; s.next++ {
 		if err := s.send(s.next); err != nil {
@@ -336,6 +358,8 @@ func (s *pipeSender) fill() error {
 	return nil
 }
 
+// wait gives the time to wait for the next reply. At the tail of an explicit
+// END pipe it sends the base chunk again once and gives a short wait.
 func (s *pipeSender) wait() (time.Duration, error) {
 	n := len(s.chunks)
 	if !s.explicitEnd || s.next < n || n-s.base >= s.p.ackEvery || s.highest >= s.base {
@@ -350,6 +374,8 @@ func (s *pipeSender) wait() (time.Duration, error) {
 	return pipeTailFlush, nil
 }
 
+// probe sends the base chunk again after a silence. It fails after
+// [protocol.PipeMaxPTO] probes, or when an auto-complete END ACK never came.
 func (s *pipeSender) probe() error {
 	if s.base >= len(s.chunks) {
 		return errors.New("pipe: auto-complete END ACK never arrived")
@@ -360,6 +386,8 @@ func (s *pipeSender) probe() error {
 	return s.resend(s.base)
 }
 
+// receive handles one reply. ended is true at the END ACK. A data NACK, an
+// unknown frame or too many ACKs without progress fail.
 func (s *pipeSender) receive(resp []byte) (ended bool, err error) {
 	switch protocol.ClassifyPipe(resp) {
 	case protocol.PipeNACK:
@@ -383,6 +411,7 @@ func (s *pipeSender) receive(resp []byte) (ended bool, err error) {
 	return false, s.repair(missing)
 }
 
+// ack marks the chunks that the ACK resp confirms and moves the window base.
 func (s *pipeSender) ack(resp []byte) {
 	hs, mask := protocol.ParsePipeACK(resp)
 	protocol.AckedIndexes(hs, mask, s.base, func(i int) {
@@ -401,6 +430,7 @@ func (s *pipeSender) ack(resp []byte) {
 	}
 }
 
+// missing gives the chunks below the highest ACK that have no ACK.
 func (s *pipeSender) missing() []int {
 	var m []int
 	for i := s.base; i < min(s.highest, s.next); i++ {
@@ -411,6 +441,8 @@ func (s *pipeSender) missing() []int {
 	return m
 }
 
+// repair sends the missing chunks again: each one with selective repeat, else
+// all chunks from the base.
 func (s *pipeSender) repair(missing []int) error {
 	if !s.p.selective {
 		if s.rewound == s.base {
@@ -433,6 +465,8 @@ func (s *pipeSender) repair(missing []int) error {
 	return nil
 }
 
+// pipeEnd sends the 0x82 END of f and waits for its ACK. It fails on an END
+// NACK, a data NACK, another frame or more than 32 stray ACKs.
 func (d *Device) pipeEnd(f Frame) error {
 	if err := d.write(protocol.PipeEnd(f.Refresh, f.Etag), true); err != nil {
 		return err
@@ -458,6 +492,7 @@ func (d *Device) pipeEnd(f Frame) error {
 	return errors.New("pipe: too many ACKs while waiting for END ACK")
 }
 
+// room gives the payload bytes that one frame carries on this link.
 func (d *Device) room() int {
 	if d.sess != nil {
 		return d.t.MaxFrame() - d.sess.overhead()
@@ -465,6 +500,8 @@ func (d *Device) room() int {
 	return d.t.MaxFrame() - 2
 }
 
+// chunkSize gives the size of a direct write DATA chunk. It fails when the
+// link frame is too small.
 func (d *Device) chunkSize() (int, error) {
 	size := protocol.ChunkSize
 	if d.sess != nil {
@@ -476,6 +513,7 @@ func (d *Device) chunkSize() (int, error) {
 	return size, nil
 }
 
+// pipeStart sends the 0x80 START and gives the reply.
 func (d *Device) pipeStart(compressed bool, maxFrame uint16, total int, o UploadOptions, partial *protocol.PipePartial) ([]byte, error) {
 	start, err := protocol.PipeStart(compressed, o.Window, o.ACKEvery, maxFrame, uint32(total), partial)
 	if err != nil {
