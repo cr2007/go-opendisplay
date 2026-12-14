@@ -108,6 +108,8 @@ type DisplayPanel struct {
 	SleepSequence    []byte
 }
 
+// parseDisplayMode decodes a 0xAE body. It is false when b is shorter than its
+// header and its sequence.
 func parseDisplayMode(b []byte) (DisplayMode, bool) {
 	const head = 37
 	if len(b) < head {
@@ -137,6 +139,7 @@ func parseDisplayMode(b []byte) (DisplayMode, bool) {
 	}, true
 }
 
+// parseDisplayLUT decodes a 0xAF body. It is false when b has no 4-byte header.
 func parseDisplayLUT(b []byte) (DisplayLUT, bool) {
 	if len(b) < 4 {
 		return DisplayLUT{}, false
@@ -144,6 +147,8 @@ func parseDisplayLUT(b []byte) (DisplayLUT, bool) {
 	return DisplayLUT{b[0], b[1], binary.LittleEndian.Uint16(b[2:4]), clone(b[4:])}, true
 }
 
+// parseDisplayCalibration decodes a 0xB0 body. It is false when b is shorter
+// than its header and its entries.
 func parseDisplayCalibration(b []byte) (DisplayCalibration, bool) {
 	if len(b) < 4 || len(b) < 4+int(b[3])*8 {
 		return DisplayCalibration{}, false
@@ -157,6 +162,8 @@ func parseDisplayCalibration(b []byte) (DisplayCalibration, bool) {
 	return d, true
 }
 
+// parseDisplayPanel decodes a 0xB1 body. It is false when b is shorter than its
+// header and its sleep sequence.
 func parseDisplayPanel(b []byte) (DisplayPanel, bool) {
 	const head = 13
 	if len(b) < head || len(b) < head+int(b[12]) {
@@ -169,6 +176,8 @@ func parseDisplayPanel(b []byte) (DisplayPanel, bool) {
 	}, true
 }
 
+// decodeAll gives the length-prefixed packets of type typ in c that parse
+// decodes. It skips a packet that parse refuses.
 func decodeAll[T any](c *Config, typ uint8, parse func([]byte) (T, bool)) []T {
 	var out []T
 	for _, p := range c.LengthPrefixed {

@@ -49,6 +49,7 @@ type Config struct {
 // ErrParse is the base error for malformed config bytes.
 var ErrParse = errors.New("config parse error")
 
+// parseErr gives an [ErrParse] error with the formatted message.
 func parseErr(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrParse, fmt.Sprintf(format, a...))
 }
@@ -88,6 +89,9 @@ func ParseTLV(data []byte, version uint8, requireDisplay bool) (*Config, error) 
 	return c, nil
 }
 
+// splitTLV gives the keys of the fixed packets of data in first-seen order and
+// the last body of each key. It keeps the other packets and an unknown tail in
+// c, and fails on a cut fixed packet.
 func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error) {
 	var order []packetKey
 	bodies := map[packetKey][]byte{}
@@ -120,6 +124,8 @@ func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error
 	return order, bodies, nil
 }
 
+// readLengthPrefixed adds the length-prefixed packet at off to c and gives the
+// offset after it. A cut packet and the rest of data go to c.UnparsedTail.
 func (c *Config) readLengthPrefixed(data []byte, off int) int {
 	if start := off + lpHeaderSize; start <= len(data) {
 		if end := start + int(binary.LittleEndian.Uint16(data[off+2:start])); end <= len(data) {
@@ -131,6 +137,8 @@ func (c *Config) readLengthPrefixed(data []byte, off int) int {
 	return len(data)
 }
 
+// fixedBody gives the size-byte body of a packet of type typ from rest. A Wi-Fi
+// packet can have the legacy size. A shorter body is an error.
 func fixedBody(rest []byte, typ byte, size int) ([]byte, error) {
 	if size > len(rest) {
 		if typ != PacketWifi || len(rest) != wifiLegacySize {
@@ -141,6 +149,8 @@ func fixedBody(rest []byte, typ byte, size int) ([]byte, error) {
 	return rest[:size], nil
 }
 
+// missing gives the names of the required packets that c does not have. With
+// display true, the display packet is required too.
 func (c *Config) missing(display bool) []string {
 	var m []string
 	if c.System == nil {
@@ -158,12 +168,15 @@ func (c *Config) missing(display bool) []string {
 	return m
 }
 
+// decodeAs gives the packet body b decoded as a T.
 func decodeAs[T any](b []byte) T {
 	var v T
 	decodePacket(b, &v)
 	return v
 }
 
+// addPacket decodes the body b of a fixed packet of type typ into c. It ignores
+// an unknown type.
 func (c *Config) addPacket(typ byte, b []byte) {
 	switch typ {
 	case PacketSystem:
@@ -217,6 +230,8 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// appendRepeated appends the first maxInstances items to out as packets of type
+// typ, numbered from 0.
 func appendRepeated[T any](out []byte, typ byte, items []T) []byte {
 	for i := range items {
 		if i >= maxInstances {
@@ -228,6 +243,7 @@ func appendRepeated[T any](out []byte, typ byte, items []T) []byte {
 	return out
 }
 
+// appendSingle appends v to out as packet 0 of type typ, or nothing for a nil v.
 func appendSingle[T any](out []byte, typ byte, v *T) []byte {
 	if v == nil {
 		return out
@@ -239,9 +255,11 @@ func appendSingle[T any](out []byte, typ byte, v *T) []byte {
 // It keeps at most 4 instances of each repeatable type and renumbers them.
 // NFC goes after every other legacy packet, because firmware stops at 0x2A.
 func Serialize(c *Config) ([]byte, error) {
+	// Step 1: Check the required packets.
 	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
 		return nil, errors.New("config is missing required packets")
 	}
+	// Step 2: Append the packets in the firmware order.
 	out := []byte{0, 0, c.Version}
 	out = appendSingle(out, PacketSystem, c.System)
 	out = appendSingle(out, PacketManufacturer, c.Manufacturer)
@@ -263,6 +281,7 @@ func Serialize(c *Config) ([]byte, error) {
 		out = append(out, p.Bytes()...)
 	}
 	out = append(out, c.UnparsedTail...)
+	// Step 3: Check the size and append the CRC.
 	if len(out)+2 > MaxConfigSize {
 		return nil, fmt.Errorf("config size %d bytes exceeds maximum %d bytes", len(out)+2, MaxConfigSize)
 	}
@@ -282,6 +301,7 @@ func CRC16(data []byte) uint16 {
 	return crc
 }
 
+// crcByte gives crc after byte b, for CRC-16/CCITT-FALSE.
 func crcByte(crc uint16, b byte) uint16 {
 	crc ^= uint16(b) << 8
 	for range 8 {

@@ -27,6 +27,7 @@ var colorSchemeNames = []string{"MONO", "BWR", "BWY", "BWRY", "BWGBRY", "GRAYSCA
 // Valid reports whether s is a known scheme.
 func (s ColorScheme) Valid() bool { return int(s) < len(colorSchemeNames) }
 
+// String gives the firmware name of s, or ColorScheme(n) for an unknown s.
 func (s ColorScheme) String() string {
 	if s.Valid() {
 		return colorSchemeNames[s]

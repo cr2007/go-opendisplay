@@ -14,10 +14,13 @@ func ints(b []uint8) []int {
 	return out
 }
 
+// rawPacket gives p in the JSON shape of the golden: its number and hex body.
 func rawPacket(p LengthPrefixedPacket) map[string]any {
 	return map[string]any{"number": p.Number, "body": hex.EncodeToString(p.Body)}
 }
 
+// driveViews gives the drive views of c in the JSON shape of the golden of
+// py-opendisplay.
 func driveViews(c *Config) map[string]any {
 	modes, luts, cals, panels, ctrls := []any{}, []any{}, []any{}, []any{}, []any{}
 	for _, m := range c.DisplayModes() {
@@ -60,6 +63,8 @@ func driveViews(c *Config) map[string]any {
 	}
 }
 
+// canonJSON gives v as indented JSON after a JSON round trip, so that numbers of
+// all Go types compare equal.
 func canonJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

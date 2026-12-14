@@ -29,6 +29,7 @@ func hexBytes(b []byte) string                           { return "0x" + hex.Enc
 // py-opendisplay config_to_json with json.dumps(indent=2). The output holds the
 // encryption key of packet 0x27 in plain hex, as the Python format does.
 func ExportJSON(c *Config) ([]byte, error) {
+	// Step 1: List the required packets.
 	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
 		return nil, errors.New("config is missing required packets")
 	}
@@ -77,6 +78,7 @@ func ExportJSON(c *Config) ([]byte, error) {
 		field{"screen_timeout_seconds", hx(p.ScreenTimeoutSeconds)},
 		field{"reserved", hexBytes(p.Reserved[:])})
 
+	// Step 2: List the optional packets.
 	for _, d := range c.Displays {
 		f := []field{
 			{"instance_number", hx(d.InstanceNumber)},
@@ -262,6 +264,7 @@ func ExportJSON(c *Config) ([]byte, error) {
 			field{"custom_string_3", cString(e.CustomString3[:])})
 	}
 
+	// Step 3: Write the JSON text in the key order of Python.
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "{\n  \"version\": %d,\n  \"minor_version\": 1,\n  \"packets\": [", c.Version)
 	for i, p := range pk {
@@ -300,6 +303,7 @@ func ExportJSON(c *Config) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// pyQuote gives s as a JSON string with ASCII escapes, as Python json.dumps does.
 func pyQuote(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
@@ -362,6 +366,8 @@ func ImportJSON(data []byte) (*Config, error) {
 	return c, nil
 }
 
+// importPackets decodes the "packets" list of top into c. A missing list is no
+// error.
 func (c *Config) importPackets(top map[string]json.RawMessage) error {
 	raw, ok := top["packets"]
 	if !ok {
@@ -379,6 +385,7 @@ func (c *Config) importPackets(top map[string]json.RawMessage) error {
 	return nil
 }
 
+// importItem decodes one object of the "packets" list into c.
 func (c *Config) importItem(item any) error {
 	pkt, ok := item.(map[string]any)
 	if !ok {
@@ -399,6 +406,8 @@ func (c *Config) importItem(item any) error {
 	return r.err
 }
 
+// importRaw decodes the FindMy bytes, the length-prefixed packets and the
+// unparsed tail of top into c. It skips a key that is missing or null.
 func (c *Config) importRaw(top map[string]json.RawMessage) (err error) {
 	if raw, ok := top["findmy_config_raw"]; ok && !isNull(raw) {
 		if c.FindMyRaw, err = parseFindMyRaw(decodeAny(raw)); err != nil {
@@ -416,6 +425,7 @@ func (c *Config) importRaw(top map[string]json.RawMessage) (err error) {
 	return err
 }
 
+// parseTail decodes the hex string of "unparsed_tail".
 func parseTail(raw json.RawMessage) ([]byte, error) {
 	text, err := pyStr(decodeAny(raw))
 	if err != nil {
@@ -429,6 +439,8 @@ func parseTail(raw json.RawMessage) ([]byte, error) {
 	return tail, nil
 }
 
+// importPacket decodes the fields of packet id into c. It ignores an unknown id.
+// r keeps the first field error.
 func (c *Config) importPacket(id int64, r *fieldReader) {
 	switch id {
 	case PacketSystem:
@@ -644,6 +656,7 @@ type fieldReader struct {
 	err error
 }
 
+// get gives the field key, or def when the field is absent.
 func (r *fieldReader) get(key, def string) any {
 	if v, ok := r.f[key]; ok {
 		return v
@@ -651,12 +664,14 @@ func (r *fieldReader) get(key, def string) any {
 	return def
 }
 
+// fail keeps err for the field key when r has no error yet.
 func (r *fieldReader) fail(key string, err error) {
 	if r.err == nil {
 		r.err = fmt.Errorf("field %s: %w", key, err)
 	}
 }
 
+// int gives the field key as Python int() does, or def when it is absent.
 func (r *fieldReader) int(key, def string) int64 {
 	v, err := pyInt(r.get(key, def))
 	if err != nil {
@@ -665,6 +680,7 @@ func (r *fieldReader) int(key, def string) int64 {
 	return v
 }
 
+// bits gives the field key, or 0 and an error when it does not fit in n bits.
 func (r *fieldReader) bits(key, def string, n uint) uint64 {
 	v := r.int(key, def)
 	if v < 0 || uint64(v) >= 1<<n {
@@ -674,6 +690,7 @@ func (r *fieldReader) bits(key, def string, n uint) uint64 {
 	return uint64(v)
 }
 
+// num gives the field key as a T, or 0 and an error when it is out of range.
 func num[T uint8 | uint16 | uint32](r *fieldReader, key, def string) T {
 	var max T
 	max--
@@ -685,8 +702,10 @@ func num[T uint8 | uint16 | uint32](r *fieldReader, key, def string) T {
 	return T(v)
 }
 
+// mask8 gives the low 8 bits of the field key, with no range check.
 func (r *fieldReader) mask8(key, def string) uint8 { return uint8(r.int(key, def)) }
 
+// str gives the field key as Python str() does, or "" when it is absent.
 func (r *fieldReader) str(key string) string {
 	s, err := pyStr(r.get(key, ""))
 	if err != nil {
@@ -695,6 +714,8 @@ func (r *fieldReader) str(key string) string {
 	return s
 }
 
+// hexInto copies the hex string of the field key into dst. An odd count of
+// digits gets a leading 0.
 func (r *fieldReader) hexInto(dst []byte, key string) {
 	text, err := pyStr(r.get(key, "0x0"))
 	if err != nil {
@@ -715,6 +736,8 @@ func (r *fieldReader) hexInto(dst []byte, key string) {
 	copy(dst, raw)
 }
 
+// key gives the 16-byte encryption key, or nil when the value is empty, null,
+// false or 0. Another value is an error.
 func (r *fieldReader) key() []byte {
 	switch v := r.get("encryption_key", "").(type) {
 	case string:
@@ -745,6 +768,7 @@ func (r *fieldReader) key() []byte {
 	return nil
 }
 
+// decodeAny decodes raw with json.Number for numbers, or gives nil on an error.
 func decodeAny(raw json.RawMessage) any {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
@@ -755,6 +779,8 @@ func decodeAny(raw json.RawMessage) any {
 
 func isNull(raw json.RawMessage) bool { return string(bytes.TrimSpace(raw)) == "null" }
 
+// pyInt converts v as Python int() does: a JSON integer, a bool, or a decimal or
+// 0x hex string.
 func pyInt(v any) (int64, error) {
 	switch v := v.(type) {
 	case json.Number:
@@ -775,6 +801,8 @@ func pyInt(v any) (int64, error) {
 	return 0, fmt.Errorf("not an integer: %s", pyReprValue(v))
 }
 
+// pyIntID reads a packet id: an integer, a number cut to an integer, or a
+// decimal string. A missing id is an error.
 func pyIntID(v any) (int64, error) {
 	if n, ok := v.(json.Number); ok {
 		if i, err := n.Int64(); err == nil {
@@ -792,6 +820,7 @@ func pyIntID(v any) (int64, error) {
 	return pyInt(v)
 }
 
+// pyStr converts v as Python str() does for a string, an integer, a bool or None.
 func pyStr(v any) (string, error) {
 	switch v := v.(type) {
 	case string:
@@ -814,6 +843,7 @@ func pyStr(v any) (string, error) {
 	return "", fmt.Errorf("unsupported value %s", pyReprValue(v))
 }
 
+// cutHexPrefix removes a 0x or 0X prefix from s.
 func cutHexPrefix(s string) string {
 	if len(s) >= 2 && strings.EqualFold(s[:2], "0x") {
 		return s[2:]
@@ -821,16 +851,20 @@ func cutHexPrefix(s string) string {
 	return s
 }
 
+// pyFromHex decodes s as Python bytes.fromhex does. The error gives the position
+// of the first bad rune.
 func pyFromHex(s string) ([]byte, error) {
 	rs := []rune(s)
 	bad := func(i int) error {
 		return fmt.Errorf("non-hexadecimal number found in fromhex() arg at position %d", i)
 	}
+	// Step 1: Refuse a rune that is not ASCII.
 	for i, r := range rs {
 		if r > 0x7f {
 			return nil, bad(i)
 		}
 	}
+	// Step 2: Read the hex pairs and skip the white space between them.
 	nib := func(i int) (byte, bool) {
 		if i >= len(rs) {
 			return 0, false
@@ -866,6 +900,8 @@ func pyFromHex(s string) ([]byte, error) {
 	return out, nil
 }
 
+// parseFindMyRaw decodes "findmy_config_raw": whole 130-byte FindMy packets in
+// hex.
 func parseFindMyRaw(v any) ([]byte, error) {
 	s, err := pyStr(v)
 	if err != nil {
@@ -886,6 +922,8 @@ func parseFindMyRaw(v any) ([]byte, error) {
 	return raw, nil
 }
 
+// parseLengthPrefixed decodes "length_prefixed_packets". Each entry needs a type
+// of 0x80 to 0xFF and a number of 0 to 255.
 func parseLengthPrefixed(raw json.RawMessage) ([]LengthPrefixedPacket, error) {
 	var entries []json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil {
@@ -905,6 +943,7 @@ func parseLengthPrefixed(raw json.RawMessage) ([]LengthPrefixedPacket, error) {
 	return out, nil
 }
 
+// lpEntry reads the id, the number and the hex body of one length-prefixed entry.
 func lpEntry(v any) (typ, number int64, body []byte, err error) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -935,6 +974,7 @@ func firstRunes(s string, n int) string {
 	return string(rs[:min(n, len(rs))])
 }
 
+// pyRepr gives s as Python repr() does.
 func pyRepr(s string) string {
 	q := '\''
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
@@ -967,11 +1007,13 @@ func pyRepr(s string) string {
 	return b.String()
 }
 
+// pyReprValue gives v as Python repr() does.
 func pyReprValue(v any) string {
 	b, _ := json.Marshal(v)
 	return reprJSON(b)
 }
 
+// reprJSON gives the JSON value raw as Python repr() of the decoded value.
 func reprJSON(raw []byte) string {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
