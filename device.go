@@ -175,8 +175,8 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 			return err
 		}
 	}
-	if max := d.t.MaxFrame(); len(frame) > max {
-		return fmt.Errorf("frame of %d bytes is above the link maximum of %d", len(frame), max)
+	if limit := d.t.MaxFrame(); len(frame) > limit {
+		return fmt.Errorf("frame of %d bytes is above the link maximum of %d", len(frame), limit)
 	}
 	if err := d.t.Write(frame, withResponse); err != nil {
 		return d.dropped(err)
@@ -230,23 +230,18 @@ func (d *Device) plainErr(raw []byte) error {
 	return gateErr(raw)
 }
 
+var gateErrs = map[byte]error{
+	protocol.GateClaimMode:   ErrClaimMode,
+	protocol.GateClaimFirst:  ErrClaimFirst,
+	protocol.GateQuarantined: ErrQuarantined,
+}
+
 // gateErr returns the error for a gate refusal [FF][cmd][FD, FC or FB], or nil.
 func gateErr(raw []byte) error {
-	if len(raw) != 3 || raw[0] != protocol.StatusNACK {
+	if len(raw) != 3 || raw[0] != protocol.StatusNACK || gateErrs[raw[2]] == nil {
 		return nil
 	}
-	var err error
-	switch raw[2] {
-	case protocol.GateClaimMode:
-		err = ErrClaimMode
-	case protocol.GateClaimFirst:
-		err = ErrClaimFirst
-	case protocol.GateQuarantined:
-		err = ErrQuarantined
-	default:
-		return nil
-	}
-	return fmt.Errorf("command 0x%04x: %w", protocol.Code(raw)&0xFF, err)
+	return fmt.Errorf("command 0x%04x: %w", raw[1], gateErrs[raw[2]])
 }
 
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
@@ -293,10 +288,7 @@ func (d *Device) renewFor(margin time.Duration) error {
 		return nil
 	}
 	life := cmp.Or(d.timeout, d.sess.lifetime())
-	keep := life * 9 / 10
-	if margin > 0 {
-		keep = min(keep, life-min(margin, life/2))
-	}
+	keep := min(life*9/10, life-min(margin, life/2))
 	if !d.lost && (life == 0 || time.Since(d.sess.since()) < keep) {
 		return nil
 	}
