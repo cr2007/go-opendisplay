@@ -367,6 +367,16 @@ func (d *Device) ReadConfig() ([]byte, error) {
 	return nil, err
 }
 
+// Config reads the config with [Device.ReadConfig] and parses it. It fails
+// when the read fails or the config does not parse.
+func (d *Device) Config() (*config.Config, error) {
+	raw, err := d.ReadConfig()
+	if err != nil {
+		return nil, err
+	}
+	return config.Parse(raw, false)
+}
+
 // WriteConfig writes a raw TLV config (0x0041, then 0x0042 chunks).
 func (d *Device) WriteConfig(data []byte) error {
 	first, rest := protocol.ConfigWrite(data)

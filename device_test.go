@@ -174,6 +174,27 @@ func TestReadConfigSetsSessionTimeout(t *testing.T) {
 	}
 }
 
+func TestConfigReadsAndParses(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{4}, 16)
+	want := &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1},
+		Security: &config.SecurityConfig{SessionTimeoutSeconds: 600}, Buzzers: []config.PassiveBuzzer{{DutyPercent: 30}}}
+	raw, err := config.Serialize(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.cfg = raw
+	d := openFake(t, fw)
+	c, err := d.Config()
+	if err != nil || len(c.Buzzers) != 1 || c.Buzzers[0].DutyPercent != 30 || d.timeout != 10*time.Minute {
+		t.Fatalf("config %+v, error %v, session timeout %v; want one buzzer at 30%% and 10m", c, err, d.timeout)
+	}
+	fw.cfg = []byte{1, 2}
+	if _, err := d.Config(); err == nil {
+		t.Fatal("a config that does not parse gave no error")
+	}
+}
+
 func TestFireAndForgetRenewsAndSeesLostSession(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
 	fw := sec2Fake(t, key, secClaimed)
