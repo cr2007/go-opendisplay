@@ -25,6 +25,7 @@ func mustParse(t *testing.T, b []byte) *Profile {
 	return p
 }
 
+// pixel gives the pixel r, g, b with alpha 200 after a conversion with p.
 func pixel(p *Profile, r, g, b uint8) [4]uint8 {
 	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	copy(img.Pix, []uint8{r, g, b, 200})
@@ -81,6 +82,7 @@ func TestIsSRGB(t *testing.T) {
 	}
 }
 
+// patched gives a copy of b with s at offset off.
 func patched(b []byte, off int, s string) []byte {
 	b = slices.Clone(b)
 	copy(b[off:], s)
@@ -142,12 +144,14 @@ func TestCurve(t *testing.T) {
 	}
 }
 
+// chunk gives a PNG chunk of type typ with its CRC.
 func chunk(typ string, data []byte) []byte {
 	b := binary.BigEndian.AppendUint32(nil, uint32(len(data)))
 	b = append(append(b, typ...), data...)
 	return binary.BigEndian.AppendUint32(b, crc32.ChecksumIEEE(b[4:]))
 }
 
+// iccpChunk gives a PNG iCCP chunk that holds profile.
 func iccpChunk(profile []byte) []byte {
 	var z bytes.Buffer
 	w := zlib.NewWriter(&z)
@@ -164,6 +168,7 @@ func testImage() *image.RGBA {
 	return img
 }
 
+// pngWith gives a PNG file with chunks after the IHDR chunk.
 func pngWith(t *testing.T, chunks ...[]byte) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -179,12 +184,14 @@ func pngWith(t *testing.T, chunks ...[]byte) []byte {
 	return out
 }
 
+// app2 gives a JPEG APP2 segment with part seq of total of an ICC profile.
 func app2(seq, total int, part []byte) []byte {
 	b := []byte{0xFF, 0xE2}
 	b = binary.BigEndian.AppendUint16(b, uint16(2+12+2+len(part)))
 	return append(append(b, "ICC_PROFILE\x00"...), append([]byte{byte(seq), byte(total)}, part...)...)
 }
 
+// jpegWith gives a JPEG file with segs after the SOI marker.
 func jpegWith(t *testing.T, segs ...[]byte) []byte {
 	t.Helper()
 	var b bytes.Buffer
