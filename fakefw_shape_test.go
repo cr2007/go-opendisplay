@@ -113,3 +113,37 @@ func TestFakeDirectStartWithAWrongSizeIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestFakePipeStartACKFlags(t *testing.T) {
+	full, _ := protocol.PipeStart(false, 32, 8, 244, 48000, nil)
+	part, _ := protocol.PipeStart(false, 32, 8, 244, 40, &protocol.PipePartial{OldEtag: 0x01020304, X: 8, Y: 4, W: 16, H: 10})
+	for name, c := range map[string]struct {
+		start []byte
+		want  byte
+	}{"full": {full, 0x01}, "partial": {part, 0x03}} {
+		fw := newFakeFW(t)
+		fw.pipe, fw.etag = true, []byte{1, 2, 3, 4}
+		if got := wire(fw, c.start); len(got) != 1 || len(got[0]) != 8 || got[0][7] != c.want {
+			t.Errorf("%s START: reply % x, want an 8-byte ACK with flags %02x", name, got, c.want)
+		}
+	}
+}
+
+func TestFakeBrokenPartialStartKeepsEtag(t *testing.T) {
+	start, _ := protocol.PipeStart(false, 32, 8, 244, 40, &protocol.PipePartial{OldEtag: 0x01020304, X: 8, Y: 4, W: 16, H: 10})
+	flag := bytes.Clone(start)
+	flag[3] |= 0x04
+	for name, c := range map[string]struct {
+		start []byte
+		want  byte
+	}{"short": {start[:len(start)-1], 0x01}, "unknown flag": {flag, 0x02}} {
+		fw := newFakeFW(t)
+		fw.pipe, fw.etag = true, []byte{1, 2, 3, 4}
+		if got := wire(fw, c.start); len(got) != 1 || !bytes.HasPrefix(got[0], []byte{0xFF, 0x80, c.want}) {
+			t.Errorf("%s: reply % x, want NACK %02x", name, got, c.want)
+		}
+		if !bytes.Equal(fw.etag, []byte{1, 2, 3, 4}) {
+			t.Errorf("%s: the display dropped its etag after a header NACK", name)
+		}
+	}
+}
