@@ -50,6 +50,7 @@ type uploadArgs struct {
 	fullAfterSet                                     bool
 }
 
+// uploadFlags adds the upload flags to fs and gives the body of upload.
 func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	a := &uploadArgs{}
 	fs.StringVar(&a.fitName, "fit", "contain", "fit `MODE`: contain, cover, stretch or crop")
@@ -72,7 +73,10 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	}
 }
 
+// run prepares the image args[0] for the display and sends it, or only
+// prepares it for -dry-run. It prints the times on stderr.
 func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error {
+	// Step 1: Check the flags, load the state and decode the image.
 	start := time.Now()
 	o, mirrored, err := a.options(args[0])
 	if err != nil {
@@ -91,6 +95,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	if mirrored {
 		src = mirror(src)
 	}
+	// Step 2: Connect and read the config.
 	l, err := open(ctx)
 	if err != nil {
 		return err
@@ -104,6 +109,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 		return err
 	}
 	connected := time.Now()
+	// Step 3: Prepare the frame; a dry run stops here.
 	st.stage("Preparing")
 	target := opendisplay.TargetFor(caps)
 	disp := c.Displays[0]
@@ -121,6 +127,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 		fmt.Fprintf(stderr, "Dry run: frame %s, prepare %s. Nothing sent.\n", size, secs(prepared.Sub(connected)))
 		return nil
 	}
+	// Step 4: Send the frame.
 	var sent time.Time
 	uo := panelUpload(disp, target.ColorScheme, a.fullAfter)
 	uo.Rebooted = l.rebooted
@@ -135,6 +142,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	if err != nil {
 		return err
 	}
+	// Step 5: Print the result and the times.
 	end := time.Now()
 	st.stage("")
 	switch res {
@@ -152,7 +160,10 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	return nil
 }
 
+// options gives the prepare options of the flags, with the EXIF turn of file
+// for -exif. It fails with a usage error for a wrong flag.
 func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrored bool, err error) {
+	// Step 1: Check the flags.
 	fit, ok := fitModes[a.fitName]
 	mode, derr := dither.ParseMode(a.ditherName)
 	switch {
@@ -176,6 +187,7 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 	if err != nil {
 		return o, false, err
 	}
+	// Step 2: Make the options, with the EXIF turn.
 	r := a.rotate
 	if a.exif {
 		var er int
@@ -187,6 +199,8 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 	return o, mirrored, nil
 }
 
+// frame prepares src for target and gives the frame to send and its index
+// image. It writes the -preview file. It fails for -exact on a wrong image.
 func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendisplay.PrepareOptions, disp config.DisplayConfig) (opendisplay.Frame, *image.Paletted, error) {
 	if a.exact {
 		if err := opendisplay.CheckExact(src, target, o.Rotate); err != nil {
@@ -213,6 +227,8 @@ func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendis
 	return f, idx, nil
 }
 
+// send sends f on l. With -state it sends only the change when it can, and
+// clears the state file before the send and writes it after.
 func (a *uploadArgs) send(l *link, f opendisplay.Frame, idx *image.Paletted, state *imaging.PartialState, uo opendisplay.UploadOptions) (opendisplay.UpdateResult, error) {
 	if a.stateFile == "" {
 		return opendisplay.UpdatedFull, l.dev.Send(f, uo)
@@ -232,6 +248,7 @@ func (a *uploadArgs) send(l *link, f opendisplay.Frame, idx *image.Paletted, sta
 
 func kb(n int) string { return fmt.Sprintf("%.1f kB", float64(n)/1000) }
 
+// secs gives d in ms below 1 s, else in s.
 func secs(d time.Duration) string {
 	if d < time.Second {
 		return fmt.Sprintf("%d ms", d.Milliseconds())
@@ -239,14 +256,17 @@ func secs(d time.Duration) string {
 	return fmt.Sprintf("%.1f s", d.Seconds())
 }
 
+// sendingText gives the status text of a send at sent of total bytes.
 func sendingText(sent, total int) string {
 	return fmt.Sprintf("Sending %d%% (%.1f of %s)", sent*100/max(total, 1), float64(sent)/1000, kb(total))
 }
 
+// doneText gives the summary line of an upload with the time of each phase.
 func doneText(total, connect, prepare, send, refresh time.Duration) string {
 	return fmt.Sprintf("Done in %s (connect %s, prepare %s, send %s, refresh %s)", secs(total), secs(connect), secs(prepare), secs(send), secs(refresh))
 }
 
+// writePreview writes the panel view of idx as a PNG file.
 func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate int) error {
 	img, err := opendisplay.Preview(idx, t, rotate)
 	if err != nil {
@@ -266,6 +286,8 @@ const (
 
 var profileHeadBytes = 32 << 20
 
+// decodeImage decodes the image file, or stdin for "-", in sRGB. It fails
+// above maxImageBytes or maxImagePixels.
 func decodeImage(file string) (image.Image, error) {
 	if file != "-" {
 		f, err := os.Open(file)
@@ -288,6 +310,8 @@ func decodeImage(file string) (image.Image, error) {
 	return readAndDecode(os.Stdin, "stdin")
 }
 
+// readAndDecode reads all of in and decodes it. It fails when in holds more
+// than maxImageBytes.
 func readAndDecode(in io.Reader, name string) (image.Image, error) {
 	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
 	if err != nil {
@@ -299,6 +323,8 @@ func readAndDecode(in io.Reader, name string) (image.Image, error) {
 	return decodeFrom(bytes.NewReader(data), data, name)
 }
 
+// decodeFrom decodes the image in r and converts it to sRGB with the ICC
+// profile in head. It fails above maxImagePixels.
 func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -320,6 +346,8 @@ func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) 
 	return applyProfile(img, head, name), nil
 }
 
+// applyProfile converts img to sRGB with the ICC profile in file. It gives
+// img when there is no profile, and warns for a bad one.
 func applyProfile(img image.Image, file []byte, name string) image.Image {
 	switch img.(type) {
 	case *image.Gray, *image.Gray16:
@@ -356,12 +384,15 @@ func panelUpload(disp config.DisplayConfig, scheme, fullAfter int) opendisplay.U
 	}
 }
 
+// exactOptions gives the prepare options of -exact: no dither.
 func exactOptions(rotate int, ideal bool) opendisplay.PrepareOptions {
 	o := opendisplay.PrepareOptions{Rotate: rotate, Dither: dither.DefaultOptions(), Ideal: ideal}
 	o.Dither.Mode = dither.None
 	return o
 }
 
+// loadState reads the state file. A missing or damaged file gives an empty
+// state, which sends a full frame.
 func loadState(file string) (imaging.PartialState, error) {
 	var s imaging.PartialState
 	b, err := os.ReadFile(file)
@@ -378,6 +409,7 @@ func loadState(file string) (imaging.PartialState, error) {
 	return s, nil
 }
 
+// saveState writes s to the state file with mode 0600.
 func saveState(file string, s imaging.PartialState) error {
 	b, err := s.MarshalBinary()
 	if err != nil {

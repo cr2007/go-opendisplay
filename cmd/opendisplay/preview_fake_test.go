@@ -20,12 +20,14 @@ type panel struct{ scheme, w, h int }
 
 func (p panel) String() string { return fmt.Sprintf("%d %dx%d", p.scheme, p.w, p.h) }
 
+// config gives the fake config with one display of the size and scheme of p.
 func (p panel) config() *config.Config {
 	c := fakeConfig()
 	c.Displays = []config.DisplayConfig{{PixelWidth: uint16(p.w), PixelHeight: uint16(p.h), ColorScheme: uint8(p.scheme)}}
 	return c
 }
 
+// target gives the prepare target of p.
 func (p panel) target(t *testing.T) opendisplay.Target {
 	t.Helper()
 	caps, err := p.config().Capabilities()
@@ -37,6 +39,8 @@ func (p panel) target(t *testing.T) opendisplay.Target {
 
 var previewClosed func()
 
+// fakePreviewShell gives a shell on a fake display of panel p that writes the
+// last image to the file out. Each close of the link calls previewClosed.
 func fakePreviewShell(ctx context.Context, p panel, out string) (*shell, error) {
 	fd, err := fakeDisplayWith(p.config())
 	if err != nil {
@@ -59,6 +63,7 @@ func fakePreviewShell(ctx context.Context, p panel, out string) (*shell, error) 
 	return s, nil
 }
 
+// stripes writes a PNG file of p with a vertical stripe of each ink and gives its path.
 func stripes(t *testing.T, p panel, name string) string {
 	t.Helper()
 	tg := p.target(t)

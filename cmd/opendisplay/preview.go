@@ -64,11 +64,14 @@ func checkPreviewStart(mode, file string) error {
 	return nil
 }
 
+// previewFlags gives the body of preview. It runs the terminal UI, connects
+// meanwhile, and closes each link at the end.
 func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	mode := fs.String("image", "auto", "draw images with `MODE`: auto, kitty or blocks")
 	still := fs.Bool("no-motion", false, "show every change at once, with no animation")
 	return func(ctx context.Context, args []string, _ opener) error {
+		// Step 1: Check the start and decode the image.
 		if err := checkPreviewStart(*mode, args[0]); err != nil {
 			return err
 		}
@@ -77,6 +80,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 			return err
 		}
 		useKitty := *mode == "kitty" || *mode == "auto" && kittyTerminal()
+		// Step 2: Run the program; it connects meanwhile.
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		name := visible(filepath.Base(args[0]))
@@ -91,6 +95,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		m.post = p.Send
 		_, err = p.Run()
 		fmt.Fprint(os.Stdout, m.freeAll())
+		// Step 3: Close the links and give the error.
 		cancel()
 		closePreviewLinks(m.sh, started.Load(), connect)
 		if err == nil {
@@ -113,6 +118,7 @@ func closePreviewLinks(sh *shell, started bool, connect func() linkMsg) {
 	}
 }
 
+// visible gives s with "?" in place of each control character.
 func visible(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -122,6 +128,7 @@ func visible(s string) string {
 	}, s)
 }
 
+// kittyTerminal reports whether the terminal shows kitty graphics.
 func kittyTerminal() bool {
 	p := os.Getenv("TERM_PROGRAM")
 	return p == "ghostty" || p == "WezTerm" || os.Getenv("KITTY_WINDOW_ID") != ""
@@ -129,6 +136,7 @@ func kittyTerminal() bool {
 
 var previewShell = connectShell
 
+// connectPreview connects and gives the link and the panel data, or the error, as a linkMsg.
 func connectPreview(ctx context.Context, d *devFlags) linkMsg {
 	sh, err := previewShell(ctx, d)
 	if err != nil {
@@ -205,6 +213,7 @@ type control struct {
 	bar           spring
 }
 
+// value gives the setting of c as text.
 func (c *control) value() string {
 	if c.opts != nil {
 		return c.opts[c.i]
@@ -217,6 +226,8 @@ func (c *control) value() string {
 
 func (c *control) frac() float64 { return (c.v - c.lo) / (c.hi - c.lo) }
 
+// change moves c one step in the direction dir; a list goes round. It
+// reports whether the value changed.
 func (c *control) change(dir int) bool {
 	if c.opts != nil {
 		c.i = (c.i + dir + len(c.opts)) % len(c.opts)
@@ -277,6 +288,7 @@ type previewModel struct {
 	lastFrame time.Time
 }
 
+// newPreview gives the preview model of src with the default controls.
 func newPreview(ctx context.Context, file string, src image.Image, kitty, motion bool) *previewModel {
 	m := &previewModel{ctx: ctx, file: file, src: src, kitty: kitty, motion: motion, aspect: 2, profile: colorprofile.TrueColor,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd { return tea.Tick(d, func(time.Time) tea.Msg { return msg }) }}
@@ -298,10 +310,12 @@ func newPreview(ctx context.Context, file string, src image.Image, kitty, motion
 	return m
 }
 
+// Init starts the connect and asks the terminal for its cell size and background colour.
 func (m *previewModel) Init() tea.Cmd {
 	return tea.Batch(m.connect, tea.Raw("\x1b[16t"), tea.RequestBackgroundColor)
 }
 
+// options gives the prepare options that the controls set.
 func (m *previewModel) options() opendisplay.PrepareOptions {
 	o := opendisplay.PrepareOptions{Dither: dither.DefaultOptions()}
 	o.Dither.Mode, _ = dither.ParseMode(m.ctrls[0].value())
@@ -313,6 +327,8 @@ func (m *previewModel) options() opendisplay.PrepareOptions {
 	return o
 }
 
+// redither starts a new frame generation that dithers when the controls stay
+// still for 90 ms. It does nothing before the panel is known.
 func (m *previewModel) redither() tea.Cmd {
 	if m.sh == nil && m.t.Width == 0 {
 		return nil
@@ -328,6 +344,8 @@ func (m *previewModel) redither() tea.Cmd {
 	return settle
 }
 
+// ditherCmd gives a command that prepares the frame of the controls, and in
+// compare mode also the frames of three other dither modes.
 func (m *previewModel) ditherCmd() tea.Cmd {
 	gen, t, src, o, compare := m.gen, m.t, m.src, m.options(), m.compare
 	return func() tea.Msg {
@@ -351,6 +369,7 @@ func (m *previewModel) ditherCmd() tea.Cmd {
 	}
 }
 
+// prepareFrame dithers src for t with o and gives the frame and its preview image.
 func prepareFrame(src image.Image, t opendisplay.Target, o opendisplay.PrepareOptions) (*frame, error) {
 	data, idx, err := opendisplay.Prepare(src, t, o)
 	if err != nil {
@@ -363,6 +382,7 @@ func prepareFrame(src image.Image, t opendisplay.Target, o opendisplay.PrepareOp
 	return &frame{opts: o, data: data, idx: idx, view: view, label: o.Dither.Mode.String()}, nil
 }
 
+// compareModes gives cur and three other dither modes to compare.
 func compareModes(cur string) []string {
 	out := []string{cur}
 	for _, m := range []string{"burkes", "floyd_steinberg", "atkinson", "ordered", "sierra"} {
@@ -373,7 +393,9 @@ func compareModes(cur string) []string {
 	return out
 }
 
+// Update applies msg to the model and gives the next commands.
 func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Step 1: Apply the message.
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -446,6 +468,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		cmds = append(cmds, m.key(msg))
 	}
+	// Step 2: Add the image and animation commands.
 	cmds = append(cmds, m.images()...)
 	if c := m.animate(); c != nil {
 		cmds = append(cmds, c)
@@ -455,7 +478,9 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *previewModel) say(text string, bad bool) { m.status, m.bad = text, bad }
 
+// key does the action of the key k and gives its command.
 func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
+	// Step 1: Clear an error status and find the direction.
 	if m.bad && !key.Matches(k, keys.quit) {
 		m.status, m.bad = "", false
 	}
@@ -464,6 +489,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	if s := k.String(); s == "up" || s == "k" || s == "left" || s == "h" {
 		dir = -1
 	}
+	// Step 2: Do the action of the key.
 	switch {
 	case key.Matches(k, keys.quit):
 		return tea.Quit
@@ -521,6 +547,8 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// withLink runs fn on the link in the background and shows doing meanwhile.
+// It does nothing with no link, or while an action or a send runs.
 func (m *previewModel) withLink(doing string, fn func(*link) (string, error)) tea.Cmd {
 	if m.sh == nil || m.acting || m.sending {
 		return nil
@@ -539,7 +567,10 @@ func (m *previewModel) withLink(doing string, fn func(*link) (string, error)) te
 	}
 }
 
+// send sends the current frame in the background. It shows why it cannot
+// when there is no link or no frame yet.
 func (m *previewModel) send() tea.Cmd {
+	// Step 1: Refuse a send with no link or no frame.
 	switch {
 	case m.sh == nil:
 		m.say("The display is not connected yet.", false)
@@ -550,6 +581,7 @@ func (m *previewModel) send() tea.Cmd {
 	case m.sending || m.acting:
 		return nil
 	}
+	// Step 2: Make the frame and the upload options.
 	m.sending, m.sendFrac, m.sendBar = true, 0, spring{}
 	m.say("", false)
 	sh, ctx, f, uo, post, state := m.sh, m.ctx, m.cur, m.uo, m.post, &m.state
@@ -558,6 +590,7 @@ func (m *previewModel) send() tea.Cmd {
 		fr.Compressed = imaging.Compress(f.data)
 	}
 	uo.Progress = func(n, total int) { post(progMsg{n, total}) }
+	// Step 3: Give the command that sends the frame.
 	return func() tea.Msg {
 		start := time.Now()
 		l, err := sh.open(ctx)
@@ -574,6 +607,8 @@ func (m *previewModel) send() tea.Cmd {
 	}
 }
 
+// animate moves the bars and the spinner one step and gives the next frame
+// tick while something moves.
 func (m *previewModel) animate() tea.Cmd {
 	now := time.Now()
 	dt := min(now.Sub(m.lastFrame).Seconds(), 1.0/30)
@@ -604,6 +639,7 @@ func (m *previewModel) animate() tea.Cmd {
 	return m.after(time.Second/60, frameMsg(now))
 }
 
+// clampPan keeps the zoom pan inside the frame.
 func (m *previewModel) clampPan() {
 	if m.cur == nil {
 		return
@@ -614,6 +650,7 @@ func (m *previewModel) clampPan() {
 	m.pan.Y = min(max(m.pan.Y, 0), b.Dy()-2*min(ah, b.Dy()/2))
 }
 
+// spinning reports whether a dither runs for more than 150 ms.
 func (m *previewModel) spinning() bool {
 	return !m.busy.IsZero() && time.Since(m.busy) > 150*time.Millisecond
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
+// runCLI runs the CLI with args and no serve, and gives the exit status, stdout and stderr.
 func runCLI(t *testing.T, args ...string) (code int, out, errOut string) {
 	t.Helper()
 	var o, e bytes.Buffer
@@ -29,6 +30,7 @@ func runCLI(t *testing.T, args ...string) (code int, out, errOut string) {
 	return code, o.String(), e.String()
 }
 
+// isASCII reports whether s holds only printable ASCII, newlines and tabs.
 func isASCII(s string) bool {
 	for _, r := range s {
 		if r > 0x7e || (r < 0x20 && r != '\n' && r != '\t') {
@@ -372,6 +374,7 @@ func TestAcceptTimeoutHint(t *testing.T) {
 	}
 }
 
+// msdWithBattery gives advert data that says the battery has mv millivolts.
 func msdWithBattery(mv int) []byte {
 	v := mv / 10
 	m := make([]byte, 16)

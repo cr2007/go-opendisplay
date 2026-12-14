@@ -48,6 +48,8 @@ type link struct {
 
 type opener func(ctx context.Context) (*link, error)
 
+// config gives the config of the display, read once per link, and sets the
+// session timeout from it. It fails when the read or the parse fails.
 func (l *link) config() (*config.Config, error) {
 	if l.cfg == nil {
 		st.stage("Reading config")
@@ -79,12 +81,14 @@ Run "opendisplay help COMMAND" to see the flags and examples of a command.
 Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
 `
 
+// main runs the command of the arguments. Ctrl-C cancels it.
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	context.AfterFunc(ctx, stop)
 	os.Exit(run(ctx, os.Args[1:]))
 }
 
+// run runs the command in args and gives its exit status, 130 after Ctrl-C.
 func run(ctx context.Context, args []string) int {
 	err := dispatch(ctx, args)
 	if err != nil && ctx.Err() != nil {
@@ -95,6 +99,8 @@ func run(ctx context.Context, args []string) int {
 	return report(err)
 }
 
+// report prints err and its hint to stderr and gives the exit status: 0, 1,
+// 2 for a usage error, or the code of an [exitCode].
 func report(err error) int {
 	st.stage("")
 	if err == nil {
@@ -115,7 +121,10 @@ func report(err error) int {
 
 func isHelp(s string) bool { return s == "help" || s == "-h" || s == "-help" || s == "--help" }
 
+// dispatch runs the command in args, through serve when serve takes it. With
+// no command it prints the help.
 func dispatch(ctx context.Context, args []string) error {
+	// Step 1: Print the help for no command.
 	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
 		fmt.Fprint(stdout, "opendisplay controls OpenDisplay e-paper displays over Bluetooth LE.\n\n"+
 			"Usage:\n  opendisplay COMMAND [flags] [arguments]\n\nCommands:\n")
@@ -125,6 +134,7 @@ func dispatch(ctx context.Context, args []string) error {
 		fmt.Fprint(stdout, mainHelp)
 		return nil
 	}
+	// Step 2: Find the command.
 	name, rest := args[0], args[1:]
 	if isHelp(name) {
 		name, rest = args[1], []string{"-h"}
@@ -138,6 +148,7 @@ func dispatch(ctx context.Context, args []string) error {
 		}
 		return &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
+	// Step 3: Run it through serve, else here.
 	c := all[i]
 	if c.link {
 		if code, ok, err := forward(ctx, c, rest, stdout, stderr, st.tty); ok {
@@ -154,7 +165,11 @@ func dispatch(ctx context.Context, args []string) error {
 	return err
 }
 
+// parse reads the flags and arguments of c and gives the body to run, or nil
+// after -h. A link command with a nil open connects when the body asks, and
+// closes the link at the end.
 func (c *command) parse(args []string, open opener) (func(context.Context) error, error) {
+	// Step 1: Parse the flags; print the help after -h.
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var d *devFlags
@@ -178,6 +193,7 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 	} else if err != nil {
 		return nil, &usageError{msg: err.Error()}
 	}
+	// Step 2: Check the count of arguments.
 	if n := fs.NArg(); n != c.nargs {
 		e := &usageError{msg: fmt.Sprintf("%s takes %d argument, got %d", c.name, c.nargs, n)}
 		if c.nargs == 0 {
@@ -188,6 +204,7 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 		}
 		return nil, e
 	}
+	// Step 3: Give the body, which connects on demand for a link command.
 	if d == nil {
 		return func(ctx context.Context) error { return body(ctx, fs.Args(), open) }, nil
 	}
@@ -205,6 +222,7 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 	}, nil
 }
 
+// cmdNames gives the command names, only those that use a link when linkOnly is true.
 func cmdNames(linkOnly bool) []string {
 	var names []string
 	for _, c := range commands {
@@ -215,6 +233,8 @@ func cmdNames(linkOnly bool) []string {
 	return names
 }
 
+// suggest gives the one entry of names nearest to name within edit distance
+// 2, or "" when there is none or a tie.
 func suggest(name string, names []string) string {
 	best, bestD, n := "", 3, 0
 	for _, c := range names {
@@ -231,6 +251,7 @@ func suggest(name string, names []string) string {
 	return best
 }
 
+// distance gives the Levenshtein distance of a and b in bytes.
 func distance(a, b string) int {
 	prev := make([]int, len(b)+1)
 	for j := range prev {
@@ -267,6 +288,7 @@ var chosen string
 
 var sharedLink bool
 
+// hint gives a next step for the user after err, or "".
 func hint(err error) string {
 	if ue, ok := errors.AsType[*usageError](err); ok {
 		return ue.hint
@@ -308,6 +330,7 @@ func isTerminal(f *os.File) bool { return term.IsTerminal(f.Fd()) }
 
 var st = &status{tty: isTerminal(os.Stderr)}
 
+// stage shows text in place of the status line on a terminal.
 func (s *status) stage(text string) {
 	if s.tty && text != s.text {
 		fmt.Fprint(stderr, statusLine(text, len(s.text)))
@@ -315,6 +338,7 @@ func (s *status) stage(text string) {
 	}
 }
 
+// println prints line on stderr above the status line.
 func (s *status) println(line string) {
 	cur := s.text
 	s.stage("")
@@ -322,6 +346,8 @@ func (s *status) println(line string) {
 	s.stage(cur)
 }
 
+// statusLine gives the terminal text that puts text over a status line of
+// prev characters.
 func statusLine(text string, prev int) string {
 	pad := strings.Repeat(" ", max(0, prev-len(text)))
 	if text == "" {
@@ -335,6 +361,7 @@ type devFlags struct {
 	claiming        bool
 }
 
+// deviceFlags adds the -d, -device and -key-file flags to fs.
 func deviceFlags(fs *flag.FlagSet) *devFlags {
 	d := &devFlags{}
 	fs.StringVar(&d.target, "d", "", "display `ADDRESS` or name (default $OPENDISPLAY_DEVICE, else the only display in range)")
@@ -343,6 +370,8 @@ func deviceFlags(fs *flag.FlagSet) *devFlags {
 	return d
 }
 
+// find scans for the display of -d or $OPENDISPLAY_DEVICE, else for the only
+// one in range. It fails with errNotFound, or with a usage error for several.
 func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	target := cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
 	st.stage("Scanning")
@@ -362,10 +391,13 @@ func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	return f, err
 }
 
+// byRSSI orders displays by signal, strongest first, then by address.
 func byRSSI(a, b ble.Found) int {
 	return cmp.Or(cmp.Compare(b.RSSI, a.RSSI), cmp.Compare(a.Address, b.Address))
 }
 
+// onlyError gives the error of a failed scan for the only display: errNotFound,
+// or a usage error that lists the displays in range.
 func onlyError(err error) error {
 	if errors.Is(err, ble.ErrNotFound) {
 		return fmt.Errorf("%w: no display answered in 5 s", errNotFound)
@@ -382,6 +414,8 @@ func onlyError(err error) error {
 	return &usageError{b.String(), "pass -d ADDRESS, or set OPENDISPLAY_DEVICE"}
 }
 
+// warnOpenKey warns on stderr when other users can read the key file path.
+// It does nothing on Windows.
 func warnOpenKey(path string) {
 	if runtime.GOOS == "windows" {
 		return
@@ -426,6 +460,7 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: err == nil && a.RebootFlag}, nil
 }
 
+// connect finds the display and opens it.
 func (d *devFlags) connect(ctx context.Context) (*link, error) {
 	f, err := d.find(ctx)
 	if err != nil {

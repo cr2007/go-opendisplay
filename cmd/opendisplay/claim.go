@@ -125,6 +125,8 @@ var unclaimCmd = &command{
 
 func init() { commands = append(commands, claimCmd, rotateCmd, unclaimCmd) }
 
+// openKeyed finds and opens the display, also when it is not claimed, and
+// gives its key file. It fails while serve runs or when no key file is known.
 func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
 	if serving() {
 		return nil, "", usagef("serve runs: stop it first")
@@ -150,6 +152,7 @@ func removeKeyFile(path string) error {
 	return nil
 }
 
+// stageKey gives a function that saves a new key as path with .new added.
 func stageKey(path string) func([]byte) error {
 	return func(key []byte) error { return opendisplay.SaveKey(path+".new", key) }
 }

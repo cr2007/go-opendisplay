@@ -71,6 +71,7 @@ func TestSaveStateIsPrivateAndKeepsFixedNameFree(t *testing.T) {
 	}
 }
 
+// mustMarshal gives the bytes of s.
 func mustMarshal(t *testing.T, s imaging.PartialState) []byte {
 	t.Helper()
 	b, err := s.MarshalBinary()

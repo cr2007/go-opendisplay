@@ -11,6 +11,8 @@ import (
 	"testing"
 )
 
+// jpegWithOrientation writes a small JPEG file with the EXIF orientation o in
+// the byte order bo and gives its path.
 func jpegWithOrientation(t *testing.T, o uint16, bo binary.AppendByteOrder) string {
 	t.Helper()
 	var j bytes.Buffer

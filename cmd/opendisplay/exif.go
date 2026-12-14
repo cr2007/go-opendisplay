@@ -9,6 +9,8 @@ import (
 	"os"
 )
 
+// exifRotation gives the clockwise turn and the mirror flag that the EXIF
+// orientation of file asks for. It gives 0 and false for no tag or no file.
 func exifRotation(file string) (degrees int, mirrored bool) {
 	f, err := os.Open(file)
 	if err != nil {
@@ -21,6 +23,7 @@ func exifRotation(file string) (degrees int, mirrored bool) {
 	return map[uint16]int{3: 180, 4: 180, 5: 270, 6: 90, 7: 90, 8: 270}[o], o == 2 || o == 4 || o == 5 || o == 7
 }
 
+// mirror gives a copy of src that is flipped left to right.
 func mirror(src image.Image) *image.RGBA {
 	b := src.Bounds()
 	dst := image.NewRGBA(b)
@@ -35,6 +38,8 @@ func mirror(src image.Image) *image.RGBA {
 	return dst
 }
 
+// orientation gives the EXIF orientation tag of the JPEG data b, or 0 when b
+// has none or is cut.
 func orientation(b []byte) uint16 {
 	if len(b) < 4 || b[0] != 0xFF || b[1] != 0xD8 {
 		return 0
@@ -52,6 +57,8 @@ func orientation(b []byte) uint16 {
 	return 0
 }
 
+// tiffOrientation gives the orientation tag of the first IFD of the TIFF
+// data t, or 0 when t has none or is cut.
 func tiffOrientation(t []byte) uint16 {
 	if len(t) < 8 {
 		return 0

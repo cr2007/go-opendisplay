@@ -29,6 +29,8 @@ type watchedDisplay struct {
 	writes int
 }
 
+// Write fails the write number w.stopAt and checks at each refresh that the
+// state file names the frame on the panel.
 func (w *watchedDisplay) Write(frame []byte, withResponse bool) error {
 	switch protocol.Code(frame) {
 	case protocol.CmdDirectWriteStart, protocol.CmdDirectWriteData, protocol.CmdDirectWriteEnd:
@@ -52,6 +54,7 @@ func (w *watchedDisplay) Write(frame []byte, withResponse bool) error {
 	return err
 }
 
+// stateImage gives the panel bytes of the last frame in the state file.
 func stateImage(file string) ([]byte, bool) {
 	b, err := os.ReadFile(file)
 	var s imaging.PartialState
@@ -62,6 +65,8 @@ func stateImage(file string) ([]byte, bool) {
 	return enc, err == nil
 }
 
+// boxPNG writes a white PNG of p with black box number i (none for 0) and
+// gives its path.
 func boxPNG(t *testing.T, dir string, i int, p panel) string {
 	img := image.NewGray(image.Rect(0, 0, p.w, p.h))
 	for j := range img.Pix {

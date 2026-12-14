@@ -15,6 +15,8 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
+// testPreview gives a preview model of a grey ramp on a 120x36 terminal,
+// linked to a fake 800x480 panel.
 func testPreview(t *testing.T) *previewModel {
 	t.Helper()
 	src := image.NewRGBA(image.Rect(0, 0, 400, 240))
@@ -37,6 +39,7 @@ func testPreview(t *testing.T) *previewModel {
 	return m
 }
 
+// drive gives msg to m and runs the commands it makes, 200 messages at most.
 func drive(m *previewModel, msg tea.Msg) {
 	queue := []tea.Msg{msg}
 	for n := 0; len(queue) > 0 && n < 200; n++ {
@@ -55,6 +58,7 @@ func drive(m *previewModel, msg tea.Msg) {
 	}
 }
 
+// press gives the key press of an arrow name or of the first rune of s.
 func press(s string) tea.KeyPressMsg {
 	switch s {
 	case "up":

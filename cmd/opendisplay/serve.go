@@ -36,6 +36,8 @@ func init() { commands = append(commands, serveCmd) }
 
 var serveShell = connectShell
 
+// serveFlags gives the body of serve. It connects once and runs the calls of
+// other processes on that link until ctx ends.
 func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	return func(ctx context.Context, _ []string, _ opener) error {
@@ -106,6 +108,7 @@ func socketPath(create bool) (string, error) {
 	return filepath.Join(d, "opendisplay.sock"), nil
 }
 
+// serving reports whether a serve answers on the socket.
 func serving() bool {
 	c, err := dial()
 	if err == nil {
@@ -132,6 +135,8 @@ func dialSocket(path string) (net.Conn, error) {
 	return net.DialTimeout("unix", path, time.Second)
 }
 
+// listenSocket listens on the serve socket path and replaces a stale socket
+// of this user. It fails when serve runs or the socket is of another user.
 func listenSocket(path string) (net.Listener, error) {
 	ln, err := listenPrivate(path)
 	if err != nil {
@@ -187,6 +192,7 @@ const (
 	frameOther = 'n'
 )
 
+// writeFrame writes one frame to w: typ, the length of p, and p.
 func writeFrame(w io.Writer, typ byte, p []byte) error {
 	_, err := w.Write(append(binary.BigEndian.AppendUint32([]byte{typ}, uint32(len(p))), p...))
 	return err
@@ -225,7 +231,10 @@ func readFrame(r *bufio.Reader) (byte, []byte, error) {
 	return h[0], p, err
 }
 
+// handle runs the request on c on the held link and sends the output and the
+// exit status on c. It refuses a request for another display.
 func (s *shell) handle(ctx context.Context, c net.Conn) {
+	// Step 1: Read the request; refuse one for another display.
 	defer c.Close()
 	var req request
 	_ = c.SetReadDeadline(time.Now().Add(requestTimeout))
@@ -237,6 +246,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		_ = writeFrame(c, frameOther, nil)
 		return
 	}
+	// Step 2: Run it with the output on c; a close of c is Ctrl-C.
 	oldOut, oldErr, oldTTY := stdout, stderr, st.tty
 	stdout, stderr, st.tty, st.text = frameWriter{c, frameOut}, frameWriter{c, frameErr}, req.TTY, ""
 	err := os.Chdir(req.Cwd)
@@ -254,6 +264,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		})()
 		_, err = s.execArgs(req.Args, sigs)
 	}
+	// Step 3: Send the exit status.
 	code := 130
 	if !errors.Is(err, context.Canceled) {
 		code = report(err)
@@ -262,7 +273,10 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	_ = writeFrame(c, frameExit, []byte{byte(code)})
 }
 
+// forward runs c with args through serve. ok is false when no serve takes
+// it; the caller then runs it on its own link.
 func forward(ctx context.Context, c *command, args []string, out, errOut io.Writer, tty bool) (code int, ok bool, err error) {
+	// Step 1: Make the request from the flags.
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	d := deviceFlags(fs)
@@ -280,6 +294,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if req.Cwd, err = os.Getwd(); err != nil {
 		return 0, false, nil
 	}
+	// Step 2: Send it to serve.
 	conn, err := dial()
 	if err != nil {
 		return 0, false, nil
@@ -289,6 +304,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return 0, true, err
 	}
+	// Step 3: Copy the output until the exit status.
 	r := bufio.NewReader(conn)
 	for {
 		typ, p, err := readFrame(r)

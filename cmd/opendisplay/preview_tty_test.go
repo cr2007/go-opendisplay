@@ -29,6 +29,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// previewChild runs the CLI with a fake display that spec names: "fail:MSG",
+// "slow:FILE", or a panel as "SCHEME WxH".
 func previewChild(spec string) int {
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
 		if msg, ok := strings.CutPrefix(spec, "fail:"); ok {
@@ -48,11 +50,14 @@ func previewChild(spec string) int {
 	return run(context.Background(), os.Args[1:])
 }
 
+// startPreview starts preview of img with text blocks on the fake display fake.
 func startPreview(t *testing.T, fake string, cols, rows int, img string, opts ...tuitest.Option) *tuitest.Terminal {
 	t.Helper()
 	return startPreviewMode(t, "blocks", fake, cols, rows, img, opts...)
 }
 
+// startPreviewMode starts preview of img with the image mode mode on the fake
+// display fake, in a terminal of cols by rows.
 func startPreviewMode(t *testing.T, mode, fake string, cols, rows int, img string, opts ...tuitest.Option) *tuitest.Terminal {
 	t.Helper()
 	opts = append([]tuitest.Option{
@@ -80,6 +85,8 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
+// kittyIDs gives the kitty image IDs that out sends and those that it deletes
+// in the alt screen.
 func kittyIDs(out string) (sent, deleted map[string]bool) {
 	sent, deleted = map[string]bool{}, map[string]bool{}
 	alt := false
@@ -103,6 +110,7 @@ func kittyIDs(out string) (sent, deleted map[string]bool) {
 	return sent, deleted
 }
 
+// ready waits until preview shows the display and no dither runs.
 func ready(t *testing.T, term *tuitest.Terminal) {
 	t.Helper()
 	err := term.WaitForStable(func(s tuitest.Screen) bool {
@@ -248,6 +256,8 @@ func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
 	}
 }
 
+// quitWith quits preview and checks the exit status code, the restored
+// terminal and the text on the screen.
 func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {
 	t.Helper()
 	if err := term.SendKeys("q"); err != nil {
