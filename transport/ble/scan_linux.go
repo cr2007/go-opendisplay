@@ -48,11 +48,11 @@ func (st *scanState) start(objs map[dbus.ObjectPath]map[string]map[string]dbus.V
 // device, or a change of ManufacturerData or RSSI. It fails when the scan stops
 // or BlueZ restarts.
 func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
-	if s != nil && s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" &&
+	if s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" &&
 		len(s.Body) > 0 && s.Body[0] == "org.bluez" {
 		return Found{}, false, errors.New("BlueZ restarted")
 	}
-	if s == nil || s.Sender != st.owner {
+	if s.Sender != st.owner {
 		return Found{}, false, nil
 	}
 	switch s.Name {

@@ -82,7 +82,7 @@ func cancelConnect(addr bluetooth.Address) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = bus.Object("org.bluez", macPath(addr.MAC.String())).CallWithContext(ctx, "org.bluez.Device1.Disconnect", 0).Err
+	_ = call(ctx, bus.Object("org.bluez", macPath(addr.MAC.String())), "org.bluez.Device1.Disconnect").Err
 }
 
 func connected(addr bluetooth.Address) bool {
