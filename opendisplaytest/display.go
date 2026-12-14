@@ -303,5 +303,5 @@ func (l *link) ack() {
 		return
 	}
 	l.since = 0
-	l.notes <- fwsim.DataACK(byte((l.next-1)%256), 0xFFFFFFFF)
+	l.notes <- fwsim.DataACK(byte(l.next-1), 0xFFFFFFFF)
 }
