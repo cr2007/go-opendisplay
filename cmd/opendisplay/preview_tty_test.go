@@ -123,18 +123,10 @@ func ready(t *testing.T, term *tuitest.Terminal) {
 	}
 }
 
+// quit quits preview and checks exit status 0 and the restored terminal.
 func quit(t *testing.T, term *tuitest.Terminal) {
 	t.Helper()
-	if err := term.SendKeys("q"); err != nil {
-		t.Fatal(err)
-	}
-	code, err := term.WaitExit(10 * time.Second)
-	if err != nil || code != 0 {
-		t.Fatalf("exit %d, %v\n%s", code, err, term.Snapshot())
-	}
-	if st := term.TermState(); st.Dirty() {
-		t.Fatalf("the terminal is not restored: %s", st.Describe())
-	}
+	quitWith(t, term, 0, "")
 }
 
 var mono = panel{0, 800, 480}
