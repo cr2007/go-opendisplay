@@ -12,6 +12,7 @@ const (
 	testDev   = dbus.ObjectPath("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01")
 )
 
+// testProps gives the BlueZ properties of a display with the advert data msd.
 func testProps(msd []byte, connected bool) map[string]dbus.Variant {
 	return map[string]dbus.Variant{
 		"Address":          dbus.MakeVariant("AA:BB:CC:DD:EE:01"),
@@ -23,6 +24,7 @@ func testProps(msd []byte, connected bool) map[string]dbus.Variant {
 	}
 }
 
+// propsChanged gives the PropertiesChanged signal of changes to iface at path.
 func propsChanged(path dbus.ObjectPath, iface string, changes map[string]dbus.Variant) *dbus.Signal {
 	return &dbus.Signal{Sender: testBlueZ, Path: path, Name: "org.freedesktop.DBus.Properties.PropertiesChanged",
 		Body: []any{iface, changes, []string{}}}
