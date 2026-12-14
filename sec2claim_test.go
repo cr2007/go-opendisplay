@@ -86,6 +86,7 @@ var abortStep = []string{"00550480"}
 
 func TestSec2ClaimVectors(t *testing.T) {
 	for _, c := range loadClaimVectors(t).Claim {
+		// Step 1: Run BEGIN and NONCE and check the code.
 		rw := &scriptRW{t: t}
 		for _, m := range []string{"BEGIN", "NONCE", "CONFIRM"} {
 			rw.step(c.Messages[m].H2D, c.Messages[m].D2H)
@@ -100,6 +101,7 @@ func TestSec2ClaimVectors(t *testing.T) {
 		if cl.code != c.Code {
 			t.Fatalf("frag_max %d: code %s, want %s", c.FragMax, cl.code, c.Code)
 		}
+		// Step 2: Confirm; the key must be saved before CONFIRM.
 		saved := false
 		save := func(k []byte) error {
 			if next := rw.writes[rw.n]; next[4:6] != "03" {
@@ -115,6 +117,7 @@ func TestSec2ClaimVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("frag_max %d: confirm: %v", c.FragMax, err)
 		}
+		// Step 3: Check the keys and the session.
 		for _, k := range []struct {
 			got  []byte
 			want string

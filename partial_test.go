@@ -323,6 +323,7 @@ func TestUpdateNeverSendsAStartTheFirmwareRefuses(t *testing.T) {
 			image.Rect(0, 0, 3, 3), image.Rect(1, 1, 6, 7), image.Rect(size.X-3, size.Y-3, size.X, size.Y),
 			image.Rect(size.X/2-2, 0, size.X/2+3, size.Y), image.Rect(0, 0, size.X, size.Y),
 		} {
+			// Step 1: Invert box in a copy of the last frame.
 			p := image.NewPaletted(image.Rect(0, 0, size.X, size.Y), color.Palette{color.White, color.Black})
 			if prev != nil {
 				copy(p.Pix, prev.Pix)
@@ -332,6 +333,7 @@ func TestUpdateNeverSendsAStartTheFirmwareRefuses(t *testing.T) {
 					p.SetColorIndex(x, y, uint8(1-p.ColorIndexAt(x, y)))
 				}
 			}
+			// Step 2: Send the frame with Update.
 			data, err := imaging.EncodeImage(p, imaging.SchemeMono)
 			if err != nil {
 				t.Fatal(err)

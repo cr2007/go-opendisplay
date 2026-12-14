@@ -35,6 +35,7 @@ func (s *fakeSec2) split(sub byte, body []byte) [][]byte {
 // the command layer, or nil when it answered the frame itself.
 func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	switch op := protocol.Code(frame); op {
+	// Step 1: Answer the 2.x auth and SEC_STATUS in plaintext.
 	case protocol.CmdAuthenticate:
 		st := byte(protocol.AuthNotConfig)
 		if s.state == secClaimed {
@@ -44,6 +45,7 @@ func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	case cmdSecStatus:
 		st := append([]byte{0x00, 0x54, 2, s.state, 0, 0, 0}, s.uid...)
 		notes <- append(st, 0x10, 0x0E, 0x01, 0)
+	// Step 2: Join the SEC_AUTH fragments and answer HELLO or FINISH.
 	case cmdSecAuth:
 		s.body = append(s.body, frame[4:]...)
 		if frame[3]&sec2FragLast == 0 {
@@ -56,6 +58,7 @@ func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 		} else {
 			s.finish(t, notes, body)
 		}
+	// Step 3: Pass a plaintext frame; open a sealed frame, or refuse it with no session.
 	default:
 		if frame[0] == 0x00 && sec2PlainSet(frame[1]) {
 			return frame

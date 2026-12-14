@@ -21,6 +21,7 @@ func tempHome(t *testing.T) string {
 func TestLoadKey(t *testing.T) {
 	home := tempHome(t)
 	const mac = "aa:bb:cc:dd:ee:ff"
+	// Step 1: Load a missing default file and a missing explicit file.
 	if k, err := LoadKey("", mac); k != nil || err != nil {
 		t.Fatalf("missing default file: key %x, err %v; want no key", k, err)
 	}
@@ -28,6 +29,7 @@ func TestLoadKey(t *testing.T) {
 	if _, err := LoadKey(missing, mac); err == nil || strings.Contains(err.Error(), missing) {
 		t.Fatalf("missing explicit file: err %v; want an error without the path", err)
 	}
+	// Step 2: Load the default file.
 	def := KeyPath(mac)
 	if filepath.Base(def) != "AABBCCDDEEFF.key" {
 		t.Fatalf("default path %s", def)
@@ -42,6 +44,7 @@ func TestLoadKey(t *testing.T) {
 	if err != nil || !bytes.Equal(k, []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}) {
 		t.Fatalf("default file: key %x, err %v", k, err)
 	}
+	// Step 3: Refuse a short key.
 	bad := filepath.Join(home, "bad.key")
 	if err := os.WriteFile(bad, []byte("0011"), 0o600); err != nil {
 		t.Fatal(err)
