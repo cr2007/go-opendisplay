@@ -13,3 +13,4 @@
 - Clock-edge tests run in a `testing/synctest` bubble, so the coarse Windows clock gives the same result as Linux (ADR 15 item 13).
 - After a resume, a D-Bus error `Method "Get" with signature "ss" on interface "org.freedesktop.DBus.Properties" doesn't exist` means a BlueZ object was missing for a moment. It is transient; a retry after some seconds works.
 - The auto-mode check blocks `go run <tool>@<version>` and tool installs (deadcode, gremlins, dupl). Do not work around it; ask the person.
+- Device lock: the CLI takes `devicelock.Path()` in `devFlags.open` and keeps it until the process ends; another holder gives `errDeviceBusy`. The `flock` wrapper of the hardware rules still works: the CLI sees the open lock file and takes no lock (ADR 12 item 20). A new CLI open path goes through `devFlags.open`.
