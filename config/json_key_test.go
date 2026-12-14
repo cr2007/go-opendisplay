@@ -42,15 +42,23 @@ func TestImportJSONKeepsGoodKey(t *testing.T) {
 	}
 }
 
-func TestImportJSONRefusesBadServerPort(t *testing.T) {
+func TestImportJSONRefusesOutOfRangeValues(t *testing.T) {
 	data := readGolden(t, "builder_lenient.import.json")
-	for _, port := range []string{"65536", "70000", "-1"} {
-		bad := bytes.Replace(data, []byte(`"server_port": 80`), []byte(`"server_port": `+port), 1)
-		if bytes.Equal(bad, data) {
-			t.Fatal("fixture has no server_port 80")
-		}
-		if _, err := ImportJSON(bad); err == nil || !strings.Contains(err.Error(), "server_port") {
-			t.Errorf("server_port %s: error %v, want a server_port error", port, err)
+	for _, c := range []struct {
+		field, good string
+		bad         []string
+	}{
+		{"server_port", "80", []string{"65536", "70000", "-1"}},
+		{"battery_capacity_mah", `"0x4b0"`, []string{`"0x1000000"`, "-1"}},
+	} {
+		for _, v := range c.bad {
+			bad := bytes.Replace(data, []byte(`"`+c.field+`": `+c.good), []byte(`"`+c.field+`": `+v), 1)
+			if bytes.Equal(bad, data) {
+				t.Fatalf("fixture has no %s %s", c.field, c.good)
+			}
+			if _, err := ImportJSON(bad); err == nil || !strings.Contains(err.Error(), c.field) {
+				t.Errorf("%s %s: error %v, want a %s error", c.field, v, err, c.field)
+			}
 		}
 	}
 }
