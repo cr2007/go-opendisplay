@@ -31,6 +31,7 @@ const MaxPasses = config.MaxPasses
 
 var bwgbryLUT = [16]uint8{0, 1, 2, 3, 5, 6}
 
+// rows calls f with the pixel indexes of each row of p, from top to bottom.
 func rows(p *image.Paletted, f func(row []uint8)) {
 	w := p.Rect.Dx()
 	for y := p.Rect.Min.Y; y < p.Rect.Max.Y; y++ {
@@ -51,6 +52,8 @@ func packRows(p *image.Paletted, stride int, pack func(row []uint8, line []byte)
 	return out
 }
 
+// packBits packs p at 1 bit per pixel, MSB first, with each row padded to a
+// byte. A pixel is 1 when bit gives true.
 func packBits(p *image.Paletted, bit func(v uint8) bool) []byte {
 	return packRows(p, (p.Rect.Dx()+7)/8, func(row []uint8, line []byte) {
 		for x, v := range row {

@@ -72,6 +72,8 @@ func readPNG(t *testing.T, path string) image.Image {
 	return img
 }
 
+// diffRGB gives the count of pixels whose RGB differs and the first one, or ""
+// when got equals want.
 func diffRGB(got *image.RGBA, want image.Image) string {
 	if got.Rect.Size() != want.Bounds().Size() {
 		return fmt.Sprintf("size %v, want %v", got.Rect.Size(), want.Bounds().Size())
@@ -323,6 +325,8 @@ func TestPartialState(t *testing.T) {
 	}
 }
 
+// maxDistance decodes the zlib stream z and gives the largest back-reference
+// distance in it.
 func maxDistance(t *testing.T, z []byte) int {
 	t.Helper()
 	br := &bitReader{data: z[2:]}
@@ -373,6 +377,7 @@ type bitReader struct {
 	acc   uint32
 }
 
+// bits reads n bits, LSB first, as DEFLATE stores them.
 func (r *bitReader) bits(n uint) int {
 	for r.nbits < n {
 		r.acc |= uint32(r.data[r.pos]) << r.nbits
@@ -389,6 +394,7 @@ func (r *bitReader) align() { r.acc, r.nbits = 0, 0 }
 
 type decoder struct{ codes map[[2]int]int }
 
+// newDecoder makes the canonical Huffman decoder of the code lengths.
 func newDecoder(lengths []uint8) decoder {
 	d := decoder{map[[2]int]int{}}
 	var count [16]int
@@ -422,6 +428,7 @@ func (d decoder) decode(r *bitReader) int {
 	panic("bad Huffman code")
 }
 
+// readDynamic reads the literal and distance code lengths of a dynamic block.
 func readDynamic(r *bitReader) (lit, dist []uint8) {
 	hlit, hdist, hclen := r.bits(5)+257, r.bits(5)+1, r.bits(4)+4
 	cl := make([]uint8, 19)

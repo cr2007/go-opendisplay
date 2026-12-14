@@ -63,6 +63,8 @@ func Normalize(src image.Image) *image.RGBA {
 	return out
 }
 
+// overWhite gives the channel value s at alpha a on white, with the integer
+// math of Pillow Image.alpha_composite.
 func overWhite(s, a uint8) uint8 {
 	if a == 0 {
 		return 255
@@ -134,6 +136,7 @@ func Fit(img *image.RGBA, w, h int, mode FitMode) (*image.RGBA, error) {
 	return nil, fmt.Errorf("imaging: unknown fit mode %d", mode)
 }
 
+// whiteCanvas gives an opaque white image of w x h.
 func whiteCanvas(w, h int) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i := range out.Pix {
@@ -142,6 +145,8 @@ func whiteCanvas(w, h int) *image.RGBA {
 	return out
 }
 
+// pad scales img to fit inside w x h with its aspect ratio kept, and centres it
+// on a white image of w x h.
 func pad(img *image.RGBA, w, h int) *image.RGBA {
 	sw, sh := img.Rect.Dx(), img.Rect.Dy()
 	rw, rh := w, h
@@ -168,6 +173,8 @@ func pad(img *image.RGBA, w, h int) *image.RGBA {
 	return out
 }
 
+// cover scales the centre part of img that has the aspect ratio of w x h to
+// w x h.
 func cover(img *image.RGBA, w, h int) *image.RGBA {
 	lw, lh := float64(img.Rect.Dx()), float64(img.Rect.Dy())
 	liveRatio, outRatio := lw/lh, float64(w)/float64(h)
@@ -183,12 +190,16 @@ func cover(img *image.RGBA, w, h int) *image.RGBA {
 	return resize(img, w, h, [4]float32{float32(left), float32(top), float32(left + cw), float32(top + ch)})
 }
 
+// resize resamples the box of img to w x h with the Lanczos filter of Pillow,
+// byte for byte.
 func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
+	// Step 1: Move the image to the origin.
 	in := img
 	if img.Rect.Min != (image.Point{}) {
 		in = image.NewRGBA(image.Rect(0, 0, img.Rect.Dx(), img.Rect.Dy()))
 		draw.Draw(in, in.Rect, img, img.Rect.Min, draw.Src)
 	}
+	// Step 2: Copy a box of the output size with no filter.
 	inW, inH := in.Rect.Dx(), in.Rect.Dy()
 	if box[0] == float32(int(box[0])) && box[2]-box[0] == float32(w) &&
 		box[1] == float32(int(box[1])) && box[3]-box[1] == float32(h) {
@@ -197,6 +208,7 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 		return out
 	}
 
+	// Step 3: Find the passes and make their filters.
 	needH := w != inW || box[0] != 0 || box[2] != float32(w)
 	needV := h != inH || box[1] != 0 || box[3] != float32(h)
 	hFirst := !(inH-h > 0 && inH-h > (inW-w)*2)
@@ -218,6 +230,7 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 		}
 		ksh, bh, kh = coeffs(inW, box[0], box[2], w)
 	}
+	// Step 4: Run the passes in the order of Pillow.
 	cur := in
 	if hFirst {
 		cur = passesHFirst(cur, w, h, yFirst, yLast, needH, needV, filter{ksh, bh, kh}, filter{ksv, bv, kv})
@@ -234,6 +247,7 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 
 const precBits = 32 - 8 - 2
 
+// lanczos gives the Lanczos kernel with a support of 3 at x.
 func lanczos(x float64) float64 {
 	if -3.0 <= x && x < 3.0 {
 		return sinc(x) * sinc(x/3)
@@ -241,6 +255,7 @@ func lanczos(x float64) float64 {
 	return 0
 }
 
+// sinc gives sin(pi x) / (pi x), and 1 at 0.
 func sinc(x float64) float64 {
 	if x == 0 {
 		return 1
@@ -249,6 +264,9 @@ func sinc(x float64) float64 {
 	return math.Sin(x) / x
 }
 
+// coeffs gives the kernel size, the first input pixel and the pixel count of
+// each output pixel, and the fixed-point weights, for a resample of the input
+// span in0..in1 to outSize pixels.
 func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	scale := float64(in1-in0) / float64(outSize)
 	filterscale := max(scale, 1.0)
@@ -284,6 +302,7 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	return ksize, bounds, kk
 }
 
+// clip8 gives the fixed-point sum ss as a byte, clamped to 0..255.
 func clip8(ss int32) uint8 {
 	v := ss >> precBits
 	if v < 0 {
@@ -335,6 +354,7 @@ func vRow(dst []byte, acc []int32, w int, kk []int32, row func(y int) []byte) {
 	}
 }
 
+// passH filters h rows of in, from row offset on, horizontally to w x h.
 func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	par.For(h, func(y0, y1 int) {
@@ -345,6 +365,7 @@ func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *i
 	return out
 }
 
+// passV filters in vertically to w x h.
 func passV(in *image.RGBA, w, h, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	par.For(h, func(y0, y1 int) {
