@@ -297,3 +297,17 @@ func TestDeviceReadMSDClearConfigPowerOff(t *testing.T) {
 		t.Fatalf("PowerOff on a board with no latch: %v; want the not-supported reason", err)
 	}
 }
+
+func TestRenewOnUnclaimedDisplayFails(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	fw := sec2Fake(t, key, secClaimed)
+	d, err := Open(fw, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.sec2.state = 0
+	d.sess.(*sec2Session).started = time.Now().Add(-2 * time.Hour)
+	if _, err := d.FirmwareVersion(); err == nil || !strings.Contains(err.Error(), "no longer claimed") || !d.Encrypted() {
+		t.Fatalf("renew on a display that is no longer claimed: %v, encrypted %v; want the error and the old session", err, d.Encrypted())
+	}
+}
