@@ -17,20 +17,20 @@ import (
 
 var opts = opendisplay.UploadOptions{Pipe: true, Partial: imaging.PartialRegions, Scheme: imaging.SchemeMono}
 
-func panel(t *testing.T) (*opendisplaytest.Display, *opendisplay.Device) {
+func newPanel(t *testing.T) *opendisplaytest.Display {
 	t.Helper()
 	fd, err := opendisplaytest.New(&config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1},
 		Displays: []config.DisplayConfig{{PixelWidth: 800, PixelHeight: 480}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fd, open(t, fd)
+	return fd
 }
 
-func newPanel(t *testing.T) *opendisplaytest.Display {
+func panel(t *testing.T) (*opendisplaytest.Display, *opendisplay.Device) {
 	t.Helper()
-	fd, _ := panel(t)
-	return fd
+	fd := newPanel(t)
+	return fd, open(t, fd)
 }
 
 func open(t *testing.T, fd *opendisplaytest.Display) *opendisplay.Device {
@@ -144,7 +144,7 @@ func exchange(t *testing.T, l opendisplay.Transport, frame []byte) [][]byte {
 }
 
 func TestPipeStartSetsSelectiveRepeat(t *testing.T) {
-	fd, _ := panel(t)
+	fd := newPanel(t)
 	start, err := protocol.PipeStart(false, 32, 8, 244, 48000, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestFailedRefreshClearsEtag(t *testing.T) {
 		fault opendisplaytest.Fault
 		want  []byte
 	}{{opendisplaytest.NoFault, []byte{0x00, 0x80}}, {opendisplaytest.RefreshError, []byte{0xFF, 0x80, protocol.PipeStartNACKEtag}}} {
-		fd, _ := panel(t)
+		fd := newPanel(t)
 		fd.Fail(1, c.fault)
 		l := fd.Connect()
 		fullUpload(t, l, 0x01020304)
@@ -188,7 +188,7 @@ func TestFailedRefreshClearsEtag(t *testing.T) {
 }
 
 func TestCommandACKsHaveFourBytes(t *testing.T) {
-	fd, _ := panel(t)
+	fd := newPanel(t)
 	l := fd.Connect()
 	for _, op := range []uint16{protocol.CmdConfigWrite, protocol.CmdConfigChunk, protocol.CmdConfigClear, protocol.CmdBuzzer} {
 		want := []byte{0x00, byte(op), 0x00, 0x00}
@@ -199,14 +199,14 @@ func TestCommandACKsHaveFourBytes(t *testing.T) {
 }
 
 func TestUnknownOpcodeGetsNoReply(t *testing.T) {
-	fd, _ := panel(t)
+	fd := newPanel(t)
 	if got := exchange(t, fd.Connect(), protocol.Frame(0x7777)); len(got) != 0 {
 		t.Fatalf("reply % x to an unknown opcode, want none", got)
 	}
 }
 
 func TestConfigReadFramesHaveAtMost100Bytes(t *testing.T) {
-	fd, _ := panel(t)
+	fd := newPanel(t)
 	got := exchange(t, fd.Connect(), protocol.Frame(protocol.CmdConfigRead))
 	if len(got) < 2 {
 		t.Fatalf("%d frames, want the config in 2 or more", len(got))
@@ -231,7 +231,7 @@ func TestDirectWriteEndsAtTheLastChunk(t *testing.T) {
 }
 
 func TestEndWithNoUploadGetsNoReplyOnDirectWrite(t *testing.T) {
-	fd, _ := panel(t)
+	fd := newPanel(t)
 	l := fd.Connect()
 	if got := exchange(t, l, protocol.DirectWriteEnd(protocol.RefreshFull, nil)); len(got) != 0 {
 		t.Errorf("reply % x to a direct write END with no upload, want none", got)
@@ -254,7 +254,7 @@ func TestStartIsCheckedLikeTheFirmware(t *testing.T) {
 		"past the bottom": {protocol.PipePartial{OldEtag: good.OldEtag, X: 8, Y: 475, W: 16, H: 10}, 40, protocol.PipeStartNACKRect},
 		"wrong size":      {good, 41, 0x03},
 	} {
-		fd, _ := panel(t)
+		fd := newPanel(t)
 		l := fd.Connect()
 		fullUpload(t, l, good.OldEtag)
 		if got := partialStart(t, l, c.total, c.g); !bytes.HasPrefix(got, []byte{0xFF, 0x80, c.want}) {
@@ -271,7 +271,7 @@ func TestStartIsCheckedLikeTheFirmware(t *testing.T) {
 }
 
 func TestDataOutOfTheWindowIsRefused(t *testing.T) {
-	fd, _ := panel(t)
+	fd := newPanel(t)
 	l := fd.Connect()
 	start, _ := protocol.PipeStart(true, 32, 8, 244, 48000, nil)
 	exchange(t, l, start)
@@ -286,7 +286,7 @@ func TestDataOutOfTheWindowIsRefused(t *testing.T) {
 }
 
 func TestDirectStartWithAWrongSizeIsRefused(t *testing.T) {
-	fd, _ := panel(t)
+	fd := newPanel(t)
 	l := fd.Connect()
 	for total, want := range map[uint32][]byte{47999: {0xFF, 0x70}, 48000: {0x00, 0x70}} {
 		got := exchange(t, l, protocol.Frame(protocol.CmdDirectWriteStart, binary.LittleEndian.AppendUint32(nil, total), []byte{1, 2}))
