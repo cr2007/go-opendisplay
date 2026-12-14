@@ -69,6 +69,29 @@ jobs:
         if: matrix.target == 'linux/386'
         run: GOARCH=386 go test -short ./...
 
+  # No runner has these CPUs, so QEMU runs the tests: 32-bit ARM (as on a
+  # 32-bit Raspberry Pi OS) and RISC-V. Each fuses or orders float math in
+  # its own way, and the goldens compare the image bytes.
+  emulated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux/arm/7, linux/riscv64]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: docker/setup-qemu-action@v4
+      - name: test ${{ matrix.target }} under QEMU
+        run: |
+          IFS=/ read -r GOOS GOARCH GOARM <<< "${{ matrix.target }}"
+          export GOOS GOARCH GOARM CGO_ENABLED=0
+          go test -short ./...
+
   race:
     runs-on: ubuntu-latest
     steps:
