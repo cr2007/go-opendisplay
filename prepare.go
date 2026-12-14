@@ -102,14 +102,33 @@ func Preview(idx *image.Paletted, t Target, rotate int) (*image.RGBA, error) {
 	return imaging.Rotate(rgba, imaging.Rotation((360-(t.Rotation+rotate)%360)%360))
 }
 
+// CanvasSize gives the size of the image to draw for t: Width x Height, or
+// Height x Width when the display is turned by 90 or 270 degrees.
+func (t Target) CanvasSize() (w, h int) {
+	if t.Rotation%180 != 0 {
+		return t.Height, t.Width
+	}
+	return t.Width, t.Height
+}
+
+// PrepareExact checks img with [CheckExact] and encodes it pixel for pixel,
+// with no dither: the frame and index image of [Prepare] for a pure black and
+// white image at the canvas size, turned by rotate degrees.
+func PrepareExact(img image.Image, t Target, rotate int) ([]byte, *image.Paletted, error) {
+	if err := CheckExact(img, t, rotate); err != nil {
+		return nil, nil, err
+	}
+	o := PrepareOptions{Rotate: rotate, Dither: dither.DefaultOptions(), Ideal: true}
+	o.Dither.Mode = dither.None
+	return Prepare(img, t, o)
+}
+
 // CheckExact reports whether img can go to the panel of t pixel for pixel:
 // it must be pure black and white, at the panel size after the rotation of
 // t plus rotate degrees.
 func CheckExact(img image.Image, t Target, rotate int) error {
-	w, h := t.Width, t.Height
-	if (t.Rotation+rotate)%180 != 0 {
-		w, h = h, w
-	}
+	t.Rotation += rotate
+	w, h := t.CanvasSize()
 	b := img.Bounds()
 	if b.Dx() != w || b.Dy() != h {
 		return fmt.Errorf("image is %dx%d, the panel needs %dx%d", b.Dx(), b.Dy(), w, h)
