@@ -56,8 +56,7 @@ type Found struct {
 
 // Scan reports OpenDisplay advertisements until ctx ends. fn runs for every
 // advertisement, so a device can appear more than once. fn must not block: it
-// runs on the goroutine that reads the BlueZ signals. While it blocks, the
-// 1024-slot signal channel fills, and godbus then delivers signals out of order.
+// runs on the goroutine that reads the BlueZ signals.
 func Scan(ctx context.Context, fn func(Found)) error {
 	if err := enable(); err != nil {
 		return fmt.Errorf("enable bluetooth adapter: %w", err)
@@ -67,6 +66,8 @@ func Scan(ctx context.Context, fn func(Found)) error {
 
 var scanPause = 250 * time.Millisecond
 
+// scanRetry calls scan again after scanPause while it fails with a BlueZ
+// discovery race and ctx lives. It gives the last result of scan.
 func scanRetry(ctx context.Context, scan func() error) error {
 	for {
 		err := scan()
@@ -143,6 +144,8 @@ func FindOnly(ctx context.Context) (Found, error) {
 	return only(slices.Collect(maps.Values(seen)))
 }
 
+// only gives the one display in seen. It fails with [ErrNotFound] for none,
+// and with a [SeveralError] that lists them, strongest first, for more.
 func only(seen []Found) (Found, error) {
 	switch len(seen) {
 	case 0:
@@ -175,12 +178,9 @@ func FindTarget(ctx context.Context, target string) (Found, error) {
 	return f, cmp.Or(ctx.Err(), err)
 }
 
-// Open finds a display with [FindTarget], connects, and opens it with
-// opendisplay.OpenKeyFile and keyPath ("" means the default key file; then
-// [opendisplay.CheckNamed] applies). To reconnect after
-// [opendisplay.ErrDisconnected] or [opendisplay.ErrSessionLost], close the old
-// device and call Open again. It reads no environment variable: the caller
-// passes the target and the key path.
+// Open finds a display with [FindTarget] and opens it with [OpenWith]. keyPath
+// "" means the default key file, and then [opendisplay.CheckNamed] applies. It
+// reads no environment variable. To reconnect, close the device and call Open again.
 func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Found, error) {
 	f, err := FindTarget(ctx, target)
 	if err != nil {
@@ -281,6 +281,8 @@ var (
 	transientErrors = []string{"le-connection-abort-by-local", "br-connection-canceled"}
 )
 
+// connectRetry calls connect up to connectAttempts times while it fails with
+// a transient BlueZ error. It gives the last result.
 func connectRetry[T any](connect func() (T, error)) (T, error) {
 	for i := 1; ; i++ {
 		v, err := connect()
@@ -295,6 +297,8 @@ func connectRetry[T any](connect func() (T, error)) (T, error) {
 
 var connectTimeout = 20 * time.Second
 
+// connectWithin gives the result of connect, or an error after connectTimeout.
+// At the timeout it calls cancel, and closeLate gets a link that comes later.
 func connectWithin[T any](connect func() (T, error), cancel func(), closeLate func(T)) (T, error) {
 	type result struct {
 		v   T
@@ -363,12 +367,15 @@ var listenDrops = sync.OnceFunc(func() {
 	})
 })
 
+// track records c as the link of its address, so that a drop closes it.
 func track(c *Conn) {
 	connsMu.Lock()
 	conns[c.addr] = c
 	connsMu.Unlock()
 }
 
+// setup finds the OpenDisplay characteristic and subscribes to its
+// notifications. It fails when the service or the characteristic is missing.
 func (c *Conn) setup() error {
 	svcs, err := c.dev.DiscoverServices([]bluetooth.UUID{serviceID})
 	if err != nil || len(svcs) == 0 {
@@ -420,6 +427,8 @@ func (c *Conn) NotifyPayload() int {
 	return notifyPayload(mtu, err, runtime.GOOS)
 }
 
+// notifyPayload gives the notification size for the ATT MTU mtu: mtu minus 3,
+// or mtu itself on darwin, and at least 20. It gives 20 when err is set.
 func notifyPayload(mtu uint16, err error, goos string) int {
 	if err != nil {
 		return 20
@@ -430,13 +439,13 @@ func notifyPayload(mtu uint16, err error, goos string) int {
 	return max(int(mtu)-3, 20)
 }
 
-// Close stops notifications and disconnects. After a drop it still stops
-// the notifications, so BlueZ does not keep the old subscription.
-// Disconnect takes about 2 s. A second Close waits for the first one, so a
-// reconnect does not find the old link still up and use it (a Ctrl-C in
-// the shell or in serve closes from another goroutine).
+// Close stops the notifications, also after a drop, and disconnects, which
+// takes about 2 s. A second Close, also from another goroutine, waits for the
+// first one.
 func (c *Conn) Close() error { return c.release() }
 
+// disconnect stops the watch and the notifications, then disconnects. It
+// gives the disconnect error, but no error after a drop.
 func (c *Conn) disconnect() error {
 	c.stop()
 	c.mu.Lock()
@@ -465,6 +474,7 @@ func (c *Conn) Closed() bool {
 	return c.closed
 }
 
+// shut marks c closed and closes its notification channel, once.
 func (c *Conn) shut() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -16,6 +16,7 @@ type fakeAdapter struct {
 	release chan struct{}
 }
 
+// wait blocks until f.release closes when method is f.hang.
 func (f *fakeAdapter) wait(method string) *dbus.Error {
 	if method == f.hang {
 		<-f.release
@@ -59,6 +60,7 @@ func privateBus(t *testing.T) string {
 	return strings.TrimSpace(addr)
 }
 
+// busConn connects to the bus at addr until the test ends.
 func busConn(t *testing.T, addr string) *dbus.Conn {
 	c, err := dbus.Connect(addr)
 	if err != nil {

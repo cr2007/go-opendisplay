@@ -9,6 +9,8 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
+// fakeLink makes dial give a link that counts its closes in closes, and
+// openKeyFile give a device, Promoted and the error open.
 func fakeLink(t *testing.T, closes *int, shared bool, open error) {
 	t.Helper()
 	conn := &Conn{shared: shared, release: func() error { *closes++; return nil }}
