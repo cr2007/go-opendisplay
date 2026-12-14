@@ -59,17 +59,24 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		defer func() { s.l.dev.Close() }()
 		s.served, s.held = true, s.l.f
 		fmt.Fprintf(stderr, "Serving %s on %s. Ctrl-C stops.\n", cmp.Or(s.held.Name, s.held.Address), path)
-		context.AfterFunc(ctx, func() { ln.Close() })
-		var c net.Conn
-		for c, err = ln.Accept(); err == nil; c, err = ln.Accept() {
-			s.handle(ctx, c)
-		}
-		if ctx.Err() == nil {
-			return fmt.Errorf("serve: %w", err)
-		}
-		fmt.Fprintln(stderr, "Stopped.")
-		return nil
+		return s.serveOn(ctx, ln)
 	}
+}
+
+// serveOn runs the calls that come on ln, one at a time, until ctx ends.
+// It fails when ln fails before that.
+func (s *shell) serveOn(ctx context.Context, ln net.Listener) error {
+	context.AfterFunc(ctx, func() { ln.Close() })
+	c, err := ln.Accept()
+	for err == nil {
+		s.handle(ctx, c)
+		c, err = ln.Accept()
+	}
+	if ctx.Err() == nil {
+		return fmt.Errorf("serve: %w", err)
+	}
+	fmt.Fprintln(stderr, "Stopped.")
+	return nil
 }
 
 // pinKeyFile makes the key file of the flag or of $OPENDISPLAY_KEY_FILE
