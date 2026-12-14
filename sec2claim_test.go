@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -308,14 +309,16 @@ func TestSec2ClaimAcceptDropIsNotTimeout(t *testing.T) {
 }
 
 func TestSec2ClaimAcceptGivesUp(t *testing.T) {
-	cl, rw, code := pendingClaim(t, []string{"ff550310"})
-	rw.step(abortStep, abortStep)
-	fastAccept(t, 0)
-	_, err := cl.confirm(code, func([]byte) error { return nil })
-	var se *Sec2Error
-	if !errors.As(err, &se) || se.Code != 0x10 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes) {
-		t.Fatalf("got %v, %d of %d frames; want the pending error, ErrAcceptTimeout and ABORT", err, rw.n, len(rw.writes))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		cl, rw, code := pendingClaim(t, []string{"ff550310"})
+		rw.step(abortStep, abortStep)
+		fastAccept(t, 0)
+		_, err := cl.confirm(code, func([]byte) error { return nil })
+		var se *Sec2Error
+		if !errors.As(err, &se) || se.Code != 0x10 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes) {
+			t.Fatalf("got %v, %d of %d frames; want the pending error, ErrAcceptTimeout and ABORT", err, rw.n, len(rw.writes))
+		}
+	})
 }
 
 func TestSec2ErrorTexts(t *testing.T) {
