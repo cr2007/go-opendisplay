@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
@@ -36,6 +37,14 @@ type UploadOptions struct {
 	// reboot flag), so it shows the boot screen: Update sends an unchanged
 	// frame in full.
 	Rebooted bool
+}
+
+// UploadOptionsFor gives the options that the display d of a device config
+// allows: pipe, streaming decompression, partial refresh and colour scheme.
+// Set FullAfter and Rebooted on the result as needed.
+func UploadOptionsFor(d config.DisplayConfig) UploadOptions {
+	return UploadOptions{Pipe: d.SupportsPipeWrite(), StreamingDecompress: d.SupportsStreamingDecompression(),
+		Partial: imaging.PartialUpdateSupport(d.PartialUpdateSupport), Scheme: imaging.ColorScheme(d.ColorScheme)}
 }
 
 // Send uploads a frame and waits for the panel refresh. It uses the pipe

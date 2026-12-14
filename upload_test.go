@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"math/rand/v2"
+	"reflect"
 	"testing"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -424,5 +426,17 @@ func TestRefreshFailureNACK(t *testing.T) {
 		if err := openFake(t, fw).Send(f, UploadOptions{Pipe: c.pipe}); !errors.Is(err, ErrRefreshFailed) {
 			t.Errorf("%s: got %v, want ErrRefreshFailed", c.name, err)
 		}
+	}
+}
+
+func TestUploadOptionsFor(t *testing.T) {
+	d := config.DisplayConfig{TransmissionModes: config.TransmissionPipeWrite | config.TransmissionStreamingDecompression,
+		PartialUpdateSupport: 1, ColorScheme: 3}
+	want := UploadOptions{Pipe: true, StreamingDecompress: true, Partial: imaging.PartialUpdateSupport(1), Scheme: imaging.ColorScheme(3)}
+	if got := UploadOptionsFor(d); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if got := UploadOptionsFor(config.DisplayConfig{}); !reflect.DeepEqual(got, UploadOptions{}) {
+		t.Fatalf("no modes: got %+v, want the zero options", got)
 	}
 }
