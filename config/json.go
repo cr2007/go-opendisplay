@@ -556,7 +556,7 @@ func (c *Config) importPacket(id int64, r *fieldReader) {
 		putCString(w.Password[:], r.str("password"))
 		w.EncryptionType = r.mask8("encryption_type", "0")
 		putCString(w.ServerURL[:], r.str("server_url"))
-		w.ServerPort = uint16(r.bits("server_port", "2446", 16))
+		w.ServerPort = num[uint16](r, "server_port", "2446")
 		c.Wifi = w
 	case PacketSecurity:
 		s := &SecurityConfig{}
