@@ -126,10 +126,12 @@ func (l *link) Write(frame []byte, _ bool) error {
 	if l.closed {
 		return errClosed
 	}
+	// Step 1: Count the frame in the current upload.
 	if l.cur != nil {
 		l.cur.Frames++
 		l.cur.WireBytes += len(frame)
 	}
+	// Step 2: Answer the opcode.
 	op, p := protocol.Code(frame), frame[2:]
 	switch op {
 	case protocol.CmdFirmwareVersion:
@@ -174,6 +176,8 @@ func (l *link) begin(u Upload, start []byte, op byte) bool {
 	return false
 }
 
+// directStart takes a 0x70 START: it refuses a size that is not the panel
+// size, else it starts a direct upload.
 func (l *link) directStart(frame []byte) {
 	if !l.d.panel.DirectStartOK(frame[2:]) {
 		l.notes <- []byte{0xFF, 0x70}
@@ -234,6 +238,8 @@ func (l *link) end(end []byte, echo byte) {
 	l.cur = nil
 }
 
+// pipeStart takes a 0x80 START: it sends the NACK of the firmware for a bad
+// START, else it starts a pipe upload and sends the START ACK.
 func (l *link) pipeStart(frame []byte) {
 	p := frame[2:]
 	if code := l.d.panel.PipeStartNACK(p, l.d.etag); code != 0 {

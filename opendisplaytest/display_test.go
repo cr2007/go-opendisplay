@@ -17,6 +17,7 @@ import (
 
 var opts = opendisplay.UploadOptions{Pipe: true, Partial: imaging.PartialRegions, Scheme: imaging.SchemeMono}
 
+// newPanel gives a fake 800 x 480 mono display.
 func newPanel(t *testing.T) *opendisplaytest.Display {
 	t.Helper()
 	fd, err := opendisplaytest.New(&config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1},
@@ -27,6 +28,7 @@ func newPanel(t *testing.T) *opendisplaytest.Display {
 	return fd
 }
 
+// panel gives a fake 800 x 480 mono display and a device open on it.
 func panel(t *testing.T) (*opendisplaytest.Display, *opendisplay.Device) {
 	t.Helper()
 	fd := newPanel(t)
@@ -42,6 +44,7 @@ func open(t *testing.T, fd *opendisplaytest.Display) *opendisplay.Device {
 	return d
 }
 
+// box gives an 800 x 480 frame that is black in r and white elsewhere.
 func box(r image.Rectangle) (*image.Paletted, opendisplay.Frame) {
 	p := image.NewPaletted(image.Rect(0, 0, 800, 480), color.Palette{color.White, color.Black})
 	for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -53,6 +56,7 @@ func box(r image.Rectangle) (*image.Paletted, opendisplay.Frame) {
 	return p, opendisplay.Frame{Data: data, Compressed: imaging.Compress(data)}
 }
 
+// update sends the frame of box r to d with Update.
 func update(t *testing.T, d *opendisplay.Device, s *imaging.PartialState, r image.Rectangle) (opendisplay.UpdateResult, error) {
 	t.Helper()
 	p, f := box(r)
@@ -127,6 +131,7 @@ func TestDirectWrite(t *testing.T) {
 	}
 }
 
+// exchange writes frame on l and gives the replies that are in the queue.
 func exchange(t *testing.T, l opendisplay.Transport, frame []byte) [][]byte {
 	t.Helper()
 	if err := l.Write(frame, true); err != nil {
@@ -155,6 +160,8 @@ func TestPipeStartSetsSelectiveRepeat(t *testing.T) {
 	}
 }
 
+// fullUpload sends a compressed full pipe upload whose END sets etag, and
+// gives the replies.
 func fullUpload(t *testing.T, l opendisplay.Transport, etag uint32) [][]byte {
 	t.Helper()
 	start, _ := protocol.PipeStart(true, 32, 8, 244, 48000, nil)
@@ -163,6 +170,7 @@ func fullUpload(t *testing.T, l opendisplay.Transport, etag uint32) [][]byte {
 	return append(got, exchange(t, l, protocol.PipeEnd(protocol.RefreshFull, &etag))...)
 }
 
+// partialStart sends a partial pipe START and gives the first reply.
 func partialStart(t *testing.T, l opendisplay.Transport, total uint32, g protocol.PipePartial) []byte {
 	t.Helper()
 	start, err := protocol.PipeStart(false, 32, 8, 244, total, &g)
