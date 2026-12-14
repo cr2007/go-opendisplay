@@ -25,6 +25,7 @@ The client checks each command against the firmware limits before it sends it. T
 
 7. **LED repeats.** Raw `0xFE` is the infinite sentinel of the firmware, so 255 finite repeats would loop forever. `Validate` refuses that value.
 8. **Battery.** The SOC tables are (millivolts, percent), from high to low voltage. `VoltageToPercent` rounds half to even, as Python `round()` does.
+8b. **Wall clock for the upload sag (2026-12-14).** `BatteryFilter.Add` compares `seen` and `lastUpload` after `Round(0)`. Times from `time.Now` carry a monotonic reading, and `Sub` then uses it; on Linux that clock stops during a suspend (Go `time` package docs: "the monotonic clock may stop if the computer goes to sleep"). After a suspend, a reading hours later in wall time could fall inside `UploadSag` and be skipped. No test in one process can make the two clocks differ, so no test guards this line (reported by stillboard).
 9. **Names.** The type names of `info` come from firmware `include/opendisplay_structs.h`.
 
 ### Buttons
