@@ -187,7 +187,7 @@ func TestPreviewSendsThePreparedFrame(t *testing.T) {
 	if err := term.SendKeys("s"); err != nil {
 		t.Fatal(err)
 	}
-	if err := term.WaitForText("Full refresh in", raceSlow*10*time.Second); err != nil {
+	if err := term.WaitForText("Full refresh in", slow*10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(sent)

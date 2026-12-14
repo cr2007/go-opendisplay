@@ -13,7 +13,8 @@ import (
 	"github.com/cr2007/go-opendisplay/devicelock"
 )
 
-// resetDeviceLock frees the lock of this process when the test ends.
+// resetDeviceLock frees the lock of this process when the test ends. Call it
+// after t.TempDir, so the lock file closes before the folder goes (Windows).
 func resetDeviceLock(t *testing.T) {
 	t.Cleanup(func() {
 		if deviceLock.release != nil {
@@ -60,8 +61,8 @@ func holdInOtherProcess(t *testing.T, p string) {
 }
 
 func TestHoldDeviceLock(t *testing.T) {
-	resetDeviceLock(t)
 	p := filepath.Join(t.TempDir(), "device.lock")
+	resetDeviceLock(t)
 	if err := holdDeviceLock(p); err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +75,8 @@ func TestHoldDeviceLock(t *testing.T) {
 }
 
 func TestHoldDeviceLockRefusesBusy(t *testing.T) {
-	resetDeviceLock(t)
 	p := filepath.Join(t.TempDir(), "device.lock")
+	resetDeviceLock(t)
 	holdInOtherProcess(t, p)
 	if err := holdDeviceLock(p); !errors.Is(err, errDeviceBusy) {
 		t.Fatalf("got %v, want errDeviceBusy", err)
@@ -113,8 +114,8 @@ func TestHoldDeviceLockHeldByParent(t *testing.T) {
 }
 
 func TestHoldDeviceLockGoesOnWithNoFolder(t *testing.T) {
-	resetDeviceLock(t)
 	file := filepath.Join(t.TempDir(), "file")
+	resetDeviceLock(t)
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

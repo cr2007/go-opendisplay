@@ -2,4 +2,4 @@
 
 package main
 
-const raceSlow = 6
+const slow = 6
