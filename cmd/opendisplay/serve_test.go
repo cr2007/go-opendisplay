@@ -303,3 +303,21 @@ func TestServeConnectFailureLetsWaitingCallsFallBack(t *testing.T) {
 		t.Fatal("the call that waited for serve did not end")
 	}
 }
+
+func TestServeOnFailsUnlessTheContextEnds(t *testing.T) {
+	var e bytes.Buffer
+	stderr = &e
+	t.Cleanup(func() { stderr = os.Stderr })
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := (&shell{}).serveOn(ctx, ln); err != nil || !strings.Contains(e.String(), "Stopped.") {
+		t.Fatalf("stop by the context: err %v, stderr %q; want no error and Stopped.", err, e.String())
+	}
+	if err := (&shell{}).serveOn(context.Background(), ln); err == nil {
+		t.Fatal("serve ended with no error when Accept failed")
+	}
+}
