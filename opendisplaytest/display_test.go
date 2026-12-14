@@ -303,3 +303,28 @@ func TestDirectStartWithAWrongSizeIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestBadPartialStartHeaderKeepsEtag(t *testing.T) {
+	g := protocol.PipePartial{OldEtag: 0x01020304, X: 8, Y: 4, W: 16, H: 10}
+	for name, c := range map[string]struct {
+		at        int
+		val, code byte
+	}{
+		"bad version":  {2, protocol.PipeVersion + 1, 0x01},
+		"unknown flag": {3, protocol.PipeFlagPartial | 0x04, 0x02},
+	} {
+		l := newPanel(t).Connect()
+		fullUpload(t, l, g.OldEtag)
+		start, err := protocol.PipeStart(false, 32, 8, 244, 40, &g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start[c.at] = c.val
+		if got := exchange(t, l, start); len(got) != 1 || !bytes.HasPrefix(got[0], []byte{0xFF, 0x80, c.code}) {
+			t.Fatalf("%s: reply % x, want NACK %02x", name, got, c.code)
+		}
+		if got := partialStart(t, l, 40, g); !bytes.HasPrefix(got, []byte{0x00, 0x80}) {
+			t.Errorf("%s: a good START after the NACK got % x, want the START ACK", name, got)
+		}
+	}
+}
