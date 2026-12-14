@@ -17,6 +17,7 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"tinygo.org/x/bluetooth"
 
+	"github.com/cr2007/go-opendisplay/advert"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -94,6 +95,13 @@ func stopOnDone(ctx context.Context, stop func()) (release func()) {
 		}
 	}()
 	return func() { close(done) }
+}
+
+// Rebooted reports the reboot flag of the advert in MSD: the display restarted
+// and shows its boot screen, so the next upload must be a full frame.
+func (f Found) Rebooted() bool {
+	a, err := advert.Parse(f.MSD)
+	return err == nil && a.RebootFlag
 }
 
 // Matches reports whether target is the address (any letter case) or the

@@ -21,6 +21,23 @@ func TestStopOnDoneLeavesNoGoroutine(t *testing.T) {
 	}
 }
 
+func TestFoundRebooted(t *testing.T) {
+	msd := make([]byte, 14)
+	for _, c := range []struct {
+		status byte
+		msd    []byte
+		want   bool
+	}{{0x02, msd, true}, {0x00, msd, false}, {0x02, msd[:5], false}, {0x02, nil, false}} {
+		m := append([]byte(nil), c.msd...)
+		if len(m) == 14 {
+			m[13] = c.status
+		}
+		if got := (Found{MSD: m}).Rebooted(); got != c.want {
+			t.Errorf("status 0x%02x, %d bytes: %v, want %v", c.status, len(m), got, c.want)
+		}
+	}
+}
+
 func TestFoundMatches(t *testing.T) {
 	f := Found{Address: "AA:BB:CC:DD:EE:FF", Name: "Desk"}
 	for target, want := range map[string]bool{
