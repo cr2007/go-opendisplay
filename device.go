@@ -100,7 +100,8 @@ func Open(t Transport, key []byte) (*Device, error) {
 }
 
 // authenticate opens a session with d.key: the 2.x handshake, or SEC2 on a
-// firmware 3.x display. It gives a nil session and no error for an unclaimed 3.x display.
+// firmware 3.x display. It gives a nil session and no error for an unclaimed
+// 3.x display.
 func (d *Device) authenticate() (sealer, error) {
 	if !d.sec2 {
 		s, err := authenticate(d, d.key)

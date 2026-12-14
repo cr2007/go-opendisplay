@@ -58,7 +58,7 @@ func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 		} else {
 			s.finish(t, notes, body)
 		}
-	// Step 3: Pass a plaintext frame; open a sealed frame, or refuse it with no session.
+	// Step 3: Pass a plaintext frame, or open a sealed one.
 	default:
 		if frame[0] == 0x00 && sec2PlainSet(frame[1]) {
 			return frame

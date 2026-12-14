@@ -220,7 +220,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 		if err != nil {
 			return nil, false, err
 		}
-		// Step 2: Read the reply; a compression NACK retries once raw, another NACK falls back.
+		// Step 2: Read the reply; retry raw once after a compression NACK.
 		lim, ok, nack, err := protocol.ParsePipeStart(resp)
 		if err != nil {
 			return nil, false, nil
@@ -274,7 +274,7 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 	if err != nil {
 		return false, err
 	}
-	// Step 3: Send END when the display did not end the pipe, then wait for the refresh.
+	// Step 3: Send END if needed and wait for the refresh.
 	if !auto {
 		if err := d.pipeEnd(f); err != nil {
 			return false, err
