@@ -431,7 +431,7 @@ func parseTail(raw json.RawMessage) ([]byte, error) {
 
 func (c *Config) importPacket(id int64, r *fieldReader) {
 	switch id {
-	case 1:
+	case PacketSystem:
 		c.System = &SystemConfig{
 			ICType:             num[uint16](r, "ic_type", "0"),
 			CommunicationModes: num[uint8](r, "communication_modes", "0"),
@@ -440,7 +440,7 @@ func (c *Config) importPacket(id int64, r *fieldReader) {
 			PwrPin2:            r.mask8("pwr_pin_2", "0xff"),
 			PwrPin3:            r.mask8("pwr_pin_3", "0xff"),
 		}
-	case 2:
+	case PacketManufacturer:
 		c.Manufacturer = &ManufacturerData{
 			ManufacturerID:           num[uint16](r, "manufacturer_id", "0"),
 			BoardType:                num[uint8](r, "board_type", "0"),
@@ -450,7 +450,7 @@ func (c *Config) importPacket(id int64, r *fieldReader) {
 			SimpleConfigPowerIndex:   num[uint16](r, "simple_config_power_index", "0"),
 			SimpleConfigConfiguredAt: r.bits("simple_config_configured_at", "0", 48),
 		}
-	case 4:
+	case PacketPower:
 		p := &PowerOption{PowerMode: num[uint8](r, "power_mode", "0")}
 		mah := r.bits("battery_capacity_mah", "0", 24)
 		p.BatteryCapacityMAh = [3]byte{byte(mah), byte(mah >> 8), byte(mah >> 16)}
