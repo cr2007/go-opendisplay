@@ -336,11 +336,9 @@ func pyQuote(s string) string {
 	return b.String()
 }
 
-// ImportJSON decodes a Config Builder JSON document, with the same rules and
-// defaults as py-opendisplay config_from_json. It needs system, manufacturer,
-// power, and at least one display. A value that does not fit its wire field is
-// an error (Python fails later, in serialize_config), and so is an encryption key
-// that is not empty and not 16 bytes of hex (Python pads it or makes it zero).
+// ImportJSON decodes a Config Builder JSON document with the rules and defaults
+// of py-opendisplay config_from_json. It needs system, manufacturer, power and a
+// display. A value too big for its field, or a set key not of 16 bytes, fails.
 func ImportJSON(data []byte) (*Config, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {

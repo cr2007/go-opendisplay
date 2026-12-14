@@ -37,11 +37,8 @@ const (
 )
 
 // Normalize returns src as an opaque RGBA image at the origin: src itself when
-// it is one already, else a copy. It flattens transparency onto white with the
-// integer math of Pillow Image.alpha_composite.
-//
-// Normalize does not apply an embedded ICC profile. Go image decoders do not
-// expose it. The upload command reads it with package icc before Prepare.
+// it is one, else a copy with transparency on white, as Pillow alpha_composite
+// does. It does not apply an embedded ICC profile; package icc does that.
 func Normalize(src image.Image) *image.RGBA {
 	if r, ok := src.(*image.RGBA); ok && r.Rect.Min == (image.Point{}) && r.Opaque() {
 		return r
