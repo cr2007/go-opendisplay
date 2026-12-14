@@ -328,3 +328,17 @@ func TestBadPartialStartHeaderKeepsEtag(t *testing.T) {
 		}
 	}
 }
+
+func TestRawPartialUploadWaitsForEnd(t *testing.T) {
+	l := newPanel(t).Connect()
+	g := protocol.PipePartial{OldEtag: 0x01020304, X: 8, Y: 4, W: 16, H: 10}
+	fullUpload(t, l, g.OldEtag)
+	partialStart(t, l, 40, g)
+	if got := exchange(t, l, protocol.PipeData(0, make([]byte, 40))); len(got) != 0 {
+		t.Fatalf("the last chunk of a raw partial upload got % x, want no reply before END", got)
+	}
+	got := exchange(t, l, protocol.PipeEnd(protocol.RefreshFast, nil))
+	if n := len(got); n < 2 || !bytes.Equal(got[n-2], []byte{0x00, 0x82}) || !bytes.Equal(got[n-1], []byte{0x00, 0x73}) {
+		t.Fatalf("END got % x, want the END ack and the refresh reply", got)
+	}
+}
