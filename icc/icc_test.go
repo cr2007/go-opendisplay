@@ -304,3 +304,15 @@ func TestParseBigTagTableAllocatesLittle(t *testing.T) {
 		t.Fatalf("Parse allocated %d bytes for %d tags it does not use; want at most 1 MiB", got, n)
 	}
 }
+
+func TestCurveTwoEntryTable(t *testing.T) {
+	got, err := curve(curvTable(2, func(x float64) float64 { return x }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c, v := range got {
+		if want := float64(c) / 255; math.Abs(v-want) > 1e-4 {
+			t.Fatalf("code %d gives %.5f, want %.5f", c, v, want)
+		}
+	}
+}

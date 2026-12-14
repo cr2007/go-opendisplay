@@ -221,10 +221,10 @@ func curve(t []byte) (*[256]float64, error) {
 			f = func(x float64) float64 {
 				pos := int64(math.Round(x*65535)) * int64(n-1)
 				pos += (pos + 0x7fff) / 0xffff
-				i, rest := int(pos>>16), int(pos&0xffff)
-				y := int(be.Uint16(t[12+2*i:]))
+				i, rest := int(pos>>16), pos&0xffff
+				y := int64(be.Uint16(t[12+2*i:]))
 				if rest != 0 {
-					y += ((int(be.Uint16(t[14+2*i:]))-y)*rest + 0x8000) >> 16
+					y += ((int64(be.Uint16(t[14+2*i:]))-y)*rest + 0x8000) >> 16
 				}
 				return float64(y) / 65535
 			}
