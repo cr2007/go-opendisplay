@@ -17,7 +17,6 @@ import (
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
-	"github.com/cr2007/go-opendisplay/advert"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/protocol"
 	"github.com/cr2007/go-opendisplay/transport/ble"
@@ -53,13 +52,11 @@ type opener func(ctx context.Context) (*link, error)
 func (l *link) config() (*config.Config, error) {
 	if l.cfg == nil {
 		st.stage("Reading config")
-		raw, err := l.dev.ReadConfig()
+		c, err := l.dev.Config()
 		if err != nil {
 			return nil, err
 		}
-		if l.cfg, err = config.Parse(raw, false); err != nil {
-			return nil, err
-		}
+		l.cfg = c
 	}
 	if s := l.cfg.Security; s != nil {
 		l.dev.SetSessionTimeout(time.Duration(s.SessionTimeoutSeconds) * time.Second)
@@ -455,9 +452,7 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Step 3: Read the reboot flag from the advert.
-	a, err := advert.Parse(f.MSD)
-	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: err == nil && a.RebootFlag}, nil
+	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: f.Rebooted()}, nil
 }
 
 // connect finds the display and opens it.

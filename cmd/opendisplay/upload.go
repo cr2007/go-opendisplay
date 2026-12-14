@@ -129,7 +129,8 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	}
 	// Step 4: Send the frame.
 	var sent time.Time
-	uo := panelUpload(disp, target.ColorScheme, a.fullAfter)
+	uo := opendisplay.UploadOptionsFor(disp)
+	uo.FullAfter = a.fullAfter
 	uo.Rebooted = l.rebooted
 	uo.Progress = func(n, total int) {
 		st.stage(sendingText(n, total))
@@ -202,13 +203,16 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 // frame prepares src for target and gives the frame to send and its index
 // image. It writes the -preview file. It fails for -exact on a wrong image.
 func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendisplay.PrepareOptions, disp config.DisplayConfig) (opendisplay.Frame, *image.Paletted, error) {
+	var data []byte
+	var idx *image.Paletted
+	var err error
 	if a.exact {
-		if err := opendisplay.CheckExact(src, target, o.Rotate); err != nil {
-			return opendisplay.Frame{}, nil, fmt.Errorf("-exact: %w", err)
+		if data, idx, err = opendisplay.PrepareExact(src, target, o.Rotate); err != nil {
+			err = fmt.Errorf("-exact: %w", err)
 		}
-		o = exactOptions(o.Rotate, o.Ideal)
+	} else {
+		data, idx, err = opendisplay.Prepare(src, target, o)
 	}
-	data, idx, err := opendisplay.Prepare(src, target, o)
 	if err != nil {
 		return opendisplay.Frame{}, nil, err
 	}
@@ -216,7 +220,7 @@ func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendis
 	if a.refresh == "fast" {
 		f.Refresh = protocol.RefreshFast
 	}
-	if !a.noCompress && (disp.SupportsZip() || disp.SupportsStreamingDecompression()) {
+	if !a.noCompress && disp.SupportsZlib() {
 		f.Compressed = imaging.Compress(data)
 	}
 	if a.preview != "" {
@@ -374,22 +378,6 @@ func applyProfile(img image.Image, file []byte, name string) image.Image {
 }
 
 const defaultFullAfter = 5
-
-// panelUpload returns the UploadOptions that disp allows, for upload and preview.
-func panelUpload(disp config.DisplayConfig, scheme, fullAfter int) opendisplay.UploadOptions {
-	return opendisplay.UploadOptions{
-		Pipe: disp.SupportsPipeWrite(), StreamingDecompress: disp.SupportsStreamingDecompression(),
-		Partial: imaging.PartialUpdateSupport(disp.PartialUpdateSupport), Scheme: imaging.ColorScheme(scheme),
-		FullAfter: fullAfter,
-	}
-}
-
-// exactOptions gives the prepare options of -exact: no dither.
-func exactOptions(rotate int, ideal bool) opendisplay.PrepareOptions {
-	o := opendisplay.PrepareOptions{Rotate: rotate, Dither: dither.DefaultOptions(), Ideal: ideal}
-	o.Dither.Mode = dither.None
-	return o
-}
 
 // loadState reads the state file. A missing or damaged file gives an empty
 // state, which sends a full frame.

@@ -150,8 +150,8 @@ func connectPreview(ctx context.Context, d *devFlags) linkMsg {
 	}
 	disp := c.Displays[0]
 	m := linkMsg{sh: sh, t: opendisplay.TargetFor(caps), name: cmp.Or(sh.l.f.Name, sh.l.f.Address), volume: -1,
-		uo:  panelUpload(disp, int(caps.ColorScheme), defaultFullAfter),
-		zip: disp.SupportsZip() || disp.SupportsStreamingDecompression()}
+		uo: opendisplay.UploadOptionsFor(disp), zip: disp.SupportsZlib()}
+	m.uo.FullAfter = defaultFullAfter
 	if len(c.Buzzers) > 0 {
 		m.volume = duty(c.Buzzers[0])
 	}
