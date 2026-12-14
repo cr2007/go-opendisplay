@@ -202,14 +202,14 @@ func (c *Claim) sendConfirm(tag []byte) ([]byte, error) {
 	prompted := false
 	for {
 		reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimConfirm, tag, 18, c.fragMax)
-		var se *Sec2Error
-		if !errors.As(err, &se) || se.Code != sec2AcceptPending {
-			switch {
-			case se != nil && prompted:
-				err = fmt.Errorf("%w: %w", ErrAcceptTimeout, err)
-			case err != nil && prompted:
-				err = fmt.Errorf("claim: the accept hold did not finish: %w", err)
-			}
+		se, refused := errors.AsType[*Sec2Error](err)
+		switch {
+		case refused && se.Code == sec2AcceptPending:
+		case refused && prompted:
+			return nil, fmt.Errorf("%w: %w", ErrAcceptTimeout, err)
+		case err != nil && prompted:
+			return nil, fmt.Errorf("claim: the accept hold did not finish: %w", err)
+		default:
 			return reply, err
 		}
 		if !time.Now().Before(deadline) {
