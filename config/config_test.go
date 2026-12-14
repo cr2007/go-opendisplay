@@ -266,3 +266,12 @@ func TestRotationDegreesReadsDegrees(t *testing.T) {
 		t.Error("rotation byte 45 was read")
 	}
 }
+
+func TestSupportsZlib(t *testing.T) {
+	for modes, want := range map[uint8]bool{0: false, TransmissionStreamingDecompression: true, TransmissionZip: true,
+		TransmissionPipeWrite: false, TransmissionPipeWrite | TransmissionZip: true} {
+		if got := (DisplayConfig{TransmissionModes: modes}).SupportsZlib(); got != want {
+			t.Errorf("modes 0x%02x: %v, want %v", modes, got, want)
+		}
+	}
+}

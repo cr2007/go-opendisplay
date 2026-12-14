@@ -125,6 +125,12 @@ func (d DisplayConfig) SupportsStreamingDecompression() bool {
 // SupportsZip reports bit 0x02: the pre-2.0 buffered ZIP upload.
 func (d DisplayConfig) SupportsZip() bool { return d.TransmissionModes&TransmissionZip != 0 }
 
+// SupportsZlib reports whether the display takes a zlib frame, by the buffered
+// ZIP upload or by streaming decompression. Only then send a compressed frame.
+func (d DisplayConfig) SupportsZlib() bool {
+	return d.SupportsZip() || d.SupportsStreamingDecompression()
+}
+
 // SupportsPipeWrite reports bit 0x10: sliding-window PIPE_WRITE.
 func (d DisplayConfig) SupportsPipeWrite() bool {
 	return d.TransmissionModes&TransmissionPipeWrite != 0
