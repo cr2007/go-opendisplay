@@ -33,6 +33,10 @@ type UploadOptions struct {
 	// refreshes in a row; 0 never does, as py-opendisplay. Partial refreshes
 	// leave a ghost and fade the black on e-paper.
 	FullAfter int
+	// FullShare makes Update send a full frame when more than this share of
+	// the pixels changed (0.2 is 20%); 0 never does. A large partial change
+	// leaves more ghost than a full refresh.
+	FullShare float64
 	// Rebooted says the display restarted after state was saved (the advert
 	// reboot flag), so it shows the boot screen: Update sends an unchanged
 	// frame in full.

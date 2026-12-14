@@ -43,7 +43,7 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 	// Step 1: Find the changed rectangle.
 	support := o.Partial
 	n := state.Partials
-	if !d.pipeAllowed(o) || o.FullAfter > 0 && n >= uint32(o.FullAfter) {
+	if !d.partialAllowed(p, state, o) {
 		support = imaging.PartialNone
 	}
 	r, res := imaging.ComputePartialRegion(p, state, support, o.Scheme)
@@ -74,6 +74,31 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 		state.Commit(etag, p)
 	}
 	return UpdatedFull, err
+}
+
+// partialAllowed reports whether Update may send p as a partial refresh: the
+// pipe is allowed, FullAfter is not reached, and at most FullShare changed.
+func (d *Device) partialAllowed(p *image.Paletted, state *imaging.PartialState, o UploadOptions) bool {
+	return d.pipeAllowed(o) && (o.FullAfter <= 0 || state.Partials < uint32(o.FullAfter)) &&
+		(o.FullShare <= 0 || changedShare(state.Last(), p) <= o.FullShare)
+}
+
+// changedShare gives the share of the pixels of b whose index differs in a.
+// It is 1 when a is nil or has other bounds.
+func changedShare(a, b *image.Paletted) float64 {
+	if a == nil || a.Bounds() != b.Bounds() {
+		return 1
+	}
+	n := 0
+	for y := b.Rect.Min.Y; y < b.Rect.Max.Y; y++ {
+		ra, rb := a.Pix[a.PixOffset(a.Rect.Min.X, y):], b.Pix[b.PixOffset(b.Rect.Min.X, y):]
+		for x := range b.Rect.Dx() {
+			if ra[x] != rb[x] {
+				n++
+			}
+		}
+	}
+	return float64(n) / (float64(b.Rect.Dx()) * float64(b.Rect.Dy()))
 }
 
 // sendPartial sends the rectangle r of p as a partial pipe refresh. ok is false

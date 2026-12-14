@@ -203,6 +203,32 @@ func TestUpdateFullAfter(t *testing.T) {
 	}
 }
 
+func TestUpdateFullShare(t *testing.T) {
+	_, d := pipeFake(t)
+	var s imaging.PartialState
+	o := monoOpts
+	o.FullShare = 0.2
+	frames := []image.Rectangle{image.Rect(10, 10, 50, 50), image.Rect(10, 10, 60, 50), image.Rect(0, 0, 800, 200), image.Rect(0, 0, 800, 260)}
+	var got []UpdateResult
+	for _, r := range frames {
+		p := monoFrame(r)
+		res, err := d.Update(p, frameOf(t, p), &s, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, res)
+	}
+	want := []UpdateResult{UpdatedFull, UpdatedPartial, UpdatedFull, UpdatedPartial}
+	if !slices.Equal(got, want) {
+		t.Fatalf("results %v, want %v", got, want)
+	}
+	o.FullShare = 0
+	p := monoFrame(image.Rect(0, 0, 10, 10))
+	if res, err := d.Update(p, frameOf(t, p), &s, o); err != nil || res != UpdatedPartial {
+		t.Fatalf("FullShare 0 and a large change: %v, %v; want a partial refresh", res, err)
+	}
+}
+
 func TestUpdateFailedPartialStreamGoesFull(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState
