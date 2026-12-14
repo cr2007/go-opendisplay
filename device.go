@@ -201,6 +201,7 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 			if !ok {
 				return nil, ErrDisconnected
 			}
+			// Step 1: Open a sealed reply.
 			if d.sess != nil && d.sess.isSealed(raw) {
 				pt, err := d.sess.open(raw)
 				if errors.Is(err, errDiscard) {
@@ -209,6 +210,7 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 				d.lost = errors.Is(err, ErrSessionLost)
 				return pt, cmp.Or(err, gateErr(pt))
 			}
+			// Step 2: Check a plaintext reply.
 			if d.sess != nil && !d.sess.acceptPlain(raw) {
 				continue
 			}

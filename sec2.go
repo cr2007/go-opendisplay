@@ -195,6 +195,7 @@ func sec2Frag(maxFrame int) int { return min(max(maxFrame, sec2FragMin), sec2Fra
 // sec2Handshake runs HELLO and FINISH and gives the new session. It fails
 // when the display key or the display proof is wrong.
 func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.PrivateKey, nc []byte) (*sec2Session, error) {
+	// Step 1: Send HELLO and check the display key.
 	qc := priv.PublicKey().Bytes()[1:]
 	hello := append(append([]byte{sec2Version, byte(fragMax)}, qc...), nc...)
 	reply, err := sec2Exchange(rw, byte(cmdSecAuth), 0x01, hello, 81, fragMax)
@@ -206,6 +207,7 @@ func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.Private
 	if err != nil {
 		return nil, fmt.Errorf("SEC2 HELLO: bad device key: %w", err)
 	}
+	// Step 2: Derive the shared secret and the transcript.
 	z, err := priv.ECDH(peer)
 	if err != nil {
 		return nil, err
@@ -215,6 +217,7 @@ func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.Private
 		ta = append(ta, p...)
 	}
 	prk := cmac(sec2KDF(kDev, "OD2/k-ext", uid), z)
+	// Step 3: Send FINISH and check the display proof.
 	fin, err := sec2Exchange(rw, byte(cmdSecAuth), 0x02, sec2KDF(prk, "OD2/auth-c", ta), 18, fragMax)
 	if err != nil {
 		return nil, err
@@ -254,11 +257,13 @@ func sec2Fragments(cmd, sub byte, body []byte, fragMax int) [][]byte {
 // sec2Exchange sends msg as SEC2 fragments and gives the reply body of size
 // bytes. A refusal gives a [*Sec2Error]; a bad fragment fails.
 func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]byte, error) {
+	// Step 1: Send the fragments.
 	for _, f := range sec2Fragments(cmd, sub, msg, fragMax) {
 		if err := rw.write(f, true); err != nil {
 			return nil, err
 		}
 	}
+	// Step 2: Join the reply fragments; a refusal ends the exchange.
 	chunk := fragMax - 4
 	var body []byte
 	deadline := time.Now().Add(sec2AuthTimeout)

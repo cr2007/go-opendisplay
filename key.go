@@ -78,6 +78,7 @@ func SaveKey(path string, key []byte) error {
 	if len(key) != 16 {
 		return fmt.Errorf("a key must be 16 bytes, got %d", len(key))
 	}
+	// Step 1: Write the key to a temporary file in the key folder.
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("cannot make the key directory: %w", bareErr(err))
@@ -93,6 +94,7 @@ func SaveKey(path string, key []byte) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	// Step 2: Move it over the key file and sync the folder.
 	if err == nil {
 		err = replaceFile(f.Name(), path)
 	}

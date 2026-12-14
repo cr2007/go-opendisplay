@@ -153,6 +153,7 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 // directWrite uploads f with 0x70 to 0x72 and waits for the refresh. auto is
 // true when the display ended the write at the last chunk.
 func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) (auto bool, err error) {
+	// Step 1: Send START; send the frame raw when the display refuses compression.
 	rest, err := d.directStart(compressed, f)
 	if errors.Is(err, errCompressionRefused) {
 		rest, err = d.directStart(false, f)
@@ -160,6 +161,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	if err != nil {
 		return false, err
 	}
+	// Step 2: Send the DATA chunks; the display can end the write at the last one.
 	size, err := d.chunkSize()
 	if err != nil {
 		return false, err
@@ -185,6 +187,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 			return false, fmt.Errorf("direct write DATA: unexpected reply % x", resp)
 		}
 	}
+	// Step 3: Send END and wait for the refresh.
 	if err := d.write(protocol.DirectWriteEnd(f.Refresh, f.Etag), true); err != nil {
 		return false, err
 	}
@@ -208,6 +211,7 @@ type pipeParams struct {
 func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, partial *protocol.PipePartial) (*pipeParams, bool, error) {
 	maxFrame := d.t.MaxFrame()
 	for retry := true; ; retry = false {
+		// Step 1: Send START; silence turns the pipe off when it never worked.
 		resp, err := d.pipeStart(compressed, uint16(maxFrame), total, o, partial)
 		if errors.Is(err, ErrTimeout) {
 			d.noPipe = !d.pipeOK
@@ -216,6 +220,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 		if err != nil {
 			return nil, false, err
 		}
+		// Step 2: Read the reply; a compression NACK retries once raw, another NACK falls back.
 		lim, ok, nack, err := protocol.ParsePipeStart(resp)
 		if err != nil {
 			return nil, false, nil
@@ -230,6 +235,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 			}
 			return nil, false, nil
 		}
+		// Step 3: Agree on the window, the ACK interval and the frame size.
 		w := max(1, min(int(o.Window), int(lim.MaxWindow), 32))
 		return &pipeParams{
 			window:    w,
@@ -244,6 +250,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 // runPipe sends data through the pipe p, ends it and waits for the refresh.
 // auto is true when the display ended the pipe itself.
 func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, progress func(int, int)) (auto bool, err error) {
+	// Step 1: Cut data into chunks that fit the pipe frame.
 	size := p.frame - protocol.PipeFrameOverhead
 	if d.sess != nil {
 		size = p.frame - d.sess.overhead() - 1
@@ -258,6 +265,7 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 			chunks = append(chunks, data[i:min(i+size, len(data))])
 		}
 	}
+	// Step 2: Send the chunks.
 	timeout := pipeDataRaw
 	if compressed {
 		timeout = pipeDataCompr
@@ -266,6 +274,7 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 	if err != nil {
 		return false, err
 	}
+	// Step 3: Send END when the display did not end the pipe, then wait for the refresh.
 	if !auto {
 		if err := d.pipeEnd(f); err != nil {
 			return false, err
@@ -292,6 +301,7 @@ type pipeSender struct {
 // sendPipe sends chunks until each has an ACK. It gives true when the display
 // ended the pipe; false means the caller sends END.
 func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeout time.Duration, total int, progress func(int, int)) (bool, error) {
+	// Step 1: Set up the window and the retransmit budget.
 	n := len(chunks)
 	s := &pipeSender{
 		d: d, chunks: chunks, p: p, explicitEnd: explicitEnd, timeout: timeout, total: total, progress: progress,
@@ -299,12 +309,14 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 		maxRetx: max(3*p.window, int(math.Ceil(float64(n)*protocol.PipeMaxRetxFraction))),
 	}
 	for {
+		// Step 2: Fill the window; an explicit END pipe stops when all chunks have an ACK.
 		if err := s.fill(); err != nil {
 			return false, err
 		}
 		if s.base >= n && explicitEnd {
 			return false, nil
 		}
+		// Step 3: Wait for a reply; probe again after silence.
 		wait, err := s.wait()
 		if err != nil {
 			return false, err
