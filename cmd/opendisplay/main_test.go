@@ -365,6 +365,13 @@ func TestSessionLostHint(t *testing.T) {
 	}
 }
 
+func TestAcceptTimeoutHint(t *testing.T) {
+	err := fmt.Errorf("%w: SEC2 refused: the step came out of order or too late; start again", opendisplay.ErrAcceptTimeout)
+	if h := hint(err); !strings.Contains(h, "claim") || !strings.Contains(h, "60 s") {
+		t.Errorf("hint %q, want: run claim again and hold the button within 60 s", h)
+	}
+}
+
 func msdWithBattery(mv int) []byte {
 	v := mv / 10
 	m := make([]byte, 16)

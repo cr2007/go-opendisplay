@@ -35,6 +35,11 @@ var (
 // claim. The claim is then aborted: someone may be in the middle.
 var ErrClaimCode = errors.New("opendisplay: the code does not match; the claim was aborted")
 
+// ErrAcceptTimeout is returned by Confirm when a button claim ends with no
+// accept hold. The display stays unclaimed and the saved key is not in use:
+// claim it again.
+var ErrAcceptTimeout = errors.New("opendisplay: the button was not held in time, so the display stays unclaimed; claim it again")
+
 // Claim is a claim in progress. Confirm or Abort it.
 type Claim struct {
 	d       *Device
@@ -199,13 +204,16 @@ func (c *Claim) sendConfirm(tag []byte) ([]byte, error) {
 		reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimConfirm, tag, 18, c.fragMax)
 		var se *Sec2Error
 		if !errors.As(err, &se) || se.Code != sec2AcceptPending {
-			if err != nil && prompted {
+			switch {
+			case se != nil && prompted:
+				err = fmt.Errorf("%w: %w", ErrAcceptTimeout, err)
+			case err != nil && prompted:
 				err = fmt.Errorf("claim: the accept hold did not finish: %w", err)
 			}
 			return reply, err
 		}
 		if !time.Now().Before(deadline) {
-			return nil, c.abort(fmt.Errorf("claim: no accept hold in time: %w", err))
+			return nil, c.abort(fmt.Errorf("%w: %w", ErrAcceptTimeout, err))
 		}
 		if !prompted && c.OnAcceptPending != nil {
 			c.OnAcceptPending()

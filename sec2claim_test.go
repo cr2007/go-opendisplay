@@ -293,8 +293,17 @@ func TestSec2ClaimAcceptWindowCloses(t *testing.T) {
 	fastAccept(t, acceptWindow)
 	_, err := cl.confirm(code, func([]byte) error { return nil })
 	var se *Sec2Error
-	if !errors.As(err, &se) || se.Code != 0x02 || !strings.Contains(err.Error(), "hold") || rw.n != len(rw.writes) {
-		t.Fatalf("got %v, %d of %d frames; want BAD_STATE with a text about the hold", err, rw.n, len(rw.writes))
+	if !errors.As(err, &se) || se.Code != 0x02 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes) {
+		t.Fatalf("got %v, %d of %d frames; want BAD_STATE and ErrAcceptTimeout", err, rw.n, len(rw.writes))
+	}
+}
+
+func TestSec2ClaimAcceptDropIsNotTimeout(t *testing.T) {
+	cl, _, code := pendingClaim(t, []string{"ff550310"}, nil)
+	fastAccept(t, acceptWindow)
+	_, err := cl.confirm(code, func([]byte) error { return nil })
+	if !errors.Is(err, ErrTimeout) || errors.Is(err, ErrAcceptTimeout) {
+		t.Fatalf("got %v; want ErrTimeout and not ErrAcceptTimeout: the hold may have claimed the display", err)
 	}
 }
 
@@ -304,8 +313,8 @@ func TestSec2ClaimAcceptGivesUp(t *testing.T) {
 	fastAccept(t, 0)
 	_, err := cl.confirm(code, func([]byte) error { return nil })
 	var se *Sec2Error
-	if !errors.As(err, &se) || se.Code != 0x10 || rw.n != len(rw.writes) {
-		t.Fatalf("got %v, %d of %d frames; want the pending error and ABORT", err, rw.n, len(rw.writes))
+	if !errors.As(err, &se) || se.Code != 0x10 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes) {
+		t.Fatalf("got %v, %d of %d frames; want the pending error, ErrAcceptTimeout and ABORT", err, rw.n, len(rw.writes))
 	}
 }
 

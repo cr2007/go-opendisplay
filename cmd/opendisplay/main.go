@@ -291,6 +291,8 @@ func hint(err error) string {
 		return "move closer, or the display may be asleep (press its button)"
 	case errors.Is(err, opendisplay.ErrPanelBusy):
 		return "the panel is busy with a refresh. Wait some seconds, then try again"
+	case errors.Is(err, opendisplay.ErrAcceptTimeout):
+		return `run "opendisplay claim" again. When it asks, hold the button on the display within 60 s`
 	case errors.Is(err, opendisplay.ErrNeedsMigration):
 		return "this display needs a firmware 3.0 config migration. This tool cannot do it yet"
 	}
