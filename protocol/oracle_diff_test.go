@@ -19,6 +19,8 @@ func randomBytes(r *rand.Rand, max int) []byte {
 	return b
 }
 
+// randomFrame gives a random builder call as an oracle request and the frames
+// that the Go builder gives for it.
 func randomFrame(r *rand.Rand) (req map[string]any, got [][]byte) {
 	u32 := func() int64 { return []int64{0, 1, 0xFFFFFFFF, int64(r.Uint32())}[r.IntN(4)] }
 	u16 := func() int { return []int{0, 1, 0xFFFF, r.IntN(0x10000)}[r.IntN(4)] }

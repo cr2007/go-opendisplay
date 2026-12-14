@@ -199,6 +199,7 @@ func AuthStep2(clientNonce, mac []byte) ([]byte, error) {
 // AuthError carries a non-OK AUTHENTICATE status.
 type AuthError struct{ Status byte }
 
+// Error gives the meaning of the status, or its hex value for an unknown status.
 func (e *AuthError) Error() string {
 	switch e.Status {
 	case AuthWrongKey:
@@ -224,6 +225,8 @@ const (
 
 var defaultDeviceID = []byte{0, 0, 0, 1}
 
+// authEcho gives an error when frame is shorter than 3 bytes or is not an
+// AUTHENTICATE reply.
 func authEcho(frame []byte) error {
 	if len(frame) < 3 {
 		return fmt.Errorf("auth response: %w (%d bytes)", ErrShort, len(frame))
@@ -301,6 +304,7 @@ const maxConfigChunks = 256
 
 // Add consumes one frame. It returns true when the config is complete.
 func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
+	// Step 1: Check the frame and read its chunk number.
 	if code, ok := NACK(frame, CmdConfigRead); ok {
 		return false, fmt.Errorf("config read refused (NACK 0x%02x)", code)
 	}
@@ -316,6 +320,7 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 		r.Total = int(binary.LittleEndian.Uint16(frame[4:]))
 		data = frame[6:]
 	}
+	// Step 2: Keep each chunk number once.
 	if r.chunks == nil {
 		r.chunks = map[int][]byte{}
 	}
@@ -326,6 +331,7 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 		return false, fmt.Errorf("config read: more than %d chunks", maxConfigChunks)
 	}
 	r.chunks[chunk] = slices.Clone(data)
+	// Step 3: Join the run of chunks from 0 when it holds the total.
 	if _, ok := r.chunks[0]; !ok {
 		return false, nil
 	}
@@ -491,4 +497,5 @@ func be32(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
 func le16(v uint16) []byte { return binary.LittleEndian.AppendUint16(nil, v) }
 func le32(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
 
+// head gives the first 8 bytes of f at most, for an error message.
 func head(f []byte) []byte { return f[:min(len(f), 8)] }
