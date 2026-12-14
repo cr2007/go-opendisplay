@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// seedHex adds each hex string of inputs as a seed of f.
 func seedHex(f *testing.F, inputs ...string) {
 	f.Helper()
 	for _, s := range inputs {

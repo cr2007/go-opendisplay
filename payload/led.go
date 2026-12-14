@@ -31,6 +31,7 @@ type LedFlashConfig struct {
 	Reserved     int // 0-255
 }
 
+// checkRange gives an error when v of the field name is not in lo..hi.
 func checkRange(name string, v, lo, hi int) error {
 	if v < lo || v > hi {
 		return fmt.Errorf("payload: %s out of range: %d (must be %d-%d)", name, v, lo, hi)

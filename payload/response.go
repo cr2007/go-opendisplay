@@ -11,6 +11,8 @@ const (
 	responseAckBit     = 0x8000
 )
 
+// echoIs reports if data starts with the echo of cmd, with or without the
+// response ACK bit.
 func echoIs(data []byte, cmd uint16) bool {
 	if len(data) < 2 {
 		return false
@@ -110,12 +112,14 @@ const (
 // records [ic:2 LE][w:2 LE][h:2 LE][scheme], then an optional 3.0 tail
 // [flags][max_config:2 LE][max_seq_steps:2 LE][escapes].
 func ParseIdent(data []byte) (DeviceIdent, error) {
+	// Step 1: Check the header and the echo.
 	if len(data) < identHeaderLen {
 		return DeviceIdent{}, fmt.Errorf("payload: READ_IDENT response too short: %d bytes (need %d)", len(data), identHeaderLen)
 	}
 	if !echoIs(data, cmdReadIdent) {
 		return DeviceIdent{}, fmt.Errorf("payload: READ_IDENT echo mismatch: got 0x%04x", binary.BigEndian.Uint16(data))
 	}
+	// Step 2: Read the display records.
 	count := int(data[4])
 	end := identHeaderLen + count*identRecordLen
 	if len(data) < end {
@@ -127,6 +131,7 @@ func ParseIdent(data []byte) (DeviceIdent, error) {
 		r := data[identHeaderLen+i*identRecordLen:]
 		d.Displays[i] = IdentDisplay{int(le.Uint16(r)), int(le.Uint16(r[2:])), int(le.Uint16(r[4:])), int(r[6])}
 	}
+	// Step 3: Read the optional 3.0 tail and keep the bytes after it.
 	rest := data[end:]
 	if len(rest) == 0 {
 		return d, nil

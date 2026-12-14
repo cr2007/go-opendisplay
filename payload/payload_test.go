@@ -101,6 +101,8 @@ func unhex(t *testing.T, s string) []byte {
 	return b
 }
 
+// checkErr reports a test error when err does not match want, and gives true
+// when the case has no result to check.
 func checkErr(t *testing.T, name string, err error, want bool) bool {
 	t.Helper()
 	if (err != nil) != want {
