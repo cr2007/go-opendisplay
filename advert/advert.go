@@ -58,10 +58,12 @@ var ErrLegacySignature = errors.New("advert: unsupported legacy advertisement si
 // Parse decodes MSD bytes. The 2-byte company ID (46 24) can be present or
 // absent. The parser strips it only from a 13 or 16 byte payload.
 func Parse(data []byte) (Advertisement, error) {
+	// Step 1: Strip the company ID.
 	p := data
 	if (len(p) == 13 || len(p) == 16) && p[0] == 0x46 && p[1] == 0x24 {
 		p = p[2:]
 	}
+	// Step 2: Decode the payload by its length: v1, else legacy.
 	switch {
 	case len(p) < LegacyLength:
 		return Advertisement{}, fmt.Errorf("%w: %d bytes (need %d for legacy or %d for v1)", ErrTooShort, len(p), LegacyLength, V1Length)
@@ -108,6 +110,8 @@ func (a Advertisement) Unconfigured() bool {
 	return a.isV1() && len(a.DynamicData) == 11 && bytes.Count(a.DynamicData, []byte{0xff}) == 11
 }
 
+// slots reports if the dynamic bytes of a carry slot data: a v1 payload that
+// is not [Advertisement.Unconfigured].
 func (a Advertisement) slots() bool { return a.isV1() && !a.Unconfigured() }
 
 // ButtonEvent is button data decoded from one dynamic byte.
