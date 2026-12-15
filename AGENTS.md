@@ -17,3 +17,4 @@
 - Slow CPUs: a test that waits for a time scales the wait by `slow` (`cmd/opendisplay/slow_*_test.go`: 6 under `-race`, and on arm and riscv64). The QEMU CI jobs are about 27 times slower; a fixed 10 s wait failed there.
 - Windows temp folders: Windows cannot delete an open file. Register the cleanup that closes a file or lock after `t.TempDir`, so that it runs first.
 - Before each commit, run `git diff --cached --stat`. A change staged in an earlier step (such as a deletion) goes into the next commit.
+- Release job cancelled after about 15 minutes with no steps: GitHub had no free macOS runner. It is not a code fault. Run `gh run rerun <run-id>`; this is safe while the commit is the tip of `main`, and a released version is skipped.
