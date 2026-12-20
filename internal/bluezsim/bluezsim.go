@@ -1,0 +1,329 @@
+//go:build linux
+
+// Package bluezsim gives a fake BlueZ with one OpenDisplay display on a
+// private D-Bus. A test then runs the real Bluetooth code, also of other
+// processes, with no adapter.
+package bluezsim
+
+import (
+	"bufio"
+	"context"
+	"os/exec"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/opendisplaytest"
+	"github.com/cr2007/go-opendisplay/protocol"
+)
+
+// Address and Name are the identity of the fake display.
+const (
+	Address = "AA:BB:CC:DD:EE:01"
+	Name    = "Fake"
+)
+
+const (
+	hci     = dbus.ObjectPath("/org/bluez/hci0")
+	device  = hci + "/dev_AA_BB_CC_DD_EE_01"
+	service = device + "/service0001"
+	char    = service + "/char0002"
+)
+
+// Sim is a fake BlueZ.
+type Sim struct {
+	// Bus is the DBUS_SYSTEM_BUS_ADDRESS of the clients.
+	Bus     string
+	Display *opendisplaytest.Display
+	// Hook, if set, runs before each BlueZ method. It can wait, or refuse the
+	// call with an error. who is the process ID of the client.
+	Hook func(who uint32, method string) *dbus.Error
+	// Log, if set, gets each event: scan, unscan, connect, disconnect,
+	// notify, unnotify, and gone for the end of a client.
+	Log func(who uint32, event string)
+
+	conn  *dbus.Conn
+	mu    sync.Mutex
+	link  opendisplay.Transport
+	msd   []byte
+	pids  map[dbus.Sender]uint32
+	scans map[dbus.Sender]bool
+	subs  map[dbus.Sender]bool
+	left  map[dbus.Sender]bool
+}
+
+// Start runs a D-Bus daemon and a fake BlueZ with a display of cfg until the
+// test ends. It skips the test when there is no dbus-daemon.
+func Start(t testing.TB, cfg *config.Config) *Sim {
+	t.Helper()
+	// Step 1: Start the bus and the fake firmware.
+	s := &Sim{Bus: daemon(t), msd: make([]byte, 14),
+		pids: map[dbus.Sender]uint32{}, scans: map[dbus.Sender]bool{}, subs: map[dbus.Sender]bool{}, left: map[dbus.Sender]bool{}}
+	var err error
+	if s.Display, err = opendisplaytest.New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s.conn, err = dbus.Connect(s.Bus); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); _ = s.conn.Close() })
+	// Step 2: Export the objects.
+	for path, objs := range map[dbus.ObjectPath]map[string]any{
+		"/":    {"org.freedesktop.DBus.ObjectManager": manager{s}},
+		hci:    {"org.bluez.Adapter1": adapter{s}},
+		device: {"org.bluez.Device1": dev{s}},
+		char:   {"org.bluez.GattCharacteristic1": gatt{s}},
+	} {
+		objs["org.freedesktop.DBus.Properties"] = props{s, path}
+		for iface, v := range objs {
+			if err := s.conn.Export(v, path, iface); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Step 3: Follow the clients that leave, send adverts, and take the name.
+	if err := s.conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged")); err != nil {
+		t.Fatal(err)
+	}
+	names := make(chan *dbus.Signal, 64)
+	s.conn.Signal(names)
+	go s.follow(names)
+	go s.advertise(ctx)
+	if _, err := s.conn.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// daemon starts a private dbus-daemon and gives its address.
+func daemon(t testing.TB) string {
+	exe, err := exec.LookPath("dbus-daemon")
+	if err != nil {
+		t.Skip("no dbus-daemon")
+	}
+	cmd := exec.Command(exe, "--session", "--nofork", "--print-address", "--address=unix:dir="+t.TempDir())
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	addr, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(addr)
+}
+
+// Drop ends the link, as a display that loses power does.
+func (s *Sim) Drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drop()
+}
+
+// drop closes the link and reports it on the bus. s.mu is held.
+func (s *Sim) drop() {
+	if s.link == nil {
+		return
+	}
+	_ = s.link.Close()
+	s.link = nil
+	s.changed(device, "org.bluez.Device1", map[string]dbus.Variant{
+		"Connected": dbus.MakeVariant(false), "ServicesResolved": dbus.MakeVariant(false)})
+}
+
+func (s *Sim) changed(path dbus.ObjectPath, iface string, v map[string]dbus.Variant) {
+	_ = s.conn.Emit(path, "org.freedesktop.DBus.Properties.PropertiesChanged", iface, v, []string{})
+}
+
+// do runs one call of a client: the hook, then the log and fn with s.mu held.
+// A call of a client that has left the bus does nothing.
+func (s *Sim) do(from dbus.Sender, method, event string, fn func()) *dbus.Error {
+	s.mu.Lock()
+	who := s.pid(from)
+	s.mu.Unlock()
+	if s.Hook != nil {
+		if err := s.Hook(who, method); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.left[from] {
+		return dbus.NewError("org.bluez.Error.Failed", []any{"the client left"})
+	}
+	if s.Log != nil && event != "" {
+		s.Log(who, event)
+	}
+	fn()
+	return nil
+}
+
+// pid gives the process ID of a client, which stays known after its end. s.mu is held.
+func (s *Sim) pid(from dbus.Sender) uint32 {
+	if s.pids[from] == 0 {
+		var n uint32
+		_ = s.conn.BusObject().Call("org.freedesktop.DBus.GetConnectionUnixProcessID", 0, string(from)).Store(&n)
+		s.pids[from] = n
+	}
+	return s.pids[from]
+}
+
+// follow ends the scan and the notifications of a client that leaves the bus.
+// The link stays up, as BlueZ keeps it.
+func (s *Sim) follow(names <-chan *dbus.Signal) {
+	for n := range names {
+		if n.Name != "org.freedesktop.DBus.NameOwnerChanged" || len(n.Body) != 3 || n.Body[2] != "" {
+			continue
+		}
+		name, _ := n.Body[0].(string)
+		from := dbus.Sender(name)
+		s.mu.Lock()
+		s.left[from] = true
+		delete(s.subs, from)
+		s.unscan(from)
+		if s.pids[from] != 0 && s.Log != nil {
+			s.Log(s.pids[from], "gone")
+		}
+		s.mu.Unlock()
+	}
+}
+
+// unscan ends the scan of a client. The last one stops the discovery. s.mu is held.
+func (s *Sim) unscan(from dbus.Sender) {
+	if !s.scans[from] {
+		return
+	}
+	delete(s.scans, from)
+	if len(s.scans) == 0 {
+		s.changed(hci, "org.bluez.Adapter1", map[string]dbus.Variant{"Discovering": dbus.MakeVariant(false)})
+	}
+}
+
+// advertise sends an advert every 20 ms while a client scans and no link is up.
+func (s *Sim) advertise(ctx context.Context) {
+	for ctx.Err() == nil {
+		time.Sleep(20 * time.Millisecond)
+		s.mu.Lock()
+		if len(s.scans) > 0 && s.link == nil {
+			s.changed(device, "org.bluez.Device1", map[string]dbus.Variant{"RSSI": dbus.MakeVariant(int16(-50)), "ManufacturerData": s.advert()})
+		}
+		s.mu.Unlock()
+	}
+}
+
+func (s *Sim) advert() dbus.Variant {
+	return dbus.MakeVariant(map[uint16]dbus.Variant{protocol.ManufacturerID: dbus.MakeVariant(s.msd)})
+}
+
+// objects gives the interfaces and properties of each object.
+func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	up := dbus.MakeVariant(s.link != nil)
+	m := map[dbus.ObjectPath]map[string]map[string]dbus.Variant{
+		hci: {"org.bluez.Adapter1": {"Address": dbus.MakeVariant("AA:BB:CC:DD:EE:00"), "Powered": dbus.MakeVariant(true), "Discovering": dbus.MakeVariant(len(s.scans) > 0)}},
+		device: {"org.bluez.Device1": {"Address": dbus.MakeVariant(Address), "AddressType": dbus.MakeVariant("public"), "Name": dbus.MakeVariant(Name),
+			"Connected": up, "ServicesResolved": up, "UUIDs": dbus.MakeVariant([]string{protocol.ServiceUUID}), "ManufacturerData": s.advert()}},
+	}
+	if s.link != nil {
+		m[service] = map[string]map[string]dbus.Variant{"org.bluez.GattService1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID)}}
+		m[char] = map[string]map[string]dbus.Variant{"org.bluez.GattCharacteristic1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID), "MTU": dbus.MakeVariant(uint16(256))}}
+	}
+	return m
+}
+
+type manager struct{ s *Sim }
+
+func (m manager) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, *dbus.Error) {
+	return m.s.objects(), nil
+}
+
+type props struct {
+	s    *Sim
+	path dbus.ObjectPath
+}
+
+func (p props) Get(iface, name string) (dbus.Variant, *dbus.Error) {
+	v, ok := p.s.objects()[p.path][iface][name]
+	if !ok {
+		return dbus.Variant{}, dbus.NewError("org.freedesktop.DBus.Error.UnknownObject", []any{"no " + iface + "." + name})
+	}
+	return v, nil
+}
+
+type adapter struct{ s *Sim }
+
+func (a adapter) SetDiscoveryFilter(from dbus.Sender, _ map[string]dbus.Variant) *dbus.Error {
+	return a.s.do(from, "SetDiscoveryFilter", "", func() {})
+}
+
+func (a adapter) StartDiscovery(from dbus.Sender) *dbus.Error {
+	return a.s.do(from, "StartDiscovery", "scan", func() { a.s.scans[from] = true })
+}
+
+func (a adapter) StopDiscovery(from dbus.Sender) *dbus.Error {
+	return a.s.do(from, "StopDiscovery", "unscan", func() { a.s.unscan(from) })
+}
+
+type dev struct{ s *Sim }
+
+func (d dev) Connect(from dbus.Sender) *dbus.Error {
+	return d.s.do(from, "Connect", "connect", func() {
+		if d.s.link == nil {
+			d.s.link = d.s.Display.Connect()
+			go d.s.forward(d.s.link)
+		}
+		d.s.changed(device, "org.bluez.Device1", map[string]dbus.Variant{"Connected": dbus.MakeVariant(true), "ServicesResolved": dbus.MakeVariant(true)})
+	})
+}
+
+func (d dev) Disconnect(from dbus.Sender) *dbus.Error {
+	return d.s.do(from, "Disconnect", "disconnect", d.s.drop)
+}
+
+// forward sends the replies of link l as notifications until l closes.
+func (s *Sim) forward(l opendisplay.Transport) {
+	for b := range l.Notifications() {
+		s.mu.Lock()
+		if len(s.subs) > 0 {
+			s.changed(char, "org.bluez.GattCharacteristic1", map[string]dbus.Variant{"Value": dbus.MakeVariant(b)})
+		}
+		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.link == l {
+		s.drop()
+	}
+}
+
+type gatt struct{ s *Sim }
+
+func (g gatt) StartNotify(from dbus.Sender) *dbus.Error {
+	return g.s.do(from, "StartNotify", "notify", func() { g.s.subs[from] = true })
+}
+
+func (g gatt) StopNotify(from dbus.Sender) *dbus.Error {
+	return g.s.do(from, "StopNotify", "unnotify", func() { delete(g.s.subs, from) })
+}
+
+func (g gatt) WriteValue(from dbus.Sender, frame []byte, _ map[string]dbus.Variant) *dbus.Error {
+	var l opendisplay.Transport
+	if err := g.s.do(from, "WriteValue", "", func() { l = g.s.link }); err != nil {
+		return err
+	}
+	if l == nil || l.Write(frame, true) != nil {
+		return dbus.NewError("org.bluez.Error.Failed", []any{"Not connected"})
+	}
+	return nil
+}

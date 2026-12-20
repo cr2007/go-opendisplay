@@ -23,6 +23,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv("OD_CLI") != "" {
+		main()
+	}
 	if spec := os.Getenv("OD_TUI_FAKE"); spec != "" {
 		os.Exit(previewChild(spec))
 	}

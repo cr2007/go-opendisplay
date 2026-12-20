@@ -1,0 +1,247 @@
+package main
+
+import (
+	"bytes"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"github.com/cr2007/go-opendisplay/internal/bluezsim"
+)
+
+// cliOn gives a function that makes a process of the real CLI on the fake
+// BlueZ s, with an empty home and runtime folder.
+func cliOn(t *testing.T, s *bluezsim.Sim) func(args ...string) *exec.Cmd {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "od")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return func(args ...string) *exec.Cmd {
+		cmd := exec.Command(os.Args[0], args...)
+		cmd.Env = []string{"OD_CLI=1", "DBUS_SYSTEM_BUS_ADDRESS=" + s.Bus, "XDG_RUNTIME_DIR=" + dir, "HOME=" + dir,
+			"PATH=" + os.Getenv("PATH"), "GOCOVERDIR=" + os.Getenv("GOCOVERDIR")}
+		return cmd
+	}
+}
+
+// output runs cmd for 30 s at most and gives its exit code and output.
+func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
+	t.Helper()
+	var b bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &b, &b
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := time.AfterFunc(30*time.Second, func() { _ = cmd.Process.Signal(syscall.SIGQUIT) })
+	defer stop.Stop()
+	_ = cmd.Wait()
+	return cmd.ProcessState.ExitCode(), b.String()
+}
+
+func TestCLIOnBlueZ(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scans for 5 s")
+	}
+	t.Parallel()
+	cfg := mono.config()
+	cfg.Displays[0].TransmissionModes, cfg.Displays[0].PartialUpdateSupport = 0x19, 1
+	s := bluezsim.Start(t, cfg)
+	cli := cliOn(t, s)
+	png := stripes(t, mono, "a.png")
+	state := filepath.Join(t.TempDir(), "state")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"scan", "-t", "1s"}, bluezsim.Name},
+		{[]string{"buzz"}, "Buzzer 0 plays"},
+		{[]string{"info", "-d", bluezsim.Name}, "800 x 480"},
+		{[]string{"upload", "-d", bluezsim.Address, "-state", state, png}, "Done in"},
+		{[]string{"upload", "-d", bluezsim.Address, "-state", state, png}, "No pixel changed"},
+	} {
+		code, out := output(t, cli(c.args...))
+		if code != 0 || !strings.Contains(out, c.want) {
+			t.Errorf("%v: exit %d, want 0 and %q\n%s", c.args, code, c.want, out)
+		}
+	}
+	if u := s.Display.Uploads(); len(u) != 1 || !u[0].Shown {
+		t.Errorf("uploads %+v, want one that shows", u)
+	}
+}
+
+func TestClaimKeepsAnExistingKeyFile(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	connects := 0
+	s.Log = func(_ uint32, what string) {
+		if what == "connect" {
+			connects++
+		}
+	}
+	cli, file := cliOn(t, s), filepath.Join(t.TempDir(), "display.key")
+	key := strings.Repeat("0a", 16) + "\n"
+	if err := os.WriteFile(file, []byte(key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	flagged, env := cli("claim", "-code", "-d", bluezsim.Address, "-key-file", file), cli("claim", "-code", "-d", bluezsim.Address)
+	env.Env = append(env.Env, "OPENDISPLAY_KEY_FILE="+file)
+	for _, cmd := range []*exec.Cmd{flagged, env} {
+		code, out := output(t, cmd)
+		if code != 2 || !strings.Contains(out, "can hold the key of another display") || !strings.Contains(out, "OPENDISPLAY_KEY_FILE") {
+			t.Errorf("exit %d, want 2 and the reason\n%s", code, out)
+		}
+	}
+	if b, err := os.ReadFile(file); err != nil || string(b) != key || connects != 0 {
+		t.Errorf("the key file changed (%v), or %d connects, want 0", err, connects)
+	}
+}
+
+type event struct {
+	who  uint32
+	what string
+}
+
+type proc struct {
+	cmd    *exec.Cmd
+	name   string
+	out    bytes.Buffer
+	killed bool
+	done   chan struct{}
+}
+
+var clean = []string{"Buzzer 0 plays", "holds the device lock", "serve closed the link", "serve stopped"}
+
+// randomRun starts n calls of serve and buzz, and stops some of them by
+// Ctrl-C or kill at random times. It gives the BlueZ events and the processes.
+func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
+	r := rand.New(rand.NewPCG(seed, 1))
+	s := bluezsim.Start(t, mono.config())
+	cli := cliOn(t, s)
+	// Step 1: Record the events, and make some BlueZ calls slow.
+	var mu sync.Mutex
+	var events []event
+	s.Log = func(who uint32, what string) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, event{who, what})
+	}
+	s.Hook = func(uint32, string) *dbus.Error {
+		mu.Lock()
+		d := time.Duration(r.IntN(10)) * time.Millisecond
+		mu.Unlock()
+		time.Sleep(d)
+		return nil
+	}
+	pick := func(k int) int { mu.Lock(); defer mu.Unlock(); return r.IntN(k) }
+	// Step 2: Start and stop processes.
+	var all []*proc
+	start := func(name string) *proc {
+		p := &proc{cmd: cli(name, "-d", bluezsim.Address), name: name, done: make(chan struct{})}
+		p.cmd.Stdout, p.cmd.Stderr = &p.out, &p.out
+		if err := p.cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = p.cmd.Wait(); close(p.done) }()
+		all = append(all, p)
+		return p
+	}
+	for range n {
+		time.Sleep(time.Duration(pick(40)) * time.Millisecond)
+		switch k := pick(10); {
+		case k < 2:
+			start("serve")
+		case k < 7 || len(all) == 0:
+			start("buzz")
+		default:
+			p := all[pick(len(all))]
+			p.killed = true
+			sig := []os.Signal{os.Interrupt, os.Kill}[pick(2)]
+			s.Log(uint32(p.cmd.Process.Pid), sig.String())
+			_ = p.cmd.Process.Signal(sig)
+		}
+	}
+	// Step 3: Wait for the calls, stop each serve, and wait for it.
+	for _, name := range []string{"buzz", "serve"} {
+		for _, p := range all {
+			if p.name != name {
+				continue
+			}
+			if name == "serve" {
+				_ = p.cmd.Process.Signal(os.Interrupt)
+			}
+			select {
+			case <-p.done:
+			case <-time.After(60 * time.Second):
+				_ = p.cmd.Process.Signal(syscall.SIGQUIT)
+				<-p.done
+				t.Errorf("seed %d: %s did not end in 60 s\n%s", seed, name, p.out.String())
+			}
+		}
+	}
+	if code, out := output(t, cli("buzz", "-d", bluezsim.Address)); code != 0 {
+		t.Errorf("seed %d: a call after the run: exit %d\n%s", seed, code, out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return events, all
+}
+
+// checkAlone fails when two processes are between the events on and off at
+// the same time. A kill or the end of a process is also off. A scan that
+// starts after a Ctrl-C does not count: it ends with its process.
+func checkAlone(t *testing.T, events []event, on, off string) {
+	t.Helper()
+	in, dead, stopped := map[uint32]bool{}, map[uint32]bool{}, map[uint32]bool{}
+	for i, e := range events {
+		if dead[e.who] {
+			continue
+		}
+		switch e.what {
+		case "killed":
+			dead[e.who] = true
+			delete(in, e.who)
+		case "interrupt":
+			stopped[e.who] = true
+		case on:
+			in[e.who] = on != "scan" || !stopped[e.who]
+			if !in[e.who] {
+				delete(in, e.who)
+			}
+		case off, "gone":
+			delete(in, e.who)
+		}
+		if len(in) > 1 {
+			t.Fatalf("event %d: two processes are past %q: %v\n%v", i, on, in, events)
+		}
+	}
+}
+
+func TestManyProcessesShareTheDisplay(t *testing.T) {
+	t.Parallel()
+	seeds, n := 4, 25
+	if testing.Short() {
+		seeds = 1
+	}
+	for seed := range seeds {
+		events, all := randomRun(t, uint64(seed), n)
+		checkAlone(t, events, "scan", "unscan")
+		checkAlone(t, events, "notify", "unnotify")
+		for _, p := range all {
+			out := p.out.String()
+			if p.name == "buzz" && !p.killed && !slices.ContainsFunc(clean, func(c string) bool { return strings.Contains(out, c) }) {
+				t.Errorf("seed %d: buzz ended with exit %d and the unclear text %q", seed, p.cmd.ProcessState.ExitCode(), out)
+			}
+		}
+	}
+}

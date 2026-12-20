@@ -31,6 +31,12 @@ The client must give the same bytes as py-opendisplay and must work on hardware 
    - The last 0x71 of an uncompressed direct write ends the write: the display sends `00 72`, then `00 73` after a full refresh with no etag (line 2457). `fakeFW.autoEnd` and `opendisplaytest` do this, and `TestDirectWriteEndsAtTheLastChunk` covers the client branch.
 4c. **Limits of the fakes.** The size and bounds rules need the panel size. `opendisplaytest` takes it from the first display of its config, and `fakeFW.panel` is 800 x 480 mono. With no display, these rules do not apply. `opendisplaytest` does not inflate zlib data and does not check an END that comes early. `fakeDisplay` in `cmd/opendisplay` stays a small direct write fake: the CLI tests need its counters (config reads, buzzer steps, written config, reboots, the image bytes and a hook on START), and `opendisplaytest` would need all of them as public API.
 
+4d. **A fake BlueZ (2026-12-20).** `internal/bluezsim` runs a private D-Bus daemon with a fake `org.bluez` and the `opendisplaytest` display behind it. The test binary runs as the real CLI (`OD_CLI`) and finds the fake through `DBUS_SYSTEM_BUS_ADDRESS`. So the scan, connect and GATT code runs in CI, and several processes can compete.
+   - `TestManyProcessesShareTheDisplay` starts serve and buzz at random, stops some of them with Ctrl-C or kill, and checks the rules of `spec/tla/Link.tla` on the D-Bus events: one scan at a time, one user at a time, and a clear text for each failed call. On the code before 927c70e it fails at once.
+   - The events come from D-Bus, not from log code in the CLI. A kill frees the device lock before D-Bus reports the end of the process, so the check takes the kill itself as the end.
+   - Limits: no radio, no pairing, no real timing of BlueZ, and no encryption.
+4e. **Models.** `spec/tla` holds the TLA+ models. `check.sh` compares each config with its expected result in about one minute. It runs by hand, not in CI: run it after a change to a rule that a model holds. A broken rule counts as a fault only when a Go test shows it too.
+
 ### Property tests
 
 5. One fuzz property per bug class. A property counts only when it fails on the parent of its fix commit and passes on main.
