@@ -155,3 +155,16 @@ func TestScanEndsWhenBlueZRestarts(t *testing.T) {
 		t.Fatal("scan still runs 5 s after BlueZ restarted")
 	}
 }
+
+func TestScanTimeEndsInsideABlueZCall(t *testing.T) {
+	addr := privateBus(t)
+	f := &fakeAdapter{hang: "StartDiscovery", release: make(chan struct{})}
+	defer close(f.release)
+	fakeBlueZ(t, addr, f)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	client := busConn(t, addr)
+	if err := scanRetry(ctx, func() error { return scanBus(ctx, client, func(Found) {}) }); err != nil {
+		t.Fatalf("got %v, want no error: the scan ran until ctx ended", err)
+	}
+}

@@ -68,10 +68,14 @@ func Scan(ctx context.Context, fn func(Found)) error {
 var scanPause = 250 * time.Millisecond
 
 // scanRetry calls scan again after scanPause while it fails with a BlueZ
-// discovery race and ctx lives. It gives the last result of scan.
+// discovery race and ctx lives. It gives the last result of scan; the end of
+// ctx inside a BlueZ call is no error.
 func scanRetry(ctx context.Context, scan func() error) error {
 	for {
 		err := scan()
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil
+		}
 		if err == nil || ctx.Err() != nil ||
 			!strings.Contains(err.Error(), "scan was stopped unexpectedly") && !strings.Contains(err.Error(), "already in progress") {
 			return err
