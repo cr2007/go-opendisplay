@@ -41,6 +41,10 @@ type UploadOptions struct {
 	// reboot flag), so it shows the boot screen: Update sends an unchanged
 	// frame in full.
 	Rebooted bool
+	// Verify makes Update check an unchanged frame: it sends 8x1 pixels as a
+	// partial refresh, so the display compares its etag. A display that shows
+	// another frame then gets the full frame. It costs one small refresh.
+	Verify bool
 }
 
 // UploadOptionsFor gives the options that the display d of a device config

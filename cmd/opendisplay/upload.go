@@ -47,7 +47,7 @@ type uploadArgs struct {
 	rotate, fullAfter                                int
 	tone, gamut                                      float64
 	ideal, noCompress, dryRun, exact, exif           bool
-	fullAfterSet                                     bool
+	fullAfterSet, verify                             bool
 }
 
 // uploadFlags adds the upload flags to fs and gives the body of upload.
@@ -67,6 +67,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	fs.IntVar(&a.fullAfter, "full-after", defaultFullAfter, "with -state, send a full frame after `N` partial refreshes in a row; 0 never does.\nPartial refreshes fade the black and leave a ghost")
 	fs.BoolVar(&a.exif, "exif", false, "turn a JPEG upright as its EXIF orientation tag says (py-opendisplay does not)")
 	fs.StringVar(&a.stateFile, "state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
+	fs.BoolVar(&a.verify, "verify", false, "with -state, check on the display that an unchanged image still shows, and send\nit again if not. The check costs a small refresh: some seconds")
 	return func(ctx context.Context, args []string, open opener) error {
 		fs.Visit(func(f *flag.Flag) { a.fullAfterSet = a.fullAfterSet || f.Name == "full-after" })
 		return a.run(ctx, args, open)
@@ -130,7 +131,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	// Step 4: Send the frame.
 	var sent time.Time
 	uo := opendisplay.UploadOptionsFor(disp)
-	uo.FullAfter = a.fullAfter
+	uo.FullAfter, uo.Verify = a.fullAfter, a.verify
 	uo.Rebooted = l.rebooted
 	uo.Progress = func(n, total int) {
 		st.stage(sendingText(n, total))
@@ -181,6 +182,8 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 		err = usagef("-full-after must be 0 or more")
 	case a.fullAfterSet && a.stateFile == "":
 		err = usagef("-full-after works only with -state")
+	case a.verify && a.stateFile == "":
+		err = usagef("-verify works only with -state")
 	case a.exif && file == "-":
 		err = usagef("-exif cannot read the orientation from stdin; pass a file")
 	case a.stateFile != "" && a.noCompress:

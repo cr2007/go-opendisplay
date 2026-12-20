@@ -36,7 +36,7 @@ func (r UpdateResult) String() string {
 // differs from the stale frame, the display catches it (etag mismatch) and
 // Update sends a full frame. When the new frame equals the stale frame,
 // Update sends nothing: the display has no command that reports its etag.
-// Invalidate state after such an upload. After a reboot, set o.Rebooted.
+// Invalidate state after such an upload, or set o.Verify. After a reboot, set o.Rebooted.
 // An error can come after the display got the frame, for example a lost refresh
 // reply. Update then clears state, so the next Update sends a full frame.
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {
@@ -47,20 +47,21 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 		support = imaging.PartialNone
 	}
 	r, res := imaging.ComputePartialRegion(p, state, support, o.Scheme)
-	// Step 2: Send nothing, or the rectangle as a partial refresh.
-	switch res {
-	case imaging.PartialNoChange:
-		if !o.Rebooted {
+	// Step 2: Send nothing, or the changed or checked rectangle as a partial refresh.
+	done, count := UpdatedPartial, n+1
+	if res == imaging.PartialNoChange && !o.Rebooted {
+		if !o.Verify {
 			return Unchanged, nil
 		}
-	case imaging.PartialRegion:
+		r, res, done, count = checkRect(p, support), imaging.PartialRegion, Unchanged, n
+	}
+	if res == imaging.PartialRegion {
 		ok, err := d.sendPartial(p, r, state, o)
 		if ok && err == nil {
-			state.Partials = n + 1
-			return UpdatedPartial, nil
+			state.Partials = count
 		}
-		if err != nil && (!ok || errors.Is(err, ErrDisconnected) || errors.Is(err, ErrSessionLost)) {
-			return UpdatedPartial, err
+		if partialEnds(ok, err) {
+			return done, err
 		}
 	}
 	// Step 3: Send the full frame with a new etag.
@@ -74,6 +75,23 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 		state.Commit(etag, p)
 	}
 	return UpdatedFull, err
+}
+
+// partialEnds reports whether Update ends after a partial: it worked, or its
+// error would stop a full frame too.
+func partialEnds(ok bool, err error) bool {
+	if err == nil {
+		return ok
+	}
+	return !ok || errors.Is(err, ErrDisconnected) || errors.Is(err, ErrSessionLost)
+}
+
+// checkRect gives the smallest rectangle of p that support allows.
+func checkRect(p *image.Paletted, support imaging.PartialUpdateSupport) image.Rectangle {
+	if r := image.Rect(0, 0, 8, 1); support != imaging.PartialFullFrame && p.Rect.Dx() >= 8 {
+		return r
+	}
+	return image.Rect(0, 0, p.Rect.Dx(), p.Rect.Dy())
 }
 
 // partialAllowed reports whether Update may send p as a partial refresh: the

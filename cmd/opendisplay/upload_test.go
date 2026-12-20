@@ -76,6 +76,7 @@ func TestUploadFlagErrors(t *testing.T) {
 		"upload -exact -rotate 90 " + img: "",
 		"upload missing.png":              "missing.png",
 		"upload -full-after 3 " + img:     "-full-after works only with -state",
+		"upload -verify " + img:           "-verify works only with -state",
 	} {
 		s, fd, _ := uploadShell(t, p)
 		_, err := s.exec(line, nil)

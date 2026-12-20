@@ -143,6 +143,40 @@ func TestUpdateRebootedSendsUnchanged(t *testing.T) {
 	}
 }
 
+func TestUpdateVerify(t *testing.T) {
+	for _, support := range []imaging.PartialUpdateSupport{imaging.PartialRegions, imaging.PartialFullFrame} {
+		fw, d := pipeFake(t)
+		var s imaging.PartialState
+		o := monoOpts
+		o.Verify, o.Partial = true, support
+		p := monoFrame(image.Rect(10, 10, 50, 50))
+		update := func(want UpdateResult) {
+			t.Helper()
+			if res, err := d.Update(p, frameOf(t, p), &s, o); err != nil || res != want {
+				t.Fatalf("support %d: %v, %v; want %v", support, res, err, want)
+			}
+			if len(fw.etag) != 4 || binary.BigEndian.Uint32(fw.etag) != s.Etag {
+				t.Fatalf("support %d: the state and the display have other etags", support)
+			}
+		}
+		update(UpdatedFull)
+		s.Partials = 3
+		partials := fw.partials
+		update(Unchanged)
+		if fw.partials != partials+1 || s.Partials != 3 {
+			t.Fatalf("support %d: %d partials, count %d; want one check that does not count", support, fw.partials-partials, s.Partials)
+		}
+		if support == imaging.PartialRegions && fw.partialRect != image.Rect(0, 0, 8, 1) {
+			t.Fatalf("check of %v, want 8x1", fw.partialRect)
+		}
+		fw.image, fw.etag = nil, nil
+		update(UpdatedFull)
+		if !bytes.Equal(fw.image, frameOf(t, p).Data) {
+			t.Fatal("the display does not show the frame after the check")
+		}
+	}
+}
+
 func TestUpdateEtagMismatchGoesFull(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState
