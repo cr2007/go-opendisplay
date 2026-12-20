@@ -34,8 +34,10 @@ type look struct {
 
 func (p placement) look(text int) look { return look{p.cols, p.rows, p.crop, text} }
 
+// area gives the size of the image area in cells.
 func (m *previewModel) area() (w, h int) { return m.w - ctrlWidth - 3, m.h - 5 }
 
+// placements gives the place of each image: one, or four in compare mode.
 func (m *previewModel) placements() []placement {
 	aw, ah := m.area()
 	if aw < 10 || ah < 4 {
@@ -67,6 +69,7 @@ func (m *previewModel) compareGrid() bool { return m.compare && len(m.cmp) == 4 
 
 func (m *previewModel) zoomed() bool { return m.zoom && !m.compareGrid() }
 
+// zoomCrop gives the cells and the pixels of b that show at 1:1.
 func (m *previewModel) zoomCrop(b image.Rectangle, aw, ah int) (cols, rows int, crop image.Rectangle) {
 	cols, rows = min(aw, b.Dx()), min(ah, b.Dy()/2)
 	at := b.Min.Add(m.pan)
@@ -78,6 +81,7 @@ var (
 	bold  = lipgloss.NewStyle().Bold(true)
 )
 
+// inkStyle gives the accent: the first strong colour of the panel, else bold.
 func (m *previewModel) inkStyle() lipgloss.Style {
 	if m.cur != nil {
 		for _, c := range m.cur.idx.Palette {
@@ -93,6 +97,7 @@ func (m *previewModel) inkStyle() lipgloss.Style {
 
 func (m *previewModel) ink(s string) string { return m.inkStyle().Render(s) }
 
+// View gives the screen, its title and the progress of a send.
 func (m *previewModel) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
@@ -103,7 +108,9 @@ func (m *previewModel) View() tea.View {
 	return v
 }
 
+// render gives the text of the screen. A window that is too small gets one line.
 func (m *previewModel) render() string {
+	// Step 1: Lay out the text around the image area.
 	if m.w < ctrlWidth+30 || m.h < 14 {
 		return ansi.Truncate(fmt.Sprintf("Make the window larger: %d x %d at least.", ctrlWidth+30, 14), max(m.w, 0), "")
 	}
@@ -116,6 +123,7 @@ func (m *previewModel) render() string {
 		lipgloss.NewLayer(m.statusLine()).Y(m.h - 2),
 		lipgloss.NewLayer(m.hints()).Y(m.h - 1),
 	}
+	// Step 2: Add the images, with a label for each one in compare mode.
 	places := m.placements()
 	for i, p := range places {
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.cells(p), "\n")).X(p.x).Y(2+p.y))
@@ -135,6 +143,7 @@ func (m *previewModel) render() string {
 	return lipgloss.NewCanvas(m.w, m.h).Compose(lipgloss.NewCompositor(layers...)).Render()
 }
 
+// cells gives the lines of one image, as kitty cells or as text.
 func (m *previewModel) cells(p placement) []string {
 	if m.useKitty() {
 		return kittyCells(p.f.id, p.cols, p.rows)
@@ -155,6 +164,7 @@ func (m *previewModel) cells(p placement) []string {
 	return p.f.text
 }
 
+// textMode gives 0 for colour blocks, 1 for shades on dark and 2 for shades on light.
 func (m *previewModel) textMode() int {
 	switch {
 	case m.profile > colorprofile.ASCII:
@@ -165,6 +175,7 @@ func (m *previewModel) textMode() int {
 	return 1
 }
 
+// header gives the file and the display, and the state of the link or dither.
 func (m *previewModel) header() (left, right string) {
 	switch {
 	case m.linkErr != nil:
@@ -190,6 +201,7 @@ func (m *previewModel) header() (left, right string) {
 	return faint.Render(middle(m.file, fw)) + rest, right
 }
 
+// middle cuts s to w cells, with the cut in the middle.
 func middle(s string, w int) string {
 	if ansi.StringWidth(s) <= w {
 		return s
@@ -198,6 +210,7 @@ func middle(s string, w int) string {
 	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, ansi.StringWidth(s)-(w-1-head), "")
 }
 
+// spinner gives the busy mark, which is plain text with no motion.
 func (m *previewModel) spinner() string {
 	if !m.motion {
 		return "..."
@@ -206,6 +219,7 @@ func (m *previewModel) spinner() string {
 	return frames[m.spin%len(frames)]
 }
 
+// bar gives a bar of w cells that is filled to frac.
 func bar(frac float64, w int, fill lipgloss.Style) string {
 	n := int(math.Round(min(max(frac, 0), 1) * float64(w)))
 	return fill.Render(strings.Repeat("━", n)) + faint.Render(strings.Repeat("─", w-n))
@@ -277,12 +291,14 @@ func (m *previewModel) controlLine(c *control, focus bool) string {
 		return mark + c.label(name) + fmt.Sprintf("%*s", ctrlWidth-13, v)
 	}
 	num := fmt.Sprintf("%7s", v)
-	if c.name == "volume" && c.changed() {
+	if c.pending() {
 		num = m.ink(num)
 	}
 	return mark + c.label(name) + slider(c, ctrlWidth-20, fill) + num
 }
 
+// statusLine gives the send progress, the last message, or the help of the
+// selected setting.
 func (m *previewModel) statusLine() string {
 	switch {
 	case m.sending:
@@ -302,15 +318,9 @@ var panSteps = map[string]image.Point{
 	"shift+up": {0, -1}, "K": {0, -1}, "shift+down": {0, 1}, "J": {0, 1},
 }
 
-type keyMap struct {
+var keys = struct {
 	enter, pick, choose, change, pan, reset, resetAll, send, quit, compare, zoom, beep key.Binding
-}
-
-func (k keyMap) all() []key.Binding {
-	return []key.Binding{k.enter, k.pick, k.choose, k.change, k.pan, k.reset, k.resetAll, k.send, k.quit, k.compare, k.zoom, k.beep}
-}
-
-var keys = keyMap{
+}{
 	enter:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "set volume")),
 	pick:     key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "pick")),
 	choose:   key.NewBinding(key.WithKeys("up", "k", "down", "j"), key.WithHelp("↑↓", "choose")),
@@ -325,6 +335,7 @@ var keys = keyMap{
 	beep:     key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "beep")),
 }
 
+// hints gives the keys that do something now.
 func (m *previewModel) hints() string {
 	h := help.New()
 	h.ShortSeparator = "   "
@@ -332,7 +343,7 @@ func (m *previewModel) hints() string {
 	h.SetWidth(m.w)
 	var b []key.Binding
 	c := m.ctrls[m.focus]
-	if c.name == "volume" && c.changed() {
+	if c.pending() {
 		b = append(b, keys.enter)
 	}
 	if m.compare {

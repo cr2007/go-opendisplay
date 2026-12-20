@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -66,6 +68,29 @@ func TestPreviewShowsAFailedAction(t *testing.T) {
 	}
 }
 
+func TestPreviewVolumeStaysPendingUntilWritten(t *testing.T) {
+	sh, err := fakePreviewShell(t.Context(), panel{0, 800, 480}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := testPreview(t)
+	m.sh = sh
+	vol := m.ctrl("volume")
+	drive(m, press("v"))
+	drive(m, press("right"))
+	open := sh.open
+	sh.open = func(context.Context) (*link, error) { return nil, errors.New("link lost") }
+	drive(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !vol.pending() || !strings.Contains(plain(m), "link lost") {
+		t.Fatalf("after a failed write: pending %v\n%s", vol.pending(), plain(m))
+	}
+	sh.open = open
+	drive(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if vol.pending() || vol.def != 31 {
+		t.Fatalf("after a good write: pending %v, default %.0f\n%s", vol.pending(), vol.def, plain(m))
+	}
+}
+
 func TestPreviewMarksChangedSettings(t *testing.T) {
 	m := testPreview(t)
 	if v := plain(m); strings.Contains(v, "•") || strings.Contains(v, "reset") {
@@ -103,7 +128,8 @@ func TestPreviewExplainsEachValue(t *testing.T) {
 func TestPreviewSettingKeysAreFree(t *testing.T) {
 	m := testPreview(t)
 	used := map[string]string{}
-	for _, b := range keys.all() {
+	for _, b := range []key.Binding{keys.enter, keys.pick, keys.choose, keys.change, keys.pan, keys.reset, keys.resetAll,
+		keys.send, keys.quit, keys.compare, keys.zoom, keys.beep} {
 		for _, k := range b.Keys() {
 			used[k] = b.Help().Desc
 		}

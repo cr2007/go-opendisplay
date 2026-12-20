@@ -18,7 +18,7 @@ imaging.resize 21
 imaging.writeBlock 21
 main.(*command).parse 18
 main.(*previewModel).Update 22
-main.(*previewModel).key 21
+main.(*previewModel).key 16
 main.(*shell).execArgs 19
 main.(*uploadArgs).run 19
 main.buzzFlags 16

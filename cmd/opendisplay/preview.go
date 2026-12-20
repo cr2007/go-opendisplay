@@ -185,6 +185,7 @@ type (
 	doneMsg struct {
 		text string
 		err  error
+		ok   func()
 	}
 	frameMsg time.Time
 	clearMsg struct{ at time.Time }
@@ -224,11 +225,15 @@ func (c *control) value() string {
 	return fmt.Sprintf("%.2f", c.v)
 }
 
+// frac gives the place of c between its limits, 0 to 1.
 func (c *control) frac() float64 { return (c.v - c.lo) / (c.hi - c.lo) }
 
 // changed reports whether c differs from its default, which is the value on
 // the display for the volume.
 func (c *control) changed() bool { return c.i != 0 || c.v != c.def }
+
+// pending reports whether c is a volume that the display does not have yet.
+func (c *control) pending() bool { return c.name == "volume" && c.changed() }
 
 // reset gives c its default and reports whether that changed it.
 func (c *control) reset() bool {
@@ -491,20 +496,18 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.sendFrac = 1
-		m.say(map[opendisplay.UpdateResult]string{
+		cmds = append(cmds, m.done(map[opendisplay.UpdateResult]string{
 			opendisplay.UpdatedFull:    "Full refresh in " + secs(msg.d) + ".",
 			opendisplay.UpdatedPartial: "Partial refresh in " + secs(msg.d) + ". No flash.",
 			opendisplay.Unchanged:      "No pixel changed. Nothing sent.",
-		}[msg.res], false)
-		cmds = append(cmds, m.after(5*time.Second, clearMsg{time.Now()}))
+		}[msg.res], nil))
 	case doneMsg:
 		m.acting = false
 		if msg.err != nil {
 			m.say(msg.err.Error(), true)
 			break
 		}
-		m.say(msg.text, false)
-		cmds = append(cmds, m.after(5*time.Second, clearMsg{time.Now()}))
+		cmds = append(cmds, m.done(msg.text, msg.ok))
 	case clearMsg:
 		if !m.bad {
 			m.status = ""
@@ -522,7 +525,17 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
+// say shows text in the status line, until a key for a bad one.
 func (m *previewModel) say(text string, bad bool) { m.status, m.bad = text, bad }
+
+// done runs ok, if set, and shows text for 5 s.
+func (m *previewModel) done(text string, ok func()) tea.Cmd {
+	if ok != nil {
+		ok()
+	}
+	m.say(text, false)
+	return m.after(5*time.Second, clearMsg{time.Now()})
+}
 
 // key does the action of the key k and gives its command.
 func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
@@ -551,14 +564,8 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, keys.resetAll):
 		return m.resetAll()
 	case key.Matches(k, keys.enter):
-		if c.name == "volume" && c.changed() {
-			c.def = c.v
-			return m.withLink("Writing the volume", func(l *link) (string, error) {
-				if err := setVolume(l, int(c.v)); err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("Volume %.0f%%. The display restarts.", c.v), nil
-			})
+		if c.pending() {
+			return m.writeVolume(c)
 		}
 	case key.Matches(k, keys.zoom):
 		m.zoom = !m.zoom
@@ -587,7 +594,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, keys.beep):
 		return m.withLink("Beeping", func(l *link) (string, error) {
 			return "Beep.", l.dev.Buzzer(0, payload.BuzzerSingleTone(2700, 80, 1))
-		})
+		}, nil)
 	case key.Matches(k, keys.send):
 		return m.send()
 	}
@@ -623,9 +630,18 @@ func (m *previewModel) changed(did bool, c *control) tea.Cmd {
 	return m.redither()
 }
 
-// withLink runs fn on the link in the background and shows doing meanwhile.
-// It does nothing with no link, or while an action or a send runs.
-func (m *previewModel) withLink(doing string, fn func(*link) (string, error)) tea.Cmd {
+// writeVolume writes the volume c. It stays pending when the write fails.
+func (m *previewModel) writeVolume(c *control) tea.Cmd {
+	v := c.v
+	return m.withLink("Writing the volume", func(l *link) (string, error) {
+		return fmt.Sprintf("Volume %.0f%%. The display restarts.", v), setVolume(l, int(v))
+	}, func() { c.def = v })
+}
+
+// withLink runs fn on the link in the background and shows doing meanwhile;
+// ok, if set, runs after a success. It does nothing with no link, or while an
+// action or a send runs.
+func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok func()) tea.Cmd {
 	if m.sh == nil || m.acting || m.sending {
 		return nil
 	}
@@ -639,7 +655,7 @@ func (m *previewModel) withLink(doing string, fn func(*link) (string, error)) te
 		}
 		defer sh.stop()
 		text, err := fn(l)
-		return doneMsg{text: text, err: err}
+		return doneMsg{text: text, err: err, ok: ok}
 	}
 }
 
