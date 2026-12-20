@@ -76,17 +76,11 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 // run prepares the image args[0] for the display and sends it, or only
 // prepares it for -dry-run. It prints the times on stderr.
 func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error {
-	// Step 1: Check the flags, load the state and decode the image.
+	// Step 1: Check the flags and decode the image.
 	start := time.Now()
 	o, mirrored, err := a.options(args[0])
 	if err != nil {
 		return err
-	}
-	var state imaging.PartialState
-	if a.stateFile != "" {
-		if state, err = loadState(a.stateFile); err != nil {
-			return err
-		}
 	}
 	src, err := decodeImage(args[0])
 	if err != nil {
@@ -95,10 +89,16 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	if mirrored {
 		src = mirror(src)
 	}
-	// Step 2: Connect and read the config.
+	// Step 2: Connect, then read the state and the config.
 	l, err := open(ctx)
 	if err != nil {
 		return err
+	}
+	var state imaging.PartialState
+	if a.stateFile != "" {
+		if state, err = loadState(a.stateFile); err != nil {
+			return err
+		}
 	}
 	c, err := l.config()
 	if err != nil {
