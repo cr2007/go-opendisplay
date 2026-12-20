@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -22,7 +23,9 @@ func TestServeStopsRunningCommand(t *testing.T) {
 	t.Cleanup(func() { wait = sleepCtx })
 	server, client := net.Pipe()
 	defer client.Close()
-	go io.Copy(io.Discard, client)
+	var got []byte
+	read := make(chan struct{})
+	go func() { got, _ = io.ReadAll(client); close(read) }()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +43,10 @@ func TestServeStopsRunningCommand(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("handle still runs the command after serve was stopped")
+	}
+	<-read
+	if !bytes.Contains(got, []byte("serve stopped before the command ended")) || !bytes.HasSuffix(got, []byte{frameExit, 0, 0, 0, 1, 1}) {
+		t.Fatalf("the client got %q, want the reason and exit 1", got)
 	}
 }
 

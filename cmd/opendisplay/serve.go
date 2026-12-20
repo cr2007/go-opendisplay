@@ -285,6 +285,9 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		_, err = s.execArgs(req.Args, sigs)
 	}
 	// Step 3: Send the exit status.
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		err = errors.New("serve stopped before the command ended")
+	}
 	code := 130
 	if !errors.Is(err, context.Canceled) {
 		code = report(err)
