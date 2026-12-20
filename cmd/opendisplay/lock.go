@@ -36,8 +36,7 @@ func holdDeviceLock(path string) error {
 	return nil
 }
 
-// freeDeviceLock lets another program take the display while this process
-// goes on.
+// freeDeviceLock lets another program take the display before this process ends.
 func freeDeviceLock() {
 	deviceLock.Lock()
 	defer deviceLock.Unlock()

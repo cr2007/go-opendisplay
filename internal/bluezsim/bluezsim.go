@@ -141,13 +141,6 @@ func (s *Sim) Log(f func(who uint32, event string)) {
 	s.logs = f
 }
 
-// Drop ends the link, as a display that loses power does.
-func (s *Sim) Drop() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.drop()
-}
-
 // drop closes the link and reports it on the bus. s.mu is held.
 func (s *Sim) drop() {
 	if s.link == nil {
@@ -271,6 +264,7 @@ type props struct {
 	path dbus.ObjectPath
 }
 
+// Get gives one property of an object, as org.freedesktop.DBus.Properties does.
 func (p props) Get(iface, name string) (dbus.Variant, *dbus.Error) {
 	v, ok := p.s.objects()[p.path][iface][name]
 	if !ok {
@@ -295,6 +289,7 @@ func (a adapter) StopDiscovery(from dbus.Sender) *dbus.Error {
 
 type dev struct{ s *Sim }
 
+// Connect opens a link to the fake display; a second client shares it.
 func (d dev) Connect(from dbus.Sender) *dbus.Error {
 	return d.s.do(from, "Connect", "connect", func() {
 		if d.s.link == nil {
@@ -335,6 +330,7 @@ func (g gatt) StopNotify(from dbus.Sender) *dbus.Error {
 	return g.s.do(from, "StopNotify", "unnotify", func() { delete(g.s.subs, from) })
 }
 
+// WriteValue gives one frame to the fake display.
 func (g gatt) WriteValue(from dbus.Sender, frame []byte, _ map[string]dbus.Variant) *dbus.Error {
 	var l opendisplay.Transport
 	if err := g.s.do(from, "WriteValue", "", func() { l = g.s.link }); err != nil {

@@ -37,6 +37,7 @@ var writeCmd = &command{
 	flags: writeFlags,
 }
 
+// exportFlags gives the body of export-config: it saves the config as JSON.
 func exportFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	return func(ctx context.Context, args []string, open opener) error {
 		l, err := open(ctx)
@@ -60,10 +61,12 @@ func exportFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	}
 }
 
+// writeFlags adds -y to fs and gives the body of write-config.
 func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	yes := fs.Bool("y", false, "write without a question")
 	return func(ctx context.Context, args []string, _ opener) error {
+		// Step 1: Check the start and the file.
 		if !*yes && !isTerminal(os.Stdin) {
 			return usagef("stdin is not a terminal, so write-config cannot ask; pass -y")
 		}
@@ -74,6 +77,7 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		if serving() {
 			return usagef("serve runs: stop it before write-config")
 		}
+		// Step 2: Find the display and ask.
 		f, err := d.find(ctx)
 		if err != nil {
 			return err
@@ -87,6 +91,7 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 				return errors.New("not confirmed, nothing written")
 			}
 		}
+		// Step 3: Write the config.
 		l, err := d.open(ctx, ctx, f)
 		if err != nil {
 			return err
@@ -103,12 +108,14 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 	}
 }
 
+// confirm asks q on the terminal. Only "y" or "yes" is true.
 func confirm(ctx context.Context, q string) (bool, error) {
 	s, err := ask(ctx, q+" [y/N]")
 	s = strings.ToLower(s)
 	return s == "y" || s == "yes", err
 }
 
+// ask prints q, when it is set, and gives one line of stdin. The end of ctx stops it.
 func ask(ctx context.Context, q string) (string, error) {
 	if q != "" {
 		st.stage("")
@@ -128,6 +135,8 @@ func ask(ctx context.Context, q string) (string, error) {
 	}
 }
 
+// readConfigFile gives the raw config of a JSON file. It refuses a config that
+// is not valid, or that turns encryption on with an all-zero key.
 func readConfigFile(file string) ([]byte, error) {
 	js, err := os.ReadFile(file)
 	if err != nil {

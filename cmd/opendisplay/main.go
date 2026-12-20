@@ -443,21 +443,21 @@ func warnOpenKey(path string) {
 // connect, the end of life closes the link. Only claim and unclaim (d.claiming)
 // go on with an unclaimed display that has a key.
 func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
-	// Step 1: Warn about a key file that other users can read.
-	explicit := d.userKeyFile()
+	// Step 1: Check the key file, and warn when other users can read it.
+	explicit, target := d.userKeyFile(), cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
 	_, kerr := os.Stat(path)
 	if kerr == nil {
 		warnOpenKey(path)
 	}
-	// Step 2: Connect and open it with its key.
-	st.stage("Connecting")
-	linked, target := false, cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
 	if explicit == "" {
 		if err := opendisplay.CheckNamed(target, f.Address); err != nil {
 			return nil, err
 		}
 	}
+	// Step 2: Connect and open the display with its key.
+	st.stage("Connecting")
+	linked := false
 	o, err := ble.OpenWith(ctx, f, ble.OpenOptions{
 		Target:        target,
 		KeyPath:       explicit,
@@ -473,10 +473,10 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 	if o.Promoted {
 		st.println("The display has the key of the last rotation; the key file now holds it.")
 	}
-	if err != nil && !linked {
-		err = fmt.Errorf("%w: %w", errBluetooth, err)
-	}
-	if err != nil {
+	switch {
+	case err != nil && !linked:
+		return nil, fmt.Errorf("%w: %w", errBluetooth, err)
+	case err != nil:
 		return nil, err
 	}
 	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: f.Rebooted()}, nil

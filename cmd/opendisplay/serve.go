@@ -43,6 +43,7 @@ var serveShell = connectShell
 func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	return func(ctx context.Context, _ []string, _ opener) error {
+		// Step 1: Take the device lock, then the socket.
 		if err := d.pinKeyFile(); err != nil {
 			return err
 		}
@@ -61,12 +62,14 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 			return err
 		}
 		defer ln.Close()
+		// Step 2: Connect. After a failure, the calls that wait go their own way.
 		s, err := serveShell(ctx, d)
 		if err != nil {
 			freeDeviceLock()
 			refuseWaiting(ln)
 			return err
 		}
+		// Step 3: Run the calls.
 		defer func() { s.l.dev.Close() }()
 		s.served, s.held = true, s.l.f
 		fmt.Fprintf(stderr, "Serving %s on %s. Ctrl-C stops.\n", cmp.Or(s.held.Name, s.held.Address), path)
@@ -252,7 +255,7 @@ func clientGone(c net.Conn) bool {
 // handle runs the request on c on the held link and sends the output and the
 // exit status on c. It refuses a request for another display.
 func (s *shell) handle(ctx context.Context, c net.Conn) {
-	// Step 1: Read the request; refuse one for another display.
+	// Step 1: Read the request; refuse one for another display, and skip one whose client left.
 	defer c.Close()
 	var req request
 	_ = c.SetReadDeadline(time.Now().Add(requestTimeout))
@@ -285,12 +288,12 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		_, err = s.execArgs(req.Args, sigs)
 	}
 	// Step 3: Send the exit status.
-	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
-		err = errors.New("serve stopped before the command ended")
-	}
 	code := 130
-	if !errors.Is(err, context.Canceled) {
+	switch {
+	case !errors.Is(err, context.Canceled):
 		code = report(err)
+	case ctx.Err() != nil:
+		code = report(errors.New("serve stopped before the command ended"))
 	}
 	stdout, stderr, st.tty, st.text = oldOut, oldErr, oldTTY, ""
 	_ = writeFrame(c, frameExit, []byte{byte(code)})

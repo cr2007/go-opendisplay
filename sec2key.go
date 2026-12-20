@@ -17,6 +17,8 @@ const (
 	secKeyTimeout = 10 * time.Second
 )
 
+// secKey sends the SEC_KEY command sub with body and gives its reply. It fails
+// with [ErrUnclaimed] on an unclaimed display, and needs a SEC2 session.
 func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
 	if d.Unclaimed() {
 		return nil, ErrUnclaimed
