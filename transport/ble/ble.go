@@ -403,16 +403,18 @@ func track(c *Conn) {
 	connsMu.Unlock()
 }
 
+var errNoService = errors.New("the display does not offer it")
+
 // setup finds the OpenDisplay characteristic and subscribes to its
 // notifications. It fails when the service or the characteristic is missing.
 func (c *Conn) setup() error {
 	svcs, err := c.dev.DiscoverServices([]bluetooth.UUID{serviceID})
 	if err != nil || len(svcs) == 0 {
-		return fmt.Errorf("service %s not found: %v", protocol.ServiceUUID, err)
+		return fmt.Errorf("find the display service: %w", cmp.Or(err, errNoService))
 	}
 	chars, err := svcs[0].DiscoverCharacteristics(nil)
 	if err != nil || len(chars) == 0 {
-		return fmt.Errorf("no characteristic in service %s: %v", protocol.ServiceUUID, err)
+		return fmt.Errorf("find the display characteristic: %w", cmp.Or(err, errNoService))
 	}
 	c.char = chars[0]
 	c.quiet, err = notify(c, func(b []byte) {
