@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -37,8 +38,9 @@ func cliOn(t *testing.T, s *bluezsim.Sim) func(args ...string) *exec.Cmd {
 	}
 }
 
-// output runs cmd for 30 s at most, longer on a slow CPU, and gives its exit code and output.
-func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
+// begin starts cmd. The function it gives waits for the end, for 30 s at most
+// or longer on a slow CPU, and gives the exit code and the output.
+func begin(t *testing.T, cmd *exec.Cmd) func() (code int, out string) {
 	t.Helper()
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
@@ -46,9 +48,17 @@ func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
 		t.Fatal(err)
 	}
 	stop := time.AfterFunc(slow*30*time.Second, func() { _ = cmd.Process.Signal(syscall.SIGQUIT) })
-	defer stop.Stop()
-	_ = cmd.Wait()
-	return cmd.ProcessState.ExitCode(), b.String()
+	return func() (int, string) {
+		defer stop.Stop()
+		_ = cmd.Wait()
+		return cmd.ProcessState.ExitCode(), b.String()
+	}
+}
+
+// output runs cmd and gives its exit code and output.
+func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
+	t.Helper()
+	return begin(t, cmd)()
 }
 
 func TestCLIOnBlueZ(t *testing.T) {
@@ -85,12 +95,12 @@ func TestCLIOnBlueZ(t *testing.T) {
 func TestClaimKeepsAnExistingKeyFile(t *testing.T) {
 	t.Parallel()
 	s := bluezsim.Start(t, mono.config())
-	connects := 0
-	s.Log = func(_ uint32, what string) {
+	var connects atomic.Int32
+	s.Log(func(_ uint32, what string) {
 		if what == "connect" {
-			connects++
+			connects.Add(1)
 		}
-	}
+	})
 	cli, file := cliOn(t, s), filepath.Join(t.TempDir(), "display.key")
 	key := strings.Repeat("0a", 16) + "\n"
 	if err := os.WriteFile(file, []byte(key), 0o600); err != nil {
@@ -104,8 +114,8 @@ func TestClaimKeepsAnExistingKeyFile(t *testing.T) {
 			t.Errorf("exit %d, want 2 and the reason\n%s", code, out)
 		}
 	}
-	if b, err := os.ReadFile(file); err != nil || string(b) != key || connects != 0 {
-		t.Errorf("the key file changed (%v), or %d connects, want 0", err, connects)
+	if b, err := os.ReadFile(file); err != nil || string(b) != key || connects.Load() != 0 {
+		t.Errorf("the key file changed (%v), or %d connects, want 0", err, connects.Load())
 	}
 }
 
@@ -133,18 +143,23 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 	// Step 1: Record the events, and make some BlueZ calls slow.
 	var mu sync.Mutex
 	var events []event
-	s.Log = func(who uint32, what string) {
+	note := func(p *proc, what string) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, event{uint32(p.cmd.Process.Pid), what})
+	}
+	s.Log(func(who uint32, what string) {
 		mu.Lock()
 		defer mu.Unlock()
 		events = append(events, event{who, what})
-	}
-	s.Hook = func(uint32, string) *dbus.Error {
+	})
+	s.Hook(func(uint32, string) *dbus.Error {
 		mu.Lock()
 		d := time.Duration(r.IntN(10)) * time.Millisecond
 		mu.Unlock()
 		time.Sleep(d)
 		return nil
-	}
+	})
 	pick := func(k int) int { mu.Lock(); defer mu.Unlock(); return r.IntN(k) }
 	// Step 2: Start and stop processes.
 	var all []*proc
@@ -154,8 +169,8 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 		if err := p.cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		s.Log(uint32(p.cmd.Process.Pid), "start")
-		go func() { _ = p.cmd.Wait(); s.Log(uint32(p.cmd.Process.Pid), "exit"); close(p.done) }()
+		note(p, "start")
+		go func() { _ = p.cmd.Wait(); note(p, "exit"); close(p.done) }()
 		all = append(all, p)
 		return p
 	}
@@ -170,7 +185,7 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 			p := all[pick(len(all))]
 			p.killed = true
 			sig := []os.Signal{os.Interrupt, os.Kill}[pick(2)]
-			s.Log(uint32(p.cmd.Process.Pid), sig.String())
+			note(p, sig.String())
 			_ = p.cmd.Process.Signal(sig)
 		}
 	}

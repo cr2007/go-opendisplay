@@ -41,15 +41,11 @@ type Sim struct {
 	// Bus is the DBUS_SYSTEM_BUS_ADDRESS of the clients.
 	Bus     string
 	Display *opendisplaytest.Display
-	// Hook, if set, runs before each BlueZ method. It can wait, or refuse the
-	// call with an error. who is the process ID of the client.
-	Hook func(who uint32, method string) *dbus.Error
-	// Log, if set, gets each event: scan, unscan, connect, disconnect,
-	// notify, unnotify, and gone for the end of a client.
-	Log func(who uint32, event string)
 
 	conn  *dbus.Conn
 	mu    sync.Mutex
+	hook  func(who uint32, method string) *dbus.Error
+	logs  func(who uint32, event string)
 	link  opendisplay.Transport
 	msd   []byte
 	pids  map[dbus.Sender]uint32
@@ -129,6 +125,22 @@ func daemon(t testing.TB) string {
 	return strings.TrimSpace(addr)
 }
 
+// Hook sets the function that runs before each BlueZ method. It can wait, or
+// refuse the call with an error. who is the process ID of the client.
+func (s *Sim) Hook(f func(who uint32, method string) *dbus.Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hook = f
+}
+
+// Log sets the function that gets each event: scan, unscan, connect,
+// disconnect, notify, unnotify, and gone for the end of a client.
+func (s *Sim) Log(f func(who uint32, event string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.logs = f
+}
+
 // Drop ends the link, as a display that loses power does.
 func (s *Sim) Drop() {
 	s.mu.Lock()
@@ -155,10 +167,10 @@ func (s *Sim) changed(path dbus.ObjectPath, iface string, v map[string]dbus.Vari
 // A call of a client that has left the bus does nothing.
 func (s *Sim) do(from dbus.Sender, method, event string, fn func()) *dbus.Error {
 	s.mu.Lock()
-	who := s.pid(from)
+	who, hook := s.pid(from), s.hook
 	s.mu.Unlock()
-	if s.Hook != nil {
-		if err := s.Hook(who, method); err != nil {
+	if hook != nil {
+		if err := hook(who, method); err != nil {
 			return err
 		}
 	}
@@ -167,8 +179,8 @@ func (s *Sim) do(from dbus.Sender, method, event string, fn func()) *dbus.Error 
 	if s.left[from] {
 		return dbus.NewError("org.bluez.Error.Failed", []any{"the client left"})
 	}
-	if s.Log != nil && event != "" {
-		s.Log(who, event)
+	if s.logs != nil && event != "" {
+		s.logs(who, event)
 	}
 	fn()
 	return nil
@@ -197,8 +209,8 @@ func (s *Sim) follow(names <-chan *dbus.Signal) {
 		s.left[from] = true
 		delete(s.subs, from)
 		s.unscan(from)
-		if s.pids[from] != 0 && s.Log != nil {
-			s.Log(s.pids[from], "gone")
+		if s.pids[from] != 0 && s.logs != nil {
+			s.logs(s.pids[from], "gone")
 		}
 		s.mu.Unlock()
 	}

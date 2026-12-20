@@ -29,12 +29,12 @@ func TestBlueZFaultsGiveAClearError(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			s := bluezsim.Start(t, mono.config())
-			s.Hook = func(_ uint32, method string) *dbus.Error {
+			s.Hook(func(_ uint32, method string) *dbus.Error {
 				if method == c.method {
 					return c.do()
 				}
 				return nil
-			}
+			})
 			code, out := output(t, cliOn(t, s)("buzz", "-d", bluezsim.Address))
 			if code != 1 || !strings.HasPrefix(out, c.want) || !strings.Contains(out, c.hint) {
 				t.Errorf("exit %d\n%s\nwant exit 1, %q and the hint %q", code, out, c.want, c.hint)
@@ -48,21 +48,23 @@ func TestCtrlCStopsAHangingConnect(t *testing.T) {
 	for _, args := range [][]string{{"buzz", "-d", bluezsim.Address}, {"serve", "-d", bluezsim.Address}} {
 		s := bluezsim.Start(t, mono.config())
 		connecting, release := make(chan struct{}), make(chan struct{})
-		s.Hook = func(_ uint32, method string) *dbus.Error {
+		s.Hook(func(_ uint32, method string) *dbus.Error {
 			if method == "Connect" {
 				close(connecting)
 				<-release
 			}
 			return nil
-		}
+		})
 		cmd := cliOn(t, s)(args...)
-		var stopped time.Time
-		go func() {
-			<-connecting
-			stopped = time.Now()
-			_ = cmd.Process.Signal(os.Interrupt)
-		}()
-		code, out := output(t, cmd)
+		end := begin(t, cmd)
+		select {
+		case <-connecting:
+		case <-time.After(slow * 10 * time.Second):
+			t.Error("no connect")
+		}
+		stopped := time.Now()
+		_ = cmd.Process.Signal(os.Interrupt)
+		code, out := end()
 		close(release)
 		if d := time.Since(stopped); code != 130 || d > slow*8*time.Second {
 			t.Errorf("%s: exit %d %v after Ctrl-C, want 130 at once\n%s", args[0], code, d, out)
