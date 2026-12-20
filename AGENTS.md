@@ -13,7 +13,7 @@
 - Clock-edge tests run in a `testing/synctest` bubble, so the coarse Windows clock gives the same result as Linux (ADR 15 item 13).
 - After a resume, a D-Bus error `Method "Get" with signature "ss" on interface "org.freedesktop.DBus.Properties" doesn't exist` means a BlueZ object was missing for a moment. It is transient; a retry after some seconds works.
 - The auto-mode check blocks `go run <tool>@<version>` and tool installs (deadcode, gremlins, dupl). Do not work around it; ask the person.
-- Device lock: the CLI takes `devicelock.Path()` in `devFlags.open` and keeps it until the process ends; another holder gives `errDeviceBusy`. The `flock` wrapper of the hardware rules still works: the CLI sees that a parent process has the lock file open (Linux `/proc`) and takes no lock (ADR 12 item 20). A new CLI open path goes through `devFlags.open`.
+- Device lock: the CLI takes `devicelock.Path()` in `devFlags.find`, before the scan, and keeps it until the process ends; another holder gives `errDeviceBusy`. The `flock` wrapper of the hardware rules still works: the CLI sees that a parent process has the lock file open (Linux `/proc`) and takes no lock (ADR 12 item 20). A new CLI open path goes through `devFlags.find`.
 - Slow CPUs: a test that waits for a time scales the wait by `slow` (`cmd/opendisplay/slow_*_test.go`: 6 under `-race`, and on arm and riscv64). The QEMU CI jobs are about 27 times slower; a fixed 10 s wait failed there.
 - Windows temp folders: Windows cannot delete an open file. Register the cleanup that closes a file or lock after `t.TempDir`, so that it runs first.
 - Before each commit, run `git diff --cached --stat`. A change staged in an earlier step (such as a deletion) goes into the next commit.

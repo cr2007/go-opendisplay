@@ -55,6 +55,7 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		defer ln.Close()
 		s, err := serveShell(ctx, d)
 		if err != nil {
+			freeDeviceLock()
 			refuseWaiting(ln)
 			return err
 		}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/devicelock"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
@@ -277,17 +278,30 @@ func TestServeConnectFailureLetsWaitingCallsFallBack(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("TMPDIR", dir)
+	resetDeviceLock(t)
 	type result struct {
-		ok  bool
-		err error
+		ok   bool
+		err  error
+		lock error
 	}
 	done := make(chan result, 1)
 	noDisplay := errors.New("no display in range")
 	serveShell = func(context.Context, *devFlags) (*shell, error) {
+		if err := holdDeviceLock(devicelock.Path()); err != nil {
+			return nil, err
+		}
 		go func() {
 			var o, e bytes.Buffer
 			_, ok, err := forward(context.Background(), buzzCmd, nil, &o, &e, false)
-			done <- result{ok, err}
+			r := result{ok: ok, err: err}
+			if p := devicelock.Path(); p != "" {
+				var free func()
+				if free, r.lock = devicelock.Try(p); free != nil {
+					free()
+				}
+			}
+			done <- r
 		}()
 		time.Sleep(300 * time.Millisecond)
 		return nil, noDisplay
@@ -300,6 +314,9 @@ func TestServeConnectFailureLetsWaitingCallsFallBack(t *testing.T) {
 	case r := <-done:
 		if r.ok || r.err != nil {
 			t.Errorf("call that waited for serve: ok %v, err %v; want a fall back to its own link", r.ok, r.err)
+		}
+		if r.lock != nil {
+			t.Errorf("the device lock for the call that falls back: %v", r.lock)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the call that waited for serve did not end")

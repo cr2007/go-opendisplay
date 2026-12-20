@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -16,12 +17,7 @@ import (
 // resetDeviceLock frees the lock of this process when the test ends. Call it
 // after t.TempDir, so the lock file closes before the folder goes (Windows).
 func resetDeviceLock(t *testing.T) {
-	t.Cleanup(func() {
-		if deviceLock.release != nil {
-			deviceLock.release()
-		}
-		deviceLock.release = nil
-	})
+	t.Cleanup(freeDeviceLock)
 }
 
 // TestHelperHoldsDeviceLock is the helper process of holdInOtherProcess.
@@ -121,5 +117,22 @@ func TestHoldDeviceLockGoesOnWithNoFolder(t *testing.T) {
 	}
 	if err := holdDeviceLock(filepath.Join(file, "device.lock")); err != nil {
 		t.Fatalf("a lock file that cannot be made stopped the command: %v", err)
+	}
+}
+
+func TestFindRefusesBusyBeforeTheScan(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("TMPDIR", dir)
+	p := devicelock.Path()
+	if p == "" {
+		t.Skip("no device lock on this system")
+	}
+	resetDeviceLock(t)
+	holdInOtherProcess(t, p)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := (&devFlags{}).find(ctx); !errors.Is(err, errDeviceBusy) {
+		t.Fatalf("got %v, want errDeviceBusy", err)
 	}
 }

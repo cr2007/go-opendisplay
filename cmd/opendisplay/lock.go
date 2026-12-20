@@ -36,6 +36,17 @@ func holdDeviceLock(path string) error {
 	return nil
 }
 
+// freeDeviceLock lets another program take the display while this process
+// goes on.
+func freeDeviceLock() {
+	deviceLock.Lock()
+	defer deviceLock.Unlock()
+	if deviceLock.release != nil {
+		deviceLock.release()
+	}
+	deviceLock.release = nil
+}
+
 // inherited reports whether this process or a parent has the file path open,
 // as flock(1) has while it runs this program. It reads /proc, so it is false
 // on a system without it.

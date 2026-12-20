@@ -368,9 +368,13 @@ func deviceFlags(fs *flag.FlagSet) *devFlags {
 	return d
 }
 
-// find scans for the display of -d or $OPENDISPLAY_DEVICE, else for the only
-// one in range. It fails with errNotFound, or with a usage error for several.
+// find takes the device lock and scans for the display of -d or
+// $OPENDISPLAY_DEVICE, else for the only one in range. It fails with
+// errDeviceBusy, errNotFound, or a usage error for several.
 func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
+	if err := holdDeviceLock(devicelock.Path()); err != nil {
+		return ble.Found{}, err
+	}
 	target := cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
 	st.stage("Scanning")
 	f, err := ble.FindTarget(ctx, target)
@@ -426,10 +430,7 @@ func warnOpenKey(path string) {
 // open connects to f and opens it with its key file. Only claim and unclaim
 // (d.claiming) go on with an unclaimed display that has a key.
 func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
-	// Step 1: Take the device lock, and warn about a key file that other users can read.
-	if err := holdDeviceLock(devicelock.Path()); err != nil {
-		return nil, err
-	}
+	// Step 1: Warn about a key file that other users can read.
 	explicit := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
 	_, kerr := os.Stat(path)
