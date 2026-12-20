@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,49 @@ func TestBlueZFaultsGiveAClearError(t *testing.T) {
 				t.Errorf("exit %d\n%s\nwant exit 1, %q and the hint %q", code, out, c.want, c.hint)
 			}
 		})
+	}
+}
+
+func TestFileFaultsGiveAClearError(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	cli, dir := cliOn(t, s), t.TempDir()
+	png := stripes(t, mono, "a.png")
+	stdin := cli("upload", "-d", bluezsim.Address, "-")
+	stdin.Stdin = strings.NewReader("not an image")
+	for _, c := range []struct {
+		cmd  *exec.Cmd
+		want string
+	}{
+		{cli("upload", "-d", bluezsim.Address, "-state", dir, png), "is a directory"},
+		{cli("upload", "-d", bluezsim.Address, "-state", dir+"/none/state", png), "no such file or directory"},
+		{stdin, "stdin"},
+	} {
+		if code, out := output(t, c.cmd); code != 1 || !strings.Contains(out, c.want) {
+			t.Errorf("%v: exit %d, want 1 and %q\n%s", c.cmd.Args[1:], code, c.want, out)
+		}
+	}
+	if n := len(s.Display.Uploads()); n != 0 {
+		t.Errorf("%d uploads after file errors, want 0", n)
+	}
+}
+
+func TestCtrlCStopsAScan(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	scans := make(chan struct{}, 8)
+	s.Log(func(_ uint32, what string) {
+		if what == "scan" {
+			scans <- struct{}{}
+		}
+	})
+	cmd := cliOn(t, s)("info", "-d", "nobody")
+	end := begin(t, cmd)
+	<-scans
+	start := time.Now()
+	_ = cmd.Process.Signal(os.Interrupt)
+	if code, out := end(); code != 130 || time.Since(start) > slow*5*time.Second {
+		t.Errorf("exit %d %v after Ctrl-C, want 130 at once\n%s", code, time.Since(start), out)
 	}
 }
 

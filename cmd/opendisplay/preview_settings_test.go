@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -42,6 +43,26 @@ func TestPreviewTasks(t *testing.T) {
 		if !c.ok(m) {
 			t.Errorf("%s: %q does not do it:\n%s", c.task, c.keys, plain(m))
 		}
+	}
+}
+
+func TestPreviewShowsAFailedAction(t *testing.T) {
+	m := testPreview(t)
+	lost := errors.New("link lost")
+	for _, msg := range []tea.Msg{sentMsg{err: lost}, doneMsg{err: lost}} {
+		_, m.sending = msg.(sentMsg)
+		m.acting = !m.sending
+		drive(m, msg)
+		if v := plain(m); !m.bad || !strings.Contains(v, "link lost  (any key)") {
+			t.Fatalf("%T: the error is not on the screen:\n%s", msg, v)
+		}
+		drive(m, press("down"))
+		if v := plain(m); m.bad || strings.Contains(v, "link lost") {
+			t.Fatalf("%T: the error stays after a key:\n%s", msg, v)
+		}
+	}
+	if m.sending || m.acting {
+		t.Fatal("a failed action blocks the next one")
 	}
 }
 
