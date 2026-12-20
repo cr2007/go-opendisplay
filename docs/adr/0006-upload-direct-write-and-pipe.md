@@ -32,3 +32,4 @@ A frame goes to the display in one of two ways. Direct write (0x70 to 0x72) send
 
 - The upload time does not include the idle wait of the tail (measured: -10.4 % on a full frame).
 - Model: `spec/tla/Pipe.tla` checks loss, reordering and forged ACKs.
+- Proof: `spec/lean/Pipe.lean` proves for the real sizes (256 numbers, a window of at most 32, any count of chunks) that each chunk the client marks as done is on the display at its place. It assumes that frames and ACKs keep their order; they can get lost. `TestAckedIndexesMatchesLean` compares `AckedIndexes` with the Lean function on 400 rows. `spec/lean/check.sh` runs by hand.
