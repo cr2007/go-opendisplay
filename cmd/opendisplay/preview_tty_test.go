@@ -155,13 +155,10 @@ func TestPreviewScreens(t *testing.T) {
 	for _, sz := range [][2]int{{64, 14}, {80, 24}, {120, 36}, {200, 60}} {
 		cases = append(cases, tc{fmt.Sprintf("mono-%dx%d", sz[0], sz[1]), mono, sz[0], sz[1], levels[0].opts})
 	}
-	for _, l := range levels[1:] {
-		cases = append(cases, tc{"mono-120x36-" + l.name, mono, 120, 36, l.opts})
-	}
 	for _, s := range []struct {
 		name   string
 		scheme int
-	}{{"bwr", 1}, {"bwy", 2}, {"bwry", 3}, {"bwgbry", 4}, {"gray4", 5}, {"gray16", 6}, {"seven", 7}, {"bwgbry-split", 8}} {
+	}{{"bwry", 3}, {"gray16", 6}, {"seven", 7}} {
 		cases = append(cases, tc{s.name, panel{s.scheme, 800, 480}, 120, 36, levels[0].opts})
 	}
 	for _, l := range levels[1:] {

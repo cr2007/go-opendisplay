@@ -18,6 +18,8 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/internal/bluezsim"
 )
 
@@ -66,11 +68,9 @@ func TestCLIOnBlueZ(t *testing.T) {
 		t.Skip("scans for 5 s")
 	}
 	t.Parallel()
-	cfg := mono.config()
-	cfg.Displays[0].TransmissionModes, cfg.Displays[0].PartialUpdateSupport = 0x19, 1
-	s := bluezsim.Start(t, cfg)
+	s := bluezsim.Start(t, partialConfig())
 	cli := cliOn(t, s)
-	png := stripes(t, mono, "a.png")
+	a, b := stripes(t, mono, "a.png"), boxPNG(t, t.TempDir(), 1, mono)
 	state := filepath.Join(t.TempDir(), "state")
 	for _, c := range []struct {
 		args []string
@@ -79,16 +79,65 @@ func TestCLIOnBlueZ(t *testing.T) {
 		{[]string{"scan", "-t", "1s"}, bluezsim.Name},
 		{[]string{"buzz"}, "Buzzer 0 plays"},
 		{[]string{"info", "-d", bluezsim.Name}, "800 x 480"},
-		{[]string{"upload", "-d", bluezsim.Address, "-state", state, png}, "Done in"},
-		{[]string{"upload", "-d", bluezsim.Address, "-state", state, png}, "No pixel changed"},
+		{[]string{"upload", "-d", bluezsim.Address, "-state", state, a}, "Done in"},
+		{[]string{"upload", "-d", bluezsim.Address, "-state", state, a}, "No pixel changed"},
+		{[]string{"upload", "-d", bluezsim.Address, "-state", state, "-verify", a}, "No pixel changed"},
+		{[]string{"upload", "-d", bluezsim.Address, b}, "Done in"},
+		{[]string{"upload", "-d", bluezsim.Address, "-state", state, "-verify", a}, "Done in"},
 	} {
 		code, out := output(t, cli(c.args...))
 		if code != 0 || !strings.Contains(out, c.want) {
 			t.Errorf("%v: exit %d, want 0 and %q\n%s", c.args, code, c.want, out)
 		}
 	}
-	if u := s.Display.Uploads(); len(u) != 1 || !u[0].Shown {
-		t.Errorf("uploads %+v, want one that shows", u)
+	full, checks := 0, 0
+	for _, u := range s.Display.Uploads() {
+		if u.Shown && u.Partial {
+			checks++
+		} else if u.Shown {
+			full++
+		}
+	}
+	if full != 3 || checks != 1 {
+		t.Errorf("%d full frames and %d checks shown, want 3 and 1", full, checks)
+	}
+}
+
+// partialConfig gives a mono display with pipe write and partial refresh.
+func partialConfig() *config.Config {
+	c := mono.config()
+	c.Displays[0].TransmissionModes = config.TransmissionPipeWrite | config.TransmissionStreamingDecompression
+	c.Displays[0].PartialUpdateSupport = uint8(imaging.PartialRegions)
+	return c
+}
+
+func TestUploadReadsTheStateAfterTheConnect(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, partialConfig())
+	cli, state := cliOn(t, s), filepath.Join(t.TempDir(), "state")
+	a, b := stripes(t, mono, "a.png"), boxPNG(t, t.TempDir(), 1, mono)
+	upload := func(file string) *exec.Cmd { return cli("upload", "-d", bluezsim.Address, "-state", state, file) }
+	if code, out := output(t, upload(a)); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	slowImage := upload("-")
+	in, err := slowImage.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := begin(t, slowImage)
+	time.Sleep(slow * 200 * time.Millisecond)
+	if code, out := output(t, upload(b)); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	png, err := os.ReadFile(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = in.Write(png)
+	_ = in.Close()
+	if code, out := end(); code != 0 || strings.Contains(out, "No pixel changed") {
+		t.Fatalf("exit %d: the panel keeps the image of the other upload\n%s", code, out)
 	}
 }
 
