@@ -64,6 +64,13 @@ func (l *vecLink) Notifications() <-chan []byte { return l.notes }
 func (l *vecLink) MaxFrame() int                { return 244 }
 func (l *vecLink) Close() error                 { return nil }
 
+func TestUnclaimAnUnclaimedDisplay(t *testing.T) {
+	d := &Device{key: make([]byte, 16), sec2: true}
+	if err := d.Unclaim(); !errors.Is(err, ErrUnclaimed) {
+		t.Fatalf("got %v, want ErrUnclaimed", err)
+	}
+}
+
 // rotationDevice gives a device on l with the SEC2 session of the rotation
 // vectors v.
 func rotationDevice(t *testing.T, v *rotationVectors, l *vecLink) *Device {

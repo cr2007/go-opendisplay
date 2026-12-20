@@ -18,6 +18,9 @@ const (
 )
 
 func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
+	if d.Unclaimed() {
+		return nil, ErrUnclaimed
+	}
 	if _, ok := d.sess.(*sec2Session); !ok {
 		return nil, errors.New("this needs a SEC2 session: a claimed firmware 3.x display and its key")
 	}
