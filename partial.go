@@ -84,14 +84,14 @@ func (d *Device) partialAllowed(p *image.Paletted, state *imaging.PartialState, 
 }
 
 // changedShare gives the share of the pixels of b whose index differs in a.
-// It is 1 when a is nil or has other bounds.
+// It is 1 when a is nil or has another size; the origins can differ.
 func changedShare(a, b *image.Paletted) float64 {
-	if a == nil || a.Bounds() != b.Bounds() {
+	if a == nil || a.Rect.Size() != b.Rect.Size() {
 		return 1
 	}
 	n := 0
-	for y := b.Rect.Min.Y; y < b.Rect.Max.Y; y++ {
-		ra, rb := a.Pix[a.PixOffset(a.Rect.Min.X, y):], b.Pix[b.PixOffset(b.Rect.Min.X, y):]
+	for y := range b.Rect.Dy() {
+		ra, rb := a.Pix[y*a.Stride:], b.Pix[y*b.Stride:]
 		for x := range b.Rect.Dx() {
 			if ra[x] != rb[x] {
 				n++

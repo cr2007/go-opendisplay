@@ -229,6 +229,20 @@ func TestUpdateFullShare(t *testing.T) {
 	}
 }
 
+func TestUpdateFullShareOrigin(t *testing.T) {
+	_, d := pipeFake(t)
+	var s imaging.PartialState
+	o := monoOpts
+	o.FullShare = 0.2
+	for i, want := range []UpdateResult{UpdatedFull, UpdatedPartial} {
+		p := monoFrame(image.Rect(10, 10, 50+10*i, 50))
+		p.Rect = p.Rect.Add(image.Pt(100, 50))
+		if res, err := d.Update(p, frameOf(t, p), &s, o); err != nil || res != want {
+			t.Fatalf("update %d of a frame with origin (100,50): %v, %v; want %v", i, res, err, want)
+		}
+	}
+}
+
 func TestUpdateFailedPartialStreamGoesFull(t *testing.T) {
 	fw, d := pipeFake(t)
 	var s imaging.PartialState
