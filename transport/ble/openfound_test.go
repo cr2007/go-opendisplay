@@ -32,6 +32,21 @@ func TestOpenFoundClosesOnError(t *testing.T) {
 	}
 }
 
+func TestClaimOpensWithANewKeyFile(t *testing.T) {
+	closes := 0
+	fakeLink(t, &closes, false, nil)
+	openKeyFile = opendisplay.OpenKeyFile
+	openPlain = func(opendisplay.Transport, []byte) (*opendisplay.Device, error) { return &opendisplay.Device{}, nil }
+	t.Cleanup(func() { openPlain = opendisplay.Open })
+	file := filepath.Join(t.TempDir(), "display.key")
+	if o, err := OpenWith(t.Context(), Found{}, OpenOptions{KeyPath: file, KeepUnclaimed: true}); err != nil || o.Device == nil || closes != 0 {
+		t.Fatalf("claim with a key file that does not exist yet: %v, %d closes", err, closes)
+	}
+	if _, err := OpenWith(t.Context(), Found{}, OpenOptions{KeyPath: file}); !errors.Is(err, os.ErrNotExist) || closes != 1 {
+		t.Fatalf("another command with a missing key file: %v, %d closes; want the error and 1 close", err, closes)
+	}
+}
+
 func TestOpenFoundDialError(t *testing.T) {
 	want := errors.New("no link")
 	dial = func(Found) (*Conn, error) { return nil, want }

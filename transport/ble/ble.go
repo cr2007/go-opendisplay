@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -210,7 +211,8 @@ type OpenOptions struct {
 	KeyPath string
 	// KeepUnclaimed keeps the link of a display that is not claimed and
 	// returns no error: [opendisplay.Device.Unclaimed] is true then. Only
-	// claim and unclaim go on with it.
+	// claim and unclaim go on with it. KeyPath can then name a file that
+	// does not exist yet.
 	KeepUnclaimed bool
 	// Connected, if set, runs with the link after the connect and before the
 	// key is opened, so it also sees the link of a failed open.
@@ -229,6 +231,7 @@ type Opened struct {
 var (
 	dial        = Connect
 	openKeyFile = opendisplay.OpenKeyFile
+	openPlain   = opendisplay.Open
 )
 
 // OpenWith connects to a display that a scan found and opens it with its key
@@ -251,6 +254,9 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 	}
 	// Step 3: Open it with its key.
 	d, promoted, err := openKeyFile(conn, opt.KeyPath, f.Address)
+	if opt.KeepUnclaimed && errors.Is(err, os.ErrNotExist) {
+		d, err = openPlain(conn, nil)
+	}
 	if errors.Is(err, opendisplay.ErrUnclaimed) && opt.KeepUnclaimed {
 		err = nil
 	}

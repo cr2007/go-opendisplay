@@ -10,6 +10,21 @@ import (
 	"testing"
 )
 
+func TestUnclaimKeepsAFileOfTheUser(t *testing.T) {
+	t.Setenv("OPENDISPLAY_KEY_FILE", "")
+	path := filepath.Join(t.TempDir(), "shared.key")
+	for _, d := range []*devFlags{{keyFile: path}, {}} {
+		if err := os.WriteFile(path, []byte("k"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		note, err := d.forgetKey(path)
+		_, serr := os.Stat(path)
+		if err != nil || (note != "") != (d.keyFile != "") || (serr == nil) != (d.keyFile != "") {
+			t.Errorf("-key-file %q: note %q, error %v, file %v", d.keyFile, note, err, serr)
+		}
+	}
+}
+
 func TestRemoveKeyFileKeepsTheCause(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs Unix modes and a user that is not root")

@@ -368,6 +368,11 @@ func deviceFlags(fs *flag.FlagSet) *devFlags {
 	return d
 }
 
+// userKeyFile gives the key file that the user named, or "" for the default one.
+func (d *devFlags) userKeyFile() string {
+	return cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
+}
+
 // find takes the device lock and scans for the display of -d or
 // $OPENDISPLAY_DEVICE, else for the only one in range. It fails with
 // errDeviceBusy, errNotFound, or a usage error for several.
@@ -431,7 +436,7 @@ func warnOpenKey(path string) {
 // (d.claiming) go on with an unclaimed display that has a key.
 func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	// Step 1: Warn about a key file that other users can read.
-	explicit := cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
+	explicit := d.userKeyFile()
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
 	_, kerr := os.Stat(path)
 	if kerr == nil {
