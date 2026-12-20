@@ -1,23 +1,33 @@
 # TLA+ models
 
-Models of the protocol rules that tests alone check poorly. Each one follows the Go client and the firmware source, with line references in the module header.
+Models of the protocol rules that tests alone check poorly. The header of each module names the Go functions and the firmware functions that it follows. Last compared on 2026-12-20 with firmware 2.x commit 813dac9 and 3.x commit 66c449b. The counts are distinct states.
 
 | Model | Config | Result |
 |---|---|---|
-| `Session.tla`: nonce and replay counter | `SessionToday.cfg` | Fails: command 0 and reply 0 share a CCM nonce (firmware finding H4). Go test: `TestCommandAndReplyNoncesDiffer`. |
-| | `SessionFix.cfg` | Passes: the client counter starts at 2^63. |
+| `Session.tla`: nonce and replay counter (firmware 2.x) | `SessionToday.cfg` | Fails: command 0 and reply 0 share a CCM nonce (firmware finding H4). This is the client before the fix. Go test: `TestCommandAndReplyNoncesDiffer`. |
+| | `SessionFix.cfg` | Passes (68 states): the client counter starts at 2^63, as in `session.go`. |
 | `Pipe.tla`: pipe selective repeat and chunk join | `Pipe.cfg` | Passes (261,296 states): chunks reach the panel in order, once each; an ACKed chunk is on the device; no fatal NACK. Data frames and ACKs can get lost. |
-| | `PipeReorder.cfg` | Fails: an ACK that comes back late by half the sequence space is placed one lap ahead. At real sizes it must be more than 192 chunks late. In a session, `open` drops a late ACK (older counter), so the link is in order. Without a key, Linux keeps the order (`notify` in bluez_linux.go). |
+| | `PipeReorder.cfg` | Fails: an ACK that comes back late by half the sequence space is placed one lap ahead. At real sizes it must be more than 192 chunks late. A session refuses a late ACK by its counter: SEC2 drops it, and a 2.x session ends the upload with an error. Without a key, Linux keeps the order (`notify` in bluez_linux.go). On other systems the client relies on the order of the system. |
 | | `PipeForge.cfg` | Fails: `read` took a plaintext ACK in a session. Go test: `TestPlaintextPipeACKDropped`. Fixed: `read` drops it. |
-
-| `State.tla`: the `-state` file and the display etag | `StateSafety.cfg` | Passes (114,699 states): a partial frame never lands on a wrong base, with other programs, reboots and a stop before the save. Checked live: after `od reboot` the etag is 0 and the next frame goes full. |
+| `State.tla`: the `-state` file and the display etag | `StateSafety.cfg` | Passes (31,538 states): a partial frame never lands on a wrong base, with other programs, a second upload on the same file, reboots and a stop before the save, when no refresh times out. Checked live: after `od reboot` the etag is 0 and the next frame goes full. |
+| | `StateTimeout.cfg` | Fails: a frame with no etag whose refresh times out leaves the old etag on the display. If the panel did change, the next partial frame lands on a wrong base. Fixed for this library: `Send` gives each frame an etag on a display with partial refresh (`TestUpdateAfterTimedOutSendGoesFull`). Open for a frame of another program. |
 | | `State.cfg`, `StateCrash.cfg` | Fail: upload frame A with `-state`, reboot (or stop before the save), upload A again: "No pixel changed. Nothing sent." and the panel keeps the boot screen. Seen on the display (`transmission_modes` 0x19, no clear-on-boot bit). Go tests: `TestUpdateRebootedSendsUnchanged`, `TestStateEmptyDuringSend`. |
 | | `StateFlagOnly.cfg` | Fails: the advert reboot flag alone does not cover a stop before the save. |
-| | `StateFix.cfg` | Passes (11,673 states): Update sends an unchanged frame in full while the advert reboot flag is set, and the CLI empties the file before a send. Checked live, also through `serve`. |
-| | `StateOthers.cfg`, `StateFixOthers.cfg` | Fail (open): after an upload by another program, an unchanged frame sends nothing. Its connect clears the reboot flag, and the display has no command that reports its etag. |
+| | `StateFix.cfg` | Passes (518 states): Update sends an unchanged frame in full while the advert reboot flag is set, and the CLI empties the file before a send. This holds when each connect is an upload that ends before the next one starts. Checked live, also through `serve`. |
+| | `StateFixIdle.cfg` | Fails (open): after a reboot, a command that sends no frame (`info`, `buzz`) connects and clears the reboot flag. An unchanged frame then sends nothing, and the panel keeps the boot screen. |
+| | `StateFixRace.cfg` | Fails: `upload` read the state file before it connected. When another upload with the same file ran in between, an unchanged frame sent nothing, and the panel kept the other frame. Fixed: it reads the file after the connect, with the device lock (`TestStateReadAfterTheConnect`). |
+| | `StateOthers.cfg`, `StateFixOthers.cfg` | Fail (open): after an upload by another program, an unchanged frame sends nothing. Its connect clears the reboot flag, and the display has no command that reports its etag. A screen that firmware 3.x draws by itself has the same effect. |
+| `Link.tla`: the device lock, the serve socket and its queue, with several processes that can stop at any step | `Link.cfg` | Passes (19,911 states): one user of the display at a time, one scan at a time, no true call fails as "busy" because of a serve that gave up, a serve that holds the display can be reached, and every call ends. The same rules hold for real processes: `TestManyProcessesShareTheDisplay`. |
+| | `LinkScan.cfg` | Fails: the lock came after the scan, so two scans blocked each other. Go test: `TestFindRefusesBusyBeforeTheScan`. |
+| | `LinkFree.cfg` | Fails: a serve that cannot connect kept the lock while it sent its queue away. Go test: `TestServeConnectFailureLetsWaitingCallsFallBack`. |
+| | `LinkGhost.cfg` | Fails: serve ran the call of a client that had left. Go test: `TestServeSkipsAClientThatLeftTheQueue`. |
+| | `LinkSocket.cfg` | Fails: two serves on a stale socket file; the second one removed the socket of the first. Go test: `TestServeNeedsTheLockToChangeTheSocket`. Windows has no device lock, so it keeps this risk. |
+| `Keys.tla`: claim, rotate-key and unclaim, with a stop, a power loss or a lost reply at any step | `Keys.cfg` | Passes (10,039 states): the key file, or its staged copy, always opens the display. |
+| | `KeysSharedFix.cfg` | Passes (10,359 states): two displays with different keys and one `-key-file`. |
+| | `KeysShared.cfg` | Fails: `claim` with the key file of another display replaced its key. Go test: `TestClaimKeepsAnExistingKeyFile`. |
+| | `KeysLate.cfg` | Fails on purpose: the key is saved after CONFIRM. |
+| | `KeysNoDirSync.cfg` | Fails (open, Windows only): no folder sync, so a power loss just after a claim can lose the new key. |
 
-Run with TLC 2.19 (`tla2tools.jar` from the tlaplus v1.7.4 release):
+`./check.sh` runs all of them and compares each result with `expected.txt`. It needs Java, and `$TLC` names the `tla2tools.jar` file of the tlaplus releases. Last run: TLC 2026.12.06, about one minute.
 
-    java -Xmx2g -cp tla2tools.jar tlc2.TLC -deadlock -workers 2 -config SessionFix.cfg Session.tla
-
-`-deadlock` turns off the deadlock check: each model is bounded, so its last state has no next step.
+A model that fails shows a fault: an old one that is fixed, a wrong order on purpose, or an open limit. Each fault counts only when a Go test shows it too.

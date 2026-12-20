@@ -14,10 +14,13 @@
    marked. od_nonce_commit() marks it.
 
    The network keeps every frame, so the attacker can replay and reorder any
-   frame at any time. It cannot forge a frame: the CCM tag stops that. *)
+   frame at any time. It cannot forge a frame: the CCM tag stops that.
+
+   Firmware 3.x (sec2.go) is not in this model: each direction has its own key
+   and its own first nonce byte (sec2Nonce), so the two never share a nonce. *)
 EXTENDS Integers, Sequences
 
-CONSTANTS ClientStart, \* first client counter (0 today, 2^63 in the fix)
+CONSTANTS ClientStart, \* first client counter (2^63 in Go, 0 before the fix)
           Sends,       \* frames each side seals in a run
           Window       \* OD_NONCE_BACKWARD_BITS (256 in the firmware)
 

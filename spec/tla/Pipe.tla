@@ -3,17 +3,20 @@
    numbers.
 
    Device: Firmware src/display_service.cpp handlePipeWriteData,
-   pipeUpdateHighestSeen, pipeChunkReceived, pipeBuildAckPayload. The real
-   sequence space is 256, the mask 32 bits, the window at most 32 and the
-   reorder queue window + 1 slots. Here S, M, W and W + 1 are small, so a
-   short transfer wraps the sequence space.
+   pipeUpdateHighestSeen, pipeChunkReceived, pipeBuildAckPayload, and the same
+   rules in Firmware_Unified shared/core/od_pipe.c. The real sequence space is
+   256, the mask 32 bits, the window at most 32 and the reorder queue
+   window + 1 slots. Here S, M, W and W + 1 are small, so a short transfer
+   wraps the sequence space.
 
-   Client: upload.go sendPipe and protocol.AckedIndexes. It sends new chunks
-   inside the window, resends a chunk below the highest ACKed one, and probes
-   with the window base on a timeout.
+   Client: upload.go pipeSender (fill, repair, wait, probe, ack) and
+   protocol.AckedIndexes. It sends new chunks inside the window, resends a
+   chunk below the highest ACKed one, and probes with the window base on a
+   timeout or at a short tail. The rewind is not here: it is only for a device
+   with no selective repeat, and both firmwares always have it.
 
-   Links: data frames keep their order but can get lost. ACKs can get lost,
-   repeated and reordered (godbus delivers out of order off Linux). The
+   Links: data frames keep their order but can get lost. ACKs can get lost.
+   With AckFIFO FALSE they also come back repeated and in any order. The
    device may or may not send an ACK after each frame, which covers every
    cadence and rate limit. *)
 EXTENDS Integers, Sequences, FiniteSets
@@ -24,7 +27,7 @@ CONSTANTS K,      \* chunks in the transfer
           M,      \* ACK mask bits (32)
           Budget, \* data frames the client may send, with resends
           AckFIFO, \* TRUE: ACKs keep their order (Linux, bluez_linux.go notify)
-          Forge    \* TRUE: the client takes a plaintext ACK that anyone can send
+          Forge    \* TRUE: the client takes a plaintext ACK that anyone can send (before the fix)
 
 Slots == W + 1   \* PIPE_REORDER_SLOTS
 Mod(x) == ((x % S) + S) % S
@@ -142,8 +145,8 @@ Deliver == /\ c2d # <<>> /\ ~fatal
                                                     IN Mod(Mod(e') - 1 - c) < dep \/ \E q \in queue' : q.seq = c}])
            /\ UNCHANGED <<base, next, acked, highest, sends>>
 
-\* A 7-byte plaintext 00 81 frame: below the envelope size, so device.go read
-\* returns it as is, even in an encrypted session.
+\* A 7-byte plaintext 00 81 frame. Before the fix, device.go read gave it to the
+\* pipe also in a session. Now acceptPlain (session.go, sec2.go) refuses it.
 ForgeAck == /\ Forge /\ Len(acks) < 3
             /\ \E h8 \in 0..(S - 1), m \in SUBSET (0..(M - 1)) :
                  acks' = Append(acks, [hs |-> h8, mask |-> m])
