@@ -4,7 +4,7 @@
 - Signatures: `git log --format=%G?` shows N, because no `gpg.ssh.allowedSignersFile` is set. Check a commit with `git cat-file commit HEAD | grep -c "BEGIN SSH SIGNATURE"` (1 = signed).
 - Go proxy after a release: when `go list -m github.com/cr2007/go-opendisplay@vX.Y.Z` says not found, run the same command with the full commit hash. The proxy then fetches and serves the tag.
 - Keys and security: with a key, `Open` refuses an unclaimed display (`ErrUnclaimed`, ADR 3 item 17); only `claim` and `unclaim` go on. A name target that finds a display with no key file is refused while other key files exist (`CheckNamed`, item 18). Keep both rules when a new open path is added.
-- Hardware suite: `env -u OPENDISPLAY_DEVICE flock /run/user/$UID/opendisplay-device.lock go test -tags hardware -count=1 -v .`, output masked. With no `OPENDISPLAY_DEVICE` it finds the only display in range. Never list the key folder for the address. Ask the stillboard agent in its chat for an OK first, and tell it when the test ends.
+- Hardware suite: `env -u OPENDISPLAY_DEVICE flock /run/user/$UID/opendisplay-device.lock go test -tags hardware -count=1 -v .`, output masked. With no `OPENDISPLAY_DEVICE` it finds the only display in range. Never list the key folder for the address. Ask the stillboard agent in its chat for an OK first, and tell it when the test ends. Count the PASS lines (10): with no display in range all tests skip, and the exit code is still 0.
 - Test images fill the panel (800x480, 5:3): use `-fit cover` or a 5:3 image. The 4:3 test photo with the default fit fills only 640 of the 800 columns.
 - Home folder in tests: `os.UserHomeDir` reads `USERPROFILE` on Windows, not `HOME`. A test that changes the home folder calls `tempHome` (key_test.go), which sets both.
 - Encoders write rows through `packRows` (imaging/encode.go); a new encoder uses it, not its own row buffer.
@@ -18,3 +18,5 @@
 - Windows temp folders: Windows cannot delete an open file. Register the cleanup that closes a file or lock after `t.TempDir`, so that it runs first.
 - Before each commit, run `git diff --cached --stat`. A change staged in an earlier step (such as a deletion) goes into the next commit.
 - Release job cancelled after about 15 minutes with no steps: GitHub had no free macOS runner. It is not a code fault. Run `gh run rerun <run-id>`; this is safe while the commit is the tip of `main`, and a released version is skipped.
+- Bluetooth without a display: `internal/bluezsim` is a fake BlueZ on a private D-Bus. `cliOn` (`cmd/opendisplay/bluez_linux_test.go`) runs the real CLI as a process on it. Use it for each change to scan, connect, the device lock or serve, and `Hook` to make a BlueZ call fail or wait.
+- Models: after a change to `lock.go`, `serve.go`, `key.go`, `claim.go` or the state file, run `TLC=<tla2tools.jar> spec/tla/check.sh`, and `trace.sh` for the first two. After a change to `AckedIndexes`, run `spec/lean/check.sh`. They do not run in CI.
