@@ -133,9 +133,12 @@ printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell
 ### Preview
 
 `opendisplay preview IMAGE` connects, then shows the image as the panel will show it. The right
-column holds the controls: dither mode, fit, rotation, exposure, saturation, tone, gamut, the
-palette (measured or ideal) and the buzzer volume. Arrows choose and change; the image follows
-about 0.1 s after the last change. `c` shows four dither modes side by side, and `1` to `4` picks
+column holds the settings in four groups: ink (dither mode, palette), place (fit, rotation), light
+(exposure, saturation, tone, gamut) and display (the buzzer volume). Arrows choose and change, and
+the underlined letter of a name goes to it: `r` `r` turns the image by 90 degrees. A line at the
+bottom explains the selected value. A dot marks a setting that differs from its default, and a notch
+shows the default on its bar. `x` resets the setting, `X` resets all. The image follows about 0.1 s
+after the last change. `c` shows four dither modes side by side, and `1` to `4` picks
 one. `z` shows the panel pixels 1:1, one pixel in each half cell; shift with an arrow, or `H J K L`,
 pans. `s` sends the frame. The first send is a full refresh. Later sends change only the pixels that
 differ, as a partial refresh with no flash, when the display allows it. `b` beeps. A new volume

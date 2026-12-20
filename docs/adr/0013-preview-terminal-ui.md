@@ -31,6 +31,12 @@
 12. **Startup.** The status line and the scan notes are off in the preview, because they would draw over the UI. Init asks for the cell size in pixels (`CSI 16 t`).
 13. **Unasked input.** Input the program did not ask for must not crash it. x/ansi v0.11.9 panicked on a CSI sequence with 33 or more parameters, which a terminal or a paste can send (found by tuitest fuzz, `TestPreviewSurvivesLongCSI`).
 
+### Settings
+
+14. **Groups, help and reset (2026-12-20).** The settings were one list of nine names with no explanation and no way back. Now they are in four groups, each value has one line of help, and each name has an underlined letter that goes to it. A dot and a notch show what differs from the default; `x` and `X` reset. Seven tasks take 34 keys in place of 53 (fill the panel 2 and 2, turn by 180 degrees 4 and 3, exposure 1.20 7 and 5, undo that 5 and 1, undo three changes 13 and 1, volume 30% 22 and 22; the meaning of a value had no key before). `TestPreviewTasks` holds the keys.
+15. **No setting out of sight.** The list was cut at the window height, so at 64 x 14 the volume changed blind. A low window now drops the blank lines first, then the group names (`TestPreviewSettingsStayInSight`).
+16. **Symbols.** The group symbols are plain Unicode glyphs of one cell, and each one has its name behind it. Icon fonts are not used: a terminal without them shows empty boxes.
+
 ## Consequences
 
 - A Bubble Tea upgrade needs a check of item 7 (`TestPreviewKittyFreesImages`).

@@ -121,7 +121,7 @@ func (m *previewModel) render() string {
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.cells(p), "\n")).X(p.x).Y(2+p.y))
 		if len(places) == 4 {
 			label := ansi.Truncate(fmt.Sprintf("%d %s", i+1, p.f.label), p.cols, "…")
-			if p.f.label == m.ctrls[0].value() {
+			if p.f.label == m.ctrl("dither").value() {
 				label = m.ink(label)
 			} else {
 				label = faint.Render(label)
@@ -211,41 +211,76 @@ func bar(frac float64, w int, fill lipgloss.Style) string {
 	return fill.Render(strings.Repeat("━", n)) + faint.Render(strings.Repeat("─", w-n))
 }
 
+// slider gives the bar of c, with a notch at the default of a changed c.
+func slider(c *control, w int, fill lipgloss.Style) string {
+	b := bar(c.bar.x, w, fill)
+	at := int((c.def - c.lo) / (c.hi - c.lo) * float64(w))
+	if !c.changed() || at == 0 {
+		return b
+	}
+	notch := "┿"
+	if float64(at) >= c.bar.x*float64(w) {
+		notch = "┼"
+	}
+	return ansi.Cut(b, 0, at) + faint.Render(notch) + ansi.Cut(b, at+1, w)
+}
+
+// label gives the name of c with its letter underlined, and a dot when c
+// differs from its default.
+func (c *control) label(style lipgloss.Style) string {
+	head, tail, _ := strings.Cut(c.name, c.key)
+	if c.changed() {
+		tail += "•"
+	}
+	pad := strings.Repeat(" ", max(0, 11-ansi.StringWidth(head+c.key+tail)))
+	return style.Render(head) + style.Underline(true).Render(c.key) + style.Render(tail+pad)
+}
+
+// controls gives the settings in h lines. A low window drops the blank lines
+// first, then the group names.
 func (m *previewModel) controls(h int) string {
 	var out []string
+	for drop := range 3 {
+		if out = m.controlLines(drop < 2, drop < 1); len(out) <= h {
+			break
+		}
+	}
+	return strings.Join(out[:min(len(out), h)], "\n")
+}
+
+// controlLines gives one line for each setting, with the group names and a
+// blank line before each group when asked.
+func (m *previewModel) controlLines(groups, blanks bool) []string {
+	var out []string
 	for i, c := range m.ctrls {
-		if c.section != "" {
-			if i > 0 {
+		if c.section != "" && groups {
+			if i > 0 && blanks {
 				out = append(out, "")
 			}
 			out = append(out, faint.Render(c.section))
 		}
-		focus := i == m.focus
-		mark, name := "  ", fmt.Sprintf("%-11s", c.name)
-		if focus {
-			mark, name = m.ink("› "), bold.Render(name)
-		}
-		var val string
-		if c.opts != nil {
-			v := c.value()
-			if focus {
-				v = "‹ " + v + " ›"
-			}
-			val = fmt.Sprintf("%*s", ctrlWidth-13, v)
-		} else {
-			fill := lipgloss.NewStyle()
-			if focus {
-				fill = m.inkStyle()
-			}
-			num := fmt.Sprintf("%7s", c.value())
-			if c.pending {
-				num = m.ink(num)
-			}
-			val = bar(c.bar.x, ctrlWidth-20, fill) + num
-		}
-		out = append(out, mark+name+val)
+		out = append(out, m.controlLine(c, i == m.focus))
 	}
-	return strings.Join(out[:min(len(out), h)], "\n")
+	return out
+}
+
+// controlLine gives the mark, the name and the value or bar of c.
+func (m *previewModel) controlLine(c *control, focus bool) string {
+	mark, name, fill, v := "  ", lipgloss.NewStyle(), lipgloss.NewStyle(), c.value()
+	if focus {
+		mark, name, fill = m.ink("› "), bold, m.inkStyle()
+	}
+	if c.opts != nil {
+		if focus {
+			v = "‹ " + v + " ›"
+		}
+		return mark + c.label(name) + fmt.Sprintf("%*s", ctrlWidth-13, v)
+	}
+	num := fmt.Sprintf("%7s", v)
+	if c.name == "volume" && c.changed() {
+		num = m.ink(num)
+	}
+	return mark + c.label(name) + slider(c, ctrlWidth-20, fill) + num
 }
 
 func (m *previewModel) statusLine() string {
@@ -255,10 +290,11 @@ func (m *previewModel) statusLine() string {
 		return faint.Render("sending  ") + bar(m.sendBar.x, w, m.inkStyle()) + fmt.Sprintf("  %3.0f%%", m.sendBar.x*100)
 	case m.bad:
 		return m.ink(m.status) + faint.Render("  (any key)")
-	case m.status == "" && m.ctrls[m.focus].pending:
-		return faint.Render("Enter writes the volume. The display restarts.")
+	case m.status != "":
+		return m.status
 	}
-	return m.status
+	c := m.ctrls[m.focus]
+	return c.name + faint.Render("  "+c.help())
 }
 
 var panSteps = map[string]image.Point{
@@ -266,17 +302,27 @@ var panSteps = map[string]image.Point{
 	"shift+up": {0, -1}, "K": {0, -1}, "shift+down": {0, 1}, "J": {0, 1},
 }
 
-var keys = struct{ enter, pick, choose, change, pan, send, quit, compare, zoom, beep key.Binding }{
-	enter:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "set volume")),
-	pick:    key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "pick")),
-	choose:  key.NewBinding(key.WithKeys("up", "k", "down", "j"), key.WithHelp("↑↓", "choose")),
-	change:  key.NewBinding(key.WithKeys("left", "h", "right", "l"), key.WithHelp("←→", "change")),
-	pan:     key.NewBinding(key.WithKeys(slices.Collect(maps.Keys(panSteps))...), key.WithHelp("⇧←→↑↓", "pan")),
-	send:    key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "send")),
-	quit:    key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
-	compare: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "compare")),
-	zoom:    key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "1:1")),
-	beep:    key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "beep")),
+type keyMap struct {
+	enter, pick, choose, change, pan, reset, resetAll, send, quit, compare, zoom, beep key.Binding
+}
+
+func (k keyMap) all() []key.Binding {
+	return []key.Binding{k.enter, k.pick, k.choose, k.change, k.pan, k.reset, k.resetAll, k.send, k.quit, k.compare, k.zoom, k.beep}
+}
+
+var keys = keyMap{
+	enter:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "set volume")),
+	pick:     key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "pick")),
+	choose:   key.NewBinding(key.WithKeys("up", "k", "down", "j"), key.WithHelp("↑↓", "choose")),
+	change:   key.NewBinding(key.WithKeys("left", "h", "right", "l"), key.WithHelp("←→", "change")),
+	pan:      key.NewBinding(key.WithKeys(slices.Collect(maps.Keys(panSteps))...), key.WithHelp("⇧←→↑↓", "pan")),
+	reset:    key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "reset")),
+	resetAll: key.NewBinding(key.WithKeys("X"), key.WithHelp("X", "reset all")),
+	send:     key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "send")),
+	quit:     key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
+	compare:  key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "compare")),
+	zoom:     key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "1:1")),
+	beep:     key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "beep")),
 }
 
 func (m *previewModel) hints() string {
@@ -285,7 +331,8 @@ func (m *previewModel) hints() string {
 	h.Styles.ShortKey, h.Styles.ShortDesc, h.Styles.ShortSeparator, h.Styles.Ellipsis = lipgloss.NewStyle(), faint, lipgloss.NewStyle(), faint
 	h.SetWidth(m.w)
 	var b []key.Binding
-	if m.ctrls[m.focus].pending {
+	c := m.ctrls[m.focus]
+	if c.name == "volume" && c.changed() {
 		b = append(b, keys.enter)
 	}
 	if m.compare {
@@ -297,5 +344,11 @@ func (m *previewModel) hints() string {
 		b = append(b, keys.pan)
 		zoom.SetHelp("z", "fit")
 	}
-	return h.ShortHelpView(append(b, keys.send, keys.quit, keys.compare, zoom, keys.beep))
+	b = append(b, keys.send, keys.quit)
+	if c.changed() {
+		b = append(b, keys.reset)
+	} else if slices.ContainsFunc(m.ctrls, (*control).changed) {
+		b = append(b, keys.resetAll)
+	}
+	return h.ShortHelpView(append(b, keys.compare, zoom, keys.beep))
 }

@@ -105,10 +105,9 @@ func TestPreviewControls(t *testing.T) {
 	if m.focus != len(m.ctrls)-1 {
 		t.Fatalf("focus %d after up from the top", m.focus)
 	}
-	drive(m, press("down"))
-	drive(m, press("down"))
-	drive(m, press("down"))
-	drive(m, press("down"))
+	for range 5 {
+		drive(m, press("down"))
+	}
 	exp := m.ctrls[m.focus]
 	if exp.name != "exposure" {
 		t.Fatalf("focus on %s, want exposure", exp.name)
@@ -157,8 +156,8 @@ func TestPreviewVolumeWaits(t *testing.T) {
 		t.Fatalf("last control %s", vol.name)
 	}
 	drive(m, press("right"))
-	if vol.v != 31 || !vol.pending || !strings.Contains(plain(m), "enter") {
-		t.Fatalf("volume %.0f pending %v:\n%s", vol.v, vol.pending, plain(m))
+	if vol.v != 31 || !vol.changed() || !strings.Contains(plain(m), "enter") {
+		t.Fatalf("volume %.0f pending %v:\n%s", vol.v, vol.changed(), plain(m))
 	}
 }
 

@@ -3,45 +3,55 @@ stripes.png  to  OD000000  800 × 480  mono
     17-24 b
     25-41 f
 
-▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀   image
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀   › dither                ‹ burkes ›
     0-12 fg:#000000,bg:#000000
     13-13 fg:#FFFFFF,bg:#000000
     14-26 fg:#FFFFFF,bg:#FFFFFF
-    30-34 f
-▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀   › dither                ‹ burkes ›
+    30-31 b
+    32-32 b,u
+    33-42 b
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     palette                 measured
     0-12 fg:#000000,bg:#000000
     13-26 fg:#FFFFFF,bg:#FFFFFF
-    30-42 b
+    32-32 u
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     fit                      contain
     0-12 fg:#000000,bg:#000000
     13-13 fg:#000000,bg:#FFFFFF
     14-26 fg:#FFFFFF,bg:#FFFFFF
+    32-32 u
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     rotate                        0°
     0-12 fg:#000000,bg:#000000
     13-13 fg:#FFFFFF,bg:#000000
     14-26 fg:#FFFFFF,bg:#FFFFFF
+    32-32 u
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     exposure   ━━━━━━────────   1.00
     0-12 fg:#000000,bg:#000000
     13-13 fg:#FFFFFF,bg:#000000
     14-26 fg:#FFFFFF,bg:#FFFFFF
+    32-32 u
     49-56 f
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     saturation ━━━━━━━───────   1.00
     0-12 fg:#000000,bg:#000000
     13-26 fg:#FFFFFF,bg:#FFFFFF
+    33-33 u
     50-56 f
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     tone       ──────────────   0.00
     0-12 fg:#000000,bg:#000000
     13-13 fg:#000000,bg:#FFFFFF
     14-26 fg:#FFFFFF,bg:#FFFFFF
+    32-32 u
     43-56 f
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀     gamut      ──────────────   0.00
     0-12 fg:#000000,bg:#000000
     13-13 fg:#FFFFFF,bg:#000000
     14-26 fg:#FFFFFF,bg:#FFFFFF
+    32-32 u
     43-56 f
-                                palette                 measured
+                                volume     ━━━━━━━━━━━━━━    50%
+    32-32 u
 
-
+dither  Soft shades, little grain. The default.
+    6-46 f
 ↑↓ choose   ←→ change   s send   q quit   c compare   z 1:1 …
     3-8 f
     15-20 f

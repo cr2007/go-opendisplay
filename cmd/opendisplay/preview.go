@@ -32,8 +32,9 @@ var previewCmd = &command{
 	name: "preview", args: "[flags] IMAGE", nargs: 1,
 	summary: "Tune the dithered image in a terminal UI, then send it.",
 	details: `preview connects, then shows the image as the panel will show it.
-Change the dither mode, fit, rotation, exposure, saturation, tone, gamut
-and palette; the image follows at once. "c" compares four dither modes.
+Each setting has an underlined letter that goes to it, and a line that
+explains its value; the image follows each change at once. A dot marks a
+changed setting: "x" resets it, "X" resets all. "c" compares four dither modes.
 "z" shows the panel pixels 1:1; shift with an arrow, or H J K L, pans.
 "s" sends the frame. The first send is a full refresh; later sends change
 only the pixels that differ (partial refresh) when the display allows it.
@@ -203,14 +204,13 @@ type frame struct {
 }
 
 type control struct {
-	name, section string
-	opts          []string
-	i             int
-	v, lo, hi     float64
-	step          float64
-	unit          string
-	pending       bool
-	bar           spring
+	name, key, section string
+	opts               []string
+	i                  int
+	v, def, lo, hi     float64
+	step               float64
+	unit               string
+	bar                spring
 }
 
 // value gives the setting of c as text.
@@ -225,6 +225,47 @@ func (c *control) value() string {
 }
 
 func (c *control) frac() float64 { return (c.v - c.lo) / (c.hi - c.lo) }
+
+// changed reports whether c differs from its default, which is the value on
+// the display for the volume.
+func (c *control) changed() bool { return c.i != 0 || c.v != c.def }
+
+// reset gives c its default and reports whether that changed it.
+func (c *control) reset() bool {
+	was := c.changed()
+	c.i, c.v = 0, c.def
+	return was
+}
+
+// help explains the value of c, or c itself.
+func (c *control) help() string {
+	return cmp.Or(settingHelp[c.name+" "+c.value()], settingHelp[c.name])
+}
+
+var settingHelp = map[string]string{
+	"dither burkes":              "Soft shades, little grain. The default.",
+	"dither none":                "No dots: each pixel takes the nearest ink.",
+	"dither ordered":             "A regular dot pattern, calm in flat areas.",
+	"dither floyd_steinberg":     "Fine grain that keeps small detail.",
+	"dither atkinson":            "More contrast: open whites, deep blacks.",
+	"dither stucki":              "Sharp edges and smooth shades.",
+	"dither sierra":              "Smooth shades, close to stucki.",
+	"dither sierra_lite":         "Like floyd_steinberg, a little coarser.",
+	"dither jarvis_judice_ninke": "The widest blend, very smooth.",
+	"dither dizzy":               "Random order: no lines, more noise.",
+	"palette measured":           "The inks as they look on a real panel.",
+	"palette ideal":              "Pure ink colours, as in the image file.",
+	"fit contain":                "The whole image, with white edges.",
+	"fit cover":                  "Fills the panel and cuts the edges.",
+	"fit stretch":                "Fills the panel and changes the shape.",
+	"fit crop":                   "No scaling: the middle of the image.",
+	"rotate":                     "Turns the image clockwise.",
+	"exposure":                   "Above 1 is brighter, below 1 is darker.",
+	"saturation":                 "Above 1 is more colour, 0 is grey.",
+	"tone":                       "Lifts blacks to the darkest ink.",
+	"gamut":                      "Moves colours towards the inks of the panel.",
+	"volume":                     "Enter writes it and restarts the display.",
+}
 
 // change moves c one step in the direction dir; a list goes round. It
 // reports whether the value changed.
@@ -293,14 +334,14 @@ func newPreview(ctx context.Context, file string, src image.Image, kitty, motion
 	m := &previewModel{ctx: ctx, file: file, src: src, kitty: kitty, motion: motion, aspect: 2, profile: colorprofile.TrueColor,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd { return tea.Tick(d, func(time.Time) tea.Msg { return msg }) }}
 	m.ctrls = []*control{
-		{name: "dither", section: "image", opts: ditherModes()},
-		{name: "fit", opts: []string{"contain", "cover", "stretch", "crop"}},
-		{name: "rotate", opts: []string{"0°", "90°", "180°", "270°"}},
-		{name: "exposure", v: 1, lo: 0.25, hi: 2, step: 0.05},
-		{name: "saturation", v: 1, lo: 0, hi: 2, step: 0.05},
-		{name: "tone", lo: 0, hi: 1, step: 0.05},
-		{name: "gamut", lo: 0, hi: 1, step: 0.05},
-		{name: "palette", opts: []string{"measured", "ideal"}},
+		{name: "dither", key: "d", section: "● ink", opts: ditherModes()},
+		{name: "palette", key: "p", opts: []string{"measured", "ideal"}},
+		{name: "fit", key: "f", section: "▢ place", opts: []string{"contain", "cover", "stretch", "crop"}},
+		{name: "rotate", key: "r", opts: []string{"0°", "90°", "180°", "270°"}},
+		{name: "exposure", key: "e", section: "◐ light", v: 1, def: 1, lo: 0.25, hi: 2, step: 0.05},
+		{name: "saturation", key: "a", v: 1, def: 1, lo: 0, hi: 2, step: 0.05},
+		{name: "tone", key: "t", lo: 0, hi: 1, step: 0.05},
+		{name: "gamut", key: "g", lo: 0, hi: 1, step: 0.05},
 	}
 	for _, c := range m.ctrls {
 		if c.opts == nil {
@@ -315,15 +356,20 @@ func (m *previewModel) Init() tea.Cmd {
 	return tea.Batch(m.connect, tea.Raw("\x1b[16t"), tea.RequestBackgroundColor)
 }
 
+// ctrl gives the control with this name. It panics when there is none.
+func (m *previewModel) ctrl(name string) *control {
+	return m.ctrls[slices.IndexFunc(m.ctrls, func(c *control) bool { return c.name == name })]
+}
+
 // options gives the prepare options that the controls set.
 func (m *previewModel) options() opendisplay.PrepareOptions {
 	o := opendisplay.PrepareOptions{Dither: dither.DefaultOptions()}
-	o.Dither.Mode, _ = dither.ParseMode(m.ctrls[0].value())
-	o.Fit = fitModes[m.ctrls[1].value()]
-	o.Rotate = m.ctrls[2].i * 90
-	o.Dither.Exposure, o.Dither.Saturation = m.ctrls[3].v, m.ctrls[4].v
-	o.Dither.Tone, o.Dither.Gamut = m.ctrls[5].v, m.ctrls[6].v
-	o.Ideal = m.ctrls[7].i == 1
+	o.Dither.Mode, _ = dither.ParseMode(m.ctrl("dither").value())
+	o.Fit = fitModes[m.ctrl("fit").value()]
+	o.Rotate = m.ctrl("rotate").i * 90
+	o.Dither.Exposure, o.Dither.Saturation = m.ctrl("exposure").v, m.ctrl("saturation").v
+	o.Dither.Tone, o.Dither.Gamut = m.ctrl("tone").v, m.ctrl("gamut").v
+	o.Ideal = m.ctrl("palette").i == 1
 	return o
 }
 
@@ -416,7 +462,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.sh, m.t, m.uo, m.zip, m.name, m.linkErr = msg.sh, msg.t, msg.uo, msg.zip, msg.name, nil
 		if msg.volume >= 0 && !slices.ContainsFunc(m.ctrls, func(c *control) bool { return c.name == "volume" }) {
-			m.ctrls = append(m.ctrls, &control{name: "volume", section: "display", v: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
+			m.ctrls = append(m.ctrls, &control{name: "volume", key: "v", section: "♪ display", v: float64(msg.volume), def: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
 			m.ctrls[len(m.ctrls)-1].bar.x = m.ctrls[len(m.ctrls)-1].frac()
 		}
 		cmds = append(cmds, m.redither())
@@ -480,9 +526,12 @@ func (m *previewModel) say(text string, bad bool) { m.status, m.bad = text, bad 
 
 // key does the action of the key k and gives its command.
 func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
-	// Step 1: Clear an error status and find the direction.
+	// Step 1: Clear an error status, and go to the setting of a letter.
 	if m.bad && !key.Matches(k, keys.quit) {
 		m.status, m.bad = "", false
+	}
+	if i := slices.IndexFunc(m.ctrls, func(c *control) bool { return c.key == k.String() }); i >= 0 {
+		return m.letter(i)
 	}
 	c := m.ctrls[m.focus]
 	dir := 1
@@ -496,17 +545,14 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, keys.choose):
 		m.focus = (m.focus + dir + len(m.ctrls)) % len(m.ctrls)
 	case key.Matches(k, keys.change):
-		if !c.change(dir) {
-			return nil
-		}
-		if c.name == "volume" {
-			c.pending = true
-			return nil
-		}
-		return m.redither()
+		return m.changed(c.change(dir), c)
+	case key.Matches(k, keys.reset):
+		return m.changed(c.reset(), c)
+	case key.Matches(k, keys.resetAll):
+		return m.resetAll()
 	case key.Matches(k, keys.enter):
-		if c.name == "volume" && c.pending {
-			c.pending = false
+		if c.name == "volume" && c.changed() {
+			c.def = c.v
 			return m.withLink("Writing the volume", func(l *link) (string, error) {
 				if err := setVolume(l, int(c.v)); err != nil {
 					return "", err
@@ -533,7 +579,8 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.redither()
 	case key.Matches(k, keys.pick):
 		if i := int(k.String()[0] - '1'); m.compare && i < len(m.cmp) {
-			m.ctrls[0].i = slices.Index(m.ctrls[0].opts, m.cmp[i].label)
+			d := m.ctrl("dither")
+			d.i = slices.Index(d.opts, m.cmp[i].label)
 			m.compare, m.focus = false, 0
 			return m.redither()
 		}
@@ -545,6 +592,35 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.send()
 	}
 	return nil
+}
+
+// resetAll gives each setting its default.
+func (m *previewModel) resetAll() (cmd tea.Cmd) {
+	for _, c := range m.ctrls {
+		if next := m.changed(c.reset(), c); next != nil {
+			cmd = next
+		}
+	}
+	return cmd
+}
+
+// letter goes to setting i. The letter of the selected list setting takes its
+// next value.
+func (m *previewModel) letter(i int) tea.Cmd {
+	c := m.ctrls[i]
+	if i == m.focus && c.opts != nil {
+		return m.changed(c.change(1), c)
+	}
+	m.focus = i
+	return nil
+}
+
+// changed dithers again when did is true and c is a setting of the image.
+func (m *previewModel) changed(did bool, c *control) tea.Cmd {
+	if !did || c.name == "volume" {
+		return nil
+	}
+	return m.redither()
 }
 
 // withLink runs fn on the link in the background and shows doing meanwhile.

@@ -1,0 +1,96 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestPreviewSettingsStayInSight(t *testing.T) {
+	m := testPreview(t)
+	for h := 14; h <= 40; h++ {
+		drive(m, tea.WindowSizeMsg{Width: 64, Height: h})
+		for _, c := range m.ctrls {
+			if v := plain(m); !strings.Contains(v, c.name) {
+				t.Fatalf("64x%d hides %s:\n%s", h, c.name, v)
+			}
+		}
+	}
+}
+
+func TestPreviewTasks(t *testing.T) {
+	for _, c := range []struct {
+		task, keys string
+		ok         func(m *previewModel) bool
+	}{
+		{"fill the panel", "f right", func(m *previewModel) bool { return m.ctrl("fit").value() == "cover" }},
+		{"turn the image by 180 degrees", "r r r", func(m *previewModel) bool { return m.options().Rotate == 180 }},
+		{"make the image brighter", "e right right right right", func(m *previewModel) bool { return m.ctrl("exposure").value() == "1.20" }},
+		{"undo one change", "e right right x", func(m *previewModel) bool { return m.options().Dither.Exposure == 1 }},
+		{"undo all changes", "e right f right r right X", func(m *previewModel) bool {
+			return m.options() == newPreview(m.ctx, "", m.src, false, false).options()
+		}},
+		{"undo a volume change", "v right x", func(m *previewModel) bool { return m.ctrl("volume").v == 30 && !m.ctrl("volume").changed() }},
+	} {
+		m := testPreview(t)
+		for k := range strings.FieldsSeq(c.keys) {
+			drive(m, press(k))
+		}
+		if !c.ok(m) {
+			t.Errorf("%s: %q does not do it:\n%s", c.task, c.keys, plain(m))
+		}
+	}
+}
+
+func TestPreviewMarksChangedSettings(t *testing.T) {
+	m := testPreview(t)
+	if v := plain(m); strings.Contains(v, "•") || strings.Contains(v, "reset") {
+		t.Fatalf("a mark or a reset hint with no change:\n%s", v)
+	}
+	drive(m, press("e"))
+	drive(m, press("right"))
+	if v := plain(m); !strings.Contains(v, "exposure•") || !strings.Contains(v, "x reset") || !strings.Contains(v, "┿") {
+		t.Fatalf("want a dot at exposure, a notch at its default and the reset key:\n%s", v)
+	}
+	drive(m, press("x"))
+	if v := plain(m); strings.Contains(v, "•") || strings.Contains(v, "┿") {
+		t.Fatalf("a mark after the reset:\n%s", v)
+	}
+}
+
+func TestPreviewExplainsEachValue(t *testing.T) {
+	m := testPreview(t)
+	drive(m, tea.WindowSizeMsg{Width: 64, Height: 14})
+	for i, c := range m.ctrls {
+		m.focus = i
+		for range max(1, len(c.opts)) {
+			text := c.help()
+			if text == "" || !isASCII(text) || ansi.StringWidth(c.name+"  "+text) > 64 {
+				t.Errorf("%s %s: help %q; want ASCII text that fits 64 columns with its name", c.name, c.value(), text)
+			}
+			if v := plain(m); !strings.Contains(v, text) {
+				t.Errorf("%s %s: the screen does not show %q", c.name, c.value(), text)
+			}
+			c.change(1)
+		}
+	}
+}
+
+func TestPreviewSettingKeysAreFree(t *testing.T) {
+	m := testPreview(t)
+	used := map[string]string{}
+	for _, b := range keys.all() {
+		for _, k := range b.Keys() {
+			used[k] = b.Help().Desc
+		}
+	}
+	for _, c := range m.ctrls {
+		if other, taken := used[c.key]; taken || !strings.Contains(c.name, c.key) {
+			t.Errorf("%s: key %q is in use for %q, or not in the name", c.name, c.key, other)
+		}
+		used[c.key] = fmt.Sprint("setting ", c.name)
+	}
+}
