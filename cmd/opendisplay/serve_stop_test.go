@@ -42,3 +42,29 @@ func TestServeStopsRunningCommand(t *testing.T) {
 		t.Fatal("handle still runs the command after serve was stopped")
 	}
 }
+
+func TestServeSkipsAClientThatLeftTheQueue(t *testing.T) {
+	sv := fakeServe(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 5
+	for range n {
+		c, err := dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.NewEncoder(c).Encode(request{Args: []string{"buzz", "--"}, Cwd: cwd}); err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+		sv.s.handle(context.Background(), <-sv.conns)
+	}
+	if *sv.opens == n {
+		t.Fatalf("serve started the command of all %d clients that had left; each one drops the link", n)
+	}
+	if code, ok, _, _, err := sv.call(t, context.Background(), "buzz"); code != 0 || !ok || err != nil {
+		t.Fatalf("the next client: code %d, ok %v, err %v", code, ok, err)
+	}
+}

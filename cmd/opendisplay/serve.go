@@ -232,6 +232,15 @@ func readFrame(r *bufio.Reader) (byte, []byte, error) {
 	return h[0], p, err
 }
 
+// clientGone reports whether the client of c closed it while its request
+// waited. The request is all that a client sends, so a live one sends nothing.
+func clientGone(c net.Conn) bool {
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
+	defer c.SetReadDeadline(time.Time{})
+	_, err := io.Copy(io.Discard, c)
+	return !errors.Is(err, os.ErrDeadlineExceeded)
+}
+
 // handle runs the request on c on the held link and sends the output and the
 // exit status on c. It refuses a request for another display.
 func (s *shell) handle(ctx context.Context, c net.Conn) {
@@ -242,9 +251,11 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	if err := json.NewDecoder(io.LimitReader(c, maxFrame)).Decode(&req); err != nil || len(req.Args) == 0 {
 		return
 	}
-	_ = c.SetReadDeadline(time.Time{})
 	if req.Target != "" && !s.held.Matches(req.Target) {
 		_ = writeFrame(c, frameOther, nil)
+		return
+	}
+	if clientGone(c) {
 		return
 	}
 	// Step 2: Run it with the output on c; a close of c is Ctrl-C.
