@@ -30,4 +30,6 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 
 `./check.sh` runs all of them and compares each result with `expected.txt`. It needs Java, and `$TLC` names the `tla2tools.jar` file of the tlaplus releases. Last run: TLC 2026.12.06, about one minute.
 
+`./trace.sh` records runs of the real CLI on a fake BlueZ, and TLC checks that each one is a run of `Link.tla`. A damaged copy of each run must be refused.
+
 A model that fails shows a fault: an old one that is fixed, a wrong order on purpose, or an open limit. Each fault counts only when a Go test shows it too.

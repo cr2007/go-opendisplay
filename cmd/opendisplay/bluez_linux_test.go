@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -152,7 +154,8 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 		if err := p.cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		go func() { _ = p.cmd.Wait(); close(p.done) }()
+		s.Log(uint32(p.cmd.Process.Pid), "start")
+		go func() { _ = p.cmd.Wait(); s.Log(uint32(p.cmd.Process.Pid), "exit"); close(p.done) }()
 		all = append(all, p)
 		return p
 	}
@@ -189,12 +192,14 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 			}
 		}
 	}
+	mu.Lock()
+	events = slices.Clip(events)
+	run := events
+	mu.Unlock()
 	if code, out := output(t, cli("buzz", "-d", bluezsim.Address)); code != 0 {
 		t.Errorf("seed %d: a call after the run: exit %d\n%s", seed, code, out)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	return events, all
+	return run, all
 }
 
 // checkAlone fails when two processes are between the events on and off at
@@ -227,16 +232,60 @@ func checkAlone(t *testing.T, events []event, on, off string) {
 	}
 }
 
+// twoUsers gives events with one notify moved to before the unnotify of another
+// process, so that two processes use the display. It is nil when none fits.
+func twoUsers(events []event) []event {
+	for i, off := range events {
+		for j := i + 1; off.what == "unnotify" && j < len(events); j++ {
+			if on := events[j]; on.what == "notify" && on.who != off.who {
+				return slices.Insert(slices.Delete(slices.Clone(events), j, j+1), i, on)
+			}
+		}
+	}
+	return nil
+}
+
+// writeTrace writes the events of a run as the TLA+ module TraceData, for
+// spec/tla/LinkTrace.tla.
+func writeTrace(t *testing.T, file string, events []event, all []*proc) {
+	t.Helper()
+	names, sets := map[uint32]string{}, map[string][]string{}
+	for i, p := range all {
+		n := fmt.Sprintf("%q", fmt.Sprint(p.name[0:1], i))
+		names[uint32(p.cmd.Process.Pid)], sets[p.name] = n, append(sets[p.name], n)
+	}
+	var seq []string
+	for _, e := range events {
+		if n := names[e.who]; n != "" {
+			seq = append(seq, fmt.Sprintf("[who |-> %s, what |-> %q]", n, e.what))
+		}
+	}
+	text := fmt.Sprintf("---- MODULE TraceData ----\nEXTENDS Sequences\nTraceServers == {%s}\nTraceClients == {%s}\nTrace == <<\n%s\n>>\n====\n",
+		strings.Join(sets["serve"], ", "), strings.Join(sets["buzz"], ", "), strings.Join(seq, ",\n"))
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestManyProcessesShareTheDisplay(t *testing.T) {
 	t.Parallel()
 	seeds, n := 4, 25
 	if testing.Short() {
 		seeds = 1
 	}
+	if s, err := strconv.Atoi(os.Getenv("OD_SEEDS")); err == nil {
+		seeds = s
+	}
 	for seed := range seeds {
 		events, all := randomRun(t, uint64(seed), n)
 		checkAlone(t, events, "scan", "unscan")
 		checkAlone(t, events, "notify", "unnotify")
+		if dir := os.Getenv("OD_TRACE"); dir != "" {
+			writeTrace(t, filepath.Join(dir, fmt.Sprintf("good%d.tla", seed)), events, all)
+			if bad := twoUsers(events); bad != nil {
+				writeTrace(t, filepath.Join(dir, fmt.Sprintf("bad%d.tla", seed)), bad, all)
+			}
+		}
 		for _, p := range all {
 			out := p.out.String()
 			if p.name == "buzz" && !p.killed && !slices.ContainsFunc(clean, func(c string) bool { return strings.Contains(out, c) }) {

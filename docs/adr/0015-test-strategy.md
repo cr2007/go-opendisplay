@@ -35,7 +35,7 @@ The client must give the same bytes as py-opendisplay and must work on hardware 
    - `TestManyProcessesShareTheDisplay` starts serve and buzz at random, stops some of them with Ctrl-C or kill, and checks the rules of `spec/tla/Link.tla` on the D-Bus events: one scan at a time, one user at a time, and a clear text for each failed call. On the code before 927c70e it fails at once.
    - The events come from D-Bus, not from log code in the CLI. A kill frees the device lock before D-Bus reports the end of the process, so the check takes the kill itself as the end.
    - Limits: no radio, no pairing, no real timing of BlueZ, and no encryption.
-4e. **Models.** `spec/tla` holds the TLA+ models. `check.sh` compares each config with its expected result in about one minute. It runs by hand, not in CI: run it after a change to a rule that a model holds. A broken rule counts as a fault only when a Go test shows it too.
+4e. **Models.** `spec/tla` holds the TLA+ models. `check.sh` compares each config with its expected result in about one minute. It runs by hand, not in CI: run it after a change to a rule that a model holds. `trace.sh` records runs of the real CLI on the fake BlueZ, and TLC checks that each one is a run of `Link.tla` (`LinkTrace.tla`). A damaged copy of each run must be refused. On 2026-12-20 it allowed 30 of 30 runs and refused 27 of 27 damaged copies, and it refused runs of the code before 927c70e. A broken rule counts as a fault only when a Go test shows it too.
 
 ### Property tests
 

@@ -1,0 +1,10 @@
+CONSTANTS Servers <- TraceServers
+          Clients <- TraceClients
+          None = None
+          Stale = Stale
+          LockFirst = TRUE
+          FreeOnFail = TRUE
+          SkipGone = TRUE
+          LockBind = TRUE
+SPECIFICATION TraceSpec
+INVARIANTS NotAtTheEnd
