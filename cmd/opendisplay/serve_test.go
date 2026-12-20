@@ -209,6 +209,51 @@ func TestListenSocket(t *testing.T) {
 	ln.Close()
 }
 
+func TestServeNeedsTheLockToChangeTheSocket(t *testing.T) {
+	dir, err := os.MkdirTemp("", "od")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("TMPDIR", dir)
+	if devicelock.Path() == "" {
+		t.Skip("no device lock on this system")
+	}
+	resetDeviceLock(t)
+	path, err := socketPath(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ln.Close()
+	stale, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveShell = func(context.Context, *devFlags) (*shell, error) { return nil, errDeviceBusy }
+	t.Cleanup(func() { serveShell = connectShell })
+	holdInOtherProcess(t, devicelock.Path())
+	if err := serveFlags(flag.NewFlagSet("serve", flag.ContinueOnError))(context.Background(), nil, nil); !errors.Is(err, errDeviceBusy) {
+		t.Fatalf("got %v, want errDeviceBusy", err)
+	}
+	if now, err := os.Lstat(path); err != nil || !os.SameFile(now, stale) {
+		t.Fatalf("serve changed the socket file with no lock: %v", err)
+	}
+}
+
+func TestServeSaysThatServeRuns(t *testing.T) {
+	fakeServe(t)
+	err := serveFlags(flag.NewFlagSet("serve", flag.ContinueOnError))(context.Background(), nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "serve already runs") {
+		t.Fatalf("got %v, want \"serve already runs\"", err)
+	}
+}
+
 func TestServeHalfRequest(t *testing.T) {
 	old := requestTimeout
 	requestTimeout = 50 * time.Millisecond

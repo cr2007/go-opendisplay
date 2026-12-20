@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/cr2007/go-opendisplay/devicelock"
 )
 
 var serveCmd = &command{
@@ -36,8 +38,8 @@ func init() { commands = append(commands, serveCmd) }
 
 var serveShell = connectShell
 
-// serveFlags gives the body of serve. It connects once and runs the calls of
-// other processes on that link until ctx ends.
+// serveFlags gives the body of serve. It takes the device lock, then the
+// socket, connects once, and runs the calls of other processes until ctx ends.
 func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	return func(ctx context.Context, _ []string, _ opener) error {
@@ -46,6 +48,12 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		}
 		path, err := socketPath(true)
 		if err != nil {
+			return err
+		}
+		if serving() {
+			return fmt.Errorf("serve already runs on %s", path)
+		}
+		if err := holdDeviceLock(devicelock.Path()); err != nil {
 			return err
 		}
 		ln, err := listenSocket(path)
