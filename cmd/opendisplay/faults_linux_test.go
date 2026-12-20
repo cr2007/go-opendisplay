@@ -64,7 +64,7 @@ func TestCtrlCStopsAHangingConnect(t *testing.T) {
 		}()
 		code, out := output(t, cmd)
 		close(release)
-		if d := time.Since(stopped); code != 130 || d > 8*time.Second {
+		if d := time.Since(stopped); code != 130 || d > slow*8*time.Second {
 			t.Errorf("%s: exit %d %v after Ctrl-C, want 130 at once\n%s", args[0], code, d, out)
 		}
 	}

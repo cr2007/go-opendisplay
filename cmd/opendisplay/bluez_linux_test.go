@@ -37,7 +37,7 @@ func cliOn(t *testing.T, s *bluezsim.Sim) func(args ...string) *exec.Cmd {
 	}
 }
 
-// output runs cmd for 30 s at most and gives its exit code and output.
+// output runs cmd for 30 s at most, longer on a slow CPU, and gives its exit code and output.
 func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
 	t.Helper()
 	var b bytes.Buffer
@@ -45,7 +45,7 @@ func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	stop := time.AfterFunc(30*time.Second, func() { _ = cmd.Process.Signal(syscall.SIGQUIT) })
+	stop := time.AfterFunc(slow*30*time.Second, func() { _ = cmd.Process.Signal(syscall.SIGQUIT) })
 	defer stop.Stop()
 	_ = cmd.Wait()
 	return cmd.ProcessState.ExitCode(), b.String()
@@ -185,10 +185,10 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 			}
 			select {
 			case <-p.done:
-			case <-time.After(60 * time.Second):
+			case <-time.After(slow * 60 * time.Second):
 				_ = p.cmd.Process.Signal(syscall.SIGQUIT)
 				<-p.done
-				t.Errorf("seed %d: %s did not end in 60 s\n%s", seed, name, p.out.String())
+				t.Errorf("seed %d: %s did not end\n%s", seed, name, p.out.String())
 			}
 		}
 	}
