@@ -52,8 +52,13 @@ func UploadOptionsFor(d config.DisplayConfig) UploadOptions {
 }
 
 // Send uploads a frame and waits for the panel refresh. It uses the pipe
-// (0x80) when allowed and falls back to direct write (0x70).
+// (0x80) when allowed and falls back to direct write (0x70). A frame with no
+// etag gets a new one when o allows partial refreshes.
 func (d *Device) Send(f Frame, o UploadOptions) error {
+	if f.Etag == nil && o.Partial != imaging.PartialNone {
+		etag := imaging.GenerateEtag()
+		f.Etag = &etag
+	}
 	_, err := d.send(f, o)
 	return err
 }
