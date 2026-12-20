@@ -63,7 +63,10 @@ func Scan(ctx context.Context, fn func(Found)) error {
 	if err := enable(); err != nil {
 		return fmt.Errorf("enable bluetooth adapter: %w", err)
 	}
-	return scanRetry(ctx, func() error { return scanOnce(ctx, fn) })
+	if err := scanRetry(ctx, func() error { return scanOnce(ctx, fn) }); err != nil {
+		return fmt.Errorf("scan: %w", err)
+	}
+	return nil
 }
 
 var scanPause = 250 * time.Millisecond
@@ -229,7 +232,7 @@ type Opened struct {
 }
 
 var (
-	dial        = Connect
+	dial        = connect
 	openKeyFile = opendisplay.OpenKeyFile
 	openPlain   = opendisplay.Open
 )
@@ -245,7 +248,7 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 		}
 	}
 	// Step 2: Connect.
-	conn, err := dial(f)
+	conn, err := dial(ctx, f)
 	if err != nil {
 		return Opened{}, err
 	}
@@ -315,9 +318,10 @@ func connectRetry[T any](connect func() (T, error)) (T, error) {
 
 var connectTimeout = 20 * time.Second
 
-// connectWithin gives the result of connect, or an error after connectTimeout.
-// At the timeout it calls cancel, and closeLate gets a link that comes later.
-func connectWithin[T any](connect func() (T, error), cancel func(), closeLate func(T)) (T, error) {
+// connectWithin gives the result of connect, or an error after connectTimeout
+// or at the end of ctx. It then calls cancel, and closeLate gets a link that
+// comes later.
+func connectWithin[T any](ctx context.Context, connect func() (T, error), cancel func(), closeLate func(T)) (T, error) {
 	type result struct {
 		v   T
 		err error
@@ -327,27 +331,34 @@ func connectWithin[T any](connect func() (T, error), cancel func(), closeLate fu
 		v, err := connect()
 		done <- result{v, err}
 	}()
+	var err error
 	select {
 	case r := <-done:
 		return r.v, r.err
+	case <-ctx.Done():
+		err = ctx.Err()
 	case <-time.After(connectTimeout):
-		cancel()
-		go func() {
-			if r := <-done; r.err == nil {
-				closeLate(r.v)
-			}
-		}()
-		var zero T
-		return zero, fmt.Errorf("no answer from BlueZ in %s", connectTimeout)
+		err = fmt.Errorf("no answer from BlueZ in %s", connectTimeout)
 	}
+	cancel()
+	go func() {
+		if r := <-done; r.err == nil {
+			closeLate(r.v)
+		}
+	}()
+	var zero T
+	return zero, err
 }
 
 // Connect connects to a device found by Scan or Find.
-func Connect(f Found) (*Conn, error) {
+func Connect(f Found) (*Conn, error) { return connect(context.Background(), f) }
+
+// connect is [Connect], which the end of ctx stops.
+func connect(ctx context.Context, f Found) (*Conn, error) {
 	listenDrops()
 	shared := connected(f.addr)
 	dev, err := connectRetry(func() (bluetooth.Device, error) {
-		return connectWithin(func() (bluetooth.Device, error) {
+		return connectWithin(ctx, func() (bluetooth.Device, error) {
 			return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
 		}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
 	})
@@ -415,7 +426,10 @@ func (c *Conn) setup() error {
 		default:
 		}
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("subscribe to the display: %w", err)
+	}
+	return nil
 }
 
 // Write sends one frame.
@@ -429,7 +443,10 @@ func (c *Conn) Write(frame []byte, withResponse bool) error {
 	} else {
 		_, err = c.char.WriteWithoutResponse(frame)
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("write to the display: %w", err)
+	}
+	return nil
 }
 
 // Notifications delivers inbound frames; it is closed on disconnect.

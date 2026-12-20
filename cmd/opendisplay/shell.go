@@ -64,7 +64,7 @@ func connectShell(ctx context.Context, d *devFlags) (*shell, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.l, err = d.open(s.base, f); err != nil {
+	if s.l, err = d.open(ctx, s.base, f); err != nil {
 		return nil, err
 	}
 	if _, err = s.l.config(); err == nil {
@@ -105,7 +105,7 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 		if err != nil {
 			return nil, err
 		}
-		l, err := s.d.open(s.base, f)
+		l, err := s.d.open(ctx, s.base, f)
 		if err != nil {
 			return nil, err
 		}

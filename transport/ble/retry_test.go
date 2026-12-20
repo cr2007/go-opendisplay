@@ -70,7 +70,7 @@ func TestConnectWithin(t *testing.T) {
 
 	answer := make(chan struct{})
 	canceled, closed := 0, make(chan int, 1)
-	_, err := connectWithin(func() (int, error) {
+	_, err := connectWithin(context.Background(), func() (int, error) {
 		<-answer
 		return 7, nil
 	}, func() { canceled++; close(answer) }, func(v int) { closed <- v })
@@ -86,7 +86,7 @@ func TestConnectWithin(t *testing.T) {
 		t.Fatal("the late link is not closed")
 	}
 
-	v, err := connectWithin(func() (int, error) { return 1, nil }, func() { t.Fatal("cancel on a fast connect") }, func(int) {})
+	v, err := connectWithin(context.Background(), func() (int, error) { return 1, nil }, func() { t.Fatal("cancel on a fast connect") }, func(int) {})
 	if v != 1 || err != nil {
 		t.Fatalf("fast connect: %d, %v", v, err)
 	}

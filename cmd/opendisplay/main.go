@@ -280,7 +280,12 @@ func (e *usageError) Error() string { return e.msg }
 
 func usagef(format string, a ...any) error { return &usageError{msg: fmt.Sprintf(format, a...)} }
 
-var errNotFound = errors.New("display not found")
+var (
+	errNotFound  = errors.New("display not found")
+	errBluetooth = errors.New("cannot use Bluetooth")
+)
+
+const bluetoothHint = "check that Bluetooth is on, then try again. If the error stays, switch Bluetooth off and on"
 
 var chosen string
 
@@ -305,6 +310,8 @@ func hint(err error) string {
 		return "the display ended the encrypted session. Run the command again"
 	case isAuth && ae.Status == protocol.AuthWrongKey, errors.Is(err, opendisplay.ErrIntegrity):
 		return "the key file does not hold the key of this display"
+	case errors.Is(err, errBluetooth):
+		return bluetoothHint
 	case errors.Is(err, errNotFound):
 		return `run "opendisplay scan" to list the displays in range`
 	case errors.Is(err, opendisplay.ErrTimeout):
@@ -395,7 +402,7 @@ func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	case errors.Is(err, ble.ErrNotFound) || errors.Is(err, context.DeadlineExceeded):
 		return f, fmt.Errorf("%w: %s did not answer", errNotFound, target)
 	}
-	return f, err
+	return f, fmt.Errorf("%w: %w", errBluetooth, err)
 }
 
 // byRSSI orders displays by signal, strongest first, then by address.
@@ -411,7 +418,7 @@ func onlyError(err error) error {
 	}
 	se, ok := errors.AsType[*ble.SeveralError](err)
 	if !ok {
-		return err
+		return fmt.Errorf("%w: %w", errBluetooth, err)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d displays are in range:", len(se.Found))
@@ -432,9 +439,10 @@ func warnOpenKey(path string) {
 	}
 }
 
-// open connects to f and opens it with its key file. Only claim and unclaim
-// (d.claiming) go on with an unclaimed display that has a key.
-func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
+// open connects to f and opens it with its key file. The end of ctx stops the
+// connect, the end of life closes the link. Only claim and unclaim (d.claiming)
+// go on with an unclaimed display that has a key.
+func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 	// Step 1: Warn about a key file that other users can read.
 	explicit := d.userKeyFile()
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
@@ -444,13 +452,19 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	}
 	// Step 2: Connect and open it with its key.
 	st.stage("Connecting")
+	linked, target := false, cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
+	if explicit == "" {
+		if err := opendisplay.CheckNamed(target, f.Address); err != nil {
+			return nil, err
+		}
+	}
 	o, err := ble.OpenWith(ctx, f, ble.OpenOptions{
-		Target:        cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE")),
+		Target:        target,
 		KeyPath:       explicit,
 		KeepUnclaimed: d.claiming,
 		Connected: func(c *ble.Conn) {
-			sharedLink = c.Shared()
-			context.AfterFunc(ctx, func() { _ = c.Close() })
+			linked, sharedLink = true, c.Shared()
+			context.AfterFunc(life, func() { _ = c.Close() })
 			if kerr == nil {
 				st.stage("Authenticating")
 			}
@@ -458,6 +472,9 @@ func (d *devFlags) open(ctx context.Context, f ble.Found) (*link, error) {
 	})
 	if o.Promoted {
 		st.println("The display has the key of the last rotation; the key file now holds it.")
+	}
+	if err != nil && !linked {
+		err = fmt.Errorf("%w: %w", errBluetooth, err)
 	}
 	if err != nil {
 		return nil, err
@@ -471,5 +488,5 @@ func (d *devFlags) connect(ctx context.Context) (*link, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d.open(ctx, f)
+	return d.open(ctx, ctx, f)
 }

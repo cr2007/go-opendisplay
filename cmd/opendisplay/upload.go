@@ -139,6 +139,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 			st.stage("Refreshing panel")
 		}
 	}
+	st.stage("Sending")
 	res, err := a.send(l, f, idx, &state, uo)
 	if err != nil {
 		return err

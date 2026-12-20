@@ -8,6 +8,7 @@ package bluezsim
 import (
 	"bufio"
 	"context"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -107,7 +108,12 @@ func daemon(t testing.TB) string {
 	if err != nil {
 		t.Skip("no dbus-daemon")
 	}
-	cmd := exec.Command(exe, "--session", "--nofork", "--print-address", "--address=unix:dir="+t.TempDir())
+	dir, err := os.MkdirTemp("", "od")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	cmd := exec.Command(exe, "--session", "--nofork", "--print-address", "--address=unix:dir="+dir)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,7 @@
 package ble
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,11 +15,11 @@ import (
 func fakeLink(t *testing.T, closes *int, shared bool, open error) {
 	t.Helper()
 	conn := &Conn{shared: shared, release: func() error { *closes++; return nil }}
-	dial = func(Found) (*Conn, error) { return conn, nil }
+	dial = func(context.Context, Found) (*Conn, error) { return conn, nil }
 	openKeyFile = func(opendisplay.Transport, string, string) (*opendisplay.Device, bool, error) {
 		return &opendisplay.Device{}, true, open
 	}
-	t.Cleanup(func() { dial, openKeyFile = Connect, opendisplay.OpenKeyFile })
+	t.Cleanup(func() { dial, openKeyFile = connect, opendisplay.OpenKeyFile })
 }
 
 func TestOpenFoundClosesOnError(t *testing.T) {
@@ -49,8 +50,8 @@ func TestClaimOpensWithANewKeyFile(t *testing.T) {
 
 func TestOpenFoundDialError(t *testing.T) {
 	want := errors.New("no link")
-	dial = func(Found) (*Conn, error) { return nil, want }
-	t.Cleanup(func() { dial = Connect })
+	dial = func(context.Context, Found) (*Conn, error) { return nil, want }
+	t.Cleanup(func() { dial = connect })
 	if d, err := OpenFound(Found{}, ""); d != nil || !errors.Is(err, want) {
 		t.Fatalf("device %v, err %v; want nil and the dial error", d, err)
 	}
@@ -88,8 +89,8 @@ func TestOpenWithChecksNamedTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	dialled := false
-	dial = func(Found) (*Conn, error) { dialled = true; return nil, errors.New("no link") }
-	t.Cleanup(func() { dial = Connect })
+	dial = func(context.Context, Found) (*Conn, error) { dialled = true; return nil, errors.New("no link") }
+	t.Cleanup(func() { dial = connect })
 	f := Found{Address: "AA:BB:CC:DD:EE:FF"}
 	if _, err := OpenWith(t.Context(), f, OpenOptions{Target: "kitchen"}); err == nil || dialled {
 		t.Fatalf("name target without key: err %v, dialled %v; want a refusal and no connect", err, dialled)

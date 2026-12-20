@@ -122,7 +122,7 @@ func startRefusal(resp []byte, op uint16) error {
 func (d *Device) awaitRefresh() error {
 	resp, err := d.read(refreshTimeout)
 	if err != nil {
-		return err
+		return fmt.Errorf("the frame went out, but the display gave no refresh result: %w", err)
 	}
 	switch {
 	case protocol.IsACK(resp, protocol.RespRefreshSuccess):

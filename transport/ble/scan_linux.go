@@ -52,7 +52,7 @@ func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
 		len(s.Body) > 0 && s.Body[0] == "org.bluez" {
 		return Found{}, false, errors.New("BlueZ restarted")
 	}
-	if s.Sender != st.owner {
+	if s.Sender != st.owner || len(s.Body) < 2 {
 		return Found{}, false, nil
 	}
 	switch s.Name {
@@ -73,9 +73,6 @@ func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
 		}
 		return Found{}, false, nil
 	case "org.freedesktop.DBus.Properties.PropertiesChanged":
-		if len(s.Body) < 2 {
-			return Found{}, false, nil
-		}
 		iface, _ := s.Body[0].(string)
 		changes, _ := s.Body[1].(map[string]dbus.Variant)
 		if iface == "org.bluez.Adapter1" && s.Path == adapterPath {

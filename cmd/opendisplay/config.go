@@ -87,7 +87,7 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 				return errors.New("not confirmed, nothing written")
 			}
 		}
-		l, err := d.open(ctx, f)
+		l, err := d.open(ctx, ctx, f)
 		if err != nil {
 			return err
 		}

@@ -145,7 +145,7 @@ func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
 		return nil, "", errors.New("no key file: the home directory is unknown; pass -key-file")
 	}
 	d.claiming = true
-	l, err := d.open(ctx, f)
+	l, err := d.open(ctx, ctx, f)
 	return l, path, err
 }
 
