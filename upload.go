@@ -41,9 +41,9 @@ type UploadOptions struct {
 	// reboot flag), so it shows the boot screen: Update sends an unchanged
 	// frame in full.
 	Rebooted bool
-	// Verify makes Update check an unchanged frame: it sends 8x1 pixels as a
-	// partial refresh, so the display compares its etag. A display that shows
-	// another frame then gets the full frame. It costs one small refresh.
+	// Verify makes Update check an unchanged frame: it sends 8x1 pixels, or the
+	// whole panel where Partial needs that, as a partial refresh. The display
+	// then compares its etag, and gets the full frame when it shows another one.
 	Verify bool
 }
 

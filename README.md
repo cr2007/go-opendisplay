@@ -74,8 +74,9 @@ After a reboot (the advert reboot flag), the same frame goes again in full, beca
 the boot screen. The flag can stay set for up to 60 s after the next connect, so a quick second
 upload can also go full. FILE is empty while a frame goes out, so a stopped upload leaves no state.
 An upload by another program, without FILE, makes FILE stale: delete FILE after it, or use `-verify`.
-With `-verify`, an unchanged image costs a small refresh, and the display checks what it shows. It
-gets the full frame when it shows something else.
+With `-verify`, the display checks what it shows when the image did not change, and gets the full
+frame when it shows something else. The check is a partial refresh: on the tested display, which
+refreshes only the whole panel, an unchanged upload takes 17 to 20 s in place of 11 s.
 After 5 partial refreshes in a row, the next upload sends a full frame (`-full-after N`; 0 never
 does). In a webcam test, partial refreshes faded the black by 6 to 12 percent, and the ghost that a
 later full refresh showed grew with the chain: about 1 percent after 2 partials, 3 percent after 10.

@@ -67,7 +67,7 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	fs.IntVar(&a.fullAfter, "full-after", defaultFullAfter, "with -state, send a full frame after `N` partial refreshes in a row; 0 never does.\nPartial refreshes fade the black and leave a ghost")
 	fs.BoolVar(&a.exif, "exif", false, "turn a JPEG upright as its EXIF orientation tag says (py-opendisplay does not)")
 	fs.StringVar(&a.stateFile, "state", "", "keep the shown frame in `FILE`; then the next upload sends only the change\n(partial refresh, no flash) when the display allows it. Delete FILE after an\nupload without it")
-	fs.BoolVar(&a.verify, "verify", false, "with -state, check on the display that an unchanged image still shows, and send\nit again if not. The check costs a small refresh: some seconds")
+	fs.BoolVar(&a.verify, "verify", false, "with -state, check on the display that an unchanged image still shows, and send\nit again if not. The check is a partial refresh, so it takes some seconds more")
 	return func(ctx context.Context, args []string, open opener) error {
 		fs.Visit(func(f *flag.Flag) { a.fullAfterSet = a.fullAfterSet || f.Name == "full-after" })
 		return a.run(ctx, args, open)
