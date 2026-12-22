@@ -132,7 +132,8 @@ func (s *scanner) classify(cg, pkgDoc *ast.CommentGroup) Comment {
 			c.Kind, c.Decl = Body, b.name
 		}
 	}
-	if c.Kind == Body && len(cg.List) == 1 && stepLine.MatchString(cg.List[0].Text) {
+	isStepLabel := c.Kind == Body && len(cg.List) == 1 && stepLine.MatchString(cg.List[0].Text)
+	if isStepLabel {
 		c.Kind = Step
 	}
 	switch {
@@ -156,7 +157,8 @@ func funcName(n *ast.FuncDecl) (string, bool) {
 func genDeclName(n *ast.GenDecl) (name string, exported bool) {
 	for _, s := range n.Specs {
 		for _, id := range specNames(s) {
-			if name == "" || ast.IsExported(id) && !exported {
+			betterName := name == "" || ast.IsExported(id) && !exported
+			if betterName {
 				name, exported = id, ast.IsExported(id)
 			}
 		}

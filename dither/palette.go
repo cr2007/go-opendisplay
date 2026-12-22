@@ -120,7 +120,8 @@ func newPalette(entries []paletteEntry) (Palette, error) {
 	}
 	finite := func(v float64) bool { return !math.IsInf(v, 0) && !math.IsNaN(v) }
 	for i, e := range entries {
-		if !finite(e.appearance.l) || !finite(e.appearance.a) || !finite(e.appearance.b) {
+		finiteLab := finite(e.appearance.l) && finite(e.appearance.a) && finite(e.appearance.b)
+		if !finiteLab {
 			return Palette{}, fmt.Errorf("entry %d has an appearance that is not a finite L*a*b* value", i)
 		}
 	}

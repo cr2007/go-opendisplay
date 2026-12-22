@@ -173,11 +173,14 @@ func TestGolden(t *testing.T) {
 
 func TestDefaults(t *testing.T) {
 	o := DefaultOptions()
-	if needsPreprocess(o) || o.Mode != Burkes || !o.Serpentine || !o.Anchor || !o.Snap || o.DBS != nil {
+	isDefault := !needsPreprocess(o) && o.Mode == Burkes && o.Serpentine && o.Anchor && o.Snap && o.DBS == nil
+	if !isDefault {
 		t.Errorf("DefaultOptions() = %+v", o)
 	}
 	for i, n := range modeNames {
-		if m, err := ParseMode(n); err != nil || m != Mode(i) || m.String() != n {
+		m, err := ParseMode(n)
+		roundTrips := err == nil && m == Mode(i) && m.String() == n
+		if !roundTrips {
 			t.Errorf("ParseMode(%q) = %v, %v", n, m, err)
 		}
 	}
@@ -239,7 +242,8 @@ func TestDitherRejectsBadOptions(t *testing.T) {
 		t.Error("Dither accepted an empty palette")
 	}
 	out, err := Dither(image.NewRGBA(image.Rect(5, 5, 7, 6)), p, DefaultOptions())
-	if err != nil || out.Bounds() != image.Rect(0, 0, 2, 1) || len(out.Palette) != p.Len() {
+	movedToOrigin := err == nil && out.Bounds() == image.Rect(0, 0, 2, 1) && len(out.Palette) == p.Len()
+	if !movedToOrigin {
 		t.Errorf("Dither on an offset image: %v, %v", out.Bounds(), err)
 	}
 }

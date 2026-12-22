@@ -113,7 +113,8 @@ func (st Style) layout(s string) ([]fixed.Int26_6, []uint8) {
 		s := st.pick(styles[i])
 		f, ppem := s.Font.load(), fixed.I(s.Size)
 		g, _ := f.GlyphIndex(&buf, r)
-		if last != nil && last.Font == s.Font && last.Size == s.Size {
+		sameFace := last != nil && last.Font == s.Font && last.Size == s.Size
+		if sameFace {
 			if k, err := f.Kern(&buf, prev, g, ppem, font.HintingNone); err == nil {
 				pen += k
 				pos[i] = pen

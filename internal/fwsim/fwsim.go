@@ -155,12 +155,13 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	}
 	old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
 	x, y, w, h := g(0), g(1), g(2), g(3)
+	badRect := w == 0 || h == 0 || x&7 != 0 || w&7 != 0 || pn.W > 0 && (x+w > pn.W || y+h > pn.H)
 	switch {
 	case pn.W > 0 && pn.Scheme != imaging.SchemeMono:
 		return protocol.PipeStartNACKPartial
 	case old == 0 || len(etag) != 4 || binary.BigEndian.Uint32(etag) != old:
 		return protocol.PipeStartNACKEtag
-	case w == 0 || h == 0 || x&7 != 0 || w&7 != 0 || pn.W > 0 && (x+w > pn.W || y+h > pn.H):
+	case badRect:
 		return protocol.PipeStartNACKRect
 	case total != 2*(w/8)*h:
 		return NACKSize

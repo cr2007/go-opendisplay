@@ -587,7 +587,8 @@ func Run(cfg []byte, panel bool, data []byte, f Fake, before func(Step) bool, et
 		}
 		// Step 2: Compare the replies and the etag with the table.
 		err := s.check(got)
-		if err == nil && etag != nil && !bytes.Equal(etag(), s.Etag) {
+		wrongEtag := err == nil && etag != nil && !bytes.Equal(etag(), s.Etag)
+		if wrongEtag {
 			err = fmt.Errorf("etag % x, want % x", etag(), s.Etag)
 		}
 		if err != nil {

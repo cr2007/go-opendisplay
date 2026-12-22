@@ -71,7 +71,9 @@ type CCM struct {
 
 // NewCCM returns AES-CCM. nonceLen is 7..13, tagLen is 4..16 and even.
 func NewCCM(key []byte, nonceLen, tagLen int) (*CCM, error) {
-	if nonceLen < 7 || nonceLen > 13 || tagLen < 4 || tagLen > 16 || tagLen%2 != 0 {
+	badNonceLen := nonceLen < 7 || nonceLen > 13
+	badTagLen := tagLen < 4 || tagLen > 16 || tagLen%2 != 0
+	if badNonceLen || badTagLen {
 		return nil, errors.New("aesmode: bad ccm parameters")
 	}
 	b, err := aes.NewCipher(key)

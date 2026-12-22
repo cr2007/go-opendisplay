@@ -150,7 +150,8 @@ func TestRasterMatchesOracle(t *testing.T) {
 		b, wb := st.rasterOracle(x, top, s)
 		pa, _ := st.layout(s)
 		pb, _ := st.layoutOracle(s)
-		if !slices.Equal(pa, pb) || wa != wb || a.Rect != b.Rect || !bytes.Equal(a.Pix, b.Pix) {
+		sameRaster := slices.Equal(pa, pb) && wa == wb && a.Rect == b.Rect && bytes.Equal(a.Pix, b.Pix)
+		if !sameRaster {
 			t.Fatalf("case %d: raster of %q differs from the oracle", i, s)
 		}
 	}

@@ -293,7 +293,8 @@ func runDevice(args []string) error {
 			continue
 		}
 		r.Notifies, r.NotifyBytes = r.Notifies+1, r.NotifyBytes+nt.n
-		if refreshed.IsZero() && nt.op == protocol.RespRefreshSuccess && !nt.start.Before(first) {
+		firstRefresh := refreshed.IsZero() && nt.op == protocol.RespRefreshSuccess && !nt.start.Before(first)
+		if firstRefresh {
 			refreshed = nt.start
 		}
 	}

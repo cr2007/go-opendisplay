@@ -94,7 +94,9 @@ func (st Style) fontFor(buf *sfnt.Buffer, c []rune) (uint8, bool) {
 func (st Style) covers(buf *sfnt.Buffer, c []rune) bool {
 	f := st.Font.load()
 	for _, r := range c {
-		if g, err := f.GlyphIndex(buf, r); !ignorable(r) && (err != nil || g == 0) {
+		g, err := f.GlyphIndex(buf, r)
+		missingGlyph := !ignorable(r) && (err != nil || g == 0)
+		if missingGlyph {
 			return false
 		}
 	}

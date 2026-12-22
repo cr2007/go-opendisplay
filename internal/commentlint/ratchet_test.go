@@ -24,7 +24,8 @@ func TestCommentRatchet(t *testing.T) {
 		}
 		n := d.Name()
 		notRepoCode := n[0] == '.' || n[0] == '_' || n == "testdata" || n == "vendor" || n == "bench-results"
-		if d.IsDir() && p != "../.." && notRepoCode {
+		skipTree := d.IsDir() && p != "../.." && notRepoCode
+		if skipTree {
 			return filepath.SkipDir
 		}
 		goFile := !d.IsDir() && strings.HasSuffix(n, ".go")

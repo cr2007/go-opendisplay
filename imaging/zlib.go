@@ -53,7 +53,8 @@ func ZlibWindowBits(data []byte) (bits int, ok bool) {
 		return 0, false
 	}
 	cmf, flg := int(data[0]), int(data[1])
-	if cmf&0x0F != 8 || (cmf<<8+flg)%31 != 0 || flg&0x20 != 0 {
+	unknownHeader := cmf&0x0F != 8 || (cmf<<8+flg)%31 != 0 || flg&0x20 != 0
+	if unknownHeader {
 		return 0, false
 	}
 	bits = cmf>>4 + 8
@@ -244,7 +245,8 @@ func huffBuild(f []int) []uint8 {
 	sort.SliceStable(order, func(a, b int) bool { return nodes[order[a]].freq < nodes[order[b]].freq })
 	q1, q2 := order, []int{}
 	pop := func() int {
-		if len(q2) == 0 || (len(q1) > 0 && nodes[q1[0]].freq <= nodes[q2[0]].freq) {
+		takeLeaf := len(q2) == 0 || (len(q1) > 0 && nodes[q1[0]].freq <= nodes[q2[0]].freq)
+		if takeLeaf {
 			x := q1[0]
 			q1 = q1[1:]
 			return x

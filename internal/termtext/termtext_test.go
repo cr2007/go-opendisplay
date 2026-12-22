@@ -19,7 +19,8 @@ func FuzzCleanLeavesNoTerminalControl(f *testing.F) {
 		if bad >= 0 || !utf8.ValidString(got) {
 			t.Fatalf("Clean(%q) = %q, which a terminal can act on", s, got)
 		}
-		if utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return Clean(string(r)) != string(r) }) < 0 && got != s {
+		nothingToReplace := utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return Clean(string(r)) != string(r) }) < 0
+		if nothingToReplace && got != s {
 			t.Fatalf("Clean(%q) = %q, want the text as it is", s, got)
 		}
 	})

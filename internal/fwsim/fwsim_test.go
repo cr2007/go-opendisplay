@@ -42,7 +42,8 @@ func TestEndEtag(t *testing.T) {
 
 func TestFirmwareVersion(t *testing.T) {
 	v, err := payload.ParseFirmwareVersion(FirmwareVersion(2, 27, 1))
-	if err != nil || v.Major != 2 || v.Minor != 27 || v.Patch != 1 || len(v.SHA) != 40 {
+	sameVersion := err == nil && v.Major == 2 && v.Minor == 27 && v.Patch == 1 && len(v.SHA) == 40
+	if !sameVersion {
 		t.Fatalf("ParseFirmwareVersion = %+v, %v; want 2.27.1 and a 40-character hash", v, err)
 	}
 }
@@ -155,7 +156,9 @@ func TestClassify(t *testing.T) {
 		{255, 261, 8, Duplicate, 0}, {4, 258, 8, Ahead, 260}, {20, 5, 8, Violation, 0}, {200, 5, 8, Violation, 0},
 		{2, 258, 8, InOrder, 258},
 	} {
-		if v, idx := Classify(c.seq, c.expected, c.w); v != c.want || c.want == Ahead && idx != c.idx {
+		v, idx := Classify(c.seq, c.expected, c.w)
+		wrongAnswer := v != c.want || c.want == Ahead && idx != c.idx
+		if wrongAnswer {
 			t.Errorf("Classify(%d, %d, %d) = %d, %d; want %d", c.seq, c.expected, c.w, v, idx, c.want)
 		}
 	}

@@ -190,7 +190,8 @@ func (s *Sim) pid(from dbus.Sender) uint32 {
 // The link stays up, as BlueZ keeps it.
 func (s *Sim) follow(names <-chan *dbus.Signal) {
 	for n := range names {
-		if n.Name != "org.freedesktop.DBus.NameOwnerChanged" || len(n.Body) != 3 || n.Body[2] != "" {
+		clientLeft := n.Name == "org.freedesktop.DBus.NameOwnerChanged" && len(n.Body) == 3 && n.Body[2] == ""
+		if !clientLeft {
 			continue
 		}
 		name, _ := n.Body[0].(string)

@@ -70,8 +70,9 @@ func ComputePartialRegion(p *image.Paletted, state *PartialState,
 	if support == PartialNone || scheme != SchemeMono {
 		return image.Rectangle{}, PartialFallbackFull
 	}
-	if state.Etag == 0 || state.lastImage == nil || int(state.width) != width || int(state.height) != height ||
-		len(state.lastImage) != width*height {
+	noMatchingLastImage := state.Etag == 0 || state.lastImage == nil ||
+		int(state.width) != width || int(state.height) != height || len(state.lastImage) != width*height
+	if noMatchingLastImage {
 		return image.Rectangle{}, PartialFallbackFull
 	}
 	last := &image.Paletted{Pix: state.lastImage, Stride: width, Rect: image.Rect(0, 0, width, height)}

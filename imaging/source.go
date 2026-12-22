@@ -40,7 +40,9 @@ const (
 // it is one, else a copy with transparency on white, as Pillow alpha_composite
 // does. It does not apply an embedded ICC profile; package icc does that.
 func Normalize(src image.Image) *image.RGBA {
-	if r, ok := src.(*image.RGBA); ok && r.Rect.Min == (image.Point{}) && r.Opaque() {
+	r, ok := src.(*image.RGBA)
+	alreadyNormal := ok && r.Rect.Min == (image.Point{}) && r.Opaque()
+	if alreadyNormal {
 		return r
 	}
 	b := src.Bounds()
@@ -195,8 +197,9 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 		draw.Draw(in, in.Rect, img, img.Rect.Min, draw.Src)
 	}
 	inW, inH := in.Rect.Dx(), in.Rect.Dy()
-	if box[0] == float32(int(box[0])) && box[2]-box[0] == float32(w) &&
-		box[1] == float32(int(box[1])) && box[3]-box[1] == float32(h) {
+	wholePixelCrop := box[0] == float32(int(box[0])) && box[2]-box[0] == float32(w) &&
+		box[1] == float32(int(box[1])) && box[3]-box[1] == float32(h)
+	if wholePixelCrop {
 		out := image.NewRGBA(image.Rect(0, 0, w, h))
 		draw.Draw(out, out.Rect, in, image.Pt(int(box[0]), int(box[1])), draw.Src)
 		return out
@@ -209,7 +212,8 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 	var bv, bh []int
 	var kv, kh []int32
 	var ksv, ksh int
-	if (needH && hFirst) || needV {
+	needsVerticalCoeffs := (needH && hFirst) || needV
+	if needsVerticalCoeffs {
 		ksv, bv, kv = coeffs(inH, box[1], box[3], h)
 	}
 	yFirst, yLast := 0, inH
