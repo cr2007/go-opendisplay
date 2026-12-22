@@ -10,8 +10,8 @@ var levelArt = map[int][2]string{
 	6: {"#...._#...._", ".._#...._#.."},
 }
 
-// Rule paints a border line of level 1 to 7 over r: horizontal when r is
-// wider than tall, else vertical. The art starts at the top-left of r. A 1 px
+// Rule paints a border line of level 1 to 7 over r: vertical when r is
+// taller than wide, else horizontal. The art starts at the top-left of r. A 1 px
 // line shows row 0 of the art. Divider levels: .divider 6, --on-light 5,
 // --on-dark 3, --on-black 2 (elements/_divider.scss).
 func (c *Canvas) Rule(r image.Rectangle, level int) {

@@ -93,15 +93,16 @@ func ComputePartialRegion(p *image.Paletted, state *PartialState,
 }
 
 // EncodeSegmentWire packs rectangle r of p, relative to the frame origin as
-// [BoundingRect] gives it, for the partial stream. Unlike the full-frame
-// encoders, it packs flat across rows with no row padding.
+// [BoundingRect] gives it, for the partial stream. Mono, BWRY, Gray4, BWGBRY
+// and Gray16 pack flat across rows with no row padding. The other schemes use
+// [EncodeImage].
 func EncodeSegmentWire(p *image.Paletted, r image.Rectangle, scheme ColorScheme) ([]byte, error) {
 	abs := r.Add(p.Rect.Min)
 	sub := p.SubImage(abs).(*image.Paletted)
 	if sub.Rect != abs {
 		return nil, fmt.Errorf("imaging: segment %v is outside the image", r)
 	}
-	// Step 1: Pack the pixels flat across the rows of the segment.
+	// Step 1: Pack the pixels of the segment.
 	var flat []byte
 	rows(sub, func(row []uint8) { flat = append(flat, row...) })
 	var ppb int
@@ -185,7 +186,8 @@ func (s *PartialState) Invalidate() {
 }
 
 // MarshalBinary uses the py-opendisplay format: "PDST", version, etag,
-// width, height, bpp (all big endian), then a length-prefixed image.
+// width, height, bpp (all big endian), then a length-prefixed image. When
+// Partials is above 0, "NPRT" and the count follow.
 func (s *PartialState) MarshalBinary() ([]byte, error) {
 	out := append([]byte(nil), partialMagic...)
 	out = append(out, partialVersion)

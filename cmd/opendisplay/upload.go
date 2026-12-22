@@ -342,8 +342,8 @@ func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) 
 	return applyProfile(img, head, name), nil
 }
 
-// applyProfile converts img to sRGB with the ICC profile in file. It gives
-// img when there is no profile, and warns for a bad one.
+// applyProfile converts img to sRGB with the ICC profile in file. It gives img
+// for a grey image, no profile or an sRGB one, and warns for a bad profile.
 func applyProfile(img image.Image, file []byte, name string) image.Image {
 	switch img.(type) {
 	case *image.Gray, *image.Gray16:

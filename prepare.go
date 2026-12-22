@@ -43,9 +43,10 @@ type PrepareOptions struct {
 	Ideal  bool // use idealised palettes instead of measured ones
 }
 
-// Prepare makes an image opaque and sRGB, rotates it by the display rotation
-// plus o.Rotate, fits it to the panel, dithers it and encodes the frame. It
-// returns the uncompressed frame and the dithered palette indexes.
+// Prepare makes an image opaque, rotates it by the display rotation plus
+// o.Rotate, fits it to the panel, dithers it and encodes the frame. It returns
+// the uncompressed frame and the dithered palette indexes. It does not convert
+// colour profiles; package icc does that.
 func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Paletted, error) {
 	if int64(t.Width)*int64(t.Height) > MaxPanelPixels {
 		return nil, nil, fmt.Errorf("panel %dx%d is above the %d pixel limit", t.Width, t.Height, MaxPanelPixels)

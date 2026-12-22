@@ -15,8 +15,8 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
-// testPreview gives a preview model of a grey ramp on a 120x36 terminal,
-// linked to a fake 800x480 panel.
+// testPreview gives a preview model of a grey ramp on a 120x36 terminal, with
+// the data of an 800x480 panel. It has no link to a display.
 func testPreview(t *testing.T) *previewModel {
 	t.Helper()
 	src := image.NewRGBA(image.Rect(0, 0, 400, 240))
@@ -58,7 +58,6 @@ func drive(m *previewModel, msg tea.Msg) {
 	}
 }
 
-// press gives the key press of an arrow name or of the first rune of s.
 func press(s string) tea.KeyPressMsg {
 	switch s {
 	case "up":

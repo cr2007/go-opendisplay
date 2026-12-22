@@ -121,8 +121,9 @@ func daemon(t testing.TB) string {
 	return strings.TrimSpace(addr)
 }
 
-// Hook sets the function that runs before each BlueZ method. It can wait, or
-// refuse the call with an error. who is the process ID of the client.
+// Hook sets the function that runs before each adapter, device and GATT method,
+// not before GetManagedObjects or Properties.Get. It can wait, or refuse the
+// call with an error. who is the process ID of the client.
 func (s *Sim) Hook(f func(who uint32, method string) *dbus.Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

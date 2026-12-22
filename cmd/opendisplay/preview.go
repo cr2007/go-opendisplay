@@ -217,7 +217,8 @@ func (c *control) value() string {
 	return fmt.Sprintf("%.2f", c.v)
 }
 
-// frac gives the place of c between its limits, 0 to 1.
+// frac gives the place of c between its limits: 0 to 1, or more for a display
+// volume above MaxBuzzerVolume.
 func (c *control) frac() float64 { return (c.v - c.lo) / (c.hi - c.lo) }
 
 // changed reports whether c differs from its default, which is the value on

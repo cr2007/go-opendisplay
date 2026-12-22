@@ -131,8 +131,8 @@ func (d *Device) authenticate() (sealer, error) {
 	return s, err
 }
 
-// fragMax is the SEC2 fragment size: the notification size that the link
-// reports through NotifyPayload, or MaxFrame when it reports none.
+// fragMax gives the SEC2 fragment size: the NotifyPayload of the link, or
+// MaxFrame when the link has none, limited to 20 to 244.
 func (d *Device) fragMax() int {
 	if n, ok := d.t.(interface{ NotifyPayload() int }); ok {
 		return sec2Frag(n.NotifyPayload())
@@ -150,8 +150,9 @@ func (d *Device) Encrypted() bool { return d.sess != nil }
 // is not claimed: it is open to all, and the key is not in use.
 func (d *Device) Unclaimed() bool { return d.key != nil && d.sec2 && d.sess == nil }
 
-// SetSessionTimeout makes the device re-authenticate at 90% of the given
-// lifetime (the security config's session_timeout_seconds).
+// SetSessionTimeout sets the session lifetime (the security config's
+// session_timeout_seconds). The device re-authenticates at 90% of it, earlier
+// before an upload START, and at once after a lost session.
 func (d *Device) SetSessionTimeout(t time.Duration) { d.timeout = t }
 
 // drain drops the replies that wait. closed is true when the link is closed.
@@ -194,7 +195,8 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 }
 
 // read gives the next reply in plaintext. It fails with [ErrTimeout],
-// [ErrDisconnected], [ErrSessionLost], an auth error or a gate error.
+// [ErrDisconnected], [ErrSessionLost], [ErrIntegrity], an auth error or a
+// gate error.
 func (d *Device) read(timeout time.Duration) ([]byte, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -524,7 +526,8 @@ func (d *Device) LEDStop(instance byte) error {
 	return d.expectACKReasons(protocol.Frame(protocol.CmdLEDStop, []byte{instance}), protocol.CmdLEDStop, ackTimeout, ledStopReasons)
 }
 
-// Buzzer plays a buzzer pattern (0x0077).
+// Buzzer plays a buzzer pattern (0x0077). A later [Device.Send] or
+// [Device.Update] waits until it ends, at most 30 s; [Device.StopBuzzer] ends it.
 func (d *Device) Buzzer(instance byte, cfg payload.BuzzerActivateConfig) error {
 	b, err := cfg.Bytes()
 	if err != nil {

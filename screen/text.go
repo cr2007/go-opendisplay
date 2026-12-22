@@ -15,7 +15,7 @@ import (
 //go:embed fonts/*.ttf
 var fontFiles embed.FS
 
-// Font is an embedded typeface.
+// Font is a typeface: an embedded one, or one from [NewFont] or [NewFonts].
 type Font struct {
 	file string
 	load func() *opentype.Font
@@ -36,9 +36,7 @@ func newFont(file string) *Font {
 }
 
 // The fonts of the TRMNL bundle. The TRMNL fonts are pixel fonts: use them
-// at their design size (12, 16 or 21 px) for crisp glyphs. Inter is the
-// variable font; this package draws its default instance (weight 400), as
-// golang.org/x/image/font/opentype does not apply variation axes.
+// at their design size (12, 16 or 21 px) for crisp glyphs.
 var (
 	TRMNL12     = newFont("TRMNL12-Regular.ttf")
 	TRMNL12Bold = newFont("TRMNL12-Bold.ttf")
@@ -77,7 +75,7 @@ var (
 	TitleSmall   = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 16} // .title--small
 	TitleBase    = Style{Font: TRMNL21, Size: 21, LineHeight: 21}     // .title
 	LabelBase    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .label
-	LabelSmall   = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .label--small, without its 1 px padding
+	LabelSmall   = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .label--small
 	Description  = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .description
 	DescLarge    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .description--large
 )

@@ -15,7 +15,7 @@ type UpdateResult int
 const (
 	UpdatedFull    UpdateResult = iota // a full frame, with a new etag
 	UpdatedPartial                     // a partial refresh of the changed rectangle
-	Unchanged                          // no pixel changed, so nothing was sent
+	Unchanged                          // no pixel changed; nothing went out, or only the check of o.Verify
 )
 
 func (r UpdateResult) String() string {
@@ -29,14 +29,17 @@ func (r UpdateResult) String() string {
 // When the display refuses the partial stream, Update sends f in the same
 // call; a lost link or a lost session returns the error.
 // Update records the shown frame in state; persist state between runs with
-// its MarshalBinary.
+// its MarshalBinary. When the display ends an upload itself, with no END,
+// Update clears state.
 //
 // state must be the only record of what the panel shows. After an upload
 // without it (Send, or another program), state is stale. When the new frame
 // differs from the stale frame, the display catches it (etag mismatch) and
-// Update sends a full frame. When the new frame equals the stale frame,
-// Update sends nothing: the display has no command that reports its etag.
+// Update sends a full frame. When the new frame equals the stale frame and a
+// partial is allowed, Update sends nothing: the display has no command that
+// reports its etag. When a partial is not allowed, Update sends a full frame.
 // Invalidate state after such an upload, or set o.Verify. After a reboot, set o.Rebooted.
+// Like [Device.Send], Update first waits until a melody of [Device.Buzzer] ends.
 // An error can come after the display got the frame, for example a lost refresh
 // reply. Update then clears state, so the next Update sends a full frame.
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {

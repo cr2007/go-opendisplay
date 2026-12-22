@@ -32,7 +32,7 @@ func (s *fakeSec2) split(sub byte, body []byte) [][]byte {
 }
 
 // write runs one frame on the fake SEC2 layer. It gives the plaintext frame for
-// the command layer, or nil when it answered the frame itself.
+// the command layer, or nil when it answered the frame or holds a fragment.
 func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	switch op := protocol.Code(frame); op {
 	case protocol.CmdAuthenticate:
@@ -81,7 +81,7 @@ func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	return nil
 }
 
-// hello answers HELLO with a new display key and nonce.
+// hello answers HELLO with a new display key and a fixed display nonce.
 func (s *fakeSec2) hello(t *testing.T, notes chan []byte, body []byte) {
 	s.fragMax = int(body[1])
 	qc, nc := body[2:66], body[66:82]

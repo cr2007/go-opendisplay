@@ -134,7 +134,8 @@ const (
 
 // PipeStartNACK checks a 0x80 START body p (the bytes after the opcode) as the
 // firmware does and gives the NACK code, or 0 when the START is good. etag is
-// the etag on the display. The size and bounds rules need the Panel size.
+// the etag on the display. The full frame size, colour scheme and bounds rules
+// need the Panel size.
 func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	if len(p) < 10 || p[0] != protocol.PipeVersion {
 		return nackHeader

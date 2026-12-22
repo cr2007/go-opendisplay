@@ -1,8 +1,9 @@
 // Package protocol holds the OpenDisplay BLE wire format: opcodes, frame
 // builders and response parsers. It does no I/O.
 //
-// The source of truth is opendisplay_protocol.h (spec 2.2) in
-// OpenDisplay/opendisplay-protocol, checked against the 2.x firmware.
+// The source of truth is opendisplay_protocol.h: spec 2.2 in
+// OpenDisplay/opendisplay-protocol, checked against the 2.x firmware, and the
+// copy in OpenDisplay/Firmware_Unified for the 3.x codes.
 package protocol
 
 import (
@@ -51,11 +52,12 @@ const (
 	RespRefreshTimeout uint16 = 0x0074
 )
 
-// Status bytes (frame byte 0).
+// Status bytes of a reply.
 const (
 	StatusACK  = 0x00
 	StatusNACK = 0xFF
-	// StatusAuthRequired is the third byte of [0x00][echo][0xFE] on 2.x firmware.
+	// StatusAuthRequired is the third byte of [0x00][echo][0xFE]: the command
+	// needs a session.
 	StatusAuthRequired = 0xFE
 )
 
@@ -81,7 +83,7 @@ const (
 // Size budgets.
 const (
 	ChunkSize          = 230 // 0x71 data bytes, plaintext
-	EncryptedChunkSize = 154 // 0x71 data bytes inside a 2.x session
+	EncryptedChunkSize = 154 // 0x71 data bytes inside a session
 	ConfigChunkSize    = 200
 	MaxStartPayload    = 200
 	MaxCompressedSize  = 50 * 1024
@@ -160,13 +162,14 @@ func NACK(frame []byte, op uint16) (code byte, ok bool) {
 	return code, true
 }
 
-// IsAuthRequired reports [0x00][echo][0xFE] (2.x firmware, no session).
+// IsAuthRequired reports a 3-byte reply that ends in 0xFE: the display wants a
+// session. It does not check byte 0.
 func IsAuthRequired(frame []byte) bool {
 	return len(frame) == 3 && frame[2] == StatusAuthRequired
 }
 
-// IsIntegrityFailure reports [0x00][echo][0xFF]: the device could not decrypt
-// the command and did not run it.
+// IsIntegrityFailure reports a 3-byte reply that ends in 0xFF: the device could
+// not decrypt the command and did not run it. It does not check byte 0.
 func IsIntegrityFailure(frame []byte) bool {
 	return len(frame) == 3 && frame[2] == 0xFF
 }

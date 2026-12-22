@@ -157,7 +157,7 @@ func newPressSlot(boot, shared bool) *pressSlot {
 }
 
 // update stores e and returns the number of new presses it shows; a baseline shows none.
-// Byte 0 shows a restart: the counts of the other ids are then unknown.
+// Byte 0 after a byte other than 0x80 shows a restart: the other counts are then unknown.
 // A shared slot keeps its one count in counts[0].
 func (s *pressSlot) update(e ButtonEvent, baseline bool) int {
 	c := e.ButtonID

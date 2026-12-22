@@ -96,7 +96,7 @@ func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("dither: empty image")
 	}
-	// Step 1: Map the pixels: a paletted image of inks by its palette, else as RGB.
+	// Step 1: Map the pixels: with o.Snap, a paletted image of inks by its palette, else as RGB.
 	pix := snapPaletted(img, p, o)
 	if pix == nil {
 		pix = ditherRGB(toRGB(img), w, h, p, o)
@@ -140,8 +140,8 @@ func snapPaletted(img image.Image, p Palette, o Options) []uint8 {
 	return out
 }
 
-// checkOptions returns an error for an empty palette, an unknown mode or an
-// option out of its range.
+// checkOptions returns an error for an empty palette, an unknown mode or a bad
+// exposure, tone, gamut or DBS option. It does not check saturation, shadows or highlights.
 func checkOptions(p Palette, o Options) error {
 	if len(p.entries) == 0 {
 		return errors.New("dither: empty palette; use LoadPalette")
@@ -212,7 +212,8 @@ func toRGB(img image.Image) []byte {
 	return pix
 }
 
-// needsPreprocess reports whether o changes the pixels before the match.
+// needsPreprocess reports whether an option of o, other than Anchor, changes the
+// pixels before the match.
 func needsPreprocess(o Options) bool {
 	return math.Abs(o.Exposure-1) > 1e-9 || math.Abs(o.Saturation-1) > 1e-9 ||
 		o.Shadows > 0 || o.Highlights > 0 || o.Tone > 0 || o.Gamut > 0
@@ -257,7 +258,7 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 	if all := allSnapped(snap); all != nil {
 		return all
 	}
-	// Step 1: Apply the exposure, tone, anchor and gamut options.
+	// Step 1: Preprocess the pixels for the options and the ink anchors.
 	var anchors []anchor
 	if o.Anchor {
 		anchors = anchorMapping(p)
@@ -288,8 +289,8 @@ func allSnapped(snap []uint16) []uint8 {
 	return all
 }
 
-// preprocess returns pix after the exposure, saturation, shadow, tone, anchor
-// and gamut steps of o, in parallel chunks.
+// preprocess returns pix after the exposure, saturation, shadow, highlight, tone,
+// anchor and gamut steps of o, in parallel chunks.
 func preprocess(pix []byte, p Palette, o Options, anchors []anchor) []byte {
 	pal := make([][3]float64, len(p.srgb))
 	for i, c := range p.srgb {

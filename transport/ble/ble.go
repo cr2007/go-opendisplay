@@ -1,5 +1,6 @@
 // Package ble is the Bluetooth LE transport (BlueZ on Linux, CoreBluetooth on
-// macOS, WinRT on Windows) through tinygo.org/x/bluetooth.
+// macOS, WinRT on Windows). It uses tinygo.org/x/bluetooth. On Linux, the scan,
+// the notifications and the drop watch use BlueZ over D-Bus directly.
 package ble
 
 import (
@@ -43,7 +44,8 @@ func enable() error {
 	return err
 }
 
-// Found is one advertising OpenDisplay device.
+// Found is one OpenDisplay device from a scan: it advertises, or it is
+// connected (see Cached).
 type Found struct {
 	Address string
 	Name    string
@@ -56,9 +58,9 @@ type Found struct {
 	addr   bluetooth.Address
 }
 
-// Scan reports OpenDisplay advertisements until ctx ends. fn runs for every
-// advertisement, so a device can appear more than once. fn must not block: it
-// runs on the goroutine that reads the BlueZ signals.
+// Scan reports OpenDisplay devices until ctx ends. fn runs for each report, so a
+// device can appear more than once. On Linux, only new advert data gives a
+// report. fn must not block: it runs on the goroutine that reads the scan.
 func Scan(ctx context.Context, fn func(Found)) error {
 	if err := enable(); err != nil {
 		return fmt.Errorf("enable bluetooth adapter: %w", err)
@@ -213,8 +215,8 @@ type OpenOptions struct {
 	Target  string
 	KeyPath string
 	// KeepUnclaimed keeps the link of a display that is not claimed and
-	// returns no error: [opendisplay.Device.Unclaimed] is true then. Only
-	// claim and unclaim go on with it. KeyPath can then name a file that
+	// returns no error: [opendisplay.Device.Unclaimed] is true then. Use
+	// such a device only to claim it. KeyPath can then name a file that
 	// does not exist yet.
 	KeepUnclaimed bool
 	// Connected, if set, runs with the link after the connect and before the
@@ -241,7 +243,7 @@ var (
 // file ([opendisplay.OpenKeyFile]). On any error it closes the link, except
 // for [opendisplay.ErrUnclaimed] with KeepUnclaimed.
 func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
-	// Step 1: Refuse a display that a name found but that has no key.
+	// Step 1: Refuse a name match with no key file while other key files exist.
 	if opt.KeyPath == "" {
 		if err := opendisplay.CheckNamed(opt.Target, f.Address); err != nil {
 			return Opened{}, err

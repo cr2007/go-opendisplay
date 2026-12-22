@@ -370,7 +370,7 @@ func (d *devFlags) userKeyFile() string {
 
 // find takes the device lock and scans for the display of -d or
 // $OPENDISPLAY_DEVICE, else for the only one in range. It fails with
-// errDeviceBusy, errNotFound, or a usage error for several.
+// errDeviceBusy, errNotFound, errBluetooth, or a usage error for several.
 func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	if err := holdDeviceLock(devicelock.Path()); err != nil {
 		return ble.Found{}, err
@@ -397,8 +397,8 @@ func byRSSI(a, b ble.Found) int {
 	return cmp.Or(cmp.Compare(b.RSSI, a.RSSI), cmp.Compare(a.Address, b.Address))
 }
 
-// onlyError gives the error of a failed scan for the only display: errNotFound,
-// or a usage error that lists the displays in range.
+// onlyError turns the error of a scan for the only display into errNotFound,
+// a usage error that lists the displays in range, or else errBluetooth.
 func onlyError(err error) error {
 	if errors.Is(err, ble.ErrNotFound) {
 		return fmt.Errorf("%w: no display answered in 5 s", errNotFound)
@@ -425,8 +425,8 @@ func warnOpenKey(path string) {
 }
 
 // open connects to f and opens it with its key file. The end of ctx stops the
-// connect, the end of life closes the link. Only claim and unclaim (d.claiming)
-// go on with an unclaimed display that has a key.
+// connect, the end of life closes the link. The key commands (d.claiming) also
+// keep the link of an unclaimed display.
 func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 	explicit, target := d.userKeyFile(), cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))

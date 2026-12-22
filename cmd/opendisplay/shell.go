@@ -35,8 +35,8 @@ prompt and stops at the first error. For example:
 
 func init() { commands = append(commands, shellCmd) }
 
-// shellFlags gives the body of shell. It connects once and runs the commands
-// of stdin on that link.
+// shellFlags gives the body of shell. It runs the commands of stdin on one
+// link, and connects again after a drop, a cancel or a restart of the display.
 func shellFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	return func(ctx context.Context, _ []string, _ opener) error {

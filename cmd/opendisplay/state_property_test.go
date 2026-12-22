@@ -29,8 +29,8 @@ type watchedDisplay struct {
 	writes int
 }
 
-// Write fails the write number w.stopAt and checks at each refresh that the
-// state file names the frame on the panel.
+// Write fails the write number w.stopAt. At each refresh, it checks that a
+// frame the state file names is both the frame on the panel and the new one.
 func (w *watchedDisplay) Write(frame []byte, withResponse bool) error {
 	switch protocol.Code(frame) {
 	case protocol.CmdDirectWriteStart, protocol.CmdDirectWriteData, protocol.CmdDirectWriteEnd:

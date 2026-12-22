@@ -336,7 +336,8 @@ func pyQuote(s string) string {
 
 // ImportJSON decodes a Config Builder JSON document with the rules and defaults
 // of py-opendisplay config_from_json. It needs system, manufacturer, power and a
-// display. A value too big for its field, or a set key not of 16 bytes, fails.
+// display. A set key not of 16 bytes fails. A value too big for its field
+// fails, but some 8-bit fields keep the low 8 bits.
 func ImportJSON(data []byte) (*Config, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
@@ -995,13 +996,15 @@ func pyRepr(s string) string {
 	return b.String()
 }
 
-// pyReprValue gives v as Python repr() does.
+// pyReprValue gives v like Python repr(), but map keys come out sorted and a
+// number keeps its JSON text.
 func pyReprValue(v any) string {
 	b, _ := json.Marshal(v)
 	return reprJSON(b)
 }
 
-// reprJSON gives the JSON value raw as Python repr() of the decoded value.
+// reprJSON gives the JSON value raw like Python repr() of the decoded value,
+// but a number keeps its JSON text.
 func reprJSON(raw []byte) string {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()

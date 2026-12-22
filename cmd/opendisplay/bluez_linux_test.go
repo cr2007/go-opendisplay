@@ -182,8 +182,8 @@ type proc struct {
 
 var clean = []string{"Buzzer 0 plays", "holds the device lock", "serve closed the link", "serve stopped"}
 
-// randomRun starts n calls of serve and buzz, and stops some of them by
-// Ctrl-C or kill at random times. It gives the BlueZ events and the processes.
+// randomRun does n random steps: each one starts a serve or a buzz, or stops a
+// call by Ctrl-C or kill. It gives the BlueZ events and the processes.
 func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 	r := rand.New(rand.NewPCG(seed, 1))
 	s := bluezsim.Start(t, mono.config())

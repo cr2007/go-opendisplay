@@ -2,11 +2,11 @@
 //
 // A test runs the real [opendisplay.Device] (Send, Update) on it and reads
 // what went over the link: the refresh kind, the partial rectangle, the
-// frames and the wire bytes of each upload. The fake has no encryption. It
-// answers the commands of an upload, the config, the firmware version and the
-// buzzer, and gives no reply to any other opcode, as the firmware does. When
-// the config has a display, the fake also checks the sizes and the partial
-// rectangle of a START, as the firmware does.
+// frames and the wire bytes of each upload. It answers the commands of an
+// upload, the config, the firmware version and the buzzer, and gives no reply
+// to any other opcode, as the firmware does. When the config has a display,
+// the fake also checks the sizes and the partial rectangle of a START, as the
+// firmware does.
 package opendisplaytest
 
 import (
@@ -42,7 +42,7 @@ type Upload struct {
 	Refresh    int  // the refresh mode of the END frame, or -1 for an auto end
 	Frames     int  // frames from the START to the refresh reply
 	WireBytes  int  // bytes of those frames
-	Shown      bool // the display took the whole frame
+	Shown      bool // the upload ended: no byte count check at END, true also after a refresh fault
 	Fault      Fault
 }
 
@@ -209,7 +209,8 @@ func (l *link) faulted(f Fault) bool {
 	return true
 }
 
-// end shows the frame: it keeps the etag of end and sends the END ack and the refresh reply.
+// end takes the END: it sets the etag, then sends the END ack and the refresh reply.
+// With no upload, it sends a NACK for a pipe END and nothing for a direct END.
 func (l *link) end(end []byte, echo byte) {
 	if l.cur == nil {
 		if echo == 0x82 {

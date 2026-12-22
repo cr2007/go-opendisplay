@@ -82,8 +82,8 @@ func (f *fakeFW) Notifications() <-chan []byte { return f.notes }
 func (f *fakeFW) MaxFrame() int                { return protocol.DefaultMaxFrame }
 func (f *fakeFW) Close() error                 { return nil }
 
-// reply queues frame for the client: sealed in a session, or with the legacy
-// ACK byte when legacyACK is set.
+// reply queues frame for the client: sealed in a session, except a plaintext
+// opcode. With no sec2 and no seal, legacyACK turns a first 0x00 into 0x80.
 func (f *fakeFW) reply(frame []byte) {
 	if f.sec2 != nil {
 		f.notes <- f.sec2.seal(frame)
@@ -98,9 +98,10 @@ func (f *fakeFW) reply(frame []byte) {
 	f.notes <- frame
 }
 
-// Write runs one client frame as firmware 2.27.1 does and queues the replies.
+// Write runs one client frame as firmware 2.27.1 does, or as 3.x with sec2
+// set, and queues the replies.
 func (f *fakeFW) Write(frame []byte, _ bool) error {
-	// Step 1: Drop the link, or count the frame.
+	// Step 1: Drop the link, or count the frame and queue a stray challenge.
 	if f.dropLink {
 		f.dropLink = false
 		close(f.notes)
@@ -213,7 +214,8 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	return nil
 }
 
-// auth answers a 0x50 frame: the challenge, or the session proof for the key.
+// auth answers a 0x50 frame: the challenge, the session proof for the key, or
+// a refusal.
 func (f *fakeFW) auth(p []byte) {
 	if f.notConfig {
 		f.reply([]byte{0x00, 0x50, protocol.AuthNotConfig})
@@ -257,7 +259,7 @@ func (f *fakeFW) refreshReply(echo byte) []byte {
 }
 
 // finish ends an upload: it keeps the image and the etag of end, then queues
-// the END ACK of echo and the refresh result.
+// the END ACK of echo and the refresh result. Bad compressed data gets a NACK.
 func (f *fakeFW) finish(end []byte, echo byte) {
 	f.directActive = false
 	data := f.raw
@@ -340,7 +342,7 @@ func (f *fakeFW) pipeData(p []byte) {
 		f.ack()
 		return
 	}
-	// Step 1: Keep a chunk that comes out of order.
+	// Step 1: Drop a chunk as drop says; keep or ACK one that is out of order.
 	f.attempts[idx]++
 	if f.drop != nil && f.drop(idx, f.attempts[idx]) {
 		return

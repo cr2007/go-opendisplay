@@ -85,7 +85,7 @@ func NoteToIndex(name string) (int, error) {
 }
 
 // BuzzerStep is one tone: frequency index 0 (silence) to 255, for a duration
-// in 5 ms units (1-255).
+// in 5 ms units (0-255). The firmware skips a step of 0 units.
 type BuzzerStep struct {
 	FrequencyIndex uint8
 	DurationUnits  uint8
@@ -99,7 +99,7 @@ type BuzzerPattern struct {
 // BuzzerActivateConfig is the payload of buzzer activate (0x0077).
 type BuzzerActivateConfig struct {
 	Patterns     []BuzzerPattern
-	OuterRepeats int // 1-255
+	OuterRepeats int // 0-255; the firmware plays 0 once
 }
 
 // Bytes encodes c as [repeats][n_patterns] then [n_steps][freq][dur]... per pattern.

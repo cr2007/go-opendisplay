@@ -40,7 +40,8 @@ type Config struct {
 	FindMyRaw []byte
 	// LengthPrefixed holds packets 0x80..0xFF verbatim, in device order.
 	LengthPrefixed []LengthPrefixedPacket
-	// UnparsedTail holds the bytes from the first unknown packet to the end.
+	// UnparsedTail holds the bytes from the first unknown packet, or cut
+	// length-prefixed packet, to the end.
 	UnparsedTail []byte
 	// Version is the version byte of the config wrapper.
 	Version uint8
@@ -251,7 +252,8 @@ func appendSingle[T any](out []byte, typ byte, v *T) []byte {
 
 // Serialize encodes c for WRITE_CONFIG: [0x0000][version][packets][crc:2 LE].
 // It keeps at most 4 instances of each repeatable type and renumbers them.
-// NFC goes after every other legacy packet, because firmware stops at 0x2A.
+// NFC goes after the other fixed packets, except FindMy, because firmware stops
+// at 0x2A.
 func Serialize(c *Config) ([]byte, error) {
 	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
 		return nil, errors.New("config is missing required packets")

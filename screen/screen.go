@@ -80,10 +80,11 @@ func (g Gray) Mirror() Gray {
 	return White - g
 }
 
-// Canvas is the 800x480 screen. Palette index 0 is white, 1 is black.
+// Canvas is a black and white screen: 800x480 from [New], any size from
+// [NewSize]. Palette index 0 is white, 1 is black.
 //
 // Dark mode: the framework mirrors every token. At 1 bit the tile of the
-// mirror token is the bit-invert of the tile (true for all 14 pairs), and the
+// mirror token is the bit-invert of the tile (true for all 8 pairs), and the
 // border levels and the text colours mirror the same way. So a dark canvas
 // inverts each pixel that it paints.
 type Canvas struct {
@@ -125,8 +126,7 @@ func kindText(st Style) kind {
 // black when dark).
 func New(dark bool) *Canvas { return NewSize(Width, Height, dark) }
 
-// NewSize makes a w x h canvas, as New does. Fonts and spacing keep their og
-// sizes, so a small panel needs a simple layout. It panics when w or h is not
+// NewSize makes a w x h canvas, as New does. It panics when w or h is not
 // above 0.
 func NewSize(w, h int, dark bool) *Canvas {
 	if w <= 0 || h <= 0 {

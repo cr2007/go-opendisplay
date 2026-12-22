@@ -36,7 +36,8 @@ const (
 var errDiscard = errors.New("sec2: frame discarded")
 
 // ErrSessionLost is returned when an encrypted session must be opened again:
-// the device dropped it, or three SEC2 frames failed the integrity check.
+// the device dropped it, three SEC2 frames failed the integrity check, or the
+// SEC2 send counter is used up.
 var ErrSessionLost = errors.New("opendisplay: encrypted session lost")
 
 // sec2KDFInput gives the KDF input for label and ctx: counter 1, label, 0,

@@ -15,11 +15,12 @@ import (
 type Frame struct {
 	Data       []byte  // uncompressed panel bytes
 	Compressed []byte  // zlib (9-bit window) of Data, or nil to send raw
-	Refresh    byte    // protocol.RefreshFull or protocol.RefreshFast
+	Refresh    byte    // protocol.RefreshFull or RefreshFast; Update also uses RefreshPartial
 	Etag       *uint32 // committed on the device with END when set
 }
 
-// UploadOptions says what the device supports. Read it from the config.
+// UploadOptions says how to upload a frame: what the device supports, read
+// from its config, and what the caller chooses.
 type UploadOptions struct {
 	Pipe                bool // transmission_modes bit 0x10
 	StreamingDecompress bool // transmission_modes bit 0x01: no 50 KB cap
@@ -57,7 +58,8 @@ func UploadOptionsFor(d config.DisplayConfig) UploadOptions {
 
 // Send uploads a frame and waits for the panel refresh. It uses the pipe
 // (0x80) when allowed and falls back to direct write (0x70). A frame with no
-// etag gets a new one when o allows partial refreshes.
+// etag gets a new one when o allows partial refreshes. It first waits until a
+// melody of [Device.Buzzer] ends, so that the refresh holds no note.
 func (d *Device) Send(f Frame, o UploadOptions) error {
 	if err := d.waitBuzzer(); err != nil {
 		return err
@@ -395,8 +397,8 @@ func (s *pipeSender) wait() (time.Duration, error) {
 	return pipeTailFlush, nil
 }
 
-// probe sends the base chunk again after a silence. It fails after
-// [protocol.PipeMaxPTO] probes, or when an auto-complete END ACK never came.
+// probe sends the base chunk again after a silence. It fails at silence number
+// [protocol.PipeMaxPTO] with no ACK, or when an auto-complete END ACK never came.
 func (s *pipeSender) probe() error {
 	if s.base >= len(s.chunks) {
 		return errors.New("pipe: auto-complete END ACK never arrived")
@@ -460,8 +462,9 @@ func (s *pipeSender) missing() []int {
 	return m
 }
 
-// repair sends the missing chunks again: each one with selective repeat, else
-// all chunks from the base.
+// repair sends the missing chunks again. With selective repeat, a chunk sent
+// again waits [protocol.PipeRetxACKSpacing] ACKs before the next send. Else
+// the window goes back to the base once.
 func (s *pipeSender) repair(missing []int) error {
 	if !s.p.selective {
 		if s.rewound == s.base {

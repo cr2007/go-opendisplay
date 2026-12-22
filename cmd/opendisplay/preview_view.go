@@ -216,7 +216,8 @@ func bar(frac float64, w int, fill lipgloss.Style) string {
 	return fill.Render(strings.Repeat("━", n)) + faint.Render(strings.Repeat("─", w-n))
 }
 
-// slider gives the bar of c, with a notch at the default of a changed c.
+// slider gives the bar of c. A changed c has a notch at its default, but not
+// in the first cell.
 func slider(c *control, w int, fill lipgloss.Style) string {
 	b := bar(c.bar.x, w, fill)
 	at := int((c.def - c.lo) / (c.hi - c.lo) * float64(w))
@@ -251,8 +252,8 @@ func (m *previewModel) controls(h int) string {
 	return strings.Join(out[:min(len(out), h)], "\n")
 }
 
-// controlLines gives one line for each setting, with the group names and a
-// blank line before each group when asked.
+// controlLines gives one line for each setting. groups adds the group names,
+// and blanks then adds a blank line between groups.
 func (m *previewModel) controlLines(groups, blanks bool) []string {
 	var out []string
 	for i, c := range m.ctrls {
@@ -267,7 +268,8 @@ func (m *previewModel) controlLines(groups, blanks bool) []string {
 	return out
 }
 
-// controlLine gives the mark, the name and the value or bar of c.
+// controlLine gives the mark, the name and the value of c. A number has a bar
+// before its value.
 func (m *previewModel) controlLine(c *control, focus bool) string {
 	mark, name, fill, v := "  ", lipgloss.NewStyle(), lipgloss.NewStyle(), c.value()
 	if focus {
@@ -322,7 +324,8 @@ var keys = struct {
 	beep:     key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "beep")),
 }
 
-// hints gives the keys that do something now.
+// hints gives the key help of the footer. It shows beep also with no link,
+// where beep does nothing.
 func (m *previewModel) hints() string {
 	h := help.New()
 	h.ShortSeparator = "   "

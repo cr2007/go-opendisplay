@@ -170,7 +170,8 @@ func listenSocket(path string) (net.Listener, error) {
 }
 
 // refuseWaiting answers the calls that wait for serve with "other", so that
-// each one connects on its own. It takes only the calls that are queued now.
+// each one connects on its own. It takes the queued calls and those that
+// arrive in the next 100 ms.
 func refuseWaiting(ln net.Listener) {
 	if l, ok := ln.(interface{ SetDeadline(time.Time) error }); ok {
 		_ = l.SetDeadline(time.Now().Add(100 * time.Millisecond))

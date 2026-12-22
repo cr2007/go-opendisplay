@@ -108,8 +108,8 @@ func parseNominal(s string) ([3]uint8, error) {
 }
 
 // newPalette gives the palette of entries. It fails unless there are 2 to 256
-// entries with finite appearances, unique ink names and nominals, and a white
-// near L* 100.
+// entries with finite appearances and unique ink names and nominals. An entry
+// named white must be near L* 100.
 func newPalette(entries []paletteEntry) (Palette, error) {
 	n := len(entries)
 	if n < 2 {

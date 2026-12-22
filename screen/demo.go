@@ -3,8 +3,8 @@ package screen
 import "image"
 
 // Demo renders a status board: the framework's own 1-bit dashboard
-// composition (app/views/framework_tests/visual/_dashboard.html.erb) without
-// its progress dots. The layout box positions come from the framework
+// composition (app/views/framework_tests/visual/_dashboard.html.erb). The
+// layout box positions come from the framework
 // baseline screenshot; the parts inside each box come from the components.
 func Demo(dark bool) *Canvas {
 	c := New(dark)

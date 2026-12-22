@@ -107,7 +107,7 @@ func Gray4Codes(panel int) [4]int {
 	return [4]int{3, 1, 2, 0}
 }
 
-// BWRYCodes returns the BWRY palette index to stored nibble table for a panel. The dither
+// BWRYCodes returns the BWRY palette index to stored 2-bit code table for a panel. The dither
 // palette order is black 0, white 1, yellow 2, red 3. Panel 0x001D (EP29YR_128x296) uses
 // u8Colors_4clr, so yellow and red swap on the wire. 0x001E is listed the same way in
 // bb_epaper, but on hardware (Solum M3 2.7") the identity order is correct.
