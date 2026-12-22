@@ -145,7 +145,10 @@ func (l *link) Write(frame []byte, _ bool) error {
 	case protocol.CmdDirectWriteData:
 		l.data(len(p))
 	case protocol.CmdDirectWriteEnd:
-		l.end(p, 0x72)
+		directUpload := l.cur != nil && !l.cur.Pipe
+		if directUpload {
+			l.end(p, 0x72)
+		}
 	case protocol.CmdPipeWriteStart:
 		l.pipeStart(frame)
 	case protocol.CmdPipeWriteData:

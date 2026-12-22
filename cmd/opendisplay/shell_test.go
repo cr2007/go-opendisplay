@@ -61,6 +61,7 @@ type fakeDisplay struct {
 	onStart     func()
 	msd         []byte
 	onClose     func()
+	direct      bool
 }
 
 // newFakeDisplay gives a fake display with the config of fakeConfig.
@@ -124,12 +125,16 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		if f.onStart != nil {
 			f.onStart()
 		}
-		f.image = f.image[:0]
+		f.image, f.direct = f.image[:0], true
 		f.notes <- []byte{0x00, 0x70}
 	case protocol.CmdDirectWriteData:
 		f.image = append(f.image, frame[2:]...)
 		f.notes <- []byte{0x00, 0x71}
 	case protocol.CmdDirectWriteEnd:
+		if !f.direct {
+			return nil
+		}
+		f.direct = false
 		if f.out != "" {
 			if err := os.WriteFile(f.out, f.image, 0o600); err != nil {
 				return err
