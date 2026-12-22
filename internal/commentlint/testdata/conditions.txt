@@ -1,0 +1,11 @@
+. 7
+cmd/opendisplay 6
+dither 6
+icc 1
+internal/fwsim 2
+internal/fwtable 3
+internal/termtext 1
+palettes 2
+protocol 4
+screen 3
+transport/ble 2
