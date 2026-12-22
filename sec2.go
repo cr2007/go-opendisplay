@@ -48,8 +48,10 @@ func sec2KDFInput(label string, ctx []byte) []byte {
 	return b
 }
 
+// sec2KDF derives a 16-byte key from k for label and ctx.
 func sec2KDF(k []byte, label string, ctx []byte) []byte { return cmac(k, sec2KDFInput(label, ctx)) }
 
+// sec2PlainSet reports whether the opcode 0x00 op goes without a seal in a SEC2 session.
 func sec2PlainSet(op byte) bool {
 	switch op {
 	case 0x43, 0x44, 0x46, 0x50, 0x54, 0x55, 0x56:
@@ -69,6 +71,7 @@ type sec2Session struct {
 	life       time.Duration
 }
 
+// newSec2Session gives a session with one AES-CCM key for each direction.
 func newSec2Session(kH2D, kD2H []byte, life time.Duration) (*sec2Session, error) {
 	h, err := aesmode.NewCCM(kH2D, 13, 12)
 	if err != nil {
@@ -107,6 +110,7 @@ func (s *sec2Session) wrap(frame []byte) ([]byte, error) {
 	return append(out, s.h2d.Seal(sec2Nonce('H', ctr), frame[2:], []byte{sec2Version, frame[0], frame[1]})...), nil
 }
 
+// isSealed reports whether raw is a sealed reply from the display.
 func (s *sec2Session) isSealed(raw []byte) bool {
 	return len(raw) >= sec2D2HMin && raw[0] == sec2SealedD2H
 }
@@ -129,6 +133,7 @@ func (s *sec2Session) open(raw []byte) ([]byte, error) {
 	return pt, nil
 }
 
+// acceptPlain reports whether the session takes the unsealed reply raw.
 func (s *sec2Session) acceptPlain(raw []byte) bool {
 	switch {
 	case len(raw) < 2:
@@ -250,11 +255,13 @@ func sec2Fragments(cmd, sub byte, body []byte, fragMax int) [][]byte {
 // sec2Exchange sends msg as SEC2 fragments and gives the reply body of size
 // bytes. A refusal gives a [*Sec2Error]; a bad fragment fails.
 func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]byte, error) {
+	// Step 1: send the fragments
 	for _, f := range sec2Fragments(cmd, sub, msg, fragMax) {
 		if err := rw.write(f, true); err != nil {
 			return nil, err
 		}
 	}
+	// Step 2: read the reply fragments
 	chunk := fragMax - 4
 	var body []byte
 	deadline := time.Now().Add(sec2AuthTimeout)
@@ -271,6 +278,7 @@ func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]b
 		if otherFrame {
 			continue
 		}
+		// Step 3: check the order and join
 		data, last := f[4:], f[3]&sec2FragLast != 0
 		rest := size - len(body)
 		switch {

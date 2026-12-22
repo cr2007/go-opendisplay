@@ -33,6 +33,7 @@ var (
 	inputTypes  = map[int]string{1: "button", 2: "switch", 3: "ADC ladder"}
 )
 
+// typeName gives names[v], or "type N" for a value that names does not hold.
 func typeName(names map[int]string, v int) string {
 	if s, ok := names[v]; ok {
 		return s
@@ -132,6 +133,7 @@ func count(types []string) string {
 }
 
 func printInfo(w io.Writer, in info) {
+	// Step 1: print the device identity
 	section := func(title string, kv ...string) {
 		fmt.Fprintln(w, title)
 		for i := 0; i < len(kv); i += 2 {
@@ -142,6 +144,7 @@ func printInfo(w io.Writer, in info) {
 	section("Device", "Name", d.Name, "Address", d.Address, "Firmware", d.Firmware+" ("+d.FirmwareSHA+")",
 		"Encrypted", map[bool]string{true: "yes", false: "no"}[d.Encrypted])
 	fmt.Fprintln(w)
+	// Step 2: print the panel
 	if p := in.Display; p != nil {
 		tm := strings.Join(p.Transmission, ", ")
 		section("Display", "Size", fmt.Sprintf("%d x %d", p.Width, p.Height), "Color scheme", p.ColorScheme,
@@ -151,6 +154,7 @@ func printInfo(w io.Writer, in info) {
 		section("Display", "Size", "no display in the config")
 	}
 	fmt.Fprintln(w)
+	// Step 3: print power and hardware
 	var bat []string
 	if in.Power.BatteryMAh > 0 {
 		bat = append(bat, fmt.Sprintf("%d mAh", in.Power.BatteryMAh))

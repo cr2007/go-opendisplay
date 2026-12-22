@@ -76,6 +76,7 @@ func LoadKey(path, mac string) ([]byte, error) {
 // temporary file and renames it, so the file holds the old key or the new
 // key, never a part. Errors do not name the file.
 func SaveKey(path string, key []byte) error {
+	// Step 1: check the key and make the directory
 	if len(key) != 16 {
 		return fmt.Errorf("a key must be 16 bytes, got %d", len(key))
 	}
@@ -83,6 +84,7 @@ func SaveKey(path string, key []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("cannot make the key directory: %w", bareErr(err))
 	}
+	// Step 2: write and sync a temporary file
 	f, err := os.CreateTemp(dir, ".key-*")
 	if err != nil {
 		return fmt.Errorf("cannot write the key file: %w", bareErr(err))
@@ -94,6 +96,7 @@ func SaveKey(path string, key []byte) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	// Step 3: replace the old file
 	if err == nil {
 		err = replaceFile(f.Name(), path)
 	}

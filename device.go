@@ -289,8 +289,10 @@ func (d *Device) dropped(err error) error {
 	return err
 }
 
+// renew authenticates again when the session is lost or near the end of its lifetime.
 func (d *Device) renew() error { return d.renewFor(0) }
 
+// uploadMargin gives the session time that frame needs left: not 0 only for an upload start.
 func uploadMargin(frame []byte) time.Duration {
 	switch protocol.Code(frame) {
 	case protocol.CmdDirectWriteStart, protocol.CmdPipeWriteStart:
@@ -299,6 +301,8 @@ func uploadMargin(frame []byte) time.Duration {
 	return 0
 }
 
+// renewFor authenticates again when the session is lost or has less than margin left.
+// With no session it does nothing.
 func (d *Device) renewFor(margin time.Duration) error {
 	if d.sess == nil || d.renewing {
 		return nil
@@ -391,6 +395,7 @@ func (d *Device) WriteConfig(data []byte) error {
 	return nil
 }
 
+// expectConfigACK sends a config frame and fails unless the reply is the ACK of op.
 func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 	resp, err := d.roundTrip(frame, ackTimeout)
 	if err != nil {

@@ -135,6 +135,7 @@ func changedShare(a, b *image.Paletted) float64 {
 // sendPartial sends the rectangle r of p as a partial pipe refresh. ok is false
 // when no partial data went out.
 func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imaging.PartialState, o UploadOptions) (ok bool, err error) {
+	// Step 1: encode the old and new rectangle
 	o = withDefaults(o)
 	oldSeg, err := imaging.EncodeSegmentWire(state.Last(), r, o.Scheme)
 	if err != nil {
@@ -147,12 +148,14 @@ func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imagin
 	stream := append(oldSeg, newSeg...)
 	compressed := imaging.Compress(stream)
 	useCompr := len(compressed) < len(stream)
+	// Step 2: start the partial pipe
 	geo := &protocol.PipePartial{OldEtag: state.Etag, X: uint16(r.Min.X), Y: uint16(r.Min.Y), W: uint16(r.Dx()), H: uint16(r.Dy())}
 	params, useCompr, err := d.negotiatePipe(useCompr, len(stream), o, geo)
 	if err != nil || params == nil {
 		state.Invalidate()
 		return false, err
 	}
+	// Step 3: send the data and keep the state
 	data := stream
 	if useCompr {
 		data = compressed

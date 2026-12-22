@@ -20,9 +20,11 @@ loudest; a lower value is quieter.`,
 	flags:    volumeFlags,
 }
 
+// volumeFlags adds -set to fs and gives the body of volume.
 func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	set := fs.Int("set", 0, "set the volume to `PERCENT`, 1 to 50, and restart the display")
 	return func(ctx context.Context, _ []string, open opener) error {
+		// Step 1: check the -set value
 		want := -1
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "set" {
@@ -33,6 +35,7 @@ func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		if outOfRange {
 			return usagef("-set must be 1 to %d, got %d", opendisplay.MaxBuzzerVolume, want)
 		}
+		// Step 2: show the volume of each buzzer
 		l, err := open(ctx)
 		if err != nil {
 			return err
@@ -47,6 +50,7 @@ func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		for i, b := range c.Buzzers {
 			fmt.Fprintf(stdout, "Buzzer %d volume: %d%%\n", i, duty(b))
 		}
+		// Step 3: set the new volume
 		if want < 0 {
 			return nil
 		}
@@ -59,6 +63,7 @@ func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	}
 }
 
+// setVolume writes the buzzer volume and restarts the display. It marks l as closing.
 func setVolume(l *link, percent int) error {
 	c, err := l.config()
 	if err != nil {
@@ -72,6 +77,7 @@ func setVolume(l *link, percent int) error {
 	return nil
 }
 
+// duty gives the duty percent of b, or 50 when b holds no value from 1 to 100.
 func duty(b config.PassiveBuzzer) int {
 	if d := int(b.DutyPercent); d >= 1 && d <= 100 {
 		return d

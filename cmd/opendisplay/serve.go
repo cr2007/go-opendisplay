@@ -118,6 +118,7 @@ func socketPath(create bool) (string, error) {
 	return filepath.Join(d, "opendisplay.sock"), nil
 }
 
+// serving reports whether a serve answers on its socket.
 func serving() bool {
 	c, err := dial()
 	if err == nil {
@@ -126,6 +127,7 @@ func serving() bool {
 	return err == nil
 }
 
+// dial connects to the socket of serve.
 func dial() (net.Conn, error) {
 	path, err := socketPath(false)
 	if err != nil {
@@ -201,6 +203,7 @@ const (
 	frameOther = 'n'
 )
 
+// writeFrame writes typ, the length of p as 4 big-endian bytes, then p.
 func writeFrame(w io.Writer, typ byte, p []byte) error {
 	_, err := w.Write(append(binary.BigEndian.AppendUint32([]byte{typ}, uint32(len(p))), p...))
 	return err
@@ -296,6 +299,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 // forward runs c with args through serve. ok is false when no serve takes
 // it; the caller then runs it on its own link.
 func forward(ctx context.Context, c *command, args []string, out, errOut io.Writer, tty bool) (code int, ok bool, err error) {
+	// Step 1: check the command line
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	d := deviceFlags(fs)
@@ -303,6 +307,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if fs.Parse(args) != nil || fs.NArg() != c.nargs {
 		return 0, false, nil
 	}
+	// Step 2: build the request
 	req := request{Args: []string{c.name}, TTY: tty, Target: cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))}
 	fs.Visit(func(f *flag.Flag) {
 		forwarded := f.Name != "d" && f.Name != "device" && f.Name != "key-file"
@@ -314,6 +319,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if req.Cwd, err = os.Getwd(); err != nil {
 		return 0, false, nil
 	}
+	// Step 3: send it to serve
 	conn, err := dial()
 	if err != nil {
 		return 0, false, nil
@@ -323,6 +329,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return 0, true, err
 	}
+	// Step 4: copy the output until the exit code
 	r := bufio.NewReader(conn)
 	for {
 		typ, p, err := readFrame(r)
