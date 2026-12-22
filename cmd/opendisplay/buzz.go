@@ -20,6 +20,7 @@ const (
 	minHz, maxHz         = 400, 12000
 	minIndex, maxIndex   = 117, 234
 	maxPlayMS            = 30000
+	stepSlipMS           = 10
 	maxBuzzers           = 4
 	defaultHz, defaultMS = 880, 200
 )
@@ -33,7 +34,7 @@ var buzzCmd = &command{
 The buzzer plays square-wave tones from 400 to 12000 Hz.
 A melody longer than one frame (104 notes with encryption, or 30 s)
 plays as several frames; buzz sends each one when the one before ends.
-With -repeat, one frame must stay under 30 s.
+With -repeat, one frame must stay under 30 s, with 10 ms more for each note.
 
 NOTES is a list of notes, with spaces or commas between them. A note is
 NAME, NAME:MS or NAME/LENGTH:
@@ -160,12 +161,12 @@ func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConf
 		k := min(n, len(steps))
 		f := c
 		f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
-		for c.OuterRepeats <= 1 && k > 1 && playMS(f) > maxPlayMS {
+		for c.OuterRepeats <= 1 && k > 1 && frameMS(f) > maxPlayMS {
 			k--
 			f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
 		}
-		if ms := playMS(f) * f.OuterRepeats; ms > maxPlayMS {
-			return nil, usagef("the buzzer would play one frame for %.1f s, but the firmware stops after 30 s", float64(ms)/1000)
+		if ms := frameMS(f); ms > maxPlayMS {
+			return nil, usagef("one frame would play for %.1f s with the firmware delay of each note, but the firmware stops after 30 s", float64(ms)/1000)
 		}
 		out, steps = append(out, f), steps[k:]
 	}
@@ -230,6 +231,12 @@ func checkBuzzer(c *config.Config, inst int) error {
 		return fmt.Errorf("buzzer %d has no drive pin in the config", inst)
 	}
 	return nil
+}
+
+// frameMS gives the time that the firmware may need for frame c: its notes,
+// a slip of [stepSlipMS] for each note, and its repeats.
+func frameMS(c payload.BuzzerActivateConfig) int {
+	return (playMS(c) + stepSlipMS*len(c.Patterns[0].Steps)) * max(1, c.OuterRepeats)
 }
 
 func playMS(c payload.BuzzerActivateConfig) int {

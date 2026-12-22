@@ -33,7 +33,8 @@ func TestBuzzConfig(t *testing.T) {
 		{880, 1276, 1, "", false, "-ms"},
 		{880, 200, 0, "", false, "-repeat"},
 		{880, 200, 256, "", false, "-repeat"},
-		{880, 1000, 30, "", false, ""},
+		{880, 1000, 29, "", false, ""},
+		{880, 1000, 30, "", false, "30 s"},
 		{880, 1000, 31, "", false, "30 s"},
 		{880, 1000, 1, strings.Repeat("A5 ", 31), false, ""},
 		{880, 200, 1, "C6 E6", true, "-tone"},
@@ -159,5 +160,21 @@ func TestLongMelodyErrorNumbersNote(t *testing.T) {
 	_, err := buzzConfig(defaultHz, defaultMS, 1, melody, false)
 	if err == nil || !strings.Contains(err.Error(), `token 123 "X5"`) {
 		t.Fatalf("got %v, want token 123", err)
+	}
+}
+
+func TestFramesLeaveTheSlipBeforeTheCap(t *testing.T) {
+	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1250 ", 24), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := frames(c, 104)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fs {
+		if ms := playMS(f) + stepSlipMS*len(f.Patterns[0].Steps); ms > maxPlayMS {
+			t.Errorf("a frame of %d notes needs %d ms with the slip, above the %d ms cap (spec/tla BuzzCap.cfg)", len(f.Patterns[0].Steps), ms, maxPlayMS)
+		}
 	}
 }
