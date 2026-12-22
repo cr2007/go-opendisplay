@@ -262,9 +262,9 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 	return run, all
 }
 
-// checkAlone fails when two processes are between the events on and off at
-// the same time. A kill or the end of a process is also off. A scan that
-// starts after a Ctrl-C does not count: it ends with its process.
+// checkAlone fails when two processes are between on and off at once. A kill,
+// an exit or a disconnect of a notify is also off. A call that BlueZ runs after
+// a Ctrl-C does not count, because the process left it.
 func checkAlone(t *testing.T, events []event, on, off string) {
 	t.Helper()
 	in, dead, stopped := map[uint32]bool{}, map[uint32]bool{}, map[uint32]bool{}
@@ -272,6 +272,7 @@ func checkAlone(t *testing.T, events []event, on, off string) {
 		if dead[e.who] {
 			continue
 		}
+		linkDown := on == "notify" && e.what == "disconnect"
 		switch e.what {
 		case "killed":
 			dead[e.who] = true
@@ -279,11 +280,13 @@ func checkAlone(t *testing.T, events []event, on, off string) {
 		case "interrupt":
 			stopped[e.who] = true
 		case on:
-			in[e.who] = on != "scan" || !stopped[e.who]
-			if !in[e.who] {
-				delete(in, e.who)
+			if !stopped[e.who] {
+				in[e.who] = true
 			}
 		case off, "gone":
+			delete(in, e.who)
+		}
+		if linkDown {
 			delete(in, e.who)
 		}
 		if len(in) > 1 {
