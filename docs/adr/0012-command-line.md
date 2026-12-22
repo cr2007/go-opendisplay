@@ -14,7 +14,7 @@
 1. **Streams.** Results go to stdout, and status goes to stderr. The status line shows only on a terminal (`isTerminal` asks the terminal driver through `charmbracelet/x/term`, so a serial port or `/dev/zero` is no terminal).
 2. **Exit codes.** A mistake on the command line (`usageError`) exits with 2. Ctrl-C during a send exits with 130 and prints "interrupted"; the next upload must succeed, so the firmware recovers from the dropped link (`TestHardwareUploadInterrupt`).
 3. **Usage errors first.** A command calls `opener` only after it checks its flags, so a usage error comes before the scan. `claim` with no terminal cannot ask for the code, so it stops before the scan (`TestClaimNeedsTerminal`).
-4. **Device choice.** `pickDevice` takes the display that the flags name. With no name it takes the only display in range, and several displays are a usage error.
+4. **Device choice.** `devFlags.find` takes the display that `-d` or `$OPENDISPLAY_DEVICE` names (`ble.FindTarget`). With no name it takes the only display in range (`ble.FindOnly`), and several displays are a usage error.
 5. **Ctrl-C.** Ctrl-C closes the link, so a command that waits on the display returns at once.
 
 ### serve
