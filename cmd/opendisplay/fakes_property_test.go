@@ -3,7 +3,6 @@ package main
 import (
 	"testing"
 
-	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/internal/fwtable"
 	"github.com/cr2007/go-opendisplay/opendisplaytest"
@@ -17,6 +16,7 @@ func FuzzFakesMatchFirmware(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		// Step 1: Check opendisplaytest, which has a panel and the pipe.
 		cfg := fwtable.Config(data, true)
 		raw, err := config.Serialize(cfg)
 		if err != nil {
@@ -26,38 +26,23 @@ func FuzzFakesMatchFirmware(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		l := od.Connect()
-		d := fwtable.Display{Config: raw, W: 800, H: 480, Pipe: true, Faults: true}
-		if err := fwtable.Run(d, data, func(s fwtable.Step) ([][]byte, bool) {
+		if err := fwtable.Run(raw, true, data, od.Connect(), func(s fwtable.Step) bool {
 			fault := opendisplaytest.NoFault
 			if s.Fail {
 				fault = opendisplaytest.RefreshError
 			}
 			od.Fail(len(od.Uploads())+1, fault)
-			return written(t, l, s.Frame), true
+			return true
 		}, nil); err != nil {
 			t.Fatalf("opendisplaytest: %v", err)
 		}
+		// Step 2: Check fakeDisplay.
 		fd, err := fakeDisplayWith(fwtable.Config(data, false))
 		if err != nil {
 			t.Fatal(err)
 		}
-		d = fwtable.Display{Config: fd.cfg}
-		if err := fwtable.Run(d, data, func(s fwtable.Step) ([][]byte, bool) { return written(t, fd, s.Frame), true }, nil); err != nil {
+		if err := fwtable.Run(fd.cfg, false, data, fd, func(fwtable.Step) bool { return true }, nil); err != nil {
 			t.Fatalf("fakeDisplay: %v", err)
 		}
 	})
-}
-
-// written writes frame to tr and gives the replies that it queued.
-func written(t *testing.T, tr opendisplay.Transport, frame []byte) [][]byte {
-	t.Helper()
-	if err := tr.Write(frame, true); err != nil {
-		t.Fatal(err)
-	}
-	var got [][]byte
-	for len(tr.Notifications()) > 0 {
-		got = append(got, <-tr.Notifications())
-	}
-	return got
 }

@@ -21,23 +21,12 @@ func FuzzFakesMatchFirmware(f *testing.F) {
 		}
 		fw := newFakeFW(t)
 		fw.pipe, fw.autoEnd, fw.cfg = true, true, raw
-		d := fwtable.Display{Config: raw, W: 800, H: 480, Pipe: true, Faults: true}
-		err = fwtable.Run(d, data, func(s fwtable.Step) ([][]byte, bool) {
-			if s.Unknown {
-				return nil, false
-			}
+		err = fwtable.Run(raw, true, data, fw, func(s fwtable.Step) bool {
 			fw.refreshFails = 0
 			if s.Fail {
 				fw.refreshFails = 1
 			}
-			if err := fw.Write(s.Frame, true); err != nil {
-				t.Fatal(err)
-			}
-			var got [][]byte
-			for len(fw.notes) > 0 {
-				got = append(got, <-fw.notes)
-			}
-			return got, true
+			return !s.Unknown
 		}, func() []byte { return fw.etag })
 		if err != nil {
 			t.Fatalf("fakeFW: %v", err)
