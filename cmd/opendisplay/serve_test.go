@@ -176,8 +176,8 @@ func TestServeCancel(t *testing.T) {
 	if code, _, _, errOut, _ := sv.call(t, context.Background(), "buzz"); code != 0 {
 		t.Fatalf("serve does not take a command after a cancel: %s", errOut)
 	}
-	if fd.buzzes != 2 {
-		t.Fatalf("%d buzzer frames, want 2 (one cut melody frame, one beep)", fd.buzzes)
+	if fd.buzzes != 3 || fd.steps[1] != 0 {
+		t.Fatalf("buzzer frames of %v steps, want 3: the melody frame, a stop frame of 0 steps, the beep", fd.steps)
 	}
 }
 
