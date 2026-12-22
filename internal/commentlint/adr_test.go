@@ -95,7 +95,7 @@ func repoNames(t *testing.T) (files []string, idents map[string]bool) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == "worktrees") {
+		if d.IsDir() && (d.Name() == ".git" || d.Name() == "worktrees" || d.Name() == "bench-results") {
 			return filepath.SkipDir
 		}
 		rel, _ := filepath.Rel("../..", p)

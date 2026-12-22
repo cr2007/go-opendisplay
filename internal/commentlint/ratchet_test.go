@@ -23,7 +23,7 @@ func TestCommentRatchet(t *testing.T) {
 			return err
 		}
 		n := d.Name()
-		if d.IsDir() && p != "../.." && (n[0] == '.' || n[0] == '_' || n == "testdata" || n == "vendor") {
+		if d.IsDir() && p != "../.." && (n[0] == '.' || n[0] == '_' || n == "testdata" || n == "vendor" || n == "bench-results") {
 			return filepath.SkipDir
 		}
 		if d.IsDir() || !strings.HasSuffix(n, ".go") {
