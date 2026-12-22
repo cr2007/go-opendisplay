@@ -510,8 +510,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmds = append(cmds, m.done(msg.text, msg.ok))
 	case clearMsg:
-		latest := msg.at.Equal(m.shownAt)
-		if latest && !m.bad {
+		if msg.at.Equal(m.shownAt) {
 			m.status = ""
 		}
 	case frameMsg:
