@@ -105,14 +105,14 @@ func connected(addr bluetooth.Address) bool {
 
 // notify subscribes to the notifications of c.char on a buffered channel and
 // calls cb with each value in order. The function it gives unsubscribes. It
-// fails when BlueZ does not start the notifications.
-func notify(c *Conn, cb func([]byte)) (func(), error) {
+// fails when BlueZ does not start the notifications, or when ctx ends first.
+func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
 	// Step 1: Find the characteristic.
 	bus, err := dbus.SystemBus()
 	if err != nil {
 		return nil, err
 	}
-	path, err := charPath(bus, devicePath(c), c.char.UUID().String())
+	path, err := charPath(ctx, bus, devicePath(c), c.char.UUID().String())
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +126,7 @@ func notify(c *Conn, cb func([]byte)) (func(), error) {
 	ch := make(chan *dbus.Signal, 4096)
 	bus.Signal(ch)
 	obj := bus.Object("org.bluez", path)
-	if err := call(context.Background(), obj, "org.bluez.GattCharacteristic1.StartNotify").Err; err != nil {
+	if err := call(ctx, obj, "org.bluez.GattCharacteristic1.StartNotify").Err; err != nil {
 		bus.RemoveSignal(ch)
 		_ = bus.RemoveMatchSignal(match...)
 		return nil, err
@@ -172,9 +172,9 @@ func macPath(mac string) dbus.ObjectPath {
 
 // charPath gives the object path of the characteristic uuid of the device
 // dev. It fails when BlueZ does not list it.
-func charPath(bus *dbus.Conn, dev dbus.ObjectPath, uuid string) (dbus.ObjectPath, error) {
+func charPath(ctx context.Context, bus *dbus.Conn, dev dbus.ObjectPath, uuid string) (dbus.ObjectPath, error) {
 	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
-	if err := call(context.Background(), bus.Object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager.GetManagedObjects").Store(&objs); err != nil {
+	if err := call(ctx, bus.Object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager.GetManagedObjects").Store(&objs); err != nil {
 		return "", err
 	}
 	for p, ifaces := range objs {

@@ -2,13 +2,17 @@
 
 package ble
 
-import "tinygo.org/x/bluetooth"
+import (
+	"context"
+
+	"tinygo.org/x/bluetooth"
+)
 
 func watch(*Conn) func() { return func() {} }
 
 func cancelConnect(bluetooth.Address) {}
 
-func notify(c *Conn, cb func([]byte)) (func(), error) {
+func notify(_ context.Context, c *Conn, cb func([]byte)) (func(), error) {
 	if err := c.char.EnableNotifications(cb); err != nil {
 		return nil, err
 	}

@@ -233,7 +233,7 @@ func TestNotifyKeepsTheOrder(t *testing.T) {
 		return
 	}
 	got := make(chan uint32, 4000)
-	stop, err := notify(&Conn{}, func(b []byte) {
+	stop, err := notify(t.Context(), &Conn{}, func(b []byte) {
 		i := binary.LittleEndian.Uint32(b)
 		if i%100 == 0 {
 			time.Sleep(5 * time.Millisecond)

@@ -1,0 +1,440 @@
+//go:build linux
+
+package ble
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/internal/bluezsim"
+	"github.com/cr2007/go-opendisplay/opendisplaytest"
+	"github.com/cr2007/go-opendisplay/protocol"
+)
+
+const (
+	actOK = iota
+	actDelay
+	actBusy
+	actAbort
+	actRefuse
+	actHang
+	actCancel
+	actCount
+)
+
+const (
+	scanFor = 300 * time.Millisecond
+	slack   = 200 * time.Millisecond
+	settle  = time.Second
+)
+
+var (
+	faultMethods = []string{"SetDiscoveryFilter", "StartDiscovery", "StopDiscovery", "Connect", "Disconnect", "StartNotify", "StopNotify", "WriteValue"}
+	strictCancel = []string{"StartDiscovery", "Connect", "StartNotify"}
+	replyOps     = []uint16{protocol.CmdFirmwareVersion, protocol.CmdConfigRead, protocol.CmdBuzzer}
+)
+
+type bzCall struct {
+	method string
+	act    int
+	at     time.Time
+}
+
+type faults struct {
+	mu      sync.Mutex
+	plan    map[string][]int
+	log     []bzCall
+	own     bool
+	done    bool
+	held    int
+	passed  int
+	links   int
+	cancel  context.CancelFunc
+	release chan struct{}
+}
+
+// start sets the faults of plan: pairs of a method and an action, 12 at
+// most, and 2 at most that hold a call. Only own BlueZ calls can hold.
+func (fl *faults) start(plan []byte, cancel context.CancelFunc) {
+	fl.mu.Lock()
+	defer fl.mu.Unlock()
+	fl.plan, fl.log, fl.own, fl.done = map[string][]int{}, nil, false, false
+	fl.passed, fl.links, fl.cancel, fl.release = 0, 0, cancel, make(chan struct{})
+	holds := 0
+	for i := 0; i+1 < len(plan) && i < 24; i += 2 {
+		m, a := faultMethods[int(plan[i])%len(faultMethods)], int(plan[i+1])%actCount
+		if a >= actHang && (m == "Disconnect" || m == "WriteValue" || holds == 2) {
+			a = actDelay
+		}
+		if a >= actHang {
+			holds++
+		}
+		fl.plan[m] = append(fl.plan[m], a)
+	}
+}
+
+// hook is the BlueZ hook: it applies the next planned action of method.
+func (fl *faults) hook(_ uint32, method string) *dbus.Error {
+	fl.mu.Lock()
+	act := actOK
+	if q := fl.plan[method]; !fl.own && !fl.done && len(q) > 0 {
+		act, fl.plan[method] = q[0], q[1:]
+	}
+	fl.log = append(fl.log, bzCall{method, act, time.Now()})
+	fl.held++
+	cancel, release := fl.cancel, fl.release
+	fl.mu.Unlock()
+	defer func() {
+		fl.mu.Lock()
+		defer fl.mu.Unlock()
+		fl.held--
+		if method == "Connect" && (act == actOK || act == actDelay || act >= actHang) {
+			fl.passed++
+		}
+	}()
+	switch act {
+	case actDelay:
+		time.Sleep(10 * time.Millisecond)
+	case actBusy:
+		return dbus.NewError("org.bluez.Error.InProgress", []any{"Operation already in progress"})
+	case actAbort:
+		return dbus.NewError("org.bluez.Error.Failed", []any{"le-connection-abort-by-local"})
+	case actRefuse:
+		return dbus.NewError("org.bluez.Error.NotReady", []any{"Resource Not Ready"})
+	case actCancel:
+		cancel()
+		<-release
+	case actHang:
+		<-release
+	}
+	return nil
+}
+
+// end answers the held calls and stops the faults.
+func (fl *faults) end() {
+	fl.mu.Lock()
+	defer fl.mu.Unlock()
+	if !fl.done {
+		fl.done = true
+		close(fl.release)
+	}
+}
+
+// ownCall runs fn, a call of the test itself, with no fault.
+func (fl *faults) ownCall(fn func()) {
+	fl.mu.Lock()
+	fl.own = true
+	fl.mu.Unlock()
+	fn()
+	fl.mu.Lock()
+	fl.own = false
+	fl.mu.Unlock()
+}
+
+// cost gives the longest time that the action of c can add to the operation
+// that made c. A cancel at a strict method adds none: it ends the operation.
+func cost(c bzCall) time.Duration {
+	switch {
+	case c.act == actOK:
+		return 0
+	case c.act == actCancel && slices.Contains(strictCancel, c.method), c.act == actHang && c.method == "StartDiscovery":
+		return 0
+	case c.act >= actHang && c.method == "Connect":
+		return connectTimeout
+	case c.act >= actHang:
+		return busTimeout
+	}
+	return 10 * time.Millisecond
+}
+
+// run runs op and fails when op ends after base plus the cost of its BlueZ
+// calls, or after slack plus the cost of the later calls of a cancel.
+func (fl *faults) run(t *testing.T, name string, base time.Duration, op func()) []bzCall {
+	t.Helper()
+	start, done := time.Now(), make(chan struct{})
+	go func() { defer close(done); op() }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("%s did not end in 3 s; BlueZ calls: %v", name, fl.since(start, time.Now()))
+	}
+	end := time.Now()
+	calls := fl.since(start, end)
+	limit, by := start.Add(base+slack), "its faults"
+	for _, c := range calls {
+		limit = limit.Add(cost(c))
+	}
+	for i, c := range calls {
+		if c.act != actCancel || !slices.Contains(strictCancel, c.method) {
+			continue
+		}
+		l := c.at.Add(slack)
+		for _, later := range calls[i+1:] {
+			l = l.Add(cost(later))
+		}
+		if l.Before(limit) {
+			limit, by = l, "a cancel at "+c.method
+		}
+	}
+	if end.After(limit) {
+		t.Fatalf("%s ended after %v, later than the limit %v of %s; BlueZ calls: %v", name, end.Sub(start), limit.Sub(start), by, calls)
+	}
+	return calls
+}
+
+// since gives the BlueZ calls that started between from and to.
+func (fl *faults) since(from, to time.Time) []bzCall {
+	fl.mu.Lock()
+	defer fl.mu.Unlock()
+	var out []bzCall
+	for _, c := range fl.log {
+		if !c.at.Before(from) && !c.at.After(to) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// allCalls reports whether each call of calls is an action that ok allows.
+func allCalls(calls []bzCall, ok func(bzCall) bool) bool {
+	return !slices.ContainsFunc(calls, func(c bzCall) bool { return !ok(c) })
+}
+
+func (c bzCall) String() string {
+	return c.method + ":" + []string{"ok", "delay", "busy", "abort", "refuse", "hang", "cancel"}[c.act]
+}
+
+// replies gives the frames that a fake display with cfg sends for each
+// opcode of replyOps, with no BLE between.
+func replies(t testing.TB, cfg *config.Config) map[uint16][][]byte {
+	d, err := opendisplaytest.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, m := d.Connect(), map[uint16][][]byte{}
+	for _, op := range replyOps {
+		if err := l.Write(protocol.Frame(op), true); err != nil {
+			t.Fatal(err)
+		}
+		for len(l.Notifications()) > 0 {
+			m[op] = append(m[op], <-l.Notifications())
+		}
+	}
+	return m
+}
+
+// readNotes gives the first n notifications of c, fewer when c closes or 1 s passes.
+func readNotes(c *Conn, n int) [][]byte {
+	var got [][]byte
+	timeout := time.After(time.Second)
+	for len(got) < n {
+		select {
+		case b, ok := <-c.Notifications():
+			if !ok {
+				return got
+			}
+			got = append(got, b)
+		case <-timeout:
+			return got
+		}
+	}
+	return got
+}
+
+// notesClose reports whether the notifications of c close within 1 s.
+func notesClose(c *Conn) bool {
+	timeout := time.After(time.Second)
+	for {
+		select {
+		case _, ok := <-c.Notifications():
+			if !ok {
+				return true
+			}
+		case <-timeout:
+			return false
+		}
+	}
+}
+
+// closeOnExec marks each open file above stderr close-on-exec, so that a
+// child process does not keep the pipes of a fuzz worker open.
+func closeOnExec(t testing.TB) {
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range fds {
+		if fd, err := strconv.Atoi(e.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
+}
+
+// FuzzBlueZFaults checks the BLE transport on a fake BlueZ that fails, waits
+// or cancels at the calls that the fuzzer picks.
+func FuzzBlueZFaults(f *testing.F) {
+	if testing.Short() {
+		f.Skip("the time limits of 0.2 s need a fast CPU")
+	}
+	// Step 1: Start the fake BlueZ after a scan that finds no bus.
+	cfg := &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1},
+		Displays: []config.DisplayConfig{{PixelWidth: 800, PixelHeight: 480}}}
+	closeOnExec(f)
+	s := bluezsim.Start(f, cfg)
+	f.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path="+filepath.Join(f.TempDir(), "none"))
+	if err := Scan(context.Background(), func(Found) {}); err == nil {
+		f.Fatal("a scan with no bus gave no error")
+	}
+	f.Setenv("DBUS_SYSTEM_BUS_ADDRESS", s.Bus)
+	old := []time.Duration{busTimeout, scanPause, connectTimeout, connectBackoff}
+	busTimeout, scanPause, connectTimeout, connectBackoff = 400*time.Millisecond, 5*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond
+	f.Cleanup(func() { busTimeout, scanPause, connectTimeout, connectBackoff = old[0], old[1], old[2], old[3] })
+	want := replies(f, cfg)
+	other, err := dbus.Connect(s.Bus)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Cleanup(func() { _ = other.Close() })
+	dev := other.Object("org.bluez", macPath(bluezsim.Address))
+	fl := &faults{release: make(chan struct{})}
+	s.Hook(fl.hook)
+	s.Log(func(_ uint32, event string) {
+		if event == "connect" {
+			fl.mu.Lock()
+			fl.links++
+			fl.mu.Unlock()
+		}
+	})
+	// Step 2: Add the fixed cases: busy scans and aborts, holds, cancels, forged signals and a bus that closes.
+	f.Add([]byte(nil), []byte{0, 1, 2}, byte(0))
+	f.Add([]byte{1, actBusy, 1, actBusy, 0, actBusy, 3, actAbort, 3, actAbort, 3, actAbort}, []byte{1}, byte(0))
+	f.Add([]byte{1, actHang}, []byte(nil), byte(0))
+	f.Add([]byte{1, actCancel}, []byte(nil), byte(0))
+	f.Add([]byte{2, actHang, 0, actOK, 0, actHang}, []byte{0}, byte(0))
+	f.Add([]byte{3, actHang}, []byte(nil), byte(0))
+	f.Add([]byte{3, actCancel}, []byte(nil), byte(0))
+	f.Add([]byte{6, actHang}, []byte{1, 0, 1}, byte(1|2))
+	f.Add([]byte(nil), []byte(nil), byte(4|5<<3))
+	f.Fuzz(func(t *testing.T, plan, writes []byte, flags byte) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		fl.start(plan, cancel)
+		defer fl.end()
+		// Step 3: Scan on a private bus that closes at a time the fuzzer picks.
+		if flags&4 != 0 {
+			bus, err := dbus.Connect(s.Bus)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait := time.Duration(flags>>3) * 10 * time.Millisecond
+			var serr error
+			fl.run(t, "a scan on a bus that closes", wait, func() {
+				time.AfterFunc(wait, func() { _ = bus.Close() })
+				serr = scanBus(ctx, bus, func(Found) {})
+			})
+			if serr == nil && ctx.Err() == nil {
+				t.Fatal("a scan on a bus that closed gave no error")
+			}
+		}
+		// Step 4: Find the display.
+		sctx, scancel := context.WithTimeout(ctx, scanFor)
+		defer scancel()
+		var found Found
+		var ferr error
+		calls := fl.run(t, "Find", scanFor, func() { found, ferr = Find(sctx, bluezsim.Address) })
+		transient := allCalls(calls, func(c bzCall) bool {
+			return c.method == "StopDiscovery" || c.act <= actBusy
+		})
+		switch {
+		case errors.Is(ferr, context.Canceled) || errors.Is(ferr, context.DeadlineExceeded):
+			t.Fatalf("Find gave the context error %q, want ErrNotFound; BlueZ calls: %v", ferr, calls)
+		case ferr != nil && transient && ctx.Err() == nil:
+			t.Fatalf("Find after transient faults only gave %q, want the display; BlueZ calls: %v", ferr, calls)
+		case ferr != nil && !errors.Is(ferr, ErrNotFound) && allCalls(calls, func(c bzCall) bool { return c.act < actBusy || c.act >= actHang }):
+			t.Fatalf("Find with no refusal gave %q, want ErrNotFound; BlueZ calls: %v", ferr, calls)
+		}
+		// Step 5: Connect.
+		var c *Conn
+		cerr := ferr
+		if ferr == nil {
+			calls = fl.run(t, "connect", 0, func() { c, cerr = connect(ctx, found) })
+			aborts := 0
+			clean := allCalls(calls, func(c bzCall) bool {
+				if c.method == "Connect" && c.act == actAbort {
+					aborts++
+					return true
+				}
+				return c.act <= actDelay
+			})
+			if cerr != nil && clean && aborts < connectAttempts && ctx.Err() == nil {
+				t.Fatalf("connect after %d aborts gave %q, want a link; BlueZ calls: %v", aborts, cerr, calls)
+			}
+		}
+		// Step 6: Forge BlueZ signals from another sender, write commands and read the replies in order.
+		if cerr == nil {
+			if flags&1 != 0 {
+				char, err := charPath(context.Background(), other, devicePath(c), c.char.UUID().String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				pc := "org.freedesktop.DBus.Properties.PropertiesChanged"
+				_ = other.Emit(devicePath(c), pc, "org.bluez.Device1", map[string]dbus.Variant{"Connected": dbus.MakeVariant(false)}, []string{})
+				_ = other.Emit(char, pc, "org.bluez.GattCharacteristic1", map[string]dbus.Variant{"Value": dbus.MakeVariant([]byte{0xEE, 0xEE})}, []string{})
+				time.Sleep(50 * time.Millisecond)
+			}
+			var exp [][]byte
+			for _, b := range writes[:min(len(writes), 8)] {
+				op := replyOps[int(b)%len(replyOps)]
+				if c.Write(protocol.Frame(op), true) != nil {
+					break
+				}
+				exp = append(exp, want[op]...)
+			}
+			if got := readNotes(c, len(exp)); !slices.EqualFunc(got, exp, bytes.Equal) || c.Closed() {
+				t.Fatalf("notifications %x, closed %v; want %x on an open link", got, c.Closed(), exp)
+			}
+			// Step 7: Drop the link on the BlueZ side, or close it.
+			if flags&2 != 0 {
+				fl.ownCall(func() { _ = dev.Call("org.bluez.Device1.Disconnect", 0).Err })
+				if !notesClose(c) {
+					t.Fatal("a drop on the BlueZ side did not close the notifications in 1 s")
+				}
+			}
+			fl.run(t, "Close", 0, func() { _ = c.Close() })
+			if !notesClose(c) {
+				t.Fatal("Close did not close the notifications")
+			}
+		}
+		// Step 8: Answer the held calls. A link that comes late must close, unless BlueZ refused a disconnect.
+		fl.end()
+		refused := slices.ContainsFunc(fl.since(time.Time{}, time.Now()), func(c bzCall) bool {
+			return c.method == "Disconnect" && c.act >= actBusy
+		})
+		var up bool
+		for deadline := time.Now().Add(settle); ; time.Sleep(5 * time.Millisecond) {
+			fl.mu.Lock()
+			quiet := fl.held == 0 && fl.passed == fl.links
+			fl.mu.Unlock()
+			up = dev.Call("org.freedesktop.DBus.Properties.Get", 0, "org.bluez.Device1", "Connected").Store(&up) == nil && up
+			if quiet && (!up || refused) || time.Now().After(deadline) {
+				break
+			}
+		}
+		if up && !refused {
+			t.Fatalf("the link is still up %v after the held calls ended; BlueZ calls: %v", settle, fl.since(time.Time{}, time.Now()))
+		}
+		fl.ownCall(func() { _ = dev.Call("org.bluez.Device1.Disconnect", 0).Err })
+	})
+}

@@ -367,7 +367,7 @@ func connect(ctx context.Context, f Found) (*Conn, error) {
 	}
 	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String(), shared: shared}
 	c.release = sync.OnceValue(c.disconnect)
-	if err := c.setup(); err != nil {
+	if err := c.setup(ctx); err != nil {
 		_ = dev.Disconnect()
 		return nil, err
 	}
@@ -406,8 +406,9 @@ func track(c *Conn) {
 var errNoService = errors.New("the display does not offer it")
 
 // setup finds the OpenDisplay characteristic and subscribes to its
-// notifications. It fails when the service or the characteristic is missing.
-func (c *Conn) setup() error {
+// notifications. It fails when the service or the characteristic is missing,
+// or when ctx ends first.
+func (c *Conn) setup(ctx context.Context) error {
 	svcs, err := c.dev.DiscoverServices([]bluetooth.UUID{serviceID})
 	if err != nil || len(svcs) == 0 {
 		return fmt.Errorf("find the display service: %w", cmp.Or(err, errNoService))
@@ -417,7 +418,7 @@ func (c *Conn) setup() error {
 		return fmt.Errorf("find the display characteristic: %w", cmp.Or(err, errNoService))
 	}
 	c.char = chars[0]
-	c.quiet, err = notify(c, func(b []byte) {
+	c.quiet, err = notify(ctx, c, func(b []byte) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.closed {
