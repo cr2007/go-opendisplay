@@ -8,6 +8,7 @@ import (
 
 	"tinygo.org/x/bluetooth"
 
+	"github.com/cr2007/go-opendisplay/internal/termtext"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -37,7 +38,7 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 			return
 		}
 		if msd, ok := isOpenDisplay(r); ok {
-			fn(Found{Address: r.Address.String(), Name: r.LocalName(), RSSI: r.RSSI, MSD: append([]byte(nil), msd...), addr: r.Address})
+			fn(Found{Address: r.Address.String(), Name: termtext.Clean(r.LocalName()), RSSI: r.RSSI, MSD: append([]byte(nil), msd...), addr: r.Address})
 		}
 	})
 	if ctx.Err() != nil {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/cr2007/go-opendisplay/advert"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/internal/termtext"
 	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
@@ -78,7 +79,7 @@ func buildInfo(f ble.Found, v payload.FirmwareVersion, encrypted bool, c *config
 	// Step 1: Fill in the device.
 	var in info
 	in.Device.Name, in.Device.Address, in.Device.Encrypted = f.Name, f.Address, encrypted
-	in.Device.Firmware, in.Device.FirmwareSHA = fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch), v.SHA
+	in.Device.Firmware, in.Device.FirmwareSHA = fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch), termtext.Clean(v.SHA)
 	// Step 2: Fill in the first display.
 	if len(c.Displays) > 0 {
 		d := c.Displays[0]

@@ -121,3 +121,12 @@ func TestScanStateForgetsRemovedDevice(t *testing.T) {
 		t.Fatalf("%d devices kept after BlueZ removed them", len(st.devices))
 	}
 }
+
+func TestFoundNameHasNoTerminalControl(t *testing.T) {
+	props := testProps([]byte{1, 2}, false)
+	props["Name"] = dbus.MakeVariant("OD\x1b]52;c;aGk=\a\u202E")
+	f, ok := foundFrom(props, false)
+	if !ok || f.Name != "OD?]52;c;aGk=??" {
+		t.Errorf("name %q, want the control characters replaced by ?", f.Name)
+	}
+}

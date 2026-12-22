@@ -9,6 +9,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"tinygo.org/x/bluetooth"
 
+	"github.com/cr2007/go-opendisplay/internal/termtext"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -134,6 +135,7 @@ func foundFrom(props map[string]dbus.Variant, cached bool) (Found, bool) {
 	at, _ := props["AddressType"].Value().(string)
 	a.SetRandom(at == "random")
 	name, _ := props["Name"].Value().(string)
+	name = termtext.Clean(name)
 	rssi, _ := props["RSSI"].Value().(int16)
 	return Found{Address: a.String(), Name: name, RSSI: rssi, MSD: slices.Clone(msd), Cached: cached, addr: a}, true
 }
