@@ -12,6 +12,9 @@ import (
 )
 
 func TestNoImplicitFMA(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the full test job checks the cross builds")
+	}
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go tool")
 	}

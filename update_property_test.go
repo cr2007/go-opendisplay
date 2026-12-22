@@ -144,7 +144,7 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 	}
 	partials, before, send := fw.partials, r.shown, flags&1 != 0
 	o.Rebooted = r.rebooted
-	var res UpdateResult = UpdatedFull
+	res := UpdatedFull
 	var err error
 	if send {
 		err = r.d.Send(frame, o)

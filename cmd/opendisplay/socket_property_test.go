@@ -171,10 +171,11 @@ func FuzzLocalFilesArePrivate(f *testing.F) {
 			if err := saveState(state, imaging.PartialState{}); err != nil {
 				t.Errorf("the state writer failed: %v", err)
 			}
-			if m, ok := tree(root)[state]; !ok || m.Perm()&0o077 != 0 {
+			now := tree(root)
+			if m, ok := now[state]; !ok || m.Perm()&0o077 != 0 {
 				t.Errorf("the state file has mode %v (written: %t), want a private mode", m, ok)
 			}
-			for p, m := range tree(root) {
+			for p, m := range now {
 				if p != state && before[p] != m {
 					t.Errorf("the state writer left %s with mode %v", p, m)
 				}
