@@ -79,7 +79,6 @@ Run "opendisplay help COMMAND" to see the flags and examples of a command.
 Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
 `
 
-// main runs the command of the arguments. Ctrl-C cancels it.
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	context.AfterFunc(ctx, stop)
@@ -119,10 +118,7 @@ func report(err error) int {
 
 func isHelp(s string) bool { return s == "help" || s == "-h" || s == "-help" || s == "--help" }
 
-// dispatch runs the command in args, through serve when serve takes it. With
-// no command it prints the help.
 func dispatch(ctx context.Context, args []string) error {
-	// Step 1: Print the help for no command.
 	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
 		fmt.Fprint(stdout, "opendisplay controls OpenDisplay e-paper displays over Bluetooth LE.\n\n"+
 			"Usage:\n  opendisplay COMMAND [flags] [arguments]\n\nCommands:\n")
@@ -132,7 +128,6 @@ func dispatch(ctx context.Context, args []string) error {
 		fmt.Fprint(stdout, mainHelp)
 		return nil
 	}
-	// Step 2: Find the command.
 	name, rest := args[0], args[1:]
 	if isHelp(name) {
 		name, rest = args[1], []string{"-h"}
@@ -146,7 +141,6 @@ func dispatch(ctx context.Context, args []string) error {
 		}
 		return &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
-	// Step 3: Run it through serve, else here.
 	c := all[i]
 	if c.link {
 		if code, ok, err := forward(ctx, c, rest, stdout, stderr, st.tty); ok {
@@ -167,7 +161,6 @@ func dispatch(ctx context.Context, args []string) error {
 // after -h. A link command with a nil open connects when the body asks, and
 // closes the link at the end.
 func (c *command) parse(args []string, open opener) (func(context.Context) error, error) {
-	// Step 1: Parse the flags; print the help after -h.
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var d *devFlags
@@ -191,7 +184,6 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 	} else if err != nil {
 		return nil, &usageError{msg: err.Error()}
 	}
-	// Step 2: Check the count of arguments.
 	if n := fs.NArg(); n != c.nargs {
 		e := &usageError{msg: fmt.Sprintf("%s takes %d argument, got %d", c.name, c.nargs, n)}
 		if c.nargs == 0 {
@@ -202,7 +194,6 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 		}
 		return nil, e
 	}
-	// Step 3: Give the body, which connects on demand for a link command.
 	if d == nil {
 		return func(ctx context.Context) error { return body(ctx, fs.Args(), open) }, nil
 	}
@@ -220,7 +211,6 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 	}, nil
 }
 
-// cmdNames gives the command names, only those that use a link when linkOnly is true.
 func cmdNames(linkOnly bool) []string {
 	var names []string
 	for _, c := range commands {
@@ -335,7 +325,6 @@ func isTerminal(f *os.File) bool { return term.IsTerminal(f.Fd()) }
 
 var st = &status{tty: isTerminal(os.Stderr)}
 
-// stage shows text in place of the status line on a terminal.
 func (s *status) stage(text string) {
 	if s.tty && text != s.text {
 		fmt.Fprint(stderr, statusLine(text, len(s.text)))
@@ -366,7 +355,6 @@ type devFlags struct {
 	claiming        bool
 }
 
-// deviceFlags adds the -d, -device and -key-file flags to fs.
 func deviceFlags(fs *flag.FlagSet) *devFlags {
 	d := &devFlags{}
 	fs.StringVar(&d.target, "d", "", "display `ADDRESS` or name (default $OPENDISPLAY_DEVICE, else the only display in range)")
@@ -405,7 +393,6 @@ func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	return f, fmt.Errorf("%w: %w", errBluetooth, err)
 }
 
-// byRSSI orders displays by signal, strongest first, then by address.
 func byRSSI(a, b ble.Found) int {
 	return cmp.Or(cmp.Compare(b.RSSI, a.RSSI), cmp.Compare(a.Address, b.Address))
 }
@@ -428,8 +415,6 @@ func onlyError(err error) error {
 	return &usageError{b.String(), "pass -d ADDRESS, or set OPENDISPLAY_DEVICE"}
 }
 
-// warnOpenKey warns on stderr when other users can read the key file path.
-// It does nothing on Windows.
 func warnOpenKey(path string) {
 	if runtime.GOOS == "windows" {
 		return
@@ -443,7 +428,6 @@ func warnOpenKey(path string) {
 // connect, the end of life closes the link. Only claim and unclaim (d.claiming)
 // go on with an unclaimed display that has a key.
 func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
-	// Step 1: Check the key file, and warn when other users can read it.
 	explicit, target := d.userKeyFile(), cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
 	path := cmp.Or(explicit, opendisplay.KeyPath(f.Address))
 	_, kerr := os.Stat(path)
@@ -455,7 +439,6 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 			return nil, err
 		}
 	}
-	// Step 2: Connect and open the display with its key.
 	st.stage("Connecting")
 	linked := false
 	o, err := ble.OpenWith(ctx, f, ble.OpenOptions{
@@ -482,7 +465,6 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: f.Rebooted()}, nil
 }
 
-// connect finds the display and opens it.
 func (d *devFlags) connect(ctx context.Context) (*link, error) {
 	f, err := d.find(ctx)
 	if err != nil {

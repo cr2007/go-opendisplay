@@ -47,10 +47,8 @@ func sec2KDFInput(label string, ctx []byte) []byte {
 	return b
 }
 
-// sec2KDF derives a 16-byte key from k for label and ctx with AES-CMAC.
 func sec2KDF(k []byte, label string, ctx []byte) []byte { return cmac(k, sec2KDFInput(label, ctx)) }
 
-// sec2PlainSet reports if opcode op goes in plaintext in a SEC2 session.
 func sec2PlainSet(op byte) bool {
 	switch op {
 	case 0x43, 0x44, 0x46, 0x50, 0x54, 0x55, 0x56:
@@ -70,8 +68,6 @@ type sec2Session struct {
 	life       time.Duration
 }
 
-// newSec2Session gives a session with the key of each direction and the
-// lifetime life.
 func newSec2Session(kH2D, kD2H []byte, life time.Duration) (*sec2Session, error) {
 	h, err := aesmode.NewCCM(kH2D, 13, 12)
 	if err != nil {
@@ -110,7 +106,6 @@ func (s *sec2Session) wrap(frame []byte) ([]byte, error) {
 	return append(out, s.h2d.Seal(sec2Nonce('H', ctr), frame[2:], []byte{sec2Version, frame[0], frame[1]})...), nil
 }
 
-// isSealed reports if raw is a sealed reply of the display.
 func (s *sec2Session) isSealed(raw []byte) bool {
 	return len(raw) >= sec2D2HMin && raw[0] == sec2SealedD2H
 }
@@ -133,7 +128,6 @@ func (s *sec2Session) open(raw []byte) ([]byte, error) {
 	return pt, nil
 }
 
-// acceptPlain reports if the plaintext reply raw may come in a session.
 func (s *sec2Session) acceptPlain(raw []byte) bool {
 	switch {
 	case len(raw) < 2:
@@ -195,7 +189,6 @@ func sec2Frag(maxFrame int) int { return min(max(maxFrame, sec2FragMin), sec2Fra
 // sec2Handshake runs HELLO and FINISH and gives the new session. It fails
 // when the display key or the display proof is wrong.
 func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.PrivateKey, nc []byte) (*sec2Session, error) {
-	// Step 1: Send HELLO and check the display key.
 	qc := priv.PublicKey().Bytes()[1:]
 	hello := append(append([]byte{sec2Version, byte(fragMax)}, qc...), nc...)
 	reply, err := sec2Exchange(rw, byte(cmdSecAuth), 0x01, hello, 81, fragMax)
@@ -207,7 +200,6 @@ func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.Private
 	if err != nil {
 		return nil, fmt.Errorf("SEC2 HELLO: bad device key: %w", err)
 	}
-	// Step 2: Derive the shared secret and the transcript.
 	z, err := priv.ECDH(peer)
 	if err != nil {
 		return nil, err
@@ -217,7 +209,6 @@ func sec2Handshake(rw frameRW, kDev, uid []byte, fragMax int, priv *ecdh.Private
 		ta = append(ta, p...)
 	}
 	prk := cmac(sec2KDF(kDev, "OD2/k-ext", uid), z)
-	// Step 3: Send FINISH and check the display proof.
 	fin, err := sec2Exchange(rw, byte(cmdSecAuth), 0x02, sec2KDF(prk, "OD2/auth-c", ta), 18, fragMax)
 	if err != nil {
 		return nil, err
@@ -257,13 +248,11 @@ func sec2Fragments(cmd, sub byte, body []byte, fragMax int) [][]byte {
 // sec2Exchange sends msg as SEC2 fragments and gives the reply body of size
 // bytes. A refusal gives a [*Sec2Error]; a bad fragment fails.
 func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]byte, error) {
-	// Step 1: Send the fragments.
 	for _, f := range sec2Fragments(cmd, sub, msg, fragMax) {
 		if err := rw.write(f, true); err != nil {
 			return nil, err
 		}
 	}
-	// Step 2: Join the reply fragments; a refusal ends the exchange.
 	chunk := fragMax - 4
 	var body []byte
 	deadline := time.Now().Add(sec2AuthTimeout)

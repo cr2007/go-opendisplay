@@ -23,7 +23,6 @@ func exifRotation(file string) (degrees int, mirrored bool) {
 	return map[uint16]int{3: 180, 4: 180, 5: 270, 6: 90, 7: 90, 8: 270}[o], o == 2 || o == 4 || o == 5 || o == 7
 }
 
-// mirror gives a copy of src that is flipped left to right.
 func mirror(src image.Image) *image.RGBA {
 	b := src.Bounds()
 	dst := image.NewRGBA(b)

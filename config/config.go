@@ -49,7 +49,6 @@ type Config struct {
 // ErrParse is the base error for malformed config bytes.
 var ErrParse = errors.New("config parse error")
 
-// parseErr gives an [ErrParse] error with the formatted message.
 func parseErr(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrParse, fmt.Sprintf(format, a...))
 }
@@ -168,7 +167,6 @@ func (c *Config) missing(display bool) []string {
 	return m
 }
 
-// decodeAs gives the packet body b decoded as a T.
 func decodeAs[T any](b []byte) T {
 	var v T
 	decodePacket(b, &v)
@@ -255,11 +253,10 @@ func appendSingle[T any](out []byte, typ byte, v *T) []byte {
 // It keeps at most 4 instances of each repeatable type and renumbers them.
 // NFC goes after every other legacy packet, because firmware stops at 0x2A.
 func Serialize(c *Config) ([]byte, error) {
-	// Step 1: Check the required packets.
 	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
 		return nil, errors.New("config is missing required packets")
 	}
-	// Step 2: Append the packets in the firmware order.
+	// Step 1: Append the packets in the firmware order.
 	out := []byte{0, 0, c.Version}
 	out = appendSingle(out, PacketSystem, c.System)
 	out = appendSingle(out, PacketManufacturer, c.Manufacturer)
@@ -281,7 +278,6 @@ func Serialize(c *Config) ([]byte, error) {
 		out = append(out, p.Bytes()...)
 	}
 	out = append(out, c.UnparsedTail...)
-	// Step 3: Check the size and append the CRC.
 	if len(out)+2 > MaxConfigSize {
 		return nil, fmt.Errorf("config size %d bytes exceeds maximum %d bytes", len(out)+2, MaxConfigSize)
 	}
@@ -301,7 +297,6 @@ func CRC16(data []byte) uint16 {
 	return crc
 }
 
-// crcByte gives crc after byte b, for CRC-16/CCITT-FALSE.
 func crcByte(crc uint16, b byte) uint16 {
 	crc ^= uint16(b) << 8
 	for range 8 {

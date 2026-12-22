@@ -112,7 +112,6 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.strayChallenge = false
 		f.notes <- append(append([]byte{0x00, 0x50, protocol.AuthOK}, bytes.Repeat([]byte{0x5B}, 16)...), 0, 0, 0, 1)
 	}
-	// Step 2: Open a sealed frame; refuse a plaintext command when a key is set.
 	op := protocol.Code(frame)
 	if f.sec2 != nil {
 		if frame = f.sec2.write(f.t, f.notes, frame); frame == nil {
@@ -130,12 +129,10 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.notes <- []byte{0x00, byte(op), protocol.StatusAuthRequired}
 		return nil
 	}
-	// Step 3: Refuse the command at the claim gate.
 	if f.gate != 0 && op != protocol.CmdFirmwareVersion && op != protocol.CmdAuthenticate && op != protocol.CmdReboot {
 		f.reply([]byte{0xFF, byte(op), f.gate})
 		return nil
 	}
-	// Step 4: Run the command.
 	p := frame[2:]
 	switch op {
 	case protocol.CmdFirmwareVersion:
@@ -218,7 +215,6 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 
 // auth answers a 0x50 frame: the challenge, or the session proof for the key.
 func (f *fakeFW) auth(p []byte) {
-	// Step 1: Refuse, or send the challenge.
 	if f.notConfig {
 		f.reply([]byte{0x00, 0x50, protocol.AuthNotConfig})
 		return
@@ -233,7 +229,6 @@ func (f *fakeFW) auth(p []byte) {
 		f.reply(append(append([]byte{0x00, 0x50, protocol.AuthOK}, f.sn...), 0, 0, 0, 1))
 		return
 	}
-	// Step 2: Check the client proof and open the session.
 	cn, mac := p[:16], p[16:32]
 	if f.authError {
 		f.reply([]byte{0x00, 0x50, protocol.AuthGeneric})
@@ -286,10 +281,7 @@ func (f *fakeFW) finish(end []byte, echo byte) {
 	f.reply(f.refreshReply(echo))
 }
 
-// pipeStart answers a 0x80 START: a NACK as the firmware gives it, or the ACK
-// with the limits of the fake.
 func (f *fakeFW) pipeStart(p []byte) {
-	// Step 1: Stay silent with no pipe; refuse a busy panel or compression.
 	f.pipeStarts++
 	if !f.pipe {
 		return
@@ -305,7 +297,6 @@ func (f *fakeFW) pipeStart(p []byte) {
 		f.reply([]byte{0xFF, 0x80, protocol.PipeStartNACKCompr, 0x00})
 		return
 	}
-	// Step 2: Check START as the firmware does.
 	if code := f.panel.PipeStartNACK(p, f.etag); code != 0 {
 		if f.partial && fwsim.StartNACKClearsEtag(code) {
 			f.etag = nil
@@ -314,7 +305,6 @@ func (f *fakeFW) pipeStart(p []byte) {
 		f.reply(fwsim.StartNACK(code))
 		return
 	}
-	// Step 3: Open the pipe and send the limits.
 	f.total = int(binary.LittleEndian.Uint32(p[6:]))
 	if f.partial {
 		g := func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
@@ -329,10 +319,7 @@ func (f *fakeFW) pipeStart(p []byte) {
 	f.reply(fwsim.PipeStartACK(f.maxWindow, f.maxACK, f.maxFrame, f.selective, f.partial))
 }
 
-// pipeData takes one 0x81 chunk and answers as the firmware does: an ACK, a
-// NACK, or the END of a full raw pipe.
 func (f *fakeFW) pipeData(p []byte) {
-	// Step 1: Refuse a bad chunk; send an ACK for a duplicate.
 	if f.dead {
 		return
 	}
@@ -353,7 +340,7 @@ func (f *fakeFW) pipeData(p []byte) {
 		f.ack()
 		return
 	}
-	// Step 2: Keep a chunk that comes out of order.
+	// Step 1: Keep a chunk that comes out of order.
 	f.attempts[idx]++
 	if f.drop != nil && f.drop(idx, f.attempts[idx]) {
 		return
@@ -371,7 +358,6 @@ func (f *fakeFW) pipeData(p []byte) {
 		}
 		return
 	}
-	// Step 3: Append the chunks that are now in order.
 	f.got[idx] = append([]byte(nil), data...)
 	f.highest = max(f.highest, idx)
 	for {
@@ -387,7 +373,6 @@ func (f *fakeFW) pipeData(p []byte) {
 	if len(f.got) == 0 {
 		f.gapOpen = false
 	}
-	// Step 4: End a full raw pipe at its last byte, or send an ACK.
 	if !f.compressed && !f.partial && len(f.raw) >= f.total {
 		f.ack()
 		f.image, f.refresh = f.raw, -1
@@ -401,7 +386,6 @@ func (f *fakeFW) pipeData(p []byte) {
 	}
 }
 
-// ack queues a data ACK of the chunks received so far.
 func (f *fakeFW) ack() {
 	if f.highest < 0 {
 		return

@@ -34,7 +34,6 @@ type look struct {
 
 func (p placement) look(text int) look { return look{p.cols, p.rows, p.crop, text} }
 
-// area gives the size of the image area in cells.
 func (m *previewModel) area() (w, h int) { return m.w - ctrlWidth - 3, m.h - 5 }
 
 // placements gives the place of each image: one, or four in compare mode.
@@ -97,7 +96,6 @@ func (m *previewModel) inkStyle() lipgloss.Style {
 
 func (m *previewModel) ink(s string) string { return m.inkStyle().Render(s) }
 
-// View gives the screen, its title and the progress of a send.
 func (m *previewModel) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
@@ -110,7 +108,6 @@ func (m *previewModel) View() tea.View {
 
 // render gives the text of the screen. A window that is too small gets one line.
 func (m *previewModel) render() string {
-	// Step 1: Lay out the text around the image area.
 	if m.w < ctrlWidth+30 || m.h < 14 {
 		return ansi.Truncate(fmt.Sprintf("Make the window larger: %d x %d at least.", ctrlWidth+30, 14), max(m.w, 0), "")
 	}
@@ -123,7 +120,6 @@ func (m *previewModel) render() string {
 		lipgloss.NewLayer(m.statusLine()).Y(m.h - 2),
 		lipgloss.NewLayer(m.hints()).Y(m.h - 1),
 	}
-	// Step 2: Add the images, with a label for each one in compare mode.
 	places := m.placements()
 	for i, p := range places {
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.cells(p), "\n")).X(p.x).Y(2+p.y))
@@ -143,7 +139,6 @@ func (m *previewModel) render() string {
 	return lipgloss.NewCanvas(m.w, m.h).Compose(lipgloss.NewCompositor(layers...)).Render()
 }
 
-// cells gives the lines of one image, as kitty cells or as text.
 func (m *previewModel) cells(p placement) []string {
 	if m.useKitty() {
 		return kittyCells(p.f.id, p.cols, p.rows)
@@ -175,7 +170,6 @@ func (m *previewModel) textMode() int {
 	return 1
 }
 
-// header gives the file and the display, and the state of the link or dither.
 func (m *previewModel) header() (left, right string) {
 	switch {
 	case m.linkErr != nil:
@@ -201,7 +195,6 @@ func (m *previewModel) header() (left, right string) {
 	return faint.Render(middle(m.file, fw)) + rest, right
 }
 
-// middle cuts s to w cells, with the cut in the middle.
 func middle(s string, w int) string {
 	if ansi.StringWidth(s) <= w {
 		return s
@@ -210,7 +203,6 @@ func middle(s string, w int) string {
 	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, ansi.StringWidth(s)-(w-1-head), "")
 }
 
-// spinner gives the busy mark, which is plain text with no motion.
 func (m *previewModel) spinner() string {
 	if !m.motion {
 		return "..."
@@ -219,7 +211,6 @@ func (m *previewModel) spinner() string {
 	return frames[m.spin%len(frames)]
 }
 
-// bar gives a bar of w cells that is filled to frac.
 func bar(frac float64, w int, fill lipgloss.Style) string {
 	n := int(math.Round(min(max(frac, 0), 1) * float64(w)))
 	return fill.Render(strings.Repeat("━", n)) + faint.Render(strings.Repeat("─", w-n))
@@ -239,8 +230,6 @@ func slider(c *control, w int, fill lipgloss.Style) string {
 	return ansi.Cut(b, 0, at) + faint.Render(notch) + ansi.Cut(b, at+1, w)
 }
 
-// label gives the name of c with its letter underlined, and a dot when c
-// differs from its default.
 func (c *control) label(style lipgloss.Style) string {
 	head, tail, _ := strings.Cut(c.name, c.key)
 	if c.changed() {
@@ -297,8 +286,6 @@ func (m *previewModel) controlLine(c *control, focus bool) string {
 	return mark + c.label(name) + slider(c, ctrlWidth-20, fill) + num
 }
 
-// statusLine gives the send progress, the last message, or the help of the
-// selected setting.
 func (m *previewModel) statusLine() string {
 	switch {
 	case m.sending:

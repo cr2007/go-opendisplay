@@ -63,7 +63,6 @@ type Claim struct {
 // The display then shows a 6-digit code. Pass the code the user types to
 // Confirm.
 func (d *Device) BeginClaim() (*Claim, error) {
-	// Step 1: Check the firmware and read the display ID.
 	v, err := d.FirmwareVersion()
 	if err != nil {
 		return nil, err
@@ -75,7 +74,6 @@ func (d *Device) BeginClaim() (*Claim, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Step 2: Make the key pair and the client nonce.
 	priv, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
@@ -84,7 +82,6 @@ func (d *Device) BeginClaim() (*Claim, error) {
 	if _, err := rand.Read(nc); err != nil {
 		return nil, err
 	}
-	// Step 3: Send BEGIN and NONCE.
 	c := &Claim{d: d, rw: d, uid: st[7:15], fragMax: d.fragMax()}
 	if err := c.begin(priv); err != nil {
 		return nil, err
@@ -120,13 +117,11 @@ func (c *Claim) Abort() error {
 // normal mode and stays unclaimed.
 func (d *Device) ExitClaimMode() error { return exitClaimMode(d, d.fragMax()) }
 
-// exitClaimMode sends the claim EXIT on rw ([Device.ExitClaimMode]).
 func exitClaimMode(rw frameRW, fragMax int) error {
 	_, err := sec2Exchange(rw, byte(cmdSecClaim), claimExit, nil, 0, fragMax)
 	return err
 }
 
-// abort sends ABORT and gives err.
 func (c *Claim) abort(err error) error {
 	_ = c.Abort()
 	return err
@@ -150,7 +145,6 @@ func (c *Claim) begin(priv *ecdh.PrivateKey) error {
 // nonce sends NONCE nc, opens the wrapped key and makes the code. A wrong
 // commitment or a key that does not open aborts the claim.
 func (c *Claim) nonce(nc []byte) error {
-	// Step 1: Send NONCE and check the display commitment.
 	reply, err := sec2Exchange(c.rw, byte(cmdSecClaim), claimNonce, nc, 44, c.fragMax)
 	if err != nil {
 		return c.abort(err)
@@ -159,7 +153,6 @@ func (c *Claim) nonce(nc []byte) error {
 	if subtle.ConstantTimeCompare(c.cd, cmac(nd, []byte("OD2/commit"), c.uid, c.qd, c.qc)) != 1 {
 		return c.abort(errors.New("claim: the display commitment does not match; someone may interfere. The claim was aborted"))
 	}
-	// Step 2: Derive the shared secret and open the wrapped key.
 	peer, _ := ecdh.P256().NewPublicKey(append([]byte{0x04}, c.qd...))
 	z, err := c.priv.ECDH(peer)
 	if err != nil {
@@ -180,7 +173,6 @@ func (c *Claim) nonce(nc []byte) error {
 		return c.abort(errors.New("claim: the wrapped key does not open; someone may interfere. The claim was aborted"))
 	}
 	c.kDev = k
-	// Step 3: Make the code that the display shows.
 	raw := cmac(nc, []byte("OD2/code"), c.uid, c.qc, c.qd, nd)
 	c.code = fmt.Sprintf("%06d", binary.BigEndian.Uint32(raw[12:16])%1_000_000)
 	return nil

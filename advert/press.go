@@ -87,7 +87,6 @@ func (t *PressTracker) Feed(a Advertisement) []Press {
 	if !ok {
 		return nil
 	}
-	// Step 2: compare each button byte with the last one.
 	var out []Press
 	for n, i := range t.index {
 		if i < 0 || i >= len(a.DynamicData) {
@@ -124,7 +123,6 @@ func (t *PressTracker) accept(a Advertisement) (first, rebooted, ok bool) {
 	return first, rebooted, true
 }
 
-// key gives the loop counter, the reboot flag and the button bytes of a as one string.
 func (t *PressTracker) key(a Advertisement) string {
 	b := []byte{byte(a.LoopCounter)}
 	if a.RebootFlag {

@@ -51,7 +51,6 @@ func NewFonts(data []byte) ([]*Font, error) {
 	return fs, nil
 }
 
-// hasOutline reports whether a glyph of f has an outline.
 func hasOutline(f *opentype.Font) bool {
 	var buf sfnt.Buffer
 	for g := range f.NumGlyphs() {
@@ -92,8 +91,6 @@ func (st Style) fontFor(buf *sfnt.Buffer, c []rune) (uint8, bool) {
 	return 1, false
 }
 
-// covers reports whether st.Font has a glyph for each rune of c that is not
-// ignorable.
 func (st Style) covers(buf *sfnt.Buffer, c []rune) bool {
 	f := st.Font.load()
 	for _, r := range c {

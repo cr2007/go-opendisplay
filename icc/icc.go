@@ -26,7 +26,6 @@ import (
 // ErrUnsupported marks a profile that this package does not convert.
 var ErrUnsupported = errors.New("unsupported ICC profile")
 
-// unsupported gives an [ErrUnsupported] error with the formatted message.
 func unsupported(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrUnsupported, fmt.Sprintf(format, a...))
 }
@@ -83,7 +82,6 @@ func fromPNG(b []byte) ([]byte, error) {
 // fromJPEG joins the ICC_PROFILE APP2 segments in the JPEG segments b by their
 // sequence numbers, or gives nil when there are none.
 func fromJPEG(b []byte) ([]byte, error) {
-	// Step 1: Collect the ICC segments by their sequence numbers.
 	var parts [][]byte
 	for len(b) >= 2 && b[0] == 0xFF {
 		m := b[1]
@@ -119,7 +117,6 @@ func fromJPEG(b []byte) ([]byte, error) {
 		}
 		parts[seq-1] = seg[14:]
 	}
-	// Step 2: Join the segments. A missing segment is an error.
 	if parts == nil {
 		return nil, nil
 	}
@@ -164,14 +161,12 @@ func readTags(b []byte) (map[string][]byte, error) {
 
 // Parse reads the colorants and tone curves of an RGB matrix profile.
 func Parse(b []byte) (*Profile, error) {
-	// Step 1: Check the header.
 	if len(b) < 132 || string(b[36:40]) != "acsp" {
 		return nil, unsupported("not a profile")
 	}
 	if space, pcs := string(b[16:20]), string(b[20:24]); space != "RGB " || pcs != "XYZ " {
 		return nil, unsupported("colour space %q with PCS %q", space, pcs)
 	}
-	// Step 2: Read the tag table, and refuse a lookup table profile.
 	tags, err := readTags(b)
 	if err != nil {
 		return nil, err
@@ -181,7 +176,6 @@ func Parse(b []byte) (*Profile, error) {
 			return nil, unsupported("lookup table profile")
 		}
 	}
-	// Step 3: Read the colorants and the tone curves.
 	var colorants [9]float64
 	for c, s := range []string{"rXYZ", "gXYZ", "bXYZ"} {
 		t := tags[s]
@@ -207,7 +201,6 @@ func Parse(b []byte) (*Profile, error) {
 // should skip the conversion then, as py-opendisplay does.
 func (p *Profile) IsSRGB() bool { return p.srgb }
 
-// describesSRGB reports if the desc tag names sRGB, in any letter case.
 func describesSRGB(desc []byte) bool {
 	if len(desc) < 8 {
 		return false
@@ -220,7 +213,6 @@ func curve(t []byte) (*[256]float64, error) {
 	if len(t) < 12 {
 		return nil, unsupported("short curve")
 	}
-	// Step 1: Make the function of the curve type.
 	var f func(x float64) float64
 	switch string(t[:4]) {
 	case "curv":
@@ -274,7 +266,6 @@ func curve(t []byte) (*[256]float64, error) {
 	default:
 		return nil, unsupported("curve type %q", t[:4])
 	}
-	// Step 2: Sample the function at each 8-bit code.
 	var out [256]float64
 	for i := range out {
 		out[i] = min(max(f(float64(i)/255), 0), 1)
@@ -318,7 +309,6 @@ func (p *Profile) ToSRGB(img *image.RGBA) {
 	})
 }
 
-// mul3 gives the product of the 3 x 3 row-major matrices a and b.
 func mul3(a, b [9]float64) (o [9]float64) {
 	for i := range 3 {
 		for j := range 3 {

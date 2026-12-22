@@ -40,7 +40,6 @@ func appearance(a []*float64, i int) (lab, error) {
 
 // LoadPalette parses an "epaper-palette" version 1 JSON document. Unknown keys are ignored.
 func LoadPalette(data []byte) (Palette, error) {
-	// Step 1: Check the format and the version.
 	var head struct {
 		Format  string          `json:"format"`
 		Version json.RawMessage `json:"version"`
@@ -58,7 +57,6 @@ func LoadPalette(data []byte) (Palette, error) {
 	if version != 1 {
 		return Palette{}, fmt.Errorf("unsupported palette file version %d", version)
 	}
-	// Step 2: Read the appearance, the name and the nominal of each entry.
 	var file struct {
 		Entries []struct {
 			Appearance []*float64 `json:"appearance"`
@@ -91,11 +89,9 @@ func LoadPalette(data []byte) (Palette, error) {
 			entries[i].name, entries[i].nominal = *e.Name, nominal
 		}
 	}
-	// Step 3: Check the entries as a palette.
 	return newPalette(entries)
 }
 
-// parseNominal reads a nominal colour in the form #rrggbb.
 func parseNominal(s string) ([3]uint8, error) {
 	var c [3]uint8
 	if len(s) != 7 || s[0] != '#' {
@@ -116,7 +112,6 @@ func parseNominal(s string) ([3]uint8, error) {
 // near L* 100.
 func newPalette(entries []paletteEntry) (Palette, error) {
 	n := len(entries)
-	// Step 1: Check the entry count and the appearances.
 	if n < 2 {
 		return Palette{}, fmt.Errorf("a palette needs at least 2 entries, got %d", n)
 	}
@@ -129,7 +124,6 @@ func newPalette(entries []paletteEntry) (Palette, error) {
 			return Palette{}, fmt.Errorf("entry %d has an appearance that is not a finite L*a*b* value", i)
 		}
 	}
-	// Step 2: Check that each ink name and nominal colour is unique.
 	names := map[string]bool{}
 	for _, e := range entries {
 		if e.isInk() && names[e.name] {
@@ -147,7 +141,6 @@ func newPalette(entries []paletteEntry) (Palette, error) {
 		}
 		nominals[e.nominal] = true
 	}
-	// Step 3: Check that the white entry is near L* 100.
 	for _, e := range entries {
 		if e.name == "white" {
 			if d := deltaE76(e.appearance, lab{100, 0, 0}); d > whiteTolerance {
@@ -156,7 +149,6 @@ func newPalette(entries []paletteEntry) (Palette, error) {
 			break
 		}
 	}
-	// Step 4: Make the sRGB colour of each entry.
 	p := Palette{entries: entries, srgb: make([][3]uint8, n)}
 	for i, e := range entries {
 		p.srgb[i] = labToSRGB(e.appearance)

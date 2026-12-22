@@ -40,7 +40,6 @@ type claimVectors struct {
 	} `json:"V7_negative"`
 }
 
-// loadClaimVectors reads the claim vectors of testdata/sec2_vectors.json.
 func loadClaimVectors(t *testing.T) *claimVectors {
 	t.Helper()
 	v := readJSON[claimVectors](t, "testdata/sec2_vectors.json")
@@ -63,7 +62,6 @@ func (s *scriptRW) step(h2d, d2h []string) {
 	}
 }
 
-// hexFrags gives the SEC2 fragments of body as hex strings.
 func hexFrags(cmd, sub byte, body []byte, fragMax int) []string {
 	var out []string
 	for _, f := range sec2Fragments(cmd, sub, body, fragMax) {
@@ -72,7 +70,6 @@ func hexFrags(cmd, sub byte, body []byte, fragMax int) []string {
 	return out
 }
 
-// claimKey gives the P-256 private key with the hex scalar dc.
 func claimKey(t *testing.T, dc string) *ecdh.PrivateKey {
 	t.Helper()
 	priv, err := ecdh.P256().NewPrivateKey(unhex(t, dc))
@@ -86,7 +83,6 @@ var abortStep = []string{"00550480"}
 
 func TestSec2ClaimVectors(t *testing.T) {
 	for _, c := range loadClaimVectors(t).Claim {
-		// Step 1: Run BEGIN and NONCE and check the code.
 		rw := &scriptRW{t: t}
 		for _, m := range []string{"BEGIN", "NONCE", "CONFIRM"} {
 			rw.step(c.Messages[m].H2D, c.Messages[m].D2H)
@@ -101,7 +97,7 @@ func TestSec2ClaimVectors(t *testing.T) {
 		if cl.code != c.Code {
 			t.Fatalf("frag_max %d: code %s, want %s", c.FragMax, cl.code, c.Code)
 		}
-		// Step 2: Confirm; the key must be saved before CONFIRM.
+		// Step 1: Confirm; the key must be saved before CONFIRM.
 		saved := false
 		save := func(k []byte) error {
 			if next := rw.writes[rw.n]; next[4:6] != "03" {
@@ -117,7 +113,6 @@ func TestSec2ClaimVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("frag_max %d: confirm: %v", c.FragMax, err)
 		}
-		// Step 3: Check the keys and the session.
 		for _, k := range []struct {
 			got  []byte
 			want string
@@ -258,8 +253,6 @@ func TestSec2ClaimLostReplyAborts(t *testing.T) {
 	}
 }
 
-// fastAccept sets the accept poll to 1 microsecond and the accept window to
-// window until the test ends.
 func fastAccept(t *testing.T, window time.Duration) {
 	t.Helper()
 	poll, win := acceptPoll, acceptWindow
@@ -267,8 +260,6 @@ func fastAccept(t *testing.T, window time.Duration) {
 	t.Cleanup(func() { acceptPoll, acceptWindow = poll, win })
 }
 
-// pendingClaim runs BEGIN and NONCE of the first claim vector and expects one
-// CONFIRM for each of replies. It gives the claim, its script and the code.
 func pendingClaim(t *testing.T, replies ...[]string) (*Claim, *scriptRW, string) {
 	t.Helper()
 	c := loadClaimVectors(t).Claim[0]

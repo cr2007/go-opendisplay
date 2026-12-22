@@ -58,7 +58,6 @@ type Sim struct {
 // test ends. It skips the test when there is no dbus-daemon.
 func Start(t testing.TB, cfg *config.Config) *Sim {
 	t.Helper()
-	// Step 1: Start the bus and the fake firmware.
 	s := &Sim{Bus: daemon(t), msd: make([]byte, 14),
 		pids: map[dbus.Sender]uint32{}, scans: map[dbus.Sender]bool{}, subs: map[dbus.Sender]bool{}, left: map[dbus.Sender]bool{}}
 	var err error
@@ -70,7 +69,6 @@ func Start(t testing.TB, cfg *config.Config) *Sim {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); _ = s.conn.Close() })
-	// Step 2: Export the objects.
 	for path, objs := range map[dbus.ObjectPath]map[string]any{
 		"/":    {"org.freedesktop.DBus.ObjectManager": manager{s}},
 		hci:    {"org.bluez.Adapter1": adapter{s}},
@@ -84,7 +82,6 @@ func Start(t testing.TB, cfg *config.Config) *Sim {
 			}
 		}
 	}
-	// Step 3: Follow the clients that leave, send adverts, and take the name.
 	if err := s.conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged")); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +95,6 @@ func Start(t testing.TB, cfg *config.Config) *Sim {
 	return s
 }
 
-// daemon starts a private dbus-daemon and gives its address.
 func daemon(t testing.TB) string {
 	exe, err := exec.LookPath("dbus-daemon")
 	if err != nil {
@@ -220,7 +216,6 @@ func (s *Sim) unscan(from dbus.Sender) {
 	}
 }
 
-// advertise sends an advert every 20 ms while a client scans and no link is up.
 func (s *Sim) advertise(ctx context.Context) {
 	for ctx.Err() == nil {
 		time.Sleep(20 * time.Millisecond)
@@ -236,7 +231,6 @@ func (s *Sim) advert() dbus.Variant {
 	return dbus.MakeVariant(map[uint16]dbus.Variant{protocol.ManufacturerID: dbus.MakeVariant(s.msd)})
 }
 
-// objects gives the interfaces and properties of each object.
 func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -264,7 +258,6 @@ type props struct {
 	path dbus.ObjectPath
 }
 
-// Get gives one property of an object, as org.freedesktop.DBus.Properties does.
 func (p props) Get(iface, name string) (dbus.Variant, *dbus.Error) {
 	v, ok := p.s.objects()[p.path][iface][name]
 	if !ok {
@@ -304,7 +297,6 @@ func (d dev) Disconnect(from dbus.Sender) *dbus.Error {
 	return d.s.do(from, "Disconnect", "disconnect", d.s.drop)
 }
 
-// forward sends the replies of link l as notifications until l closes.
 func (s *Sim) forward(l opendisplay.Transport) {
 	for b := range l.Notifications() {
 		s.mu.Lock()
@@ -330,7 +322,6 @@ func (g gatt) StopNotify(from dbus.Sender) *dbus.Error {
 	return g.s.do(from, "StopNotify", "unnotify", func() { delete(g.s.subs, from) })
 }
 
-// WriteValue gives one frame to the fake display.
 func (g gatt) WriteValue(from dbus.Sender, frame []byte, _ map[string]dbus.Variant) *dbus.Error {
 	var l opendisplay.Transport
 	if err := g.s.do(from, "WriteValue", "", func() { l = g.s.link }); err != nil {

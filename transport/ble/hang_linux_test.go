@@ -16,7 +16,6 @@ type fakeAdapter struct {
 	release chan struct{}
 }
 
-// wait blocks until f.release closes when method is f.hang.
 func (f *fakeAdapter) wait(method string) *dbus.Error {
 	if method == f.hang {
 		<-f.release
@@ -38,7 +37,6 @@ func (fakeObjects) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[strin
 	return map[dbus.ObjectPath]map[string]map[string]dbus.Variant{}, nil
 }
 
-// privateBus starts a dbus-daemon for the test and returns its address.
 func privateBus(t *testing.T) string {
 	exe, err := exec.LookPath("dbus-daemon")
 	if err != nil {
@@ -60,7 +58,6 @@ func privateBus(t *testing.T) string {
 	return strings.TrimSpace(addr)
 }
 
-// busConn connects to the bus at addr until the test ends.
 func busConn(t *testing.T, addr string) *dbus.Conn {
 	c, err := dbus.Connect(addr)
 	if err != nil {
@@ -70,7 +67,6 @@ func busConn(t *testing.T, addr string) *dbus.Conn {
 	return c
 }
 
-// fakeBlueZ connects to the bus at addr as org.bluez with adapter a and no devices.
 func fakeBlueZ(t *testing.T, addr string, a *fakeAdapter) *dbus.Conn {
 	c := busConn(t, addr)
 	if _, err := c.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {

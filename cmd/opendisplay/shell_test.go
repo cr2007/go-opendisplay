@@ -64,7 +64,6 @@ type fakeDisplay struct {
 	direct      bool
 }
 
-// newFakeDisplay gives a fake display with the config of fakeConfig.
 func newFakeDisplay(t *testing.T) *fakeDisplay {
 	t.Helper()
 	f, err := fakeDisplayWith(fakeConfig())
@@ -74,7 +73,6 @@ func newFakeDisplay(t *testing.T) *fakeDisplay {
 	return f
 }
 
-// fakeConfig gives a config with one buzzer and no display.
 func fakeConfig() *config.Config {
 	return &config.Config{
 		System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{},
@@ -83,7 +81,6 @@ func fakeConfig() *config.Config {
 	}
 }
 
-// fakeDisplayWith gives a fake display with the config c.
 func fakeDisplayWith(c *config.Config) (*fakeDisplay, error) {
 	raw, err := config.Serialize(c)
 	if err != nil {
@@ -149,7 +146,6 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 func (f *fakeDisplay) Notifications() <-chan []byte { return f.notes }
 func (f *fakeDisplay) MaxFrame() int                { return protocol.DefaultMaxFrame }
 
-// Close calls f.onClose when it is set.
 func (f *fakeDisplay) Close() error {
 	if f.onClose != nil {
 		f.onClose()
@@ -157,8 +153,6 @@ func (f *fakeDisplay) Close() error {
 	return nil
 }
 
-// fakeShell gives a shell on a fake display, the count of its opens, and the
-// buffers of stdout and stderr.
 func fakeShell(t *testing.T) (*shell, *fakeDisplay, *int, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
 	fd := newFakeDisplay(t)

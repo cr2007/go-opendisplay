@@ -35,7 +35,6 @@ func (s *fakeSec2) split(sub byte, body []byte) [][]byte {
 // the command layer, or nil when it answered the frame itself.
 func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	switch op := protocol.Code(frame); op {
-	// Step 1: Answer the 2.x auth and SEC_STATUS in plaintext.
 	case protocol.CmdAuthenticate:
 		st := byte(protocol.AuthNotConfig)
 		if s.state == secClaimed {
@@ -45,7 +44,6 @@ func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 	case cmdSecStatus:
 		st := append([]byte{0x00, 0x54, 2, s.state, 0, 0, 0}, s.uid...)
 		notes <- append(st, 0x10, 0x0E, 0x01, 0)
-	// Step 2: Join the SEC_AUTH fragments and answer HELLO or FINISH.
 	case cmdSecAuth:
 		s.body = append(s.body, frame[4:]...)
 		if frame[3]&sec2FragLast == 0 {
@@ -58,7 +56,6 @@ func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
 		} else {
 			s.finish(t, notes, body)
 		}
-	// Step 3: Pass a plaintext frame, or open a sealed one.
 	default:
 		if frame[0] == 0x00 && sec2PlainSet(frame[1]) {
 			return frame
@@ -108,8 +105,6 @@ func (s *fakeSec2) hello(t *testing.T, notes chan []byte, body []byte) {
 	}
 }
 
-// finish checks the client proof of FINISH and opens the session, or queues
-// the wrong-key refusal.
 func (s *fakeSec2) finish(t *testing.T, notes chan []byte, tag []byte) {
 	if !bytes.Equal(tag, sec2KDF(s.prk, "OD2/auth-c", s.ta)) {
 		notes <- []byte{0xFF, 0x56, 0x02, 0x07}
@@ -144,7 +139,6 @@ func (s *fakeSec2) secKey(notes chan []byte, pt []byte) {
 	}
 }
 
-// seal seals frame for the client in a session; a plaintext opcode goes as it is.
 func (s *fakeSec2) seal(frame []byte) []byte {
 	if s.sess == nil || frame[0] == 0x00 && sec2PlainSet(frame[1]) {
 		return frame
@@ -154,7 +148,6 @@ func (s *fakeSec2) seal(frame []byte) []byte {
 	return append(out, s.sess.d2h.Seal(sec2Nonce('D', s.devSend), frame, []byte{sec2Version, sec2SealedD2H})...)
 }
 
-// sec2Fake gives a fake 3.x display with the device key key in SEC2 state state.
 func sec2Fake(t *testing.T, key []byte, state byte) *fakeFW {
 	fw := newFakeFW(t)
 	fw.sec2 = &fakeSec2{kDev: key, uid: []byte{0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77}, state: state}

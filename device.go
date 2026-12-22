@@ -204,7 +204,6 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 			if !ok {
 				return nil, ErrDisconnected
 			}
-			// Step 1: Open a sealed reply.
 			if d.sess != nil && d.sess.isSealed(raw) {
 				pt, err := d.sess.open(raw)
 				if errors.Is(err, errDiscard) {
@@ -213,7 +212,6 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 				d.lost = errors.Is(err, ErrSessionLost)
 				return pt, cmp.Or(err, gateErr(pt))
 			}
-			// Step 2: Check a plaintext reply.
 			if d.sess != nil && !d.sess.acceptPlain(raw) {
 				continue
 			}
@@ -287,11 +285,8 @@ func (d *Device) dropped(err error) error {
 	return err
 }
 
-// renew opens a new session when the old one is near its end ([Device.renewFor]).
 func (d *Device) renew() error { return d.renewFor(0) }
 
-// uploadMargin gives the session time that frame needs: [uploadSessionMargin]
-// for an upload START (0x70, 0x80), else 0.
 func uploadMargin(frame []byte) time.Duration {
 	switch protocol.Code(frame) {
 	case protocol.CmdDirectWriteStart, protocol.CmdPipeWriteStart:
@@ -300,8 +295,6 @@ func uploadMargin(frame []byte) time.Duration {
 	return 0
 }
 
-// renewFor opens a new session when less than a tenth of its life is left, or
-// less than margin (but never before half of the life has passed).
 func (d *Device) renewFor(margin time.Duration) error {
 	if d.sess == nil || d.renewing {
 		return nil
@@ -393,8 +386,6 @@ func (d *Device) WriteConfig(data []byte) error {
 	return nil
 }
 
-// expectConfigACK sends one config write frame and expects the ACK of op. It
-// fails on a NACK or another reply.
 func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 	resp, err := d.roundTrip(frame, ackTimeout)
 	if err != nil {

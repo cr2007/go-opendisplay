@@ -111,7 +111,6 @@ func (l *link) Close() error {
 	return nil
 }
 
-// drop closes the link once.
 func (l *link) drop() {
 	if !l.closed {
 		l.closed = true
@@ -119,19 +118,16 @@ func (l *link) drop() {
 	}
 }
 
-// Write takes one frame from the device and queues the replies.
 func (l *link) Write(frame []byte, _ bool) error {
 	l.d.mu.Lock()
 	defer l.d.mu.Unlock()
 	if l.closed {
 		return errClosed
 	}
-	// Step 1: Count the frame in the current upload.
 	if l.cur != nil {
 		l.cur.Frames++
 		l.cur.WireBytes += len(frame)
 	}
-	// Step 2: Answer the opcode.
 	op, p := protocol.Code(frame), frame[2:]
 	switch op {
 	case protocol.CmdFirmwareVersion:
@@ -179,8 +175,6 @@ func (l *link) begin(u Upload, start []byte, op byte) bool {
 	return false
 }
 
-// directStart takes a 0x70 START: it refuses a size that is not the panel
-// size, else it starts a direct upload.
 func (l *link) directStart(frame []byte) {
 	if !l.d.panel.DirectStartOK(frame[2:]) {
 		l.notes <- []byte{0xFF, 0x70}
@@ -206,7 +200,6 @@ func (l *link) data(n int) {
 	l.notes <- []byte{0x00, 0x71}
 }
 
-// faulted drops the link when the current upload has fault f.
 func (l *link) faulted(f Fault) bool {
 	if l.cur == nil || l.cur.Fault != f {
 		return false
@@ -241,8 +234,6 @@ func (l *link) end(end []byte, echo byte) {
 	l.cur = nil
 }
 
-// pipeStart takes a 0x80 START: it sends the NACK of the firmware for a bad
-// START, else it starts a pipe upload and sends the START ACK.
 func (l *link) pipeStart(frame []byte) {
 	p := frame[2:]
 	if code := l.d.panel.PipeStartNACK(p, l.d.etag); code != 0 {
@@ -306,7 +297,6 @@ func (l *link) nack(code byte) {
 	l.notes <- fwsim.DataNACK(code, byte(max(l.next-1, 0)), 0xFFFFFFFF)
 }
 
-// ack sends a pipe ACK for all chunks so far.
 func (l *link) ack() {
 	if l.next == 0 {
 		return

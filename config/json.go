@@ -29,7 +29,6 @@ func hexBytes(b []byte) string                           { return "0x" + hex.Enc
 // py-opendisplay config_to_json with json.dumps(indent=2). The output holds the
 // encryption key of packet 0x27 in plain hex, as the Python format does.
 func ExportJSON(c *Config) ([]byte, error) {
-	// Step 1: List the required packets.
 	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
 		return nil, errors.New("config is missing required packets")
 	}
@@ -78,7 +77,6 @@ func ExportJSON(c *Config) ([]byte, error) {
 		field{"screen_timeout_seconds", hx(p.ScreenTimeoutSeconds)},
 		field{"reserved", hexBytes(p.Reserved[:])})
 
-	// Step 2: List the optional packets.
 	for _, d := range c.Displays {
 		f := []field{
 			{"instance_number", hx(d.InstanceNumber)},
@@ -264,7 +262,7 @@ func ExportJSON(c *Config) ([]byte, error) {
 			field{"custom_string_3", cString(e.CustomString3[:])})
 	}
 
-	// Step 3: Write the JSON text in the key order of Python.
+	// Step 1: Write the JSON text in the key order of Python.
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "{\n  \"version\": %d,\n  \"minor_version\": 1,\n  \"packets\": [", c.Version)
 	for i, p := range pk {
@@ -383,7 +381,6 @@ func (c *Config) importPackets(top map[string]json.RawMessage) error {
 	return nil
 }
 
-// importItem decodes one object of the "packets" list into c.
 func (c *Config) importItem(item any) error {
 	pkt, ok := item.(map[string]any)
 	if !ok {
@@ -423,7 +420,6 @@ func (c *Config) importRaw(top map[string]json.RawMessage) (err error) {
 	return err
 }
 
-// parseTail decodes the hex string of "unparsed_tail".
 func parseTail(raw json.RawMessage) ([]byte, error) {
 	text, err := pyStr(decodeAny(raw))
 	if err != nil {
@@ -654,7 +650,6 @@ type fieldReader struct {
 	err error
 }
 
-// get gives the field key, or def when the field is absent.
 func (r *fieldReader) get(key, def string) any {
 	if v, ok := r.f[key]; ok {
 		return v
@@ -662,7 +657,6 @@ func (r *fieldReader) get(key, def string) any {
 	return def
 }
 
-// fail keeps err for the field key when r has no error yet.
 func (r *fieldReader) fail(key string, err error) {
 	if r.err == nil {
 		r.err = fmt.Errorf("field %s: %w", key, err)
@@ -841,7 +835,6 @@ func pyStr(v any) (string, error) {
 	return "", fmt.Errorf("unsupported value %s", pyReprValue(v))
 }
 
-// cutHexPrefix removes a 0x or 0X prefix from s.
 func cutHexPrefix(s string) string {
 	if len(s) >= 2 && strings.EqualFold(s[:2], "0x") {
 		return s[2:]
@@ -856,13 +849,11 @@ func pyFromHex(s string) ([]byte, error) {
 	bad := func(i int) error {
 		return fmt.Errorf("non-hexadecimal number found in fromhex() arg at position %d", i)
 	}
-	// Step 1: Refuse a rune that is not ASCII.
 	for i, r := range rs {
 		if r > 0x7f {
 			return nil, bad(i)
 		}
 	}
-	// Step 2: Read the hex pairs and skip the white space between them.
 	nib := func(i int) (byte, bool) {
 		if i >= len(rs) {
 			return 0, false
@@ -941,7 +932,6 @@ func parseLengthPrefixed(raw json.RawMessage) ([]LengthPrefixedPacket, error) {
 	return out, nil
 }
 
-// lpEntry reads the id, the number and the hex body of one length-prefixed entry.
 func lpEntry(v any) (typ, number int64, body []byte, err error) {
 	m, ok := v.(map[string]any)
 	if !ok {

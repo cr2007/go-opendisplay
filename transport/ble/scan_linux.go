@@ -49,7 +49,6 @@ func (st *scanState) start(objs map[dbus.ObjectPath]map[string]map[string]dbus.V
 // device, or a change of ManufacturerData or RSSI. It fails when the scan stops
 // or BlueZ restarts.
 func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
-	// Step 1: Take only the signals of BlueZ, and its restart.
 	if s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" &&
 		len(s.Body) > 0 && s.Body[0] == "org.bluez" {
 		return Found{}, false, errors.New("BlueZ restarted")
@@ -57,7 +56,6 @@ func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
 	if s.Sender != st.owner || len(s.Body) < 2 {
 		return Found{}, false, nil
 	}
-	// Step 2: Apply the change to the known devices.
 	switch s.Name {
 	case "org.freedesktop.DBus.ObjectManager.InterfacesAdded":
 		p, _ := s.Body[0].(dbus.ObjectPath)
@@ -86,7 +84,6 @@ func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
 	return Found{}, false, nil
 }
 
-// deviceChanged merges changes into the known device and reports it when they hold advert data.
 func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[string]dbus.Variant) (Found, bool, error) {
 	props, ok := st.devices[p]
 	if iface != "org.bluez.Device1" || !ok {
@@ -104,7 +101,6 @@ func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[
 	return f, ok, nil
 }
 
-// adapterStopped gives an error when the adapter stops discovery or powers off.
 func adapterStopped(changes map[string]dbus.Variant) error {
 	if on, ok := changes["Powered"].Value().(bool); ok && !on {
 		return errors.New("bluetooth adapter is powered off")
@@ -180,7 +176,6 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 	return scanBus(ctx, bus, fn)
 }
 
-// scanBus runs scanOnce on bus.
 func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	// Step 1: listen for BlueZ signals before the device list is read.
 	ch, stop, err := listen(bus)
@@ -188,7 +183,6 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 		return err
 	}
 	defer stop()
-	// Step 2: start discovery for LE only, and report the connected displays.
 	st := newScanState(bluezOwner(bus))
 	a := bus.Object("org.bluez", adapterPath)
 	if err := call(ctx, a, "org.bluez.Adapter1.SetDiscoveryFilter", map[string]any{"Transport": "le"}).Err; err != nil {
@@ -206,11 +200,9 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 		return err
 	}
 	defer call(context.Background(), a, "org.bluez.Adapter1.StopDiscovery")
-	// Step 3: report each advert until ctx ends or the adapter stops.
 	return st.report(ctx, ch, fn)
 }
 
-// report reads the scan signals on ch and reports each advert until ctx ends.
 func (st *scanState) report(ctx context.Context, ch <-chan *dbus.Signal, fn func(Found)) error {
 	for {
 		select {

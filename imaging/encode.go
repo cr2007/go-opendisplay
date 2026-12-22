@@ -31,7 +31,6 @@ const MaxPasses = config.MaxPasses
 
 var bwgbryLUT = [16]uint8{0, 1, 2, 3, 5, 6}
 
-// rows calls f with the pixel indexes of each row of p, from top to bottom.
 func rows(p *image.Paletted, f func(row []uint8)) {
 	w := p.Rect.Dx()
 	for y := p.Rect.Min.Y; y < p.Rect.Max.Y; y++ {

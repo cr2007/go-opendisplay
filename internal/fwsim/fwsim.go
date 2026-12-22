@@ -136,7 +136,6 @@ const (
 // firmware does and gives the NACK code, or 0 when the START is good. etag is
 // the etag on the display. The size and bounds rules need the Panel size.
 func (pn Panel) PipeStartNACK(p, etag []byte) byte {
-	// Step 1: Check the header and the flags.
 	if len(p) < 10 || p[0] != protocol.PipeVersion {
 		return nackHeader
 	}
@@ -144,14 +143,12 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	if flags&^(protocol.PipeFlagCompressed|protocol.PipeFlagPartial) != 0 {
 		return nackFlags
 	}
-	// Step 2: Check the size of a full START.
 	if flags&protocol.PipeFlagPartial == 0 {
 		if size := pn.Bytes(); size > 0 && total != size {
 			return NACKSize
 		}
 		return 0
 	}
-	// Step 3: Check the panel, the etag, the rectangle and the size of a partial START.
 	if len(p) < 22 {
 		return nackHeader
 	}

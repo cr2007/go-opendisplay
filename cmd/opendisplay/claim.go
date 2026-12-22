@@ -180,7 +180,6 @@ func removeKeyFile(path string) error {
 	return nil
 }
 
-// stageKey gives a function that saves a new key as path with .new added.
 func stageKey(path string) func([]byte) error {
 	return func(key []byte) error { return opendisplay.SaveKey(path+".new", key) }
 }

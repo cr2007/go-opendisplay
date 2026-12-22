@@ -33,7 +33,6 @@ var (
 	inputTypes  = map[int]string{1: "button", 2: "switch", 3: "ADC ladder"}
 )
 
-// typeName gives the name of v in names, or "type v" for an unknown v.
 func typeName(names map[int]string, v int) string {
 	if s, ok := names[v]; ok {
 		return s
@@ -76,11 +75,9 @@ type displayInfo struct {
 // buildInfo gives the info report of the display f from its firmware
 // version v and its config c. The battery voltage comes from f.MSD.
 func buildInfo(f ble.Found, v payload.FirmwareVersion, encrypted bool, c *config.Config) info {
-	// Step 1: Fill in the device.
 	var in info
 	in.Device.Name, in.Device.Address, in.Device.Encrypted = f.Name, f.Address, encrypted
 	in.Device.Firmware, in.Device.FirmwareSHA = fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch), termtext.Clean(v.SHA)
-	// Step 2: Fill in the first display.
 	if len(c.Displays) > 0 {
 		d := c.Displays[0]
 		in.Display = &displayInfo{Width: d.PixelWidth, Height: d.PixelHeight, ColorScheme: config.ColorScheme(d.ColorScheme).String(),
@@ -95,13 +92,11 @@ func buildInfo(f ble.Found, v payload.FirmwareVersion, encrypted bool, c *config
 		}
 		slices.Sort(in.Display.Transmission)
 	}
-	// Step 3: Fill in the power data.
 	in.Power.Mode = typeName(powerModes, int(c.Power.PowerMode))
 	in.Power.BatteryMAh = c.Power.BatteryMAh()
 	if a, err := advert.Parse(f.MSD); err == nil {
 		in.Power.BatteryMV = a.BatteryMV
 	}
-	// Step 4: Fill in the hardware lists.
 	hw := &in.Hardware
 	hw.LEDs, hw.Sensors, hw.Buttons, hw.Buzzers = []string{}, []string{}, []string{}, len(c.Buzzers)
 	for _, l := range c.LEDs {
@@ -132,7 +127,6 @@ func count(types []string) string {
 	return fmt.Sprintf("%d (%s)", len(types), strings.Join(uniq, ", "))
 }
 
-// printInfo writes in to w as text in four sections.
 func printInfo(w io.Writer, in info) {
 	section := func(title string, kv ...string) {
 		fmt.Fprintln(w, title)
@@ -140,12 +134,10 @@ func printInfo(w io.Writer, in info) {
 			fmt.Fprintf(w, "  %-15s %s\n", kv[i], kv[i+1])
 		}
 	}
-	// Step 1: Write the device section.
 	d := in.Device
 	section("Device", "Name", d.Name, "Address", d.Address, "Firmware", d.Firmware+" ("+d.FirmwareSHA+")",
 		"Encrypted", map[bool]string{true: "yes", false: "no"}[d.Encrypted])
 	fmt.Fprintln(w)
-	// Step 2: Write the display section.
 	if p := in.Display; p != nil {
 		tm := strings.Join(p.Transmission, ", ")
 		section("Display", "Size", fmt.Sprintf("%d x %d", p.Width, p.Height), "Color scheme", p.ColorScheme,
@@ -155,7 +147,6 @@ func printInfo(w io.Writer, in info) {
 		section("Display", "Size", "no display in the config")
 	}
 	fmt.Fprintln(w)
-	// Step 3: Write the power section.
 	var bat []string
 	if in.Power.BatteryMAh > 0 {
 		bat = append(bat, fmt.Sprintf("%d mAh", in.Power.BatteryMAh))
@@ -165,7 +156,6 @@ func printInfo(w io.Writer, in info) {
 	}
 	section("Power", "Mode", in.Power.Mode, "Battery", cmp.Or(strings.Join(bat, ", "), "unknown"))
 	fmt.Fprintln(w)
-	// Step 4: Write the hardware section.
 	hw := in.Hardware
 	section("Hardware", "LEDs", count(hw.LEDs), "Buzzers", count(slices.Repeat([]string{"passive"}, hw.Buzzers)),
 		"Sensors", count(hw.Sensors), "Buttons", count(hw.Buttons))

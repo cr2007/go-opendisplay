@@ -42,7 +42,6 @@ func printAll(c *Config) map[string]string {
 	return out
 }
 
-// flip gives b with each byte XORed with x.
 func flip(b []byte, x byte) []byte {
 	out := make([]byte, len(b))
 	for i := range b {

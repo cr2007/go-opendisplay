@@ -4,14 +4,12 @@ import "math"
 
 func luminance(c [3]float64) float64 { return dot(&srgbToXYZ[1], c[0], c[1], c[2]) }
 
-// scalePixel multiplies c by s and clamps each channel to 0..1.
 func scalePixel(c *[3]float64, s float64) {
 	for i := range c {
 		c[i] = clamp(c[i]*s, 0, 1)
 	}
 }
 
-// applyExposure scales each pixel by factor. A factor of 1 changes nothing.
 func applyExposure(px [][3]float64, factor float64) {
 	if math.Abs(factor-1) < 1e-9 {
 		return
@@ -21,8 +19,6 @@ func applyExposure(px [][3]float64, factor float64) {
 	}
 }
 
-// adjustSaturation scales the Oklab a and b of each pixel by factor. A factor
-// of 1 changes nothing.
 func adjustSaturation(px [][3]float64, factor float64) {
 	if math.Abs(factor-1) < 1e-9 {
 		return
@@ -63,7 +59,6 @@ func compressDynamicRange(px [][3]float64, pal [][3]float64, strength float64) {
 	if strength <= 0 {
 		return
 	}
-	// Step 1: Find the luminance range of the palette.
 	black, white := math.Inf(1), math.Inf(-1)
 	for _, c := range pal {
 		y := luminance(c)
@@ -73,7 +68,6 @@ func compressDynamicRange(px [][3]float64, pal [][3]float64, strength float64) {
 	if rng <= 0 {
 		return
 	}
-	// Step 2: Scale each pixel to its target luminance.
 	for i, c := range px {
 		y := luminance(c)
 		compressed := black + float64(y*rng)
@@ -109,7 +103,6 @@ func rustMax(a, b float64) float64 {
 	return b
 }
 
-// lerp3 gives a + t(b - a) for each channel.
 func lerp3(a, b [3]float64, t float64) [3]float64 {
 	return [3]float64{a[0] + float64(t*(b[0]-a[0])), a[1] + float64(t*(b[1]-a[1])), a[2] + float64(t*(b[2]-a[2]))}
 }
@@ -202,7 +195,6 @@ type anchor struct {
 // its appearance and its target. It adds black and white when no ink names
 // them, and gives nil when no ink shifts.
 func anchorMapping(p Palette) []anchor {
-	// Step 1: Find the shift of each ink from its nominal colour.
 	var locals []anchor
 	active := false
 	for i, e := range p.entries {
@@ -221,7 +213,6 @@ func anchorMapping(p Palette) []anchor {
 	if !active {
 		return nil
 	}
-	// Step 2: Add black and white with no shift when no ink names them.
 	for _, rgb := range [][3]uint8{{0, 0, 0}, {255, 255, 255}} {
 		named := false
 		for _, e := range p.entries {

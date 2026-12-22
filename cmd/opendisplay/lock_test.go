@@ -35,7 +35,6 @@ func TestHelperHoldsDeviceLock(t *testing.T) {
 	_, _ = io.Copy(io.Discard, os.Stdin)
 }
 
-// holdInOtherProcess holds the lock file p in a helper process until the test ends.
 func holdInOtherProcess(t *testing.T, p string) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHoldsDeviceLock$")
 	cmd.Env = append(os.Environ(), "OD_LOCK_HELPER="+p)

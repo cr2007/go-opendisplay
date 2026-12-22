@@ -57,7 +57,6 @@ func begin(t *testing.T, cmd *exec.Cmd) func() (code int, out string) {
 	}
 }
 
-// output runs cmd and gives its exit code and output.
 func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
 	t.Helper()
 	return begin(t, cmd)()
@@ -189,7 +188,6 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 	r := rand.New(rand.NewPCG(seed, 1))
 	s := bluezsim.Start(t, mono.config())
 	cli := cliOn(t, s)
-	// Step 1: Record the events, and make some BlueZ calls slow.
 	var mu sync.Mutex
 	var events []event
 	note := func(p *proc, what string) {
@@ -210,7 +208,6 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 		return nil
 	})
 	pick := func(k int) int { mu.Lock(); defer mu.Unlock(); return r.IntN(k) }
-	// Step 2: Start and stop processes.
 	var all []*proc
 	start := func(name string) *proc {
 		p := &proc{cmd: cli(name, "-d", bluezsim.Address), name: name, done: make(chan struct{})}
@@ -238,7 +235,6 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 			_ = p.cmd.Process.Signal(sig)
 		}
 	}
-	// Step 3: Wait for the calls, stop each serve, and wait for it.
 	for _, name := range []string{"buzz", "serve"} {
 		for _, p := range all {
 			if p.name != name {

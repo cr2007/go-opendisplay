@@ -61,7 +61,6 @@ func btoi(b bool) int {
 	return 0
 }
 
-// scaled gives rows with each pixel as a k x k block.
 func scaled(rows []string, k int) []string {
 	var out []string
 	for _, r := range rows {
@@ -220,8 +219,6 @@ func TestFallbackKeepsCoveredText(t *testing.T) {
 	}
 }
 
-// TestIgnorableMatchesUCD compares ignorable with Default_Ignorable_Code_Point
-// in the Unicode data file of the Unicode version of package unicode.
 func TestIgnorableMatchesUCD(t *testing.T) {
 	file := "testdata/default-ignorable-" + unicode.Version + ".txt"
 	f, err := os.Open(file)

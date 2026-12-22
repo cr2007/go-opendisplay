@@ -247,7 +247,6 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 			return Opened{}, err
 		}
 	}
-	// Step 2: Connect.
 	conn, err := dial(ctx, f)
 	if err != nil {
 		return Opened{}, err
@@ -255,7 +254,6 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 	if opt.Connected != nil {
 		opt.Connected(conn)
 	}
-	// Step 3: Open it with its key.
 	d, promoted, err := openKeyFile(conn, opt.KeyPath, f.Address)
 	if opt.KeepUnclaimed && errors.Is(err, os.ErrNotExist) {
 		d, err = openPlain(conn, nil)
@@ -512,7 +510,6 @@ func (c *Conn) Closed() bool {
 	return c.closed
 }
 
-// shut marks c closed and closes its notification channel, once.
 func (c *Conn) shut() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

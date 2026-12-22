@@ -25,7 +25,6 @@ type served struct {
 	conns chan net.Conn
 }
 
-// fakeServe gives a serve on a fake display that listens on a socket in a temp folder.
 func fakeServe(t *testing.T) *served {
 	t.Helper()
 	s, fd, opens, _, _ := fakeShell(t)
@@ -59,7 +58,6 @@ func fakeServe(t *testing.T) *served {
 	return sv
 }
 
-// call runs args through serve and gives the result of forward with its output.
 func (sv *served) call(t *testing.T, ctx context.Context, args ...string) (code int, ok bool, out, errOut string, err error) {
 	t.Helper()
 	c := commands[slices.IndexFunc(commands, func(c *command) bool { return c.name == args[0] })]

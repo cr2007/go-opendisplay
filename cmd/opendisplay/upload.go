@@ -50,7 +50,6 @@ type uploadArgs struct {
 	fullAfterSet, verify                             bool
 }
 
-// uploadFlags adds the upload flags to fs and gives the body of upload.
 func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	a := &uploadArgs{}
 	fs.StringVar(&a.fitName, "fit", "contain", "fit `MODE`: contain, cover, stretch or crop")
@@ -77,7 +76,6 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 // run prepares the image args[0] for the display and sends it, or only
 // prepares it for -dry-run. It prints the times on stderr.
 func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error {
-	// Step 1: Check the flags and decode the image.
 	start := time.Now()
 	o, mirrored, err := a.options(args[0])
 	if err != nil {
@@ -90,7 +88,6 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	if mirrored {
 		src = mirror(src)
 	}
-	// Step 2: Connect, then read the state and the config.
 	l, err := open(ctx)
 	if err != nil {
 		return err
@@ -110,7 +107,6 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 		return err
 	}
 	connected := time.Now()
-	// Step 3: Prepare the frame; a dry run stops here.
 	st.stage("Preparing")
 	target := opendisplay.TargetFor(caps)
 	disp := c.Displays[0]
@@ -128,7 +124,6 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 		fmt.Fprintf(stderr, "Dry run: frame %s, prepare %s. Nothing sent.\n", size, secs(prepared.Sub(connected)))
 		return nil
 	}
-	// Step 4: Send the frame.
 	var sent time.Time
 	uo := opendisplay.UploadOptionsFor(disp)
 	uo.FullAfter, uo.Verify = a.fullAfter, a.verify
@@ -145,7 +140,6 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	if err != nil {
 		return err
 	}
-	// Step 5: Print the result and the times.
 	end := time.Now()
 	st.stage("")
 	switch res {
@@ -166,7 +160,6 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 // options gives the prepare options of the flags, with the EXIF turn of file
 // for -exif. It fails with a usage error for a wrong flag.
 func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrored bool, err error) {
-	// Step 1: Check the flags.
 	fit, ok := fitModes[a.fitName]
 	mode, derr := dither.ParseMode(a.ditherName)
 	switch {
@@ -192,7 +185,6 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 	if err != nil {
 		return o, false, err
 	}
-	// Step 2: Make the options, with the EXIF turn.
 	r := a.rotate
 	if a.exif {
 		var er int
@@ -256,7 +248,6 @@ func (a *uploadArgs) send(l *link, f opendisplay.Frame, idx *image.Paletted, sta
 
 func kb(n int) string { return fmt.Sprintf("%.1f kB", float64(n)/1000) }
 
-// secs gives d in ms below 1 s, else in s.
 func secs(d time.Duration) string {
 	if d < time.Second {
 		return fmt.Sprintf("%d ms", d.Milliseconds())
@@ -264,17 +255,14 @@ func secs(d time.Duration) string {
 	return fmt.Sprintf("%.1f s", d.Seconds())
 }
 
-// sendingText gives the status text of a send at sent of total bytes.
 func sendingText(sent, total int) string {
 	return fmt.Sprintf("Sending %d%% (%.1f of %s)", sent*100/max(total, 1), float64(sent)/1000, kb(total))
 }
 
-// doneText gives the summary line of an upload with the time of each phase.
 func doneText(total, connect, prepare, send, refresh time.Duration) string {
 	return fmt.Sprintf("Done in %s (connect %s, prepare %s, send %s, refresh %s)", secs(total), secs(connect), secs(prepare), secs(send), secs(refresh))
 }
 
-// writePreview writes the panel view of idx as a PNG file.
 func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate int) error {
 	img, err := opendisplay.Preview(idx, t, rotate)
 	if err != nil {

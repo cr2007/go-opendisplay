@@ -16,8 +16,6 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-// panel gives the bytes of an 800x480 mono test frame: a pattern in every third
-// run of 100 bytes, 0xFF in the others.
 func panel() []byte {
 	b := make([]byte, 800*480/8)
 	for i := range b {
@@ -30,7 +28,6 @@ func panel() []byte {
 	return b
 }
 
-// openFake opens fw with its key and stops the test on an error.
 func openFake(t *testing.T, fw *fakeFW) *Device {
 	t.Helper()
 	d, err := Open(fw, fw.key)
@@ -40,7 +37,6 @@ func openFake(t *testing.T, fw *fakeFW) *Device {
 	return d
 }
 
-// checkImage stops the test when the frame on fw is not want.
 func checkImage(t *testing.T, fw *fakeFW, want []byte) {
 	t.Helper()
 	if !bytes.Equal(fw.image, want) {
@@ -268,8 +264,6 @@ func TestPipeTailProbeNoIdleWait(t *testing.T) {
 	}
 }
 
-// pipeRun opens fw, starts a raw pipe for total bytes and sends data with
-// [Device.sendPipe] and a short timeout. It gives the result of sendPipe.
 func pipeRun(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool) (bool, error) {
 	t.Helper()
 	fw.pipe, fw.panel = true, fwsim.Panel{}
@@ -338,8 +332,6 @@ type nackFirstPipe struct {
 	done bool
 }
 
-// Write refuses the first pipe START with NACK 01 and gives each other frame
-// to the fake.
 func (n *nackFirstPipe) Write(frame []byte, withResponse bool) error {
 	if !n.done && protocol.Code(frame) == protocol.CmdPipeWriteStart {
 		n.done = true

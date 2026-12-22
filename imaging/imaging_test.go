@@ -325,8 +325,6 @@ func TestPartialState(t *testing.T) {
 	}
 }
 
-// maxDistance decodes the zlib stream z and gives the largest back-reference
-// distance in it.
 func maxDistance(t *testing.T, z []byte) int {
 	t.Helper()
 	br := &bitReader{data: z[2:]}
@@ -428,7 +426,6 @@ func (d decoder) decode(r *bitReader) int {
 	panic("bad Huffman code")
 }
 
-// readDynamic reads the literal and distance code lengths of a dynamic block.
 func readDynamic(r *bitReader) (lit, dist []uint8) {
 	hlit, hdist, hclen := r.bits(5)+257, r.bits(5)+1, r.bits(4)+4
 	cl := make([]uint8, 19)

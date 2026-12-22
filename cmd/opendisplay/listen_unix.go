@@ -15,7 +15,6 @@ func listenPrivate(path string) (net.Listener, error) {
 	return net.Listen("unix", path)
 }
 
-// ownSocket reports whether the file at path exists and belongs to this user.
 func ownSocket(path string) bool {
 	fi, err := os.Lstat(path)
 	if err != nil {

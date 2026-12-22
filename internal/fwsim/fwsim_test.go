@@ -100,7 +100,6 @@ func TestPanelBytesMatchTheEncoder(t *testing.T) {
 	}
 }
 
-// start gives the body of a 0x80 START, without the opcode.
 func start(flags byte, total uint32, partial *protocol.PipePartial) []byte {
 	b, err := protocol.PipeStart(flags&protocol.PipeFlagCompressed != 0, 32, 8, 244, total, partial)
 	if err != nil {

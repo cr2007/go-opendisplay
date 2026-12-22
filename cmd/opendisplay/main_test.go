@@ -376,7 +376,6 @@ func TestAcceptTimeoutHint(t *testing.T) {
 	}
 }
 
-// msdWithBattery gives advert data that says the battery has mv millivolts.
 func msdWithBattery(mv int) []byte {
 	v := mv / 10
 	m := make([]byte, 16)

@@ -27,7 +27,6 @@ type rotationVectors struct {
 	} `json:"sealed"`
 }
 
-// loadRotationVectors reads the rotation vectors of testdata/sec2_vectors.json.
 func loadRotationVectors(t *testing.T) *rotationVectors {
 	v := readJSON[struct {
 		R rotationVectors `json:"V6_rotation"`
@@ -43,8 +42,6 @@ type vecLink struct {
 	notes   chan []byte
 }
 
-// Write checks frame against the next expected frame and queues its reply. It
-// fails when no frame is expected.
 func (l *vecLink) Write(frame []byte, _ bool) error {
 	l.t.Helper()
 	if l.n >= len(l.writes) {
@@ -71,8 +68,6 @@ func TestUnclaimAnUnclaimedDisplay(t *testing.T) {
 	}
 }
 
-// rotationDevice gives a device on l with the SEC2 session of the rotation
-// vectors v.
 func rotationDevice(t *testing.T, v *rotationVectors, l *vecLink) *Device {
 	t.Helper()
 	s, err := newSec2Session(unhex(t, v.Sealed.KH2D), unhex(t, v.Sealed.KD2H), 0)

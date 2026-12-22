@@ -51,7 +51,6 @@ func (d *Device) RotateKey(save func(key []byte) error) error {
 	}
 	d.renewing = true
 	defer func() { d.renewing = false }()
-	// Step 2: Get the new key, stage it, confirm it and open a session with it.
 	data, err := d.secKey(keyRotate)
 	if err != nil {
 		return err

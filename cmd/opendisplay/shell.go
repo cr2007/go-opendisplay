@@ -55,8 +55,6 @@ func shellFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 	}
 }
 
-// connectShell finds and opens the display, reads its config, and gives a
-// shell on that link.
 func connectShell(ctx context.Context, d *devFlags) (*shell, error) {
 	s := &shell{d: d, base: context.WithoutCancel(ctx)}
 	s.open = s.reopen
@@ -122,7 +120,6 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 // run runs the commands of in until exit or the end of in. With no terminal
 // it stops at the first error and gives it.
 func (s *shell) run(in io.Reader) error {
-	// Step 1: Read the lines in the background.
 	lines, readErr := make(chan string), make(chan error, 1)
 	go func() {
 		sc := bufio.NewScanner(in)
@@ -132,7 +129,6 @@ func (s *shell) run(in io.Reader) error {
 		readErr <- sc.Err()
 		close(lines)
 	}()
-	// Step 2: Run each line.
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt)
 	defer signal.Stop(sigs)
@@ -194,7 +190,6 @@ func (s *shell) exec(line string, sigs <-chan os.Signal) (done bool, err error) 
 // execArgs runs the command in args. done is true for exit and quit. It
 // fails with a usage error for an unknown command.
 func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err error) {
-	// Step 1: Do exit, quit and help.
 	name, rest := args[0], args[1:]
 	switch {
 	case name == "exit" || name == "quit":
@@ -211,7 +206,6 @@ func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err e
 	case name == "help":
 		name, rest = rest[0], []string{"-h"}
 	}
-	// Step 2: Find the command.
 	i := slices.IndexFunc(commands, func(c *command) bool { return c.link && c.name == name })
 	if i < 0 {
 		h := `type "help" to list the commands`
@@ -220,7 +214,6 @@ func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err e
 		}
 		return false, &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
-	// Step 3: Run it, and point a usage error to its help.
 	c := commands[i]
 	if c.name == "upload" && len(rest) > 0 && rest[len(rest)-1] == "-" {
 		return false, usagef("upload cannot read the image from stdin in the shell or through serve; pass a file")
@@ -269,7 +262,6 @@ func (s *shell) runBody(body func(context.Context) error, sigs <-chan os.Signal)
 // splitLine splits s into arguments at blanks outside quotes. It fails for
 // an open quote.
 func splitLine(s string) ([]string, error) {
-	// Step 1: Split at blanks outside quotes.
 	var out []string
 	var cur strings.Builder
 	var quote rune
@@ -300,7 +292,6 @@ func splitLine(s string) ([]string, error) {
 			inArg = true
 		}
 	}
-	// Step 2: Refuse an open quote and keep the last argument.
 	if quote != 0 {
 		return nil, usagef("the line has an open %c quote", quote)
 	}

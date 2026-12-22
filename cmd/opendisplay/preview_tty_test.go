@@ -59,8 +59,6 @@ func startPreview(t *testing.T, fake string, cols, rows int, img string, opts ..
 	return startPreviewMode(t, "blocks", fake, cols, rows, img, opts...)
 }
 
-// startPreviewMode starts preview of img with the image mode mode on the fake
-// display fake, in a terminal of cols by rows.
 func startPreviewMode(t *testing.T, mode, fake string, cols, rows int, img string, opts ...tuitest.Option) *tuitest.Terminal {
 	t.Helper()
 	opts = append([]tuitest.Option{
@@ -126,7 +124,6 @@ func ready(t *testing.T, term *tuitest.Terminal) {
 	}
 }
 
-// quit quits preview and checks exit status 0 and the restored terminal.
 func quit(t *testing.T, term *tuitest.Terminal) {
 	t.Helper()
 	quitWith(t, term, 0, "")
@@ -248,8 +245,6 @@ func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
 	}
 }
 
-// quitWith quits preview and checks the exit status code, the restored
-// terminal and the text on the screen.
 func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {
 	t.Helper()
 	if err := term.SendKeys("q"); err != nil {

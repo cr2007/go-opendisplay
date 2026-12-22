@@ -39,7 +39,6 @@ var blockCorners = sync.OnceValue(cornerGrid)
 // pixels or more gets the block table; a smaller one matches each pixel
 // against all entries (ADR 9 items 8e and 8g).
 func newMatcher(plab []oklab, pixels int) *matcher {
-	// Step 1: Make the pair bounds, the shared corner grid and the list of all entries.
 	m := &matcher{plab: plab, pair: pairBounds(plab), corner: blockCorners()}
 	m.all = make([]uint8, len(plab))
 	for i := range m.all {
@@ -48,7 +47,7 @@ func newMatcher(plab []oklab, pixels int) *matcher {
 	if pixels < tablePixels {
 		return m
 	}
-	// Step 2: Classify each coarse block of 16^3 bytes and its eight blocks.
+	// Step 1: Classify each coarse block of 16^3 bytes and its eight blocks.
 	m.block = make([]uint16, blockSide*blockSide*blockSide)
 	m.spans = append(make([]uint32, 0, blockSide*blockSide*blockSide/8), 0)
 	m.cands = make([]uint8, 0, blockSide*blockSide*blockSide/2)
@@ -65,12 +64,10 @@ func newMatcher(plab []oklab, pixels int) *matcher {
 // coarse classifies the eight blocks of 8^3 bytes in the coarse block at
 // r, g, b.
 func (m *matcher) coarse(r, g, b int) {
-	// Step 1: Find the entries that can win somewhere in the coarse block.
 	lo, hi := m.box(r, g, b, 2)
 	w := nearestIn(oklabOf(lo[0], lo[1], lo[2]), m.plab, m.all)
 	var buf, tmp [256]uint8
 	cand := m.contenders(w, m.all, lo, hi, buf[:0])
-	// Step 2: Give each block the one winner, or classify it on its own.
 	for i := range 8 {
 		cr, cg, cb := r+i>>2, g+i>>1&1, b+i&1
 		idx := (cr*blockSide+cg)*blockSide + cb
@@ -86,10 +83,8 @@ func (m *matcher) coarse(r, g, b int) {
 // classify stores the winner of block i, or the list of the entries of cand
 // that can win in it. tmp is scratch space.
 func (m *matcher) classify(i int, cand []uint8, lo, hi *[3]float64, tmp []uint8) {
-	// Step 1: Guess at the low corner and keep the entries that can beat or tie the guess.
 	w := nearestIn(oklabOf(lo[0], lo[1], lo[2]), m.plab, cand)
 	c := m.contenders(w, cand, lo, hi, tmp)
-	// Step 2: Store the winner, or append the list and its end.
 	if len(c) == 1 {
 		m.block[i] = uint16(w)
 		return
@@ -140,16 +135,13 @@ func (m *matcher) nearestAt(x, y, z float64, r, g, b int) int {
 // nearestMixed returns the entry of cand nearest to the linear colour x, y, z
 // in block r, g, b (ADR 9 item 8f).
 func (m *matcher) nearestMixed(x, y, z float64, r, g, b int, cand []uint8) int {
-	// Step 1: Get the exact LMS of the pixel and the corners of its block.
 	l0, l1, l2 := dot(&mRGBToLMS[0], x, y, z), dot(&mRGBToLMS[1], x, y, z), dot(&mRGBToLMS[2], x, y, z)
 	const side = blockSide + 1
 	fa, fb := &m.corner[(r*side+g)*side+b], &m.corner[((r+1)*side+g+1)*side+b+1]
-	// Step 2: Bound each cube root between the corner lines.
 	var lo, hi [3]float64
 	lo[0], hi[0] = rootBounds(l0, fa, fb, 0)
 	lo[1], hi[1] = rootBounds(l1, fa, fb, 1)
 	lo[2], hi[2] = rootBounds(l2, fa, fb, 2)
-	// Step 3: Decide on the box, or compute the three roots.
 	if w, ok := m.decide(cand, &lo, &hi); ok {
 		return w
 	}
@@ -159,7 +151,6 @@ func (m *matcher) nearestMixed(x, y, z float64, r, g, b int, cand []uint8) int {
 // decide returns the entry of cand that beats all the others on the box lo
 // to hi. It returns false when the box cannot decide.
 func (m *matcher) decide(cand []uint8, lo, hi *[3]float64) (int, bool) {
-	// Step 1: With two candidates, the sign of one pair bound decides.
 	if len(cand) == 2 {
 		i, j := int(cand[0]), int(cand[1])
 		k := len(m.plab)
@@ -170,13 +161,10 @@ func (m *matcher) decide(cand []uint8, lo, hi *[3]float64) (int, bool) {
 		}
 		return w, max(vi, vj) > boundSlack
 	}
-	// Step 2: With more, the entry nearest to the centre of the box must beat all others.
 	w := nearestIn(oklabOf((lo[0]+hi[0])/2, (lo[1]+hi[1])/2, (lo[2]+hi[2])/2), m.plab, cand)
 	return w, m.beatsAll(w, cand, lo, hi)
 }
 
-// beatsAll reports whether w beats each other entry of cand on the whole box
-// lo to hi.
 func (m *matcher) beatsAll(w int, cand []uint8, lo, hi *[3]float64) bool {
 	row := m.pair[w*len(m.plab):]
 	for _, j := range cand {
@@ -272,7 +260,6 @@ func cornerGrid() []gridPoint {
 	return out
 }
 
-// gridByte returns the byte value of grid line i. The last line is 255.
 func gridByte(i int) int { return min(i<<blockShift, 255) }
 
 // linearBlock returns the index of a block whose linear range holds v.
