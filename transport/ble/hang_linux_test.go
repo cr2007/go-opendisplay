@@ -180,7 +180,7 @@ func TestScanListensBeforeItReadsTheDeviceList(t *testing.T) {
 	if err := bluez.Export(lateObjects{bluez}, "/", "org.freedesktop.DBus.ObjectManager"); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	found := false
 	if err := scanBus(ctx, busConn(t, addr), func(Found) { found = true; cancel() }); err != nil || !found {

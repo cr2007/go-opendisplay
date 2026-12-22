@@ -452,6 +452,7 @@ func newScriptLink(t *testing.T, on func([]byte) [][]byte) (*scriptLink, *Device
 	return l, d
 }
 
+// Write counts the frame and queues the replies that l.on gives for it.
 func (l *scriptLink) Write(frame []byte, _ bool) error {
 	l.writes++
 	if l.on != nil {

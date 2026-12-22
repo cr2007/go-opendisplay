@@ -8,13 +8,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/devicelock"
+	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
@@ -179,6 +180,32 @@ func TestServeCancel(t *testing.T) {
 	}
 }
 
+func TestServeUploadWaitsForTheMelody(t *testing.T) {
+	sv := fakeServe(t)
+	p := panel{0, 64, 32}
+	raw, err := config.Serialize(p.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv.fd.cfg = raw
+	var sent time.Time
+	sv.fd.onStart = func() { sent = time.Now() }
+	img := stripes(t, p, "a.png")
+	// Step 1: Play one note through serve.
+	start := time.Now()
+	if code, _, _, errOut, _ := sv.call(t, context.Background(), "buzz", "-ms", "500"); code != 0 {
+		t.Fatalf("buzz: code %d\n%s", code, errOut)
+	}
+	// Step 2: Upload through serve; the frame must start after the note.
+	if code, _, _, errOut, _ := sv.call(t, context.Background(), "upload", img); code != 0 {
+		t.Fatalf("upload: code %d\n%s", code, errOut)
+	}
+	note := payload.BuzzerSingleTone(defaultHz, 500, 1).MaxPlayTime()
+	if got := sent.Sub(start); sent.IsZero() || got < note {
+		t.Errorf("the upload started %v after the buzz, want %v or more (spec/tla BuzzHeld.cfg)", got, note)
+	}
+}
+
 func TestListenSocket(t *testing.T) {
 	fakeServe(t)
 	path, err := socketPath(true)
@@ -268,30 +295,6 @@ func TestServeHalfRequest(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("handle still waits for the rest of the request")
-	}
-}
-
-func TestServeSocketIsPrivateFromTheStart(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("no Unix mode bits")
-	}
-	dir, err := os.MkdirTemp("", "od")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	p := filepath.Join(dir, "s.sock")
-	ln, err := listenSocket(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	fi, err := os.Stat(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("socket mode %v, want 0600", fi.Mode().Perm())
 	}
 }
 

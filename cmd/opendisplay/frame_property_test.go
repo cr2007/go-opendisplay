@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"image"
-	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"os"
@@ -19,7 +19,6 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/dither"
-	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
 type wireTap struct {
@@ -73,33 +72,22 @@ func tapShell(t *testing.T, p panel, modes, partial uint8) (*shell, *wireTap) {
 		t.Fatal(err)
 	}
 	tap := &wireTap{fakeDisplay: fd}
-	dev, err := opendisplay.Open(tap, nil)
+	s, err := shellOn(context.Background(), tap)
 	if err != nil {
 		t.Fatal(err)
-	}
-	l := &link{dev: dev, f: ble.Found{Name: "OD000000", Address: "AA:BB:CC:DD:EE:FF"}}
-	if _, err := l.config(); err != nil {
-		t.Fatal(err)
-	}
-	s := &shell{base: context.Background(), l: l}
-	s.open = func(context.Context) (*link, error) {
-		s.stop = func() bool { return true }
-		return l, nil
 	}
 	return s, tap
 }
 
-// pixels gives the size and the RGBA values of img.
-func pixels(img image.Image) []color.RGBA {
-	b := img.Bounds()
-	out := []color.RGBA{{R: uint8(b.Dx()), G: uint8(b.Dy())}}
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			out = append(out, color.RGBAModel.Convert(img.At(x, y)).(color.RGBA))
-		}
-	}
+// pixels gives the RGBA image of img with its origin at 0, 0.
+func pixels(img image.Image) *image.RGBA {
+	out := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
+	draw.Draw(out, out.Rect, img, img.Bounds().Min, draw.Src)
 	return out
 }
+
+// samePicture reports whether a and b have the same size and pixels.
+func samePicture(a, b *image.RGBA) bool { return a.Rect == b.Rect && bytes.Equal(a.Pix, b.Pix) }
 
 // upright gives the stored image src turned as the EXIF orientation o says.
 func upright(src image.Image, o int) *image.Gray {
@@ -190,7 +178,7 @@ func FuzzPreviewUploadSameFrame(f *testing.F) {
 			}
 		}
 		// Step 2: An EXIF upload equals the upload of the upright image.
-		var shown [2][]color.RGBA
+		var shown [2]*image.RGBA
 		var sent [2][]byte
 		for i, args := range []string{"-exif " + jpg, gray} {
 			s, tap := tapShell(t, p, modes, partial)
@@ -202,7 +190,7 @@ func FuzzPreviewUploadSameFrame(f *testing.F) {
 			}
 			shown[i], sent[i] = pixels(img), tap.log
 		}
-		if !slices.Equal(shown[0], shown[1]) {
+		if !samePicture(shown[0], shown[1]) {
 			t.Fatalf("panel %v, orientation %d, %s: the -preview PNG of -exif is not the upright image", p, o, flags)
 		}
 		if !bytes.Equal(sent[0], sent[1]) {
@@ -229,7 +217,7 @@ func FuzzPreviewUploadSameFrame(f *testing.F) {
 		}
 		drive(m, connectPreview(context.Background(), &devFlags{}))
 		show(gray)
-		if !slices.Equal(pixels(m.cur.view), shown[1]) {
+		if !samePicture(pixels(m.cur.view), shown[1]) {
 			t.Fatalf("panel %v, %s: the preview view is not the upload -preview PNG", p, flags)
 		}
 		// Step 4: Seven changed frames in a row give equal upload frames.

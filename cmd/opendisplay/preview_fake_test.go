@@ -45,7 +45,12 @@ func fakePreviewShell(ctx context.Context, p panel, out string) (*shell, error) 
 		return nil, err
 	}
 	fd.out, fd.onClose = out, previewClosed
-	dev, err := opendisplay.Open(fd, nil)
+	return shellOn(ctx, fd)
+}
+
+// shellOn gives a shell on the display behind tr, with its config read.
+func shellOn(ctx context.Context, tr opendisplay.Transport) (*shell, error) {
+	dev, err := opendisplay.Open(tr, nil)
 	if err != nil {
 		return nil, err
 	}

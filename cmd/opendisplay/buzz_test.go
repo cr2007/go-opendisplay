@@ -135,7 +135,7 @@ func TestFramesSplit(t *testing.T) {
 }
 
 func TestFramesSplitByTime(t *testing.T) {
-	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1275 ", 30), false)
+	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1250 ", 30), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,8 +145,8 @@ func TestFramesSplitByTime(t *testing.T) {
 	}
 	total := 0
 	for _, f := range fs {
-		if ms := playMS(f); ms > maxPlayMS {
-			t.Errorf("a frame plays %d ms, above %d", ms, maxPlayMS)
+		if ms := int(f.MaxPlayTime().Milliseconds()); ms > maxPlayMS {
+			t.Errorf("a frame needs %d ms with the slip, above the %d ms cap (spec/tla BuzzCap.cfg)", ms, maxPlayMS)
 		}
 		total += len(f.Patterns[0].Steps)
 	}
@@ -160,21 +160,5 @@ func TestLongMelodyErrorNumbersNote(t *testing.T) {
 	_, err := buzzConfig(defaultHz, defaultMS, 1, melody, false)
 	if err == nil || !strings.Contains(err.Error(), `token 123 "X5"`) {
 		t.Fatalf("got %v, want token 123", err)
-	}
-}
-
-func TestFramesLeaveTheSlipBeforeTheCap(t *testing.T) {
-	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1250 ", 24), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fs, err := frames(c, 104)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range fs {
-		if ms := int(f.MaxPlayTime().Milliseconds()); ms > maxPlayMS {
-			t.Errorf("a frame of %d notes needs %d ms with the slip, above the %d ms cap (spec/tla BuzzCap.cfg)", len(f.Patterns[0].Steps), ms, maxPlayMS)
-		}
 	}
 }

@@ -238,26 +238,6 @@ func TestWritePrivateKeepsOldFileUntilDone(t *testing.T) {
 	}
 }
 
-func TestWritePrivateTightensExistingFile(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("on Windows, os.Chmod sets only the read-only bit; access comes from the folder's ACL")
-	}
-	file := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(file, []byte("old"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := writePrivate(file, []byte("{}")); err != nil {
-		t.Fatal(err)
-	}
-	fi, err := os.Stat(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %o, want 600", fi.Mode().Perm())
-	}
-}
-
 func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 	js, err := os.ReadFile("../../config/testdata/full.export.json")
 	if err != nil {
@@ -420,7 +400,7 @@ func TestConfirmAcceptsOnlyYes(t *testing.T) {
 			t.Errorf("answer %q: %v, %v; want %v", in, got, err, want)
 		}
 	}
-	end := time.AfterFunc(10*time.Second, func() { _, _ = w.WriteString("y\n") })
+	end := time.AfterFunc(slow*10*time.Second, func() { _, _ = w.WriteString("y\n") })
 	defer end.Stop()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

@@ -91,37 +91,41 @@ func TestCtrlCStopsAScan(t *testing.T) {
 
 func TestCtrlCStopsAHangingConnect(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"buzz", "-d", bluezsim.Address}, {"serve", "-d", bluezsim.Address}} {
+	for _, c := range []struct{ command, held string }{{"buzz", "Connect"}, {"serve", "Connect"}, {"buzz", "StartNotify"}} {
+		// Step 1: Hold the BlueZ call, and the Disconnect of a held Connect.
 		s := bluezsim.Start(t, mono.config())
 		connecting, release := make(chan struct{}), make(chan struct{})
 		var cancelled atomic.Bool
 		s.Hook(func(_ uint32, method string) *dbus.Error {
-			if method == "Connect" {
+			if method == c.held {
 				close(connecting)
 				<-release
 			}
 			if method == "Disconnect" {
 				cancelled.Store(true)
-				<-release
+				if c.held == "Connect" {
+					<-release
+				}
 			}
 			return nil
 		})
-		cmd := cliOn(t, s)(args...)
+		cmd := cliOn(t, s)(c.command, "-d", bluezsim.Address)
 		end := begin(t, cmd)
 		select {
 		case <-connecting:
 		case <-time.After(slow * 10 * time.Second):
-			t.Error("no connect")
+			t.Errorf("no %s", c.held)
 		}
+		// Step 2: Send Ctrl-C; the command must end and stop the connect.
 		stopped := time.Now()
 		_ = cmd.Process.Signal(os.Interrupt)
 		code, out := end()
 		close(release)
 		if d := time.Since(stopped); code != 130 || d > slow*8*time.Second {
-			t.Errorf("%s: exit %d %v after Ctrl-C, want 130 at once\n%s", args[0], code, d, out)
+			t.Errorf("%s, held %s: exit %d %v after Ctrl-C, want 130 at once\n%s", c.command, c.held, code, d, out)
 		}
 		if !cancelled.Load() {
-			t.Errorf("%s: BlueZ got no request to stop the connect", args[0])
+			t.Errorf("%s, held %s: BlueZ got no request to stop the connect", c.command, c.held)
 		}
 	}
 }
@@ -154,6 +158,7 @@ func TestShellConnectsAgainAfterADropAndARestart(t *testing.T) {
 			}
 		}
 	}
+	// Step 1: Buzz in a shell, then drop the link on the BlueZ side.
 	cmd := cliOn(t, s)("shell", "-d", bluezsim.Address)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -172,6 +177,7 @@ func TestShellConnectsAgainAfterADropAndARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(slow * 500 * time.Millisecond)
+	// Step 2: Buzz, restart the display and buzz again; each needs a new link at most once.
 	_, _ = io.WriteString(in, "buzz\nreboot\nbuzz\nexit\n")
 	code, out := end()
 	for len(events) > 0 {

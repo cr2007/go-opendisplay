@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,7 +76,8 @@ func (fl *faults) start(plan []byte, cancel context.CancelFunc) {
 	holds := 0
 	for i := 0; i+1 < len(plan) && i < 24; i += 2 {
 		m, a := faultMethods[int(plan[i])%len(faultMethods)], int(plan[i+1])%actCount
-		if a >= actHang && (m == "Disconnect" || m == "WriteValue" || holds == 2) {
+		cannotHold := m == "Disconnect" || m == "WriteValue" || holds == 2
+		if a >= actHang && cannotHold {
 			a = actDelay
 		}
 		if a >= actHang {
@@ -100,7 +102,8 @@ func (fl *faults) hook(_ uint32, method string) *dbus.Error {
 		fl.mu.Lock()
 		defer fl.mu.Unlock()
 		fl.held--
-		if method == "Connect" && (act == actOK || act == actDelay || act >= actHang) {
+		refused := act == actBusy || act == actAbort || act == actRefuse
+		if method == "Connect" && !refused {
 			fl.passed++
 		}
 	}()
@@ -146,10 +149,10 @@ func (fl *faults) ownCall(fn func()) {
 // cost gives the longest time that the action of c can add to the operation
 // that made c. A cancel at a strict method adds none: it ends the operation.
 func cost(c bzCall) time.Duration {
+	strict := c.act == actCancel && slices.Contains(strictCancel, c.method)
+	endsWithScan := c.act == actHang && c.method == "StartDiscovery"
 	switch {
-	case c.act == actOK:
-		return 0
-	case c.act == actCancel && slices.Contains(strictCancel, c.method), c.act == actHang && c.method == "StartDiscovery":
+	case c.act == actOK, strict, endsWithScan:
 		return 0
 	case c.act >= actHang && c.method == "Connect":
 		return connectTimeout
@@ -212,6 +215,7 @@ func allCalls(calls []bzCall, ok func(bzCall) bool) bool {
 	return !slices.ContainsFunc(calls, func(c bzCall) bool { return !ok(c) })
 }
 
+// String gives the method and the action of c.
 func (c bzCall) String() string {
 	return c.method + ":" + []string{"ok", "delay", "busy", "abort", "refuse", "hang", "cancel"}[c.act]
 }
@@ -235,37 +239,28 @@ func replies(t testing.TB, cfg *config.Config) map[uint16][][]byte {
 	return m
 }
 
-// readNotes gives the first n notifications of c, fewer when c closes or 1 s passes.
-func readNotes(c *Conn, n int) [][]byte {
-	var got [][]byte
+// readNotes gives the first n notifications of c, and reports whether the
+// channel closed. It stops after 1 s.
+func readNotes(c *Conn, n int) (got [][]byte, closed bool) {
 	timeout := time.After(time.Second)
 	for len(got) < n {
 		select {
 		case b, ok := <-c.Notifications():
 			if !ok {
-				return got
+				return got, true
 			}
 			got = append(got, b)
 		case <-timeout:
-			return got
+			return got, false
 		}
 	}
-	return got
+	return got, false
 }
 
 // notesClose reports whether the notifications of c close within 1 s.
 func notesClose(c *Conn) bool {
-	timeout := time.After(time.Second)
-	for {
-		select {
-		case _, ok := <-c.Notifications():
-			if !ok {
-				return true
-			}
-		case <-timeout:
-			return false
-		}
-	}
+	_, closed := readNotes(c, math.MaxInt)
+	return closed
 }
 
 // closeOnExec marks each open file above stderr close-on-exec, so that a
@@ -357,12 +352,14 @@ func FuzzBlueZFaults(f *testing.F) {
 		transient := allCalls(calls, func(c bzCall) bool {
 			return c.method == "StopDiscovery" || c.act <= actBusy
 		})
+		noRefusal := allCalls(calls, func(c bzCall) bool { return c.act < actBusy || c.act >= actHang })
+		contextErr := errors.Is(ferr, context.Canceled) || errors.Is(ferr, context.DeadlineExceeded)
 		switch {
-		case errors.Is(ferr, context.Canceled) || errors.Is(ferr, context.DeadlineExceeded):
+		case contextErr:
 			t.Fatalf("Find gave the context error %q, want ErrNotFound; BlueZ calls: %v", ferr, calls)
 		case ferr != nil && transient && ctx.Err() == nil:
 			t.Fatalf("Find after transient faults only gave %q, want the display; BlueZ calls: %v", ferr, calls)
-		case ferr != nil && !errors.Is(ferr, ErrNotFound) && allCalls(calls, func(c bzCall) bool { return c.act < actBusy || c.act >= actHang }):
+		case ferr != nil && !errors.Is(ferr, ErrNotFound) && noRefusal:
 			t.Fatalf("Find with no refusal gave %q, want ErrNotFound; BlueZ calls: %v", ferr, calls)
 		}
 		// Step 5: Connect.
@@ -402,7 +399,7 @@ func FuzzBlueZFaults(f *testing.F) {
 				}
 				exp = append(exp, want[op]...)
 			}
-			if got := readNotes(c, len(exp)); !slices.EqualFunc(got, exp, bytes.Equal) || c.Closed() {
+			if got, _ := readNotes(c, len(exp)); !slices.EqualFunc(got, exp, bytes.Equal) || c.Closed() {
 				t.Fatalf("notifications %x, closed %v; want %x on an open link", got, c.Closed(), exp)
 			}
 			// Step 7: Drop the link on the BlueZ side, or close it.

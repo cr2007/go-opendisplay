@@ -93,6 +93,7 @@ func TestConnOnBlueZ(t *testing.T) {
 		connChild(t)
 		return
 	}
+	// Step 1: Fail the first Disconnect and watch the writes on the bus.
 	s := bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
 	var disconnects, unnotifies atomic.Int32
 	s.Hook(func(_ uint32, method string) *dbus.Error {
@@ -113,6 +114,7 @@ func TestConnOnBlueZ(t *testing.T) {
 	}
 	messages := make(chan *dbus.Message, 16)
 	monitor.Eavesdrop(messages)
+	// Step 2: Run the links in a child, then check the write types and the stops.
 	inChild(t, s.Bus)
 	var kinds []any
 	for len(kinds) < 2 {
@@ -219,6 +221,7 @@ func (o charObjects) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[str
 
 func TestNotifyKeepsTheOrder(t *testing.T) {
 	const path = dbus.ObjectPath("/org/bluez/hci0/dev_00_00_00_00_00_00/service0001/char0001")
+	// Step 1: In the parent, export a characteristic that sends at StartNotify.
 	if os.Getenv("OD_BLE_CHILD") == "" {
 		addr := privateBus(t)
 		bluez := busConn(t, addr)
@@ -232,6 +235,7 @@ func TestNotifyKeepsTheOrder(t *testing.T) {
 		inChild(t, addr)
 		return
 	}
+	// Step 2: In the child, subscribe with a slow callback and check the order.
 	got := make(chan uint32, 4000)
 	stop, err := notify(t.Context(), &Conn{}, func(b []byte) {
 		i := binary.LittleEndian.Uint32(b)

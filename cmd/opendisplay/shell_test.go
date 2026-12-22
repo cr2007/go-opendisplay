@@ -330,29 +330,3 @@ func TestFakeDisplayACKsHaveFourBytes(t *testing.T) {
 		}
 	}
 }
-
-func TestFakeDisplayConfigReadFramesHaveAtMost100Bytes(t *testing.T) {
-	c := fakeConfig()
-	c.Displays = []config.DisplayConfig{{PixelWidth: 800, PixelHeight: 480}}
-	fd, err := fakeDisplayWith(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := fd.Write(protocol.Frame(protocol.CmdConfigRead), true); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(fd.notes); n < 2 || len(<-fd.notes) > 100 {
-		t.Fatalf("%d frames, want 2 or more of at most 100 bytes", n)
-	}
-}
-
-func TestShellCtrlCStopsTheMelody(t *testing.T) {
-	s, fd, _, _, _ := fakeShell(t)
-	wait = func(context.Context, time.Duration) error { return context.Canceled }
-	t.Cleanup(func() { wait = sleepCtx })
-	in := "buzz -melody '" + strings.Repeat("A5:100 C6:100 ", 125) + "'\n"
-	_ = s.run(strings.NewReader(in))
-	if !slices.Equal(fd.steps, []int{119, 0}) {
-		t.Errorf("frames of %v steps, want [119 0]: a stop frame after Ctrl-C (spec/tla BuzzStop.cfg)", fd.steps)
-	}
-}

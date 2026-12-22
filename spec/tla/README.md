@@ -23,7 +23,7 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | | `LinkGhost.cfg` | Fails: serve ran the call of a client that had left. Go test: `TestServeSkipsAClientThatLeftTheQueue`. |
 | | `LinkSocket.cfg` | Fails: two serves on a stale socket file; the second one removed the socket of the first. Go test: `TestServeNeedsTheLockToChangeTheSocket`. Windows has no device lock, so it keeps this risk. |
 | `Buzz.tla`: a melody in several buzzer frames, with Ctrl-C, a link drop, a firmware slip and an upload after it (firmware 3.x commit b716842) | `Buzz.cfg` | Passes (14,536 states) with three fixes: a stop frame on Ctrl-C, a refresh that waits for the melody, and frames planned 1 tick under the cap. The silence between two frames stays within one write delay. |
-| | `BuzzStop.cfg` | Fails: Ctrl-C leaves the frame that plays to its end, up to 30 s. Go test: `TestShellCtrlCStopsTheMelody`. |
+| | `BuzzStop.cfg` | Fails: Ctrl-C leaves the frame that plays to its end, up to 30 s. Go test: `TestServeCancel`. |
 | | `BuzzHeld.cfg` | Fails: an upload right after `buzz` holds a note through the whole refresh, because the ESP32 loop does not serve the buzzer during a refresh. |
 | | `BuzzCap.cfg` | Fails: a frame planned at exactly 30 s loses the firmware slip at its end. |
 | | `BuzzCut.cfg` | Fails: a second frame that comes faster than the first one stops its last note early, by at most one write delay plus the slip. A gap of the same size is the other side of this; no client rule removes both. |

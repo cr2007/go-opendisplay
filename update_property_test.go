@@ -141,7 +141,8 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 	}
 	partials, before, send := fw.partials, r.shown, flags&1 != 0
 	o.Rebooted = r.rebooted
-	res, err := UpdatedFull, error(nil)
+	var res UpdateResult = UpdatedFull
+	var err error
 	if send {
 		err = r.d.Send(frame, o)
 	} else {
@@ -150,6 +151,7 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 	refusedFull := fault == 1 && !fw.refuse && fw.partials == partials
 	fw.refuse, fw.drop, fw.refreshFails = false, nil, 0
 	// Step 3: Record what the panel shows.
+	timedOutSend := send && errors.Is(err, ErrRefreshTimeout) && flags&2 != 0
 	switch {
 	case errors.Is(err, ErrDisconnected):
 		r.fw, r.d = reconnect(t, fw.fakeFW)
@@ -159,7 +161,7 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 			r.shown = p
 		}
 		r.rebooted = false
-	case err == nil, errors.Is(err, ErrRefreshTimeout) && flags&2 != 0:
+	case err == nil, timedOutSend:
 		if !bytes.Equal(fw.image, frame.Data) {
 			t.Fatalf("send: %v, but the display does not hold the frame", err)
 		}

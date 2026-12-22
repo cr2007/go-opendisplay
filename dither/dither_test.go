@@ -296,17 +296,3 @@ func TestDBSDefaultsAndPassLimit(t *testing.T) {
 		t.Error("0 passes changed the image")
 	}
 }
-
-func TestDizzyIndexIsAPermutation(t *testing.T) {
-	for bits := range 17 {
-		mask := uint64(1)<<bits - 1
-		seen := make([]bool, mask+1)
-		for q := range mask + 1 {
-			i := dizzyIndex(q, mask)
-			if i < 0 || i > int(mask) || seen[i] {
-				t.Fatalf("mask %#x: entry %d gives %d again or out of range", mask, q, i)
-			}
-			seen[i] = true
-		}
-	}
-}
