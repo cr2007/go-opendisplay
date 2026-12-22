@@ -171,10 +171,12 @@ func (s *PartialState) Commit(etag uint32, p *image.Paletted) {
 
 // Last returns the frame in s as palette indices, or nil when s has none.
 func (s *PartialState) Last() *image.Paletted {
-	w, h := int(s.width), int(s.height)
-	if s.lastImage == nil || len(s.lastImage) != w*h {
+	hasFrame := s.lastImage != nil && s.width > 0 && s.height > 0
+	sizeMatches := uint64(s.width)*uint64(s.height) == uint64(len(s.lastImage))
+	if !hasFrame || !sizeMatches {
 		return nil
 	}
+	w, h := int(s.width), int(s.height)
 	return &image.Paletted{Pix: s.lastImage, Stride: w, Rect: image.Rect(0, 0, w, h)}
 }
 
