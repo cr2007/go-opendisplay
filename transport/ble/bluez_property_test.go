@@ -91,7 +91,9 @@ func (fl *faults) start(plan []byte, cancel context.CancelFunc) {
 func (fl *faults) hook(_ uint32, method string) *dbus.Error {
 	fl.mu.Lock()
 	act := actOK
-	if q := fl.plan[method]; !fl.own && !fl.done && len(q) > 0 {
+	q := fl.plan[method]
+	useNextFault := !fl.own && !fl.done && len(q) > 0
+	if useNextFault {
 		act, fl.plan[method] = q[0], q[1:]
 	}
 	fl.log = append(fl.log, bzCall{method, act, time.Now()})
@@ -375,7 +377,8 @@ func FuzzBlueZFaults(f *testing.F) {
 				}
 				return c.act <= actDelay
 			})
-			if cerr != nil && clean && aborts < connectAttempts && ctx.Err() == nil {
+			missedLink := cerr != nil && clean && aborts < connectAttempts && ctx.Err() == nil
+			if missedLink {
 				t.Fatalf("connect after %d aborts gave %q, want a link; BlueZ calls: %v", aborts, cerr, calls)
 			}
 		}
@@ -425,7 +428,8 @@ func FuzzBlueZFaults(f *testing.F) {
 			quiet := fl.held == 0 && fl.passed == fl.links
 			fl.mu.Unlock()
 			up = dev.Call("org.freedesktop.DBus.Properties.Get", 0, "org.bluez.Device1", "Connected").Store(&up) == nil && up
-			if quiet && (!up || refused) || time.Now().After(deadline) {
+			settled := quiet && (!up || refused)
+			if settled || time.Now().After(deadline) {
 				break
 			}
 		}

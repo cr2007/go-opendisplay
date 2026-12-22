@@ -29,7 +29,8 @@ func hexBytes(b []byte) string                           { return "0x" + hex.Enc
 // py-opendisplay config_to_json with json.dumps(indent=2). The output holds the
 // encryption key of packet 0x27 in plain hex, as the Python format does.
 func ExportJSON(c *Config) ([]byte, error) {
-	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
+	missingRequired := c.System == nil || c.Manufacturer == nil || c.Power == nil
+	if missingRequired {
 		return nil, errors.New("config is missing required packets")
 	}
 	var pk []jsonPacket
@@ -346,7 +347,8 @@ func ImportJSON(data []byte) (*Config, error) {
 	c := &Config{Version: 1}
 	if raw, ok := top["version"]; ok {
 		v, err := pyInt(decodeAny(raw))
-		if err != nil || v < 0 || v > 0xFF {
+		notUint8 := err != nil || v < 0 || v > 0xFF
+		if notUint8 {
 			return nil, fmt.Errorf("version must be an integer 0..255")
 		}
 		c.Version = uint8(v)
@@ -925,7 +927,8 @@ func parseLengthPrefixed(raw json.RawMessage) ([]LengthPrefixedPacket, error) {
 		if err != nil {
 			return nil, fmt.Errorf("length_prefixed_packets entry is malformed: %s", reprJSON(e))
 		}
-		if typ < LengthPrefixedMinType || typ > 0xFF || number < 0 || number > 0xFF {
+		outOfRange := typ < LengthPrefixedMinType || typ > 0xFF || number < 0 || number > 0xFF
+		if outOfRange {
 			return nil, fmt.Errorf("length_prefixed_packets entry is out of range: id %d, number %d", typ, number)
 		}
 		out = append(out, LengthPrefixedPacket{uint8(number), uint8(typ), body})
@@ -941,7 +944,8 @@ func lpEntry(v any) (typ, number int64, body []byte, err error) {
 	idV, ok1 := m["id"]
 	numV, ok2 := m["number"]
 	bodyV, ok3 := m["body"]
-	if !ok1 || !ok2 || !ok3 {
+	missingKey := !ok1 || !ok2 || !ok3
+	if missingKey {
 		return 0, 0, nil, errors.New("missing key")
 	}
 	if typ, err = pyInt(idV); err != nil {

@@ -18,8 +18,9 @@ func TestRedactAddress(t *testing.T) {
 		"other 11:22:33:44:55:66 gone",
 	} {
 		got := Redact(errors.New(s), f).Error()
-		if strings.Contains(strings.ToLower(got), "aabb") || strings.Contains(strings.ToLower(got), "aa:bb") ||
-			strings.Contains(got, "11:22") || !strings.Contains(got, "<display>") {
+		notRedacted := strings.Contains(strings.ToLower(got), "aabb") || strings.Contains(strings.ToLower(got), "aa:bb") ||
+			strings.Contains(got, "11:22") || !strings.Contains(got, "<display>")
+		if notRedacted {
 			t.Errorf("Redact(%q) = %q", s, got)
 		}
 	}
@@ -68,7 +69,8 @@ func TestRedactInvalidUTF8Name(t *testing.T) {
 		{"\xb5\xb5\xb5Desk", "dev \xf0\xb5\xb5\xb5Desk gone"},
 	} {
 		got := Redact(errors.New(c.in), Found{Name: c.name}).Error()
-		if strings.Contains(got, "Board") || strings.Contains(got, "Desk") || !strings.Contains(got, "<display>") {
+		notRedacted := strings.Contains(got, "Board") || strings.Contains(got, "Desk") || !strings.Contains(got, "<display>")
+		if notRedacted {
 			t.Errorf("name %q: Redact(%q) = %q", c.name, c.in, got)
 		}
 	}
@@ -82,7 +84,8 @@ func FuzzRedact(f *testing.F) {
 		}
 		got := Redact(errors.New(msg), Found{Address: addr, Name: name})
 		rest := strings.ReplaceAll(got.Error(), "<display>", "\x00")
-		if !utf8.ValidString(name) && utf8.RuneCountInString(name) >= 4 && strings.Contains(rest, name) {
+		invalidNameLeaks := !utf8.ValidString(name) && utf8.RuneCountInString(name) >= 4 && strings.Contains(rest, name)
+		if invalidNameLeaks {
 			t.Fatalf("name %q still in %q", name, got.Error())
 		}
 		if addr != "" && strings.Contains(rest, addr) {

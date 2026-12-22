@@ -153,7 +153,8 @@ func IsACK(frame []byte, op uint16) bool {
 
 // NACK returns the error byte of a [0xFF][echo][err]... frame for op.
 func NACK(frame []byte, op uint16) (code byte, ok bool) {
-	if len(frame) < 2 || frame[0] != StatusNACK || frame[1] != byte(op) {
+	notNACKForOp := len(frame) < 2 || frame[0] != StatusNACK || frame[1] != byte(op)
+	if notNACKForOp {
 		return 0, false
 	}
 	if len(frame) >= 3 {

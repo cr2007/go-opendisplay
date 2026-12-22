@@ -22,7 +22,9 @@ func feedSeq(tr *PressTracker, bs ...byte) [][]Press {
 
 func TestPressTrackerForLadderReset(t *testing.T) {
 	got := feedSeq(ladder(), 0x00, 0x89, 0x09, 0x92, 0x12, 0x8a, 0x0a)
-	if p := got[5]; len(p) != 1 || p[0].ButtonID != 2 || p[0].Count != 1 {
+	p := got[5]
+	notOnePressOfID2 := len(p) != 1 || p[0].ButtonID != 2 || p[0].Count != 1
+	if notOnePressOfID2 {
 		t.Fatalf("press after the 5 s reset gave %+v, want one press of id 2", p)
 	}
 }
@@ -79,7 +81,8 @@ func FuzzPressTrackerLadder(f *testing.F) {
 			count = (count + 1) & 15
 			want[id]++
 			press := byte(id) | byte(count)<<3
-			if step&0x40 == 0 || press == 0 || press == b0 {
+			needsReleaseFirst := step&0x40 == 0 || press == 0 || press == b0
+			if needsReleaseFirst {
 				loop++
 				b0 = press | 0x80
 				send()

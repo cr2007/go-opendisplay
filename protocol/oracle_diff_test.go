@@ -103,7 +103,8 @@ func TestDiffAckedIndexes(t *testing.T) {
 		got = slices.Compact(got)
 		var py struct{ Acked []int }
 		w.Call(t, map[string]any{"op": "acks", "hs": hs, "mask": mask, "base": base}, &py)
-		if !slices.Equal(got, py.Acked) && (len(got) > 0 || len(py.Acked) > 0) {
+		ackedDiffer := !slices.Equal(got, py.Acked) && (len(got) > 0 || len(py.Acked) > 0)
+		if ackedDiffer {
 			t.Errorf("hs %d mask %#x base %d: Go %v, Python %v", hs, mask, base, got, py.Acked)
 		}
 	}

@@ -82,8 +82,9 @@ func scanRetry(ctx context.Context, scan func() error) error {
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return nil
 		}
-		if err == nil || ctx.Err() != nil ||
-			!strings.Contains(err.Error(), "scan was stopped unexpectedly") && !strings.Contains(err.Error(), "already in progress") {
+		noRetry := err == nil || ctx.Err() != nil ||
+			!strings.Contains(err.Error(), "scan was stopped unexpectedly") && !strings.Contains(err.Error(), "already in progress")
+		if noRetry {
 			return err
 		}
 		select {
@@ -307,9 +308,10 @@ var (
 func connectRetry[T any](connect func() (T, error)) (T, error) {
 	for i := 1; ; i++ {
 		v, err := connect()
-		if err == nil || i == connectAttempts || !slices.ContainsFunc(transientErrors, func(s string) bool {
+		noRetry := err == nil || i == connectAttempts || !slices.ContainsFunc(transientErrors, func(s string) bool {
 			return strings.Contains(err.Error(), s)
-		}) {
+		})
+		if noRetry {
 			return v, err
 		}
 		time.Sleep(connectBackoff)

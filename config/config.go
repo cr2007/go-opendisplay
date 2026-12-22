@@ -255,7 +255,8 @@ func appendSingle[T any](out []byte, typ byte, v *T) []byte {
 // NFC goes after the other fixed packets, except FindMy, because firmware stops
 // at 0x2A.
 func Serialize(c *Config) ([]byte, error) {
-	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
+	missingRequired := c.System == nil || c.Manufacturer == nil || c.Power == nil
+	if missingRequired {
 		return nil, errors.New("config is missing required packets")
 	}
 	// Step 1: Append the packets in the firmware order.

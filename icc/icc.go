@@ -63,7 +63,8 @@ func fromPNG(b []byte) ([]byte, error) {
 		}
 		data := b[8 : 8+n]
 		i := bytes.IndexByte(data, 0)
-		if i < 1 || i+2 > len(data) || data[i+1] != 0 {
+		malformed := i < 1 || i+2 > len(data) || data[i+1] != 0
+		if malformed {
 			return nil, errors.New("PNG iCCP chunk is malformed")
 		}
 		zr, err := zlib.NewReader(bytes.NewReader(data[i+2:]))
@@ -105,14 +106,16 @@ func fromJPEG(b []byte) ([]byte, error) {
 		}
 		seg := b[4 : 2+n]
 		b = b[2+n:]
-		if m != 0xE2 || len(seg) < 14 || string(seg[:12]) != "ICC_PROFILE\x00" {
+		notICCSegment := m != 0xE2 || len(seg) < 14 || string(seg[:12]) != "ICC_PROFILE\x00"
+		if notICCSegment {
 			continue
 		}
 		seq, total := int(seg[12]), int(seg[13])
 		if parts == nil {
 			parts = make([][]byte, total)
 		}
-		if total != len(parts) || seq < 1 || seq > total || parts[seq-1] != nil {
+		segmentsDisagree := total != len(parts) || seq < 1 || seq > total || parts[seq-1] != nil
+		if segmentsDisagree {
 			return nil, errors.New("JPEG ICC segments do not agree")
 		}
 		parts[seq-1] = seg[14:]

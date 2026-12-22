@@ -96,7 +96,8 @@ func TestConfigReader(t *testing.T) {
 		t.Fatalf("chunk 0: %v %v", done, err)
 	}
 	done, err = r.Add([]byte{0x00, 0x40, 1, 0, 4, 5})
-	if !done || err != nil || !bytes.Equal(r.Bytes(), []byte{1, 2, 3, 4, 5}) {
+	notAssembled := !done || err != nil || !bytes.Equal(r.Bytes(), []byte{1, 2, 3, 4, 5})
+	if notAssembled {
 		t.Fatalf("chunk 1: %v %v %x", done, err, r.Bytes())
 	}
 	var dup ConfigReader

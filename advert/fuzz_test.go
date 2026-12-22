@@ -46,7 +46,9 @@ func FuzzParse(f *testing.F) {
 			a.SHT40(i)
 		}
 		for chem := 0; chem <= ChemistrySeeedLiIon+1; chem++ {
-			if pct, ok := VoltageToPercent(a.BatteryMV, chem); ok && (pct < 0 || pct > 100) {
+			pct, ok := VoltageToPercent(a.BatteryMV, chem)
+			percentOutOfRange := ok && (pct < 0 || pct > 100)
+			if percentOutOfRange {
 				t.Fatalf("VoltageToPercent(%d, %d) = %d", a.BatteryMV, chem, pct)
 			}
 		}

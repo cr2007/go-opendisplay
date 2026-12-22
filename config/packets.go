@@ -425,7 +425,8 @@ func invalidPrefixLen(b []byte) int {
 		need = 3
 	}
 	n := 1
-	if need > 0 && len(b) > 1 && b[1] >= lo && b[1] <= hi {
+	secondByteFits := need > 0 && len(b) > 1 && b[1] >= lo && b[1] <= hi
+	if secondByteFits {
 		n = 2
 		for n <= need && n < len(b) && b[n] >= 0x80 && b[n] <= 0xBF {
 			n++

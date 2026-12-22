@@ -16,7 +16,8 @@ func TestOnly(t *testing.T) {
 	}
 	_, err := only([]Found{a, b})
 	se, ok := errors.AsType[*SeveralError](err)
-	if !ok || len(se.Found) != 2 || se.Found[0].Address != b.Address {
+	notBothStrongestFirst := !ok || len(se.Found) != 2 || se.Found[0].Address != b.Address
+	if notBothStrongestFirst {
 		t.Fatalf("two displays: %v; want both, strongest first", err)
 	}
 }

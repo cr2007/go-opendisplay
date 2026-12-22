@@ -58,7 +58,8 @@ func NoteToIndex(name string) (int, error) {
 	}
 	m := noteRE.FindStringSubmatch(text)
 	if m == nil {
-		if text != "" && unicode.IsLetter(rune(text[0])) && !strings.ContainsRune("ABCDEFG", rune(text[0])) {
+		unknownLetter := text != "" && unicode.IsLetter(rune(text[0])) && !strings.ContainsRune("ABCDEFG", rune(text[0]))
+		if unknownLetter {
 			return 0, fmt.Errorf("payload: unknown note letter %q", text[:1])
 		}
 		return 0, fmt.Errorf("payload: invalid note name %q", name)
@@ -71,7 +72,8 @@ func NoteToIndex(name string) (int, error) {
 		semi--
 	}
 	octave, err := strconv.Atoi(m[3])
-	if err != nil || octave < -1 || octave > 10 {
+	octaveOutOfRange := err != nil || octave < -1 || octave > 10
+	if octaveOutOfRange {
 		return 0, fmt.Errorf("payload: octave %s out of range (-1..10)", m[3])
 	}
 	idx := c0Index + stepsPerOctave*octave + 2*semi

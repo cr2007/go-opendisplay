@@ -60,7 +60,8 @@ func watch(c *Conn) func() {
 // changed returns the changed properties of iface when s is a
 // PropertiesChanged signal that BlueZ (owner) sent for path.
 func changed(s *dbus.Signal, path dbus.ObjectPath, owner, iface string) (map[string]dbus.Variant, bool) {
-	if s == nil || s.Sender != owner || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
+	notOurChange := s == nil || s.Sender != owner || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2
+	if notOurChange {
 		return nil, false
 	}
 	if i, _ := s.Body[0].(string); i != iface {
@@ -174,7 +175,9 @@ func charPath(ctx context.Context, bus *dbus.Conn, dev dbus.ObjectPath, uuid str
 	}
 	for p, ifaces := range objs {
 		props, ok := ifaces["org.bluez.GattCharacteristic1"]
-		if u, _ := props["UUID"].Value().(string); ok && strings.HasPrefix(string(p), string(dev)+"/") && strings.EqualFold(u, uuid) {
+		u, _ := props["UUID"].Value().(string)
+		isTargetChar := ok && strings.HasPrefix(string(p), string(dev)+"/") && strings.EqualFold(u, uuid)
+		if isTargetChar {
 			return p, nil
 		}
 	}

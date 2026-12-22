@@ -72,10 +72,12 @@ func TestFullThenPartialThenUnchanged(t *testing.T) {
 		}
 	}
 	u := fd.Uploads()
-	if len(u) != 2 || u[0].Partial || !u[1].Partial || !u[0].Pipe || !u[0].Shown || !u[1].Shown {
+	notFullThenPartial := len(u) != 2 || u[0].Partial || !u[1].Partial || !u[0].Pipe || !u[0].Shown || !u[1].Shown
+	if notFullThenPartial {
 		t.Fatalf("uploads %+v, want one full and one partial pipe upload", u)
 	}
-	if u[1].Rect != image.Rect(48, 10, 64, 50) || u[1].WireBytes >= u[0].WireBytes || u[1].Frames < 3 {
+	notSmallPartial := u[1].Rect != image.Rect(48, 10, 64, 50) || u[1].WireBytes >= u[0].WireBytes || u[1].Frames < 3
+	if notSmallPartial {
 		t.Fatalf("partial upload %+v", u[1])
 	}
 }
@@ -97,7 +99,9 @@ func TestFaults(t *testing.T) {
 		if _, err := update(t, d, &s, image.Rect(0, 0, 40, 40)); !errors.Is(err, c.err) {
 			t.Fatalf("fault %d gave %v, want %v", c.f, err, c.err)
 		}
-		if u := fd.Uploads(); len(u) != 1 || u[0].Shown != c.shown || u[0].Fault != c.f {
+		u := fd.Uploads()
+		notOneFaultedUpload := len(u) != 1 || u[0].Shown != c.shown || u[0].Fault != c.f
+		if notOneFaultedUpload {
 			t.Fatalf("fault %d: uploads %+v", c.f, u)
 		}
 	}
@@ -122,7 +126,9 @@ func TestDirectWrite(t *testing.T) {
 	if err := d.Send(f, opendisplay.UploadOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if u := fd.Uploads(); len(u) != 1 || u[0].Pipe || !u[0].Shown || u[0].Frames != 2 || !u[0].Compressed || u[0].Refresh != 0 {
+	u := fd.Uploads()
+	notShownDirectWrite := len(u) != 1 || u[0].Pipe || !u[0].Shown || u[0].Frames != 2 || !u[0].Compressed || u[0].Refresh != 0
+	if notShownDirectWrite {
 		t.Fatalf("uploads %+v, want one shown direct write", u)
 	}
 }
@@ -150,7 +156,8 @@ func TestPipeStartSetsSelectiveRepeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := exchange(t, fd.Connect(), start)
-	if len(got) != 1 || len(got[0]) != 8 || got[0][7]&0x01 == 0 {
+	notFlaggedStartReply := len(got) != 1 || len(got[0]) != 8 || got[0][7]&0x01 == 0
+	if notFlaggedStartReply {
 		t.Fatalf("START reply % x, want 8 bytes with flags bit 0 set", got)
 	}
 }
@@ -225,7 +232,9 @@ func TestDirectWriteEndsAtTheLastChunk(t *testing.T) {
 	if err := d.Send(opendisplay.Frame{Data: enc, Refresh: protocol.RefreshFast}, opendisplay.UploadOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if u := fd.Uploads(); len(u) != 1 || !u[0].Shown || u[0].Compressed || u[0].Refresh != -1 {
+	u := fd.Uploads()
+	notSelfEndedWrite := len(u) != 1 || !u[0].Shown || u[0].Compressed || u[0].Refresh != -1
+	if notSelfEndedWrite {
 		t.Fatalf("uploads %+v, want one shown direct write that the display ended", u)
 	}
 }
@@ -330,7 +339,9 @@ func TestRawPartialUploadWaitsForEnd(t *testing.T) {
 		t.Fatalf("the last chunk of a raw partial upload got % x, want no reply before END", got)
 	}
 	got := exchange(t, l, protocol.PipeEnd(protocol.RefreshFast, nil))
-	if n := len(got); n < 2 || !bytes.Equal(got[n-2], []byte{0x00, 0x82}) || !bytes.Equal(got[n-1], []byte{0x00, 0x73}) {
+	n := len(got)
+	noEndReplies := n < 2 || !bytes.Equal(got[n-2], []byte{0x00, 0x82}) || !bytes.Equal(got[n-1], []byte{0x00, 0x73})
+	if noEndReplies {
 		t.Fatalf("END got % x, want the END ack and the refresh reply", got)
 	}
 }

@@ -25,7 +25,8 @@ func TestOpenFoundClosesOnError(t *testing.T) {
 		closes := 0
 		fakeLink(t, &closes, false, want)
 		d, err := OpenFound(Found{Address: "AA:BB:CC:DD:EE:FF"}, "")
-		if d != nil || !errors.Is(err, want) || closes != 1 {
+		notClosedWithError := d != nil || !errors.Is(err, want) || closes != 1
+		if notClosedWithError {
 			t.Errorf("error %v: device %v, err %v, %d closes; want nil, the error, 1 close", want, d, err, closes)
 		}
 	}
@@ -38,7 +39,9 @@ func TestClaimOpensWithANewKeyFile(t *testing.T) {
 	openPlain = func(opendisplay.Transport, []byte) (*opendisplay.Device, error) { return &opendisplay.Device{}, nil }
 	t.Cleanup(func() { openPlain = opendisplay.Open })
 	file := filepath.Join(t.TempDir(), "display.key")
-	if o, err := OpenWith(t.Context(), Found{}, OpenOptions{KeyPath: file, KeepUnclaimed: true}); err != nil || o.Device == nil || closes != 0 {
+	o, err := OpenWith(t.Context(), Found{}, OpenOptions{KeyPath: file, KeepUnclaimed: true})
+	notKeptOpen := err != nil || o.Device == nil || closes != 0
+	if notKeptOpen {
 		t.Fatalf("claim with a key file that does not exist yet: %v, %d closes", err, closes)
 	}
 	if _, err := OpenWith(t.Context(), Found{}, OpenOptions{KeyPath: file}); !errors.Is(err, os.ErrNotExist) || closes != 1 {
@@ -59,7 +62,8 @@ func TestOpenWithKeepsUnclaimedLink(t *testing.T) {
 	closes := 0
 	fakeLink(t, &closes, false, opendisplay.ErrUnclaimed)
 	o, err := OpenWith(t.Context(), Found{}, OpenOptions{KeepUnclaimed: true})
-	if err != nil || o.Device == nil || o.Conn == nil || !o.Promoted || closes != 0 {
+	notPromotedLink := err != nil || o.Device == nil || o.Conn == nil || !o.Promoted || closes != 0
+	if notPromotedLink {
 		t.Fatalf("got %+v, err %v, %d closes; want a device, a link, Promoted, no error and no close", o, err, closes)
 	}
 }
@@ -70,7 +74,8 @@ func TestOpenWithConnectedSeesLinkBeforeKey(t *testing.T) {
 	var seen *Conn
 	called := false
 	o, err := OpenWith(t.Context(), Found{}, OpenOptions{Connected: func(c *Conn) { seen, called = c, true }})
-	if err == nil || !called || seen == nil || !seen.Shared() || closes != 1 || o.Device != nil || !o.Promoted {
+	notClosedAfterCallback := err == nil || !called || seen == nil || !seen.Shared() || closes != 1 || o.Device != nil || !o.Promoted
+	if notClosedAfterCallback {
 		t.Fatalf("got %+v, err %v, called %v, %d closes; want an error, the callback with the shared link, 1 close, no device", o, err, called, closes)
 	}
 }

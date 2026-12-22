@@ -52,7 +52,8 @@ func DecodeSHT40(raw []byte, startByte int) (SHT40Reading, bool, error) {
 // The result is false for a legacy or unconfigured payload, a start out of
 // range, or no valid measurement.
 func (a Advertisement) SHT40(start int) (SHT40Reading, bool) {
-	if !a.slots() || start < 0 || start > SHT40MaxStartByte || start+SHT40Length > len(a.DynamicData) {
+	noSHT40Block := !a.slots() || start < 0 || start > SHT40MaxStartByte || start+SHT40Length > len(a.DynamicData)
+	if noSHT40Block {
 		return SHT40Reading{}, false
 	}
 	r, ok, _ := DecodeSHT40(a.DynamicData[start:start+SHT40Length], start)

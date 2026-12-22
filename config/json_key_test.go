@@ -79,7 +79,9 @@ func TestImportJSONSkipsNullRawKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err := ImportJSON(data); err != nil || c.FindMyRaw != nil || c.LengthPrefixed != nil || c.UnparsedTail != nil {
+	c, err := ImportJSON(data)
+	rawNotSkipped := err != nil || c.FindMyRaw != nil || c.LengthPrefixed != nil || c.UnparsedTail != nil
+	if rawNotSkipped {
 		t.Fatalf("null raw keys: %+v, %v; want them skipped", c, err)
 	}
 }

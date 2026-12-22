@@ -11,7 +11,8 @@ func TestPressTrackerOldRebootAdvertCountsAgain(t *testing.T) {
 		tr.Feed(v1(1+i, false, b))
 	}
 	got := tr.Feed(v1(0, true, 0x0a))
-	if len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1 {
+	notWakeClick := len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1
+	if notWakeClick {
 		t.Fatalf("old reboot advert gave %+v, want the wake click again (known limit, issue #2)", got)
 	}
 }

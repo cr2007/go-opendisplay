@@ -195,7 +195,9 @@ func (l *link) data(n int) {
 		return
 	}
 	l.got += n
-	if size := l.d.panel.Bytes(); !l.cur.Compressed && size > 0 && l.got >= size {
+	size := l.d.panel.Bytes()
+	rawImageDone := !l.cur.Compressed && size > 0 && l.got >= size
+	if rawImageDone {
 		l.end(nil, 0x72)
 		return
 	}
@@ -240,7 +242,8 @@ func (l *link) end(end []byte, echo byte) {
 func (l *link) pipeStart(frame []byte) {
 	p := frame[2:]
 	if code := l.d.panel.PipeStartNACK(p, l.d.etag); code != 0 {
-		if len(p) > 1 && p[1]&protocol.PipeFlagPartial != 0 && fwsim.StartNACKClearsEtag(code) {
+		partialClearsEtag := len(p) > 1 && p[1]&protocol.PipeFlagPartial != 0 && fwsim.StartNACKClearsEtag(code)
+		if partialClearsEtag {
 			l.d.etag = nil
 		}
 		l.notes <- fwsim.StartNACK(code)
@@ -281,7 +284,8 @@ func (l *link) pipeData(p []byte) {
 	l.next++
 	l.got += len(p) - 1
 	l.since++
-	if !l.cur.Compressed && !l.cur.Partial && l.got >= l.total {
+	rawImageDone := !l.cur.Compressed && !l.cur.Partial && l.got >= l.total
+	if rawImageDone {
 		l.ack()
 		l.end(nil, 0x82)
 		return

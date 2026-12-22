@@ -59,7 +59,8 @@ var ErrLegacySignature = errors.New("advert: unsupported legacy advertisement si
 // absent. The parser strips it only from a 13 or 16 byte payload.
 func Parse(data []byte) (Advertisement, error) {
 	p := data
-	if (len(p) == 13 || len(p) == 16) && p[0] == 0x46 && p[1] == 0x24 {
+	hasCompanyID := (len(p) == 13 || len(p) == 16) && p[0] == 0x46 && p[1] == 0x24
+	if hasCompanyID {
 		p = p[2:]
 	}
 	switch {
@@ -133,7 +134,8 @@ func DecodeButtonEvent(raw byte, byteIndex int) ButtonEvent {
 // ButtonEvent decodes dynamic byte i as button data. The result is false for
 // a legacy or unconfigured payload, or when i is not in 0 to 10.
 func (a Advertisement) ButtonEvent(i int) (ButtonEvent, bool) {
-	if !a.slots() || i < 0 || i >= len(a.DynamicData) {
+	noButtonByte := !a.slots() || i < 0 || i >= len(a.DynamicData)
+	if noButtonByte {
 		return ButtonEvent{}, false
 	}
 	return DecodeButtonEvent(a.DynamicData[i], i), true
@@ -178,7 +180,8 @@ func (t TouchEvent) EventType() string {
 // TouchEvent decodes the touch block at start (0 to 6). The result is false
 // for a legacy or unconfigured payload, or a start out of range.
 func (a Advertisement) TouchEvent(start int) (TouchEvent, bool) {
-	if !a.slots() || start < 0 || start > 6 || start+5 > len(a.DynamicData) {
+	noTouchBlock := !a.slots() || start < 0 || start > 6 || start+5 > len(a.DynamicData)
+	if noTouchBlock {
 		return TouchEvent{}, false
 	}
 	d := a.DynamicData[start:]
