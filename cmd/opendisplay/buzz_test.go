@@ -173,7 +173,7 @@ func TestFramesLeaveTheSlipBeforeTheCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range fs {
-		if ms := playMS(f) + stepSlipMS*len(f.Patterns[0].Steps); ms > maxPlayMS {
+		if ms := int(f.MaxPlayTime().Milliseconds()); ms > maxPlayMS {
 			t.Errorf("a frame of %d notes needs %d ms with the slip, above the %d ms cap (spec/tla BuzzCap.cfg)", len(f.Patterns[0].Steps), ms, maxPlayMS)
 		}
 	}

@@ -20,7 +20,6 @@ const (
 	minHz, maxHz         = 400, 12000
 	minIndex, maxIndex   = 117, 234
 	maxPlayMS            = 30000
-	stepSlipMS           = 10
 	maxBuzzers           = 4
 	defaultHz, defaultMS = 880, 200
 )
@@ -161,11 +160,11 @@ func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConf
 		k := min(n, len(steps))
 		f := c
 		f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
-		for c.OuterRepeats <= 1 && k > 1 && frameMS(f) > maxPlayMS {
+		for c.OuterRepeats <= 1 && k > 1 && int(f.MaxPlayTime().Milliseconds()) > maxPlayMS {
 			k--
 			f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
 		}
-		if ms := frameMS(f); ms > maxPlayMS {
+		if ms := int(f.MaxPlayTime().Milliseconds()); ms > maxPlayMS {
 			return nil, usagef("one frame would play for %.1f s with the firmware delay of each note, but the firmware stops after 30 s", float64(ms)/1000)
 		}
 		out, steps = append(out, f), steps[k:]
@@ -194,18 +193,11 @@ func play(ctx context.Context, dev *opendisplay.Device, inst byte, fs []payload.
 			err = wait(ctx, time.Duration(playMS(f))*time.Millisecond-time.Since(sent))
 		}
 		if err != nil {
-			stopBuzzer(dev, inst)
+			_ = dev.StopBuzzer(inst)
 			return err
 		}
 	}
 	return nil
-}
-
-// stopBuzzer sends a frame of one empty pattern, which stops the melody at
-// once, and reads its reply for at most 1 s.
-func stopBuzzer(dev *opendisplay.Device, inst byte) {
-	stop, _ := payload.BuzzerActivateConfig{Patterns: []payload.BuzzerPattern{{}}}.Bytes()
-	_, _ = dev.Raw(protocol.Frame(protocol.CmdBuzzer, []byte{inst}, stop), time.Second)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -231,12 +223,6 @@ func checkBuzzer(c *config.Config, inst int) error {
 		return fmt.Errorf("buzzer %d has no drive pin in the config", inst)
 	}
 	return nil
-}
-
-// frameMS gives the time that the firmware may need for frame c: its notes,
-// a slip of [stepSlipMS] for each note, and its repeats.
-func frameMS(c payload.BuzzerActivateConfig) int {
-	return (playMS(c) + stepSlipMS*len(c.Patterns[0].Steps)) * max(1, c.OuterRepeats)
 }
 
 func playMS(c payload.BuzzerActivateConfig) int {

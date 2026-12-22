@@ -75,6 +75,7 @@ type Device struct {
 
 	pipeOK, noPipe bool
 	etagLost       bool
+	buzzUntil      time.Time
 	sec2           bool
 	renewing, lost bool
 	sent           uint64
@@ -538,7 +539,41 @@ func (d *Device) Buzzer(instance byte, cfg payload.BuzzerActivateConfig) error {
 	if err != nil {
 		return err
 	}
-	return d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, b), protocol.CmdBuzzer, 30*time.Second, buzzerReasons)
+	start := time.Now()
+	err = d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, b), protocol.CmdBuzzer, 30*time.Second, buzzerReasons)
+	if err == nil {
+		d.buzzUntil = start.Add(min(cfg.MaxPlayTime(), 30*time.Second))
+	}
+	return err
+}
+
+// StopBuzzer stops the melody of buzzer instance at once with a frame of one
+// empty pattern. It reads the reply for at most 1 s.
+func (d *Device) StopBuzzer(instance byte) error {
+	stop, _ := payload.BuzzerActivateConfig{Patterns: []payload.BuzzerPattern{{}}}.Bytes()
+	d.buzzUntil = time.Time{}
+	return d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, stop), protocol.CmdBuzzer, time.Second, buzzerReasons)
+}
+
+// waitBuzzer waits until the last melody of d ends, so that a refresh does
+// not hold its note. A link drop ends the wait with [ErrDisconnected].
+func (d *Device) waitBuzzer() error {
+	wait := time.Until(d.buzzUntil)
+	if wait <= 0 {
+		return nil
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			return nil
+		case _, ok := <-d.t.Notifications():
+			if !ok {
+				return ErrDisconnected
+			}
+		}
+	}
 }
 
 // Raw sends one plaintext frame (sealed if a session is active) and returns

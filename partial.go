@@ -40,6 +40,9 @@ func (r UpdateResult) String() string {
 // An error can come after the display got the frame, for example a lost refresh
 // reply. Update then clears state, so the next Update sends a full frame.
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {
+	if err := d.waitBuzzer(); err != nil {
+		return 0, err
+	}
 	// Step 1: Find the changed rectangle.
 	support := o.Partial
 	n := state.Partials

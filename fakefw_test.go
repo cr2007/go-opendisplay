@@ -205,6 +205,10 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	case protocol.CmdPowerOff:
 		f.reply([]byte{0xFF, byte(op), 0x00, 0x00})
 	case protocol.CmdLEDActivate, protocol.CmdLEDStop, protocol.CmdBuzzer:
+		if f.deviceNACK == 0 {
+			f.reply(fwsim.ACK(op))
+			break
+		}
 		f.reply([]byte{0xFF, byte(op), f.deviceNACK, 0x00})
 	default:
 		f.t.Errorf("fake firmware: unexpected opcode 0x%04x", op)

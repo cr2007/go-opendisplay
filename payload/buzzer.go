@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -17,6 +18,8 @@ const (
 	c0Index           = 6
 	maxMelodySteps    = 120
 	maxNoteDurationMS = 1275
+	stepSlipMS        = 10
+	patternGapMS      = 20
 )
 
 var noteSemitones = map[byte]int{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
@@ -118,6 +121,19 @@ func (c BuzzerActivateConfig) Bytes() ([]byte, error) {
 		}
 	}
 	return b, nil
+}
+
+// MaxPlayTime gives the longest time that the firmware plays c: each step with
+// 10 ms of loop delay, 20 ms after each pattern, and each repeat (0 plays once).
+func (c BuzzerActivateConfig) MaxPlayTime() time.Duration {
+	ms := 0
+	for _, p := range c.Patterns {
+		ms += patternGapMS
+		for _, s := range p.Steps {
+			ms += int(s.DurationUnits)*durationUnitMS + stepSlipMS
+		}
+	}
+	return time.Duration(ms*max(1, c.OuterRepeats)) * time.Millisecond
 }
 
 // BuzzerSingleTone builds a one-step config from Hz and milliseconds.
