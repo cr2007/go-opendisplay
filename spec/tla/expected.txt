@@ -1,3 +1,8 @@
+Buzz pass
+BuzzCap NoCapCut
+BuzzCut NoCut
+BuzzHeld NoHeldTone
+BuzzStop SilentAfterStop
 Keys pass
 KeysLate Opens
 KeysNoDirSync Opens
