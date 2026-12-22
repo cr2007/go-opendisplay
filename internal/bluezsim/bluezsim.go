@@ -144,13 +144,20 @@ func (s *Sim) Log(f func(who uint32, event string)) {
 	s.logs = f
 }
 
-// drop closes the link and reports it on the bus. s.mu is held.
+// drop closes the link, ends each notify session as BlueZ does, and reports
+// both. s.mu is held.
 func (s *Sim) drop() {
 	if s.link == nil {
 		return
 	}
 	_ = s.link.Close()
 	s.link = nil
+	for from := range s.subs {
+		if s.logs != nil {
+			s.logs(s.pid(from), "unnotify")
+		}
+	}
+	clear(s.subs)
 	s.changed(device, "org.bluez.Device1", map[string]dbus.Variant{
 		"Connected": dbus.MakeVariant(false), "ServicesResolved": dbus.MakeVariant(false)})
 }
@@ -330,8 +337,22 @@ func (s *Sim) forward(l opendisplay.Transport) {
 
 type gatt struct{ s *Sim }
 
+// StartNotify subscribes from to the notifications. With no link it fails.
 func (g gatt) StartNotify(from dbus.Sender) *dbus.Error {
-	return g.s.do(from, "StartNotify", "notify", func() { g.s.subs[from] = true })
+	linked := true
+	err := g.s.do(from, "StartNotify", "", func() {
+		linked = g.s.link != nil
+		if linked {
+			g.s.subs[from] = true
+			if g.s.logs != nil {
+				g.s.logs(g.s.pid(from), "notify")
+			}
+		}
+	})
+	if err == nil && !linked {
+		return dbus.NewError("org.bluez.Error.Failed", []any{"Not connected"})
+	}
+	return err
 }
 
 func (g gatt) StopNotify(from dbus.Sender) *dbus.Error {

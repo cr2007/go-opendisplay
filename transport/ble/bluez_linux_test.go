@@ -95,18 +95,16 @@ func TestConnOnBlueZ(t *testing.T) {
 	}
 	// Step 1: Fail the first Disconnect and watch the writes on the bus.
 	s := bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
-	var disconnects, unnotifies atomic.Int32
+	var disconnects, stops atomic.Int32
 	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "StopNotify" {
+			stops.Add(1)
+		}
 		if method != "Disconnect" || disconnects.Add(1) == 2 {
 			return nil
 		}
 		time.Sleep(500 * time.Millisecond)
 		return dbus.NewError("org.bluez.Error.Failed", []any{"boom"})
-	})
-	s.Log(func(_ uint32, what string) {
-		if what == "unnotify" {
-			unnotifies.Add(1)
-		}
 	})
 	monitor := busConn(t, s.Bus)
 	if err := monitor.BusObject().Call("org.freedesktop.DBus.Monitoring.BecomeMonitor", 0, []string{"member='WriteValue'"}, uint32(0)).Err; err != nil {
@@ -131,7 +129,7 @@ func TestConnOnBlueZ(t *testing.T) {
 	if !slices.Equal(kinds, []any{"request", "command"}) {
 		t.Errorf("write types %v, want request with a response and command without", kinds)
 	}
-	if n := unnotifies.Load(); n != 2 {
+	if n := stops.Load(); n != 2 {
 		t.Errorf("%d stops of the notifications, want 2: one Close and one Close after a drop", n)
 	}
 }
