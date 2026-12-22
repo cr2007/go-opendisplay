@@ -305,7 +305,8 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	}
 	req := request{Args: []string{c.name}, TTY: tty, Target: cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))}
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name != "d" && f.Name != "device" && f.Name != "key-file" {
+		forwarded := f.Name != "d" && f.Name != "device" && f.Name != "key-file"
+		if forwarded {
 			req.Args = append(req.Args, "-"+f.Name+"="+f.Value.String())
 		}
 	})

@@ -119,7 +119,8 @@ func report(err error) int {
 func isHelp(s string) bool { return s == "help" || s == "-h" || s == "-help" || s == "--help" }
 
 func dispatch(ctx context.Context, args []string) error {
-	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
+	wantsOverview := len(args) == 0 || len(args) == 1 && isHelp(args[0])
+	if wantsOverview {
 		fmt.Fprint(stdout, "opendisplay controls OpenDisplay e-paper displays over Bluetooth LE.\n\n"+
 			"Usage:\n  opendisplay COMMAND [flags] [arguments]\n\nCommands:\n")
 		for _, c := range commands {

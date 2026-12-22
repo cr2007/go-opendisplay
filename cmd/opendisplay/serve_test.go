@@ -83,14 +83,16 @@ func TestServeForwards(t *testing.T) {
 	fd, opens := sv.fd, sv.opens
 	ctx := context.Background()
 	code, ok, out, errOut, err := sv.call(t, ctx, "buzz")
-	if !ok || err != nil || code != 0 || !strings.Contains(out, "Buzzer 0 plays 880 Hz") {
+	wrongBuzz := !ok || err != nil || code != 0 || !strings.Contains(out, "Buzzer 0 plays 880 Hz")
+	if wrongBuzz {
 		t.Fatalf("buzz: code %d, ok %v, err %v\nout %q\nerr %q", code, ok, err, out, errOut)
 	}
 	code, _, out, _, _ = sv.call(t, ctx, "info", "-json")
 	if code != 0 || !strings.Contains(out, `"firmware": "2.27.1"`) {
 		t.Fatalf("info: code %d, out %q", code, out)
 	}
-	if fd.buzzes != 1 || fd.configReads != 1 || *opens != 2 {
+	wrongCounts := fd.buzzes != 1 || fd.configReads != 1 || *opens != 2
+	if wrongCounts {
 		t.Fatalf("%d buzzes, %d config reads, %d opens; want 1, 1 and 2", fd.buzzes, fd.configReads, *opens)
 	}
 }
@@ -98,7 +100,8 @@ func TestServeForwards(t *testing.T) {
 func TestServeUsageError(t *testing.T) {
 	sv := fakeServe(t)
 	code, ok, _, errOut, _ := sv.call(t, context.Background(), "buzz", "-tone", "50")
-	if !ok || code != 2 || !strings.Contains(errOut, "error: -tone 50 Hz") || !strings.Contains(errOut, `hint: run "opendisplay help buzz"`) {
+	wrongUsageError := !ok || code != 2 || !strings.Contains(errOut, "error: -tone 50 Hz") || !strings.Contains(errOut, `hint: run "opendisplay help buzz"`)
+	if wrongUsageError {
 		t.Fatalf("code %d, ok %v, stderr %q; want 2 with the error and the CLI hint", code, ok, errOut)
 	}
 }

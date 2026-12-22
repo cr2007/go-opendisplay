@@ -16,7 +16,8 @@ func TestBuzzConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := payload.BuzzerStep{FrequencyIndex: 144, DurationUnits: 40}
-	if len(c.Patterns) != 1 || len(c.Patterns[0].Steps) != 1 || c.Patterns[0].Steps[0] != want || c.OuterRepeats != 1 {
+	notDefaultBeep := len(c.Patterns) != 1 || len(c.Patterns[0].Steps) != 1 || c.Patterns[0].Steps[0] != want || c.OuterRepeats != 1
+	if notDefaultBeep {
 		t.Fatalf("default beep = %+v, want one step %+v", c, want)
 	}
 	for _, tc := range []struct {

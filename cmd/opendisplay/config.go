@@ -146,7 +146,9 @@ func readConfigFile(file string) ([]byte, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	if s := c.Security; s != nil && s.EncryptionEnabled != 0 && s.EncryptionKey == (config.EncryptionKey{}) {
+	s := c.Security
+	zeroKey := s != nil && s.EncryptionEnabled != 0 && s.EncryptionKey == (config.EncryptionKey{})
+	if zeroKey {
 		return nil, errors.New("config enables encryption with an all-zero key; check encryption_key")
 	}
 	return config.Serialize(c)

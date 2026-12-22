@@ -19,7 +19,9 @@ func TestUnclaimKeepsAFileOfTheUser(t *testing.T) {
 		}
 		note, err := d.forgetKey(path)
 		_, serr := os.Stat(path)
-		if err != nil || (note != "") != (d.keyFile != "") || (serr == nil) != (d.keyFile != "") {
+		named := d.keyFile != ""
+		wrongForget := err != nil || (note != "") != named || (serr == nil) != named
+		if wrongForget {
 			t.Errorf("-key-file %q: note %q, error %v, file %v", d.keyFile, note, err, serr)
 		}
 	}

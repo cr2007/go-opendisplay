@@ -39,7 +39,8 @@ func TestBlueZFaultsGiveAClearError(t *testing.T) {
 				return nil
 			})
 			code, out := output(t, cliOn(t, s)("buzz", "-d", bluezsim.Address))
-			if code != 1 || !strings.HasPrefix(out, c.want) || !strings.Contains(out, c.hint) {
+			wrongFailure := code != 1 || !strings.HasPrefix(out, c.want) || !strings.Contains(out, c.hint)
+			if wrongFailure {
 				t.Errorf("exit %d\n%s\nwant exit 1, %q and the hint %q", code, out, c.want, c.hint)
 			}
 		})
@@ -183,7 +184,8 @@ func TestShellConnectsAgainAfterADropAndARestart(t *testing.T) {
 	for len(events) > 0 {
 		count[<-events]++
 	}
-	if code != 0 || count["connect"] != 3 || strings.Count(out, "Link lost") != 1 || strings.Count(out, "Buzzer 0 plays") != 3 {
+	noRecovery := code != 0 || count["connect"] != 3 || strings.Count(out, "Link lost") != 1 || strings.Count(out, "Buzzer 0 plays") != 3
+	if noRecovery {
 		t.Fatalf("exit %d, %d connects, want 3 connects, 1 lost link and 3 buzzes\n%s", code, count["connect"], out)
 	}
 }

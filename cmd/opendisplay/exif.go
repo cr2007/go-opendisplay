@@ -40,12 +40,14 @@ func mirror(src image.Image) *image.RGBA {
 // orientation gives the EXIF orientation tag of the JPEG data b, or 0 when b
 // has none or is cut.
 func orientation(b []byte) uint16 {
-	if len(b) < 4 || b[0] != 0xFF || b[1] != 0xD8 {
+	notJPEG := len(b) < 4 || b[0] != 0xFF || b[1] != 0xD8
+	if notJPEG {
 		return 0
 	}
 	for i := 2; i+4 <= len(b) && b[i] == 0xFF; {
 		m, n := b[i+1], int(binary.BigEndian.Uint16(b[i+2:]))
-		if m == 0xDA || n < 2 || i+2+n > len(b) {
+		noMoreSegments := m == 0xDA || n < 2 || i+2+n > len(b)
+		if noMoreSegments {
 			return 0
 		}
 		if seg := b[i+4 : i+2+n]; m == 0xE1 && bytes.HasPrefix(seg, []byte("Exif\x00\x00")) {

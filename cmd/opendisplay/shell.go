@@ -94,7 +94,8 @@ type shell struct {
 // reopen gives the link for the next command. It connects again after a drop,
 // a cancel or a restart of the display, and closes the link when ctx ends.
 func (s *shell) reopen(ctx context.Context) (*link, error) {
-	if s.planned || s.l.closing || s.l.conn.Closed() {
+	needsReopen := s.planned || s.l.closing || s.l.conn.Closed()
+	if needsReopen {
 		if !s.planned && !s.l.closing {
 			st.println("Link lost. Reconnecting.")
 		}
@@ -215,7 +216,8 @@ func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err e
 		return false, &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
 	c := commands[i]
-	if c.name == "upload" && len(rest) > 0 && rest[len(rest)-1] == "-" {
+	readsStdin := c.name == "upload" && len(rest) > 0 && rest[len(rest)-1] == "-"
+	if readsStdin {
 		return false, usagef("upload cannot read the image from stdin in the shell or through serve; pass a file")
 	}
 	body, err := c.parse(rest, s.open)
@@ -269,7 +271,8 @@ func splitLine(s string) ([]string, error) {
 	rs := []rune(s)
 	for i := 0; i < len(rs); i++ {
 		r := rs[i]
-		if r == '\\' && i+1 < len(rs) && escaped(rs[i+1], quote) {
+		escapesNext := r == '\\' && i+1 < len(rs) && escaped(rs[i+1], quote)
+		if escapesNext {
 			i++
 			cur.WriteRune(rs[i])
 			inArg = true

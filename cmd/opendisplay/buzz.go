@@ -113,7 +113,9 @@ func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.Buzzer
 		c = payload.BuzzerSingleTone(hz, ms, repeat)
 	}
 	for i, s := range c.Patterns[0].Steps {
-		if f := s.FrequencyIndex; f != 0 && (f < minIndex || f > maxIndex) {
+		f := s.FrequencyIndex
+		outOfRange := f != 0 && (f < minIndex || f > maxIndex)
+		if outOfRange {
 			return c, usagef("-melody: note %d is %.0f Hz, outside 400 to 12000 Hz, the range of the buzzer", i+1, indexHz(f))
 		}
 	}

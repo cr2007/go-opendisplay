@@ -272,7 +272,8 @@ func TestShellLongMelody(t *testing.T) {
 	if !slices.Equal(fd.steps, []int{119, 119, 12}) {
 		t.Errorf("frames of %v steps, want [119 119 12]", fd.steps)
 	}
-	if len(waits) != 2 || waits[0] < 11800*time.Millisecond || waits[0] > 11900*time.Millisecond {
+	wrongWaits := len(waits) != 2 || waits[0] < 11800*time.Millisecond || waits[0] > 11900*time.Millisecond
+	if wrongWaits {
 		t.Errorf("waits %v, want 2 of about 11.9 s", waits)
 	}
 }
@@ -289,7 +290,9 @@ func TestShellVolume(t *testing.T) {
 	if err != nil || len(fd.written) != fd.wantWrite {
 		t.Fatalf("written config: %v (%d of %d bytes)", err, len(fd.written), fd.wantWrite)
 	}
-	if d := c.Buzzers[0].DutyPercent; d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1 {
+	d := c.Buzzers[0].DutyPercent
+	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1
+	if wrongWrite {
 		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 1", d, c.Buzzers[0].DrivePin, fd.reboots)
 	}
 }

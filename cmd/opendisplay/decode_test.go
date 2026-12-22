@@ -79,7 +79,8 @@ func TestDecodeImageConvertsProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.ToSRGB(want)
-	if want.Pix[0] == 120 && want.Pix[1] == 200 && want.Pix[2] == 100 {
+	unchanged := want.Pix[0] == 120 && want.Pix[1] == 200 && want.Pix[2] == 100
+	if unchanged {
 		t.Fatal("test pixel does not change under the profile")
 	}
 	if got := color.NRGBAModel.Convert(img.At(0, 0)).(color.NRGBA); got != (color.NRGBA{want.Pix[0], want.Pix[1], want.Pix[2], 255}) {
@@ -119,7 +120,8 @@ func TestDecodeImageProfileFromHead(t *testing.T) {
 func TestDecodeImageFlattensBeforeConverting(t *testing.T) {
 	img, _ := decodeWarnings(t, pngFile(t, onePixel(color.NRGBA{0, 0, 0, 0}), p3Profile(t)))
 	got := color.NRGBAModel.Convert(img.At(0, 0)).(color.NRGBA)
-	if got.A != 255 || got.R < 254 || got.G < 254 || got.B < 254 {
+	notWhite := got.A != 255 || got.R < 254 || got.G < 254 || got.B < 254
+	if notWhite {
 		t.Fatalf("got %v, want opaque white", got)
 	}
 }

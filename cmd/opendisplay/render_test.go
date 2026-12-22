@@ -25,7 +25,8 @@ func TestRenderDemo(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, ok := img.(*image.Paletted)
-	if !ok || len(p.Palette) != 2 || p.Bounds() != image.Rect(0, 0, 800, 480) {
+	notPanelImage := !ok || len(p.Palette) != 2 || p.Bounds() != image.Rect(0, 0, 800, 480)
+	if notPanelImage {
 		t.Fatalf("got %T %v, want an 800x480 two-colour PNG", img, img.Bounds())
 	}
 	if err := opendisplay.CheckExact(img, opendisplay.Target{Width: 800, Height: 480}, 0); err != nil {

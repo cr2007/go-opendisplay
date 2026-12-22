@@ -25,7 +25,8 @@ var deviceLock struct {
 func holdDeviceLock(path string) error {
 	deviceLock.Lock()
 	defer deviceLock.Unlock()
-	if deviceLock.release != nil || path == "" || inherited(path) {
+	noLockNeeded := deviceLock.release != nil || path == "" || inherited(path)
+	if noLockNeeded {
 		return nil
 	}
 	release, err := devicelock.Try(path)

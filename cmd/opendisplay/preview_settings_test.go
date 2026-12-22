@@ -98,7 +98,9 @@ func TestPreviewMarksChangedSettings(t *testing.T) {
 	}
 	drive(m, press("e"))
 	drive(m, press("right"))
-	if v := plain(m); !strings.Contains(v, "exposure•") || !strings.Contains(v, "x reset") || !strings.Contains(v, "┿") {
+	v := plain(m)
+	noChangeMarks := !strings.Contains(v, "exposure•") || !strings.Contains(v, "x reset") || !strings.Contains(v, "┿")
+	if noChangeMarks {
 		t.Fatalf("want a dot at exposure, a notch at its default and the reset key:\n%s", v)
 	}
 	drive(m, press("x"))
@@ -114,7 +116,8 @@ func TestPreviewExplainsEachValue(t *testing.T) {
 		m.focus = i
 		for range max(1, len(c.opts)) {
 			text := c.help()
-			if text == "" || !isASCII(text) || ansi.StringWidth(c.name+"  "+text) > 64 {
+			badHelp := text == "" || !isASCII(text) || ansi.StringWidth(c.name+"  "+text) > 64
+			if badHelp {
 				t.Errorf("%s %s: help %q; want ASCII text that fits 64 columns with its name", c.name, c.value(), text)
 			}
 			if v := plain(m); !strings.Contains(v, text) {

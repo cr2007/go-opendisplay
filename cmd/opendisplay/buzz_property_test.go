@@ -26,7 +26,8 @@ func FuzzFramesSplit(f *testing.F) {
 		var joined []payload.BuzzerStep
 		for i, fr := range fs {
 			s := fr.Patterns[0].Steps
-			if len(s) == 0 || len(s) > int(n) || playMS(fr) > maxPlayMS {
+			overLimit := len(s) == 0 || len(s) > int(n) || playMS(fr) > maxPlayMS
+			if overLimit {
 				t.Fatalf("frame %d: %d steps, %d ms (limits %d steps, %d ms)", i, len(s), playMS(fr), n, maxPlayMS)
 			}
 			joined = append(joined, s...)

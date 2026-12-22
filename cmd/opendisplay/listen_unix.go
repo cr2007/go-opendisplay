@@ -31,7 +31,8 @@ func privateDir(d string) error {
 		return err
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() || fi.Mode().Perm()&0o077 != 0 {
+	notPrivate := !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() || fi.Mode().Perm()&0o077 != 0
+	if notPrivate {
 		return fmt.Errorf("%s is not a private folder of this user (mode 0700)", d)
 	}
 	return nil

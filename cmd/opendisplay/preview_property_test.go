@@ -21,7 +21,8 @@ func FuzzPreviewFits(f *testing.F) {
 	f.Add("IMG_20250914_183022_HDR_portrait_edited_final_v12.png", "OD000000", "scan: no display in range after 5 s; is Bluetooth on?", uint8(64), uint8(14))
 	f.Fuzz(func(t *testing.T, file, name, linkErr string, w, h uint8) {
 		printable := func(s string) bool { return utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl) }
-		if !printable(file) || !printable(name) || len(file) > 300 || len(name) > 64 || len(linkErr) > 400 {
+		outOfScope := !printable(file) || !printable(name) || len(file) > 300 || len(name) > 64 || len(linkErr) > 400
+		if outOfScope {
 			return
 		}
 		W, H := int(w)%250+1, int(h)%80+1

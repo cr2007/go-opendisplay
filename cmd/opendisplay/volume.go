@@ -29,7 +29,8 @@ func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 				want = *set
 			}
 		})
-		if want != -1 && (want < 1 || want > opendisplay.MaxBuzzerVolume) {
+		outOfRange := want != -1 && (want < 1 || want > opendisplay.MaxBuzzerVolume)
+		if outOfRange {
 			return usagef("-set must be 1 to %d, got %d", opendisplay.MaxBuzzerVolume, want)
 		}
 		l, err := open(ctx)

@@ -30,7 +30,8 @@ func (s *spring) step(target, omega, dt float64) bool {
 }
 
 func fitCells(w, h, maxCols, maxRows int, aspect float64) (cols, rows int) {
-	if w <= 0 || h <= 0 || maxCols <= 0 || maxRows <= 0 {
+	noRoom := w <= 0 || h <= 0 || maxCols <= 0 || maxRows <= 0
+	if noRoom {
 		return 0, 0
 	}
 	cols = maxCols

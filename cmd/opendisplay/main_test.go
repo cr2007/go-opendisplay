@@ -35,7 +35,8 @@ func runCLI(t *testing.T, args ...string) (code int, out, errOut string) {
 // isASCII reports whether s holds only printable ASCII, newlines and tabs.
 func isASCII(s string) bool {
 	for _, r := range s {
-		if r > 0x7e || (r < 0x20 && r != '\n' && r != '\t') {
+		control := r < 0x20 && r != '\n' && r != '\t'
+		if r > 0x7e || control {
 			return false
 		}
 	}
@@ -84,7 +85,8 @@ func TestHelpEveryCommand(t *testing.T) {
 		}
 		for _, ex := range c.examples {
 			args, _ := splitLine(ex)
-			if len(args) < 2 || args[0] != "opendisplay" || args[1] != c.name {
+			badExample := len(args) < 2 || args[0] != "opendisplay" || args[1] != c.name
+			if badExample {
 				t.Errorf("example %q does not start with opendisplay %s", ex, c.name)
 				continue
 			}
@@ -136,7 +138,8 @@ func TestUsageErrorsExit2(t *testing.T) {
 		{[]string{"upload", "-full-after", "-1", "a.png"}, "-full-after must be 0 or more"},
 	} {
 		code, _, errOut := runCLI(t, tc.args...)
-		if code != 2 || !strings.Contains(errOut, tc.want) || !strings.Contains(errOut, "hint:") {
+		wrongUsageError := code != 2 || !strings.Contains(errOut, tc.want) || !strings.Contains(errOut, "hint:")
+		if wrongUsageError {
 			t.Errorf("%q: exit %d, stderr %q", tc.args, code, errOut)
 		}
 	}
@@ -153,8 +156,9 @@ func TestOnlyError(t *testing.T) {
 	if !errors.As(err, &ue) || !strings.Contains(ue.hint, "-d") {
 		t.Fatalf("several displays: %v", err)
 	}
-	if i, j := strings.Index(err.Error(), b.Name), strings.Index(err.Error(), a.Name); i < 0 || j < i ||
-		!strings.Contains(err.Error(), "-50") {
+	i, j := strings.Index(err.Error(), b.Name), strings.Index(err.Error(), a.Name)
+	outOfOrder := i < 0 || j < i || !strings.Contains(err.Error(), "-50")
+	if outOfOrder {
 		t.Errorf("several displays are not listed in order: %v", err)
 	}
 }

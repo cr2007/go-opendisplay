@@ -143,7 +143,8 @@ func FuzzLocalFilesArePrivate(f *testing.F) {
 			}
 			ownerCanWrite := umask&0o700 == 0
 			mayStart := usable || dir == dirMissing && !xdg
-			if err != nil && ownerCanWrite && mayStart && freshOrStale {
+			wrongRefusal := err != nil && ownerCanWrite && mayStart && freshOrStale
+			if wrongRefusal {
 				t.Errorf("serve did not start in a private folder: %v", err)
 			}
 		case opDial:
@@ -151,7 +152,8 @@ func FuzzLocalFilesArePrivate(f *testing.F) {
 			if up && !privateFolder(d) {
 				t.Errorf("a dial reached serve in %s, a folder that is not private", d)
 			}
-			if !up && xdg && usable && sock == sockLive {
+			missedServe := !up && xdg && usable && sock == sockLive
+			if missedServe {
 				t.Error("a dial did not reach serve in a private folder")
 			}
 			fi, err := os.Lstat(systemBus)
@@ -229,7 +231,9 @@ func watchSocket(path string) func() fs.FileMode {
 				return
 			default:
 			}
-			if fi, err := os.Lstat(path); err == nil && bad == 0 && fi.Mode().Type() == fs.ModeSocket && fi.Mode().Perm() != 0o600 {
+			fi, err := os.Lstat(path)
+			wrongMode := err == nil && bad == 0 && fi.Mode().Type() == fs.ModeSocket && fi.Mode().Perm() != 0o600
+			if wrongMode {
 				bad = fi.Mode()
 			}
 		}

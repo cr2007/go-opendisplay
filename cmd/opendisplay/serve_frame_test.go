@@ -18,7 +18,8 @@ func TestReadFrameCap(t *testing.T) {
 			t.Fatal(err)
 		}
 		typ, p, err := readFrame(bufio.NewReader(&b))
-		if err != nil || typ != frameOut || len(p) != n {
+		wrongFrame := err != nil || typ != frameOut || len(p) != n
+		if wrongFrame {
 			t.Fatalf("frame of %d bytes: got %c, %d bytes, %v", n, typ, len(p), err)
 		}
 	}

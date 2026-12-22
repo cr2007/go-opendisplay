@@ -539,7 +539,9 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	c := m.ctrls[m.focus]
 	dir := 1
-	if s := k.String(); s == "up" || s == "k" || s == "left" || s == "h" {
+	s := k.String()
+	backward := s == "up" || s == "k" || s == "left" || s == "h"
+	if backward {
 		dir = -1
 	}
 	switch {
@@ -630,7 +632,8 @@ func (m *previewModel) writeVolume(c *control) tea.Cmd {
 // ok, if set, runs after a success. It does nothing with no link, or while an
 // action or a send runs.
 func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok func()) tea.Cmd {
-	if m.sh == nil || m.acting || m.sending {
+	noFreeLink := m.sh == nil || m.acting || m.sending
+	if noFreeLink {
 		return nil
 	}
 	m.acting = true

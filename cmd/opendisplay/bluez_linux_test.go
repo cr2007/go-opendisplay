@@ -158,11 +158,14 @@ func TestClaimKeepsAnExistingKeyFile(t *testing.T) {
 	env.Env = append(env.Env, "OPENDISPLAY_KEY_FILE="+file)
 	for _, cmd := range []*exec.Cmd{flagged, env} {
 		code, out := output(t, cmd)
-		if code != 2 || !strings.Contains(out, "can hold the key of another display") || !strings.Contains(out, "OPENDISPLAY_KEY_FILE") {
+		wrongRefusal := code != 2 || !strings.Contains(out, "can hold the key of another display") || !strings.Contains(out, "OPENDISPLAY_KEY_FILE")
+		if wrongRefusal {
 			t.Errorf("exit %d, want 2 and the reason\n%s", code, out)
 		}
 	}
-	if b, err := os.ReadFile(file); err != nil || string(b) != key || connects.Load() != 0 {
+	b, err := os.ReadFile(file)
+	touched := err != nil || string(b) != key || connects.Load() != 0
+	if touched {
 		t.Errorf("the key file changed (%v), or %d connects, want 0", err, connects.Load())
 	}
 }
@@ -351,7 +354,8 @@ func TestManyProcessesShareTheDisplay(t *testing.T) {
 		}
 		for _, p := range all {
 			out := p.out.String()
-			if p.name == "buzz" && !p.killed && !slices.ContainsFunc(clean, func(c string) bool { return strings.Contains(out, c) }) {
+			unclearBuzz := p.name == "buzz" && !p.killed && !slices.ContainsFunc(clean, func(c string) bool { return strings.Contains(out, c) })
+			if unclearBuzz {
 				t.Errorf("seed %d: buzz ended with exit %d and the unclear text %q", seed, p.cmd.ProcessState.ExitCode(), out)
 			}
 		}

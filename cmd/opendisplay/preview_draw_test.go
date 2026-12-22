@@ -22,10 +22,12 @@ func TestSpringSettles(t *testing.T) {
 			at95 = steps
 		}
 	}
-	if peak > 1 || s.x != 1 || s.v != 0 {
+	notAtRest := peak > 1 || s.x != 1 || s.v != 0
+	if notAtRest {
 		t.Fatalf("peak %.4f, end x %.4f v %.4f", peak, s.x, s.v)
 	}
-	if at95 < 9 || at95 > 11 || steps > 30 {
+	wrongPace := at95 < 9 || at95 > 11 || steps > 30
+	if wrongPace {
 		t.Fatalf("95 percent at frame %d (want 10: 167 ms), rest at frame %d (want 30 or less)", at95, steps)
 	}
 }
@@ -53,8 +55,9 @@ func TestHalfBlocks(t *testing.T) {
 	img.Set(0, 0, color.Black)
 	img.Set(0, 1, color.White)
 	lines := halfBlocks(img)
-	if len(lines) != 1 || !strings.Contains(lines[0], "38;2;0;0;0") || !strings.Contains(lines[0], "48;2;255;255;255") ||
-		!strings.Contains(lines[0], "▀") {
+	wrongHalfBlock := len(lines) != 1 || !strings.Contains(lines[0], "38;2;0;0;0") || !strings.Contains(lines[0], "48;2;255;255;255") ||
+		!strings.Contains(lines[0], "▀")
+	if wrongHalfBlock {
 		t.Fatalf("%q", lines)
 	}
 }

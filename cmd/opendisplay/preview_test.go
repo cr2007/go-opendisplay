@@ -142,7 +142,8 @@ func TestPreviewCompare(t *testing.T) {
 	}
 	pick := m.cmp[2].label
 	drive(m, press("3"))
-	if m.compare || m.ctrls[0].value() != pick || m.cur.opts.Dither.Mode.String() != pick {
+	notPicked := m.compare || m.ctrls[0].value() != pick || m.cur.opts.Dither.Mode.String() != pick
+	if notPicked {
 		t.Fatalf("after 3: compare %v, dither %s, want %s", m.compare, m.ctrls[0].value(), pick)
 	}
 }
@@ -155,7 +156,8 @@ func TestPreviewVolumeWaits(t *testing.T) {
 		t.Fatalf("last control %s", vol.name)
 	}
 	drive(m, press("right"))
-	if vol.v != 31 || !vol.changed() || !strings.Contains(plain(m), "enter") {
+	noPendingVolume := vol.v != 31 || !vol.changed() || !strings.Contains(plain(m), "enter")
+	if noPendingVolume {
 		t.Fatalf("volume %.0f pending %v:\n%s", vol.v, vol.changed(), plain(m))
 	}
 }
@@ -186,7 +188,8 @@ func TestPreviewZoom(t *testing.T) {
 	m := testPreview(t)
 	drive(m, press("z"))
 	p := m.placements()
-	if len(p) != 1 || p[0].cols != 83 || p[0].rows != 31 || p[0].crop != image.Rect(358, 209, 441, 271) {
+	wrongZoom := len(p) != 1 || p[0].cols != 83 || p[0].rows != 31 || p[0].crop != image.Rect(358, 209, 441, 271)
+	if wrongZoom {
 		t.Fatalf("zoom placements %+v", p)
 	}
 	drive(m, press("L"))
@@ -215,7 +218,9 @@ func TestPreviewCompareHidesZoom(t *testing.T) {
 	pan := m.pan
 	drive(m, press("c"))
 	drive(m, press("L"))
-	if v := plain(m); strings.Contains(v, "1:1 at") || strings.Contains(v, " pan") || m.pan != pan {
+	v := plain(m)
+	zoomInGrid := strings.Contains(v, "1:1 at") || strings.Contains(v, " pan") || m.pan != pan
+	if zoomInGrid {
 		t.Fatalf("zoom shows in the compare grid (pan %v, was %v):\n%s", m.pan, pan, v)
 	}
 }
@@ -264,7 +269,9 @@ func TestPreviewRedithersOnlyWithAPanel(t *testing.T) {
 		t.Fatalf("before the panel is known: generation %d, waits %v", m.gen, waits)
 	}
 	m.t.Width = 800
-	if m.redither(); m.gen != 1 || len(waits) == 0 || waits[0] != 90*time.Millisecond {
+	m.redither()
+	noDebounce := m.gen != 1 || len(waits) == 0 || waits[0] != 90*time.Millisecond
+	if noDebounce {
 		t.Fatalf("with a panel: generation %d, waits %v; want 1 and 90ms first", m.gen, waits)
 	}
 }
