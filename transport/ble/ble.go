@@ -409,6 +409,7 @@ var errNoService = errors.New("the display does not offer it")
 // notifications. It fails when the service or the characteristic is missing,
 // or when ctx ends first.
 func (c *Conn) setup(ctx context.Context) error {
+	// Step 1: Find the characteristic.
 	svcs, err := c.dev.DiscoverServices([]bluetooth.UUID{serviceID})
 	if err != nil || len(svcs) == 0 {
 		return fmt.Errorf("find the display service: %w", cmp.Or(err, errNoService))
@@ -418,6 +419,7 @@ func (c *Conn) setup(ctx context.Context) error {
 		return fmt.Errorf("find the display characteristic: %w", cmp.Or(err, errNoService))
 	}
 	c.char = chars[0]
+	// Step 2: Subscribe. A value that does not fit c.notes is lost.
 	c.quiet, err = notify(ctx, c, func(b []byte) {
 		c.mu.Lock()
 		defer c.mu.Unlock()

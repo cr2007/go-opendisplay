@@ -103,6 +103,7 @@ func connected(addr bluetooth.Address) bool {
 // calls cb with each value in order. The function it gives unsubscribes. It
 // fails when BlueZ does not start the notifications, or when ctx ends first.
 func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
+	// Step 1: Find the characteristic.
 	bus, err := dbus.SystemBus()
 	if err != nil {
 		return nil, err
@@ -111,6 +112,7 @@ func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	// Step 2: Subscribe on a buffered channel, then start the notifications.
 	owner := bluezOwner(bus)
 	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path),
 		dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")}
@@ -125,6 +127,7 @@ func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
 		_ = bus.RemoveMatchSignal(match...)
 		return nil, err
 	}
+	// Step 3: Give each value to cb, in order, until the stop.
 	done := make(chan struct{})
 	go func() {
 		for {
@@ -162,6 +165,8 @@ func macPath(mac string) dbus.ObjectPath {
 	return dbus.ObjectPath("/org/bluez/hci0/dev_" + strings.ReplaceAll(mac, ":", "_"))
 }
 
+// charPath returns the object path of the characteristic uuid of the device
+// dev. It fails when BlueZ does not list it, or when ctx ends first.
 func charPath(ctx context.Context, bus *dbus.Conn, dev dbus.ObjectPath, uuid string) (dbus.ObjectPath, error) {
 	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 	if err := call(ctx, bus.Object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager.GetManagedObjects").Store(&objs); err != nil {

@@ -21,6 +21,8 @@ func isOpenDisplay(r bluetooth.ScanResult) ([]byte, bool) {
 	return nil, r.HasServiceUUID(serviceID)
 }
 
+// scanOnce scans until ctx ends and calls fn for each OpenDisplay advert. The
+// name in the report is safe to print.
 func scanOnce(ctx context.Context, fn func(Found)) error {
 	var (
 		mu      sync.Mutex

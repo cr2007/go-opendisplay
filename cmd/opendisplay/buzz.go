@@ -150,22 +150,29 @@ func melodyError(toks []string, start int, o payload.MelodyOptions, err error) e
 	return usagef("-melody: %s", strings.ReplaceAll(err.Error(), "payload: ", ""))
 }
 
+// frames splits the pattern of c into frames of at most n notes. A frame with
+// no outer repeat also gets fewer notes to fit 30 s. It fails with a usage
+// error when the repeats cannot split or one frame stays above 30 s.
 func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConfig, error) {
+	const limit = maxPlayMS * time.Millisecond
 	steps := c.Patterns[0].Steps
-	if len(steps) > n && c.OuterRepeats > 1 {
+	single := c.OuterRepeats <= 1
+	if len(steps) > n && !single {
 		return nil, usagef("-repeat cannot go with a melody of more than %d notes on this display", n)
 	}
 	var out []payload.BuzzerActivateConfig
 	for len(steps) > 0 {
+		// Step 1: Take at most n notes.
 		k := min(n, len(steps))
 		f := c
 		f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
-		for c.OuterRepeats <= 1 && k > 1 && int(f.MaxPlayTime().Milliseconds()) > maxPlayMS {
+		// Step 2: Drop notes until the frame fits the time limit.
+		for single && k > 1 && f.MaxPlayTime() > limit {
 			k--
 			f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
 		}
-		if ms := int(f.MaxPlayTime().Milliseconds()); ms > maxPlayMS {
-			return nil, usagef("one frame would play for %.1f s with the firmware delay of each note, but the firmware stops after 30 s", float64(ms)/1000)
+		if d := f.MaxPlayTime(); d > limit {
+			return nil, usagef("one frame would play for %.1f s with the firmware delay of each note, but the firmware stops after 30 s", d.Seconds())
 		}
 		out, steps = append(out, f), steps[k:]
 	}
@@ -182,6 +189,9 @@ func frameSteps(encrypted bool) int {
 
 var wait = sleepCtx
 
+// play sends the frames fs to buzzer inst, each when the one before ends. It
+// does not wait for the last one. When ctx ends or a wait fails, it stops the
+// buzzer and returns that error.
 func play(ctx context.Context, dev *opendisplay.Device, inst byte, fs []payload.BuzzerActivateConfig) error {
 	for i, f := range fs {
 		sent := time.Now()

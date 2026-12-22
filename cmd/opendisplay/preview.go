@@ -433,7 +433,10 @@ func compareModes(cur string) []string {
 	return out
 }
 
+// Update applies msg to the model, then returns the commands for the images,
+// the animation and the work that msg started.
 func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Step 1: Apply the message.
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -504,6 +507,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		cmds = append(cmds, m.key(msg))
 	}
+	// Step 2: Update the images and the animation.
 	cmds = append(cmds, m.images()...)
 	if c := m.animate(); c != nil {
 		cmds = append(cmds, c)
@@ -511,13 +515,13 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-// say shows text in the status line, until a key for a bad one.
+// say shows text in the status line. A bad text stays until the next key.
 func (m *previewModel) say(text string, bad bool) {
 	m.status, m.bad = text, bad
 	m.shown++
 }
 
-// done runs ok, if set, and shows text for 5 s.
+// done runs ok, if set, and shows text for 5 s. A later text is not cleared early.
 func (m *previewModel) done(text string, ok func()) tea.Cmd {
 	if ok != nil {
 		ok()

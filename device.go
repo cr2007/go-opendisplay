@@ -526,19 +526,21 @@ func (d *Device) LEDStop(instance byte) error {
 	return d.expectACKReasons(protocol.Frame(protocol.CmdLEDStop, []byte{instance}), protocol.CmdLEDStop, ackTimeout, ledStopReasons)
 }
 
-// Buzzer plays a buzzer pattern (0x0077). A later [Device.Send] or
-// [Device.Update] waits until it ends, at most 30 s; [Device.StopBuzzer] ends it.
+// Buzzer plays a pattern (0x0077); it fails on a bad cfg or a display refusal.
+// A later [Device.Send] or [Device.Update] waits until it ends, at most 30 s.
+// [Device.StopBuzzer] ends it.
 func (d *Device) Buzzer(instance byte, cfg payload.BuzzerActivateConfig) error {
 	b, err := cfg.Bytes()
 	if err != nil {
 		return err
 	}
+	const limit = 30 * time.Second
 	start := time.Now()
-	err = d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, b), protocol.CmdBuzzer, 30*time.Second, buzzerReasons)
-	if err == nil {
-		d.buzzUntil = start.Add(min(cfg.MaxPlayTime(), 30*time.Second))
+	if err := d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, b), protocol.CmdBuzzer, limit, buzzerReasons); err != nil {
+		return err
 	}
-	return err
+	d.buzzUntil = start.Add(min(cfg.MaxPlayTime(), limit))
+	return nil
 }
 
 // StopBuzzer stops the melody of buzzer instance at once with a frame of one

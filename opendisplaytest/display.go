@@ -42,7 +42,7 @@ type Upload struct {
 	Refresh    int  // the refresh mode of the END frame, or -1 for an auto end
 	Frames     int  // frames from the START to the refresh reply
 	WireBytes  int  // bytes of those frames
-	Shown      bool // the upload ended: no byte count check at END, true also after a refresh fault
+	Shown      bool // the upload ended, also after a refresh fault; END checks no byte count
 	Fault      Fault
 }
 
@@ -118,6 +118,8 @@ func (l *link) drop() {
 	}
 }
 
+// Write answers one frame as the display does and records the upload. It
+// fails when the link is closed. It ignores an END with no open direct upload.
 func (l *link) Write(frame []byte, _ bool) error {
 	l.d.mu.Lock()
 	defer l.d.mu.Unlock()

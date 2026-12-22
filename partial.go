@@ -43,15 +43,18 @@ func (r UpdateResult) String() string {
 // An error can come after the display got the frame, for example a lost refresh
 // reply. Update then clears state, so the next Update sends a full frame.
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {
+	// Step 1: Wait for the buzzer.
 	if err := d.waitBuzzer(); err != nil {
 		return 0, err
 	}
+	// Step 2: Find the changed rectangle.
 	support := o.Partial
 	n := state.Partials
 	if !d.partialAllowed(p, state, o) {
 		support = imaging.PartialNone
 	}
 	r, res := imaging.ComputePartialRegion(p, state, support, o.Scheme)
+	// Step 3: Send nothing, or the changed or checked rectangle as a partial.
 	done, count := UpdatedPartial, n+1
 	if res == imaging.PartialNoChange && !o.Rebooted {
 		if !o.Verify {
@@ -68,6 +71,7 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 			return done, err
 		}
 	}
+	// Step 4: Send the full frame with a new etag, and record it.
 	etag := imaging.GenerateEtag()
 	f.Etag = &etag
 	auto, err := d.send(f, o)
@@ -99,11 +103,15 @@ func checkRect(p *image.Paletted, support imaging.PartialUpdateSupport) image.Re
 }
 
 // partialAllowed reports whether Update may send p as a partial refresh: the
-// pipe is allowed, FullAfter is not reached, and at most FullShare changed.
+// pipe is allowed, the display has the etag, FullAfter is not reached, and at
+// most FullShare changed.
 func (d *Device) partialAllowed(p *image.Paletted, state *imaging.PartialState, o UploadOptions) bool {
+	if !d.pipeAllowed(o) || d.etagLost {
+		return false
+	}
 	underCount := o.FullAfter <= 0 || state.Partials < uint32(o.FullAfter)
 	smallChange := o.FullShare <= 0 || changedShare(state.Last(), p) <= o.FullShare
-	return d.pipeAllowed(o) && !d.etagLost && underCount && smallChange
+	return underCount && smallChange
 }
 
 // changedShare gives the share of the pixels of b whose index differs in a.

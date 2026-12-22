@@ -111,8 +111,8 @@ func adapterStopped(changes map[string]dbus.Variant) error {
 	return nil
 }
 
-// foundFrom makes a report from BlueZ device properties. It is false for a device
-// that is not an OpenDisplay.
+// foundFrom makes a report from BlueZ device properties, with a name that is
+// safe to print. It is false for a device that is not an OpenDisplay.
 func foundFrom(props map[string]dbus.Variant, cached bool) (Found, bool) {
 	addr, _ := props["Address"].Value().(string)
 	mac, err := bluetooth.ParseMAC(addr)
