@@ -18,11 +18,13 @@ var conditionLimit = limit{
 // TestConditionRatchet fails on a new if or case condition with three or
 // more parts, or with && and || mixed.
 func TestConditionRatchet(t *testing.T) {
-	found := walkRepo(t, func(f *ast.File, fset *token.FileSet, rel string, _ bool) []string {
+	found := walkRepo(t, func(f *ast.File, fset *token.FileSet, rel string) []string {
 		var out []string
 		ast.Inspect(f, func(n ast.Node) bool {
-			if cond := conditionOf(n); cond != nil && compound(cond) {
-				out = append(out, fmt.Sprintf("%s:%d", rel, fset.Position(cond.Pos()).Line))
+			for _, cond := range conditionsOf(n) {
+				if compound(cond) {
+					out = append(out, fmt.Sprintf("%s:%d", rel, fset.Position(cond.Pos()).Line))
+				}
 			}
 			return true
 		})
@@ -31,16 +33,14 @@ func TestConditionRatchet(t *testing.T) {
 	ratchet(t, found, conditionLimit)
 }
 
-// conditionOf gives the condition of an if statement or of a case with one
-// expression, or nil.
-func conditionOf(n ast.Node) ast.Expr {
+// conditionsOf gives the condition of an if statement or each expression of a
+// case, or nil.
+func conditionsOf(n ast.Node) []ast.Expr {
 	switch s := n.(type) {
 	case *ast.IfStmt:
-		return s.Cond
+		return []ast.Expr{s.Cond}
 	case *ast.CaseClause:
-		if len(s.List) == 1 {
-			return s.List[0]
-		}
+		return s.List
 	}
 	return nil
 }
@@ -59,7 +59,7 @@ func parts(e ast.Expr, ops map[token.Token]bool) int {
 	case *ast.ParenExpr:
 		return parts(x.X, ops)
 	case *ast.UnaryExpr:
-		if _, group := x.X.(*ast.ParenExpr); group && x.Op == token.NOT {
+		if x.Op == token.NOT {
 			return parts(x.X, ops)
 		}
 	case *ast.BinaryExpr:

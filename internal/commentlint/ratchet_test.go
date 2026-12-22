@@ -25,9 +25,9 @@ var commentLimit = limit{
 }
 
 func TestCommentRatchet(t *testing.T) {
-	found := walkRepo(t, func(f *ast.File, fset *token.FileSet, rel string, test bool) []string {
+	found := walkRepo(t, func(f *ast.File, fset *token.FileSet, rel string) []string {
 		var out []string
-		for _, c := range Scan(f, test) {
+		for _, c := range Scan(f, strings.HasSuffix(rel, "_test.go")) {
 			if !c.Kind.Allowed() {
 				out = append(out, fmt.Sprintf("%s:%d %s", rel, fset.Position(c.Group.Pos()).Line, c.Kind))
 			}
@@ -39,7 +39,7 @@ func TestCommentRatchet(t *testing.T) {
 
 // walkRepo parses each Go file of the repo and gives the findings of visit,
 // keyed by package folder. A folder with no finding is still a key.
-func walkRepo(t *testing.T, visit func(f *ast.File, fset *token.FileSet, rel string, test bool) []string) map[string][]string {
+func walkRepo(t *testing.T, visit func(f *ast.File, fset *token.FileSet, rel string) []string) map[string][]string {
 	found := map[string][]string{}
 	fset := token.NewFileSet()
 	err := filepath.WalkDir("../..", func(p string, d fs.DirEntry, err error) error {
@@ -66,7 +66,7 @@ func walkRepo(t *testing.T, visit func(f *ast.File, fset *token.FileSet, rel str
 		rel, _ := filepath.Rel("../..", p)
 		rel = filepath.ToSlash(rel)
 		dir := filepath.ToSlash(filepath.Dir(rel))
-		found[dir] = append(found[dir], visit(f, fset, rel, strings.HasSuffix(n, "_test.go"))...)
+		found[dir] = append(found[dir], visit(f, fset, rel)...)
 		return nil
 	})
 	if err != nil {

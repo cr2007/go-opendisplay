@@ -281,10 +281,12 @@ func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]b
 		// Step 3: check the order and join
 		data, last := f[4:], f[3]&sec2FragLast != 0
 		rest := size - len(body)
+		wrongMiddleSize := !last && (len(data) != chunk || len(data) >= rest)
+		wrongLastSize := last && len(data) != rest
 		switch {
 		case f[2] != sub, int(f[3]&0x7F) != next:
 			return nil, fmt.Errorf("SEC2: fragment % x out of order", f[:4])
-		case !last && (len(data) != chunk || len(data) >= rest), last && len(data) != rest:
+		case wrongMiddleSize, wrongLastSize:
 			return nil, fmt.Errorf("SEC2: fragment of %d bytes breaks the split", len(data))
 		}
 		body = append(body, data...)
