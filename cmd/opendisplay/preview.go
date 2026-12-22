@@ -181,7 +181,7 @@ type (
 		ok   func()
 	}
 	frameMsg time.Time
-	clearMsg struct{ at time.Time }
+	clearMsg struct{ shown int }
 )
 
 type frame struct {
@@ -314,7 +314,7 @@ type previewModel struct {
 	acting   bool
 	status   string
 	bad      bool
-	shownAt  time.Time
+	shown    int
 
 	w, h      int
 	profile   colorprofile.Profile
@@ -496,7 +496,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmds = append(cmds, m.done(msg.text, msg.ok))
 	case clearMsg:
-		if msg.at.Equal(m.shownAt) {
+		if msg.shown == m.shown {
 			m.status = ""
 		}
 	case frameMsg:
@@ -513,7 +513,8 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // say shows text in the status line, until a key for a bad one.
 func (m *previewModel) say(text string, bad bool) {
-	m.status, m.bad, m.shownAt = text, bad, time.Now()
+	m.status, m.bad = text, bad
+	m.shown++
 }
 
 // done runs ok, if set, and shows text for 5 s.
@@ -522,7 +523,7 @@ func (m *previewModel) done(text string, ok func()) tea.Cmd {
 		ok()
 	}
 	m.say(text, false)
-	return m.after(5*time.Second, clearMsg{m.shownAt})
+	return m.after(5*time.Second, clearMsg{m.shown})
 }
 
 func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
