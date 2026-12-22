@@ -74,6 +74,7 @@ type Device struct {
 	timeout time.Duration
 
 	pipeOK, noPipe bool
+	etagLost       bool
 	sec2           bool
 	renewing, lost bool
 	sent           uint64

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -60,6 +61,7 @@ func (r *refusingFW) Write(frame []byte, withResponse bool) error {
 
 func reconnect(t *testing.T, old *fakeFW) (*refusingFW, *Device) {
 	fw := &refusingFW{fakeFW: newFakeFW(t)}
+	fw.panel = fwsim.Panel{W: 128, H: 64}
 	fw.pipe, fw.image, fw.etag, fw.partials = true, old.image, old.etag, old.partials
 	d, err := Open(fw, nil)
 	if err != nil {
@@ -68,57 +70,112 @@ func reconnect(t *testing.T, old *fakeFW) (*refusingFW, *Device) {
 	return fw, d
 }
 
+type panelRun struct {
+	fw              *refusingFW
+	d               *Device
+	s               imaging.PartialState
+	shown           *image.Paletted
+	rebooted, stale bool
+}
+
 func FuzzUpdateShowsTarget(f *testing.F) {
-	f.Add(byte(0), []byte{0, 1, 2, 1, 0x40, 2, 0, 3})
-	f.Add(byte(3), []byte{0, 1, 0x82, 2, 0, 3, 0xC0, 0, 0, 3})
-	f.Add(byte(0), []byte{0, 1, 0xC0, 0, 0, 1, 0x41, 2})
-	f.Fuzz(func(t *testing.T, fullAfter byte, ops []byte) {
-		if len(ops) > 32 {
+	f.Add(byte(0), []byte{0, 1, 0, 2, 1, 0, 0x40, 2, 0, 0, 3, 0})
+	f.Add(byte(3), []byte{0, 1, 0, 0x82, 2, 0, 0, 3, 0, 0xC0, 0, 0, 0, 3, 0})
+	f.Add(byte(0), []byte{0, 1, 0, 0xC0, 0, 0, 0, 1, 0, 0x41, 2, 0})
+	f.Add(byte(0), []byte{0, 1, 0, 0, 3, 3, 0, 2, 0})
+	f.Add(byte(8), []byte{0, 1, 8, 0, 2, 0x18})
+	f.Fuzz(func(t *testing.T, opt byte, ops []byte) {
+		if len(ops) > 48 {
 			return
 		}
-		fw, d := reconnect(t, newFakeFW(t))
-		var s imaging.PartialState
-		var shown *image.Paletted
-		rebooted := false
 		o := monoOpts
-		o.FullAfter = int(fullAfter % 4)
-		for i := 0; i+1 < len(ops); i += 2 {
-			kind, arg := ops[i]>>6, int(ops[i]&0x3F)
-			p := updateFrame(int(ops[i+1]))
-			switch kind {
-			case 3:
-				fw.image, fw.etag, shown, rebooted = nil, nil, nil, true
-				continue
-			case 1:
-				fw.refuse = true
-			case 2:
-				fw.drop = func(idx, _ int) bool {
-					if idx == arg {
-						fw.dropLink = true
-					}
-					return idx == arg
-				}
-			}
-			partials, before, frame := fw.partials, shown, frameOf(t, p)
-			o.Rebooted = rebooted
-			res, err := d.Update(p, frame, &s, o)
-			refusedPartial := kind == 1 && !fw.refuse && fw.partials > partials
-			refusedFull := kind == 1 && !fw.refuse && fw.partials == partials
-			fw.refuse, fw.drop = false, nil
-			switch {
-			case errors.Is(err, ErrDisconnected):
-				fw, d = reconnect(t, fw.fakeFW)
-			case err != nil && !refusedFull:
-				t.Fatalf("step %d (kind %d, refused partial %v): %v, %v; want the frame or ErrDisconnected", i/2, kind, refusedPartial, res, err)
-			case err == nil:
-				checkShown(t, fw.fakeFW, res, before, p, frame)
-				shown, rebooted = p, false
-			}
-			if s.Etag != 0 && (len(fw.etag) != 4 || binary.BigEndian.Uint32(fw.etag) != s.Etag || !samePixels(s.Last(), shown, image.Rectangle{})) {
-				t.Fatalf("step %d: the state names a frame that the display does not show", i/2)
+		o.FullAfter = int(opt % 4)
+		o.FullShare = []float64{0, 0.02, 0.2, 0.5}[opt>>2%4]
+		o.Verify = opt&16 != 0
+		var runs [2]*panelRun
+		for k := range runs {
+			fw, d := reconnect(t, newFakeFW(t))
+			runs[k] = &panelRun{fw: fw, d: d}
+		}
+		for i := 0; i+2 < len(ops); i += 3 {
+			res0, err0 := runs[0].step(t, o, ops[i:i+3], false)
+			res1, err1 := runs[1].step(t, o, ops[i:i+3], true)
+			a, b := runs[0].fw, runs[1].fw
+			if res0 != res1 || (err0 == nil) != (err1 == nil) || !bytes.Equal(a.image, b.image) || (a.etag == nil) != (b.etag == nil) {
+				t.Fatalf("step %d: the frame gives %v, %v; the same frame at another origin gives %v, %v", i/3, res0, err0, res1, err1)
 			}
 		}
 	})
+}
+
+// step runs one upload of op on r and checks that an etag on the display that
+// the state names belongs to the frame that the panel shows.
+func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (UpdateResult, error) {
+	t.Helper()
+	// Step 1: Reboot the display, or set the faults of the upload.
+	fault, arg, flags, fw := op[0]>>6, int(op[0]&0x3F), op[2], r.fw
+	if fault == 3 {
+		fw.image, fw.etag, r.shown, r.rebooted = nil, nil, nil, true
+		return Unchanged, nil
+	}
+	fw.refuse = fault == 1
+	if fault == 2 {
+		fw.drop = func(idx, _ int) bool {
+			if idx == arg {
+				fw.dropLink = true
+			}
+			return idx == arg
+		}
+	}
+	if flags&2 != 0 && fault != 2 {
+		fw.refreshFails = 1
+	}
+	// Step 2: Send or update the frame, at another origin when shift is set.
+	p, at := updateFrame(int(op[1])), updateFrame(int(op[1]))
+	if shift && flags&8 != 0 {
+		at.Rect = at.Rect.Add(image.Pt(1+7*int(flags>>4), 1+3*int(flags>>4)))
+	}
+	frame := frameOf(t, at)
+	if flags&4 != 0 {
+		frame.Compressed = nil
+	}
+	partials, before, send := fw.partials, r.shown, flags&1 != 0
+	o.Rebooted = r.rebooted
+	res, err := UpdatedFull, error(nil)
+	if send {
+		err = r.d.Send(frame, o)
+	} else {
+		res, err = r.d.Update(at, frame, &r.s, o)
+	}
+	refusedFull := fault == 1 && !fw.refuse && fw.partials == partials
+	fw.refuse, fw.drop, fw.refreshFails = false, nil, 0
+	// Step 3: Record what the panel shows.
+	switch {
+	case errors.Is(err, ErrDisconnected):
+		r.fw, r.d = reconnect(t, fw.fakeFW)
+	case err == nil && !send:
+		if res != Unchanged || !r.stale || o.Verify {
+			checkShown(t, fw.fakeFW, res, before, p, frame)
+			r.shown = p
+		}
+		r.rebooted = false
+	case err == nil, errors.Is(err, ErrRefreshTimeout) && flags&2 != 0:
+		if !bytes.Equal(fw.image, frame.Data) {
+			t.Fatalf("send: %v, but the display does not hold the frame", err)
+		}
+		r.shown, r.rebooted = p, r.rebooted && err != nil
+	case !refusedFull:
+		t.Fatalf("step (fault %d, flags %#x): %v, %v; want the frame or ErrDisconnected", fault, flags, res, err)
+	}
+	r.stale = send || r.stale && res == Unchanged
+	// Step 4: Check the etag of the state against the display.
+	takes := r.s.Etag != 0 && len(r.fw.etag) == 4 && binary.BigEndian.Uint32(r.fw.etag) == r.s.Etag
+	gone := r.s.Etag != 0 && !r.stale && !takes
+	wrongFrame := takes && !samePixels(r.s.Last(), r.shown, image.Rectangle{})
+	if gone || wrongFrame && !r.d.etagLost {
+		t.Fatalf("step (fault %d, flags %#x, %v, %v): the display takes the state etag, but it shows another frame, or the state etag is gone", fault, flags, res, err)
+	}
+	return res, err
 }
 
 func checkShown(t *testing.T, fw *fakeFW, res UpdateResult, before, p *image.Paletted, frame Frame) {

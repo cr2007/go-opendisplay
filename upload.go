@@ -63,7 +63,8 @@ func (d *Device) Send(f Frame, o UploadOptions) error {
 		etag := imaging.GenerateEtag()
 		f.Etag = &etag
 	}
-	_, err := d.send(f, o)
+	auto, err := d.send(f, o)
+	d.etagLost = auto && f.Etag != nil
 	return err
 }
 

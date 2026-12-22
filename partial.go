@@ -68,6 +68,7 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 	etag := imaging.GenerateEtag()
 	f.Etag = &etag
 	auto, err := d.send(f, o)
+	d.etagLost = auto
 	switch {
 	case err != nil, auto:
 		state.Invalidate()
@@ -97,8 +98,9 @@ func checkRect(p *image.Paletted, support imaging.PartialUpdateSupport) image.Re
 // partialAllowed reports whether Update may send p as a partial refresh: the
 // pipe is allowed, FullAfter is not reached, and at most FullShare changed.
 func (d *Device) partialAllowed(p *image.Paletted, state *imaging.PartialState, o UploadOptions) bool {
-	return d.pipeAllowed(o) && (o.FullAfter <= 0 || state.Partials < uint32(o.FullAfter)) &&
-		(o.FullShare <= 0 || changedShare(state.Last(), p) <= o.FullShare)
+	underCount := o.FullAfter <= 0 || state.Partials < uint32(o.FullAfter)
+	smallChange := o.FullShare <= 0 || changedShare(state.Last(), p) <= o.FullShare
+	return d.pipeAllowed(o) && !d.etagLost && underCount && smallChange
 }
 
 // changedShare gives the share of the pixels of b whose index differs in a.
