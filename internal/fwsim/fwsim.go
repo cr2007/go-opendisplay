@@ -137,6 +137,7 @@ const (
 // the etag on the display. The full frame size, colour scheme and bounds rules
 // need the Panel size.
 func (pn Panel) PipeStartNACK(p, etag []byte) byte {
+	// Step 1: check the header and the flags.
 	if len(p) < 10 || p[0] != protocol.PipeVersion {
 		return nackHeader
 	}
@@ -144,12 +145,14 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	if flags&^(protocol.PipeFlagCompressed|protocol.PipeFlagPartial) != 0 {
 		return nackFlags
 	}
+	// Step 2: check the size of a full upload.
 	if flags&protocol.PipeFlagPartial == 0 {
 		if size := pn.Bytes(); size > 0 && total != size {
 			return NACKSize
 		}
 		return 0
 	}
+	// Step 3: check the etag and rectangle of a partial.
 	if len(p) < 22 {
 		return nackHeader
 	}

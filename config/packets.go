@@ -328,6 +328,7 @@ type manufacturerWire struct {
 	Reserved                              [6]byte
 }
 
+// toWire gives the packet body, with the 6-byte configured-at time.
 func (m *ManufacturerData) toWire() []byte {
 	w := manufacturerWire{m.ManufacturerID, m.BoardType, m.BoardRevision,
 		m.SimpleConfigDriverIndex, m.SimpleConfigDisplayIndex, m.SimpleConfigPowerIndex, [6]byte{}, m.Reserved}
@@ -337,6 +338,7 @@ func (m *ManufacturerData) toWire() []byte {
 	return encodeLE(&w)
 }
 
+// fromWire sets m from a packet body.
 func (m *ManufacturerData) fromWire(b []byte) {
 	var w manufacturerWire
 	decodeLE(b, &w)
@@ -348,12 +350,14 @@ func (m *ManufacturerData) fromWire(b []byte) {
 
 type wifiWire WifiConfig
 
+// toWire gives the packet body, with ServerPort in big-endian order.
 func (c *WifiConfig) toWire() []byte {
 	w := wifiWire(*c)
 	w.ServerPort = w.ServerPort>>8 | w.ServerPort<<8
 	return encodeLE(&w)
 }
 
+// fromWire sets c from a packet body with a big-endian ServerPort.
 func (c *WifiConfig) fromWire(b []byte) {
 	var w wifiWire
 	decodeLE(b, &w)
@@ -361,6 +365,7 @@ func (c *WifiConfig) fromWire(b []byte) {
 	*c = WifiConfig(w)
 }
 
+// encodeLE gives the little-endian bytes of v. It panics when v has no fixed size.
 func encodeLE(v any) []byte {
 	var buf bytes.Buffer
 	if err := binary.Write(&buf, binary.LittleEndian, v); err != nil {
@@ -369,12 +374,14 @@ func encodeLE(v any) []byte {
 	return buf.Bytes()
 }
 
+// decodeLE reads little-endian bytes into v. It panics when b is too short.
 func decodeLE(b []byte, v any) {
 	if err := binary.Read(bytes.NewReader(b), binary.LittleEndian, v); err != nil {
 		panic(err)
 	}
 }
 
+// encodePacket gives the packet body of v, through its wire codec when it has one.
 func encodePacket(v any) []byte {
 	if c, ok := v.(wireCodec); ok {
 		return c.toWire()
@@ -382,6 +389,7 @@ func encodePacket(v any) []byte {
 	return encodeLE(v)
 }
 
+// decodePacket reads a packet body into v, through its wire codec when it has one.
 func decodePacket(b []byte, v any) {
 	if c, ok := v.(wireCodec); ok {
 		c.fromWire(b)
@@ -390,6 +398,8 @@ func decodePacket(b []byte, v any) {
 	decodeLE(b, v)
 }
 
+// cString gives the UTF-8 text of b up to the first NUL.
+// Each invalid sequence becomes one U+FFFD.
 func cString(b []byte) string {
 	if i := bytes.IndexByte(b, 0); i >= 0 {
 		b = b[:i]
@@ -406,6 +416,7 @@ func cString(b []byte) string {
 	return sb.String()
 }
 
+// invalidPrefixLen gives the byte count of the invalid UTF-8 sequence at the start of b.
 func invalidPrefixLen(b []byte) int {
 	lo, hi, need := byte(0x80), byte(0xBF), 0
 	switch c := b[0]; {
@@ -435,6 +446,7 @@ func invalidPrefixLen(b []byte) int {
 	return n
 }
 
+// putCString zeroes dst and copies s into it. A long s is cut, with no NUL.
 func putCString(dst []byte, s string) {
 	clear(dst)
 	copy(dst, s)

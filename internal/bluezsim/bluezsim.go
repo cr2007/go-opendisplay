@@ -57,6 +57,7 @@ type Sim struct {
 // Start runs a D-Bus daemon and a fake BlueZ with a display of cfg until the
 // test ends. It skips the test when there is no dbus-daemon.
 func Start(t testing.TB, cfg *config.Config) *Sim {
+	// Step 1: start the bus and the fake display.
 	t.Helper()
 	s := &Sim{Bus: daemon(t), msd: make([]byte, 14),
 		pids: map[dbus.Sender]uint32{}, scans: map[dbus.Sender]bool{}, subs: map[dbus.Sender]bool{}, left: map[dbus.Sender]bool{}}
@@ -67,6 +68,7 @@ func Start(t testing.TB, cfg *config.Config) *Sim {
 	if s.conn, err = dbus.Connect(s.Bus); err != nil {
 		t.Fatal(err)
 	}
+	// Step 2: export the BlueZ objects.
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); _ = s.conn.Close() })
 	for path, objs := range map[dbus.ObjectPath]map[string]any{
@@ -82,6 +84,7 @@ func Start(t testing.TB, cfg *config.Config) *Sim {
 			}
 		}
 	}
+	// Step 3: follow clients and send adverts.
 	if err := s.conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged")); err != nil {
 		t.Fatal(err)
 	}
@@ -89,12 +92,15 @@ func Start(t testing.TB, cfg *config.Config) *Sim {
 	s.conn.Signal(names)
 	go s.follow(names)
 	go s.advertise(ctx)
+	// Step 4: take the name org.bluez.
 	if _, err := s.conn.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
+// daemon starts a private dbus-daemon for the test and gives its address.
+// It skips the test when there is no dbus-daemon.
 func daemon(t testing.TB) string {
 	exe, err := exec.LookPath("dbus-daemon")
 	if err != nil {
@@ -149,6 +155,7 @@ func (s *Sim) drop() {
 		"Connected": dbus.MakeVariant(false), "ServicesResolved": dbus.MakeVariant(false)})
 }
 
+// changed emits PropertiesChanged for the values v of iface at path.
 func (s *Sim) changed(path dbus.ObjectPath, iface string, v map[string]dbus.Variant) {
 	_ = s.conn.Emit(path, "org.freedesktop.DBus.Properties.PropertiesChanged", iface, v, []string{})
 }
@@ -218,6 +225,7 @@ func (s *Sim) unscan(from dbus.Sender) {
 	}
 }
 
+// advertise reports the display every 20 ms while a client scans and no link is open.
 func (s *Sim) advertise(ctx context.Context) {
 	for ctx.Err() == nil {
 		time.Sleep(20 * time.Millisecond)
@@ -229,10 +237,13 @@ func (s *Sim) advertise(ctx context.Context) {
 	}
 }
 
+// advert gives the ManufacturerData property of the display.
 func (s *Sim) advert() dbus.Variant {
 	return dbus.MakeVariant(map[uint16]dbus.Variant{protocol.ManufacturerID: dbus.MakeVariant(s.msd)})
 }
 
+// objects gives the BlueZ object tree. The GATT objects exist only while a link is open.
+// It takes s.mu.
 func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -260,6 +271,7 @@ type props struct {
 	path dbus.ObjectPath
 }
 
+// Get gives one property, or an UnknownObject error when it is absent.
 func (p props) Get(iface, name string) (dbus.Variant, *dbus.Error) {
 	v, ok := p.s.objects()[p.path][iface][name]
 	if !ok {
@@ -299,6 +311,8 @@ func (d dev) Disconnect(from dbus.Sender) *dbus.Error {
 	return d.s.do(from, "Disconnect", "disconnect", d.s.drop)
 }
 
+// forward sends the notifications of l to subscribed clients.
+// When l closes and is still the link, it drops the link.
 func (s *Sim) forward(l opendisplay.Transport) {
 	for b := range l.Notifications() {
 		s.mu.Lock()
@@ -324,6 +338,7 @@ func (g gatt) StopNotify(from dbus.Sender) *dbus.Error {
 	return g.s.do(from, "StopNotify", "unnotify", func() { delete(g.s.subs, from) })
 }
 
+// WriteValue writes frame to the display. It fails when no link is open.
 func (g gatt) WriteValue(from dbus.Sender, frame []byte, _ map[string]dbus.Variant) *dbus.Error {
 	var l opendisplay.Transport
 	if err := g.s.do(from, "WriteValue", "", func() { l = g.s.link }); err != nil {

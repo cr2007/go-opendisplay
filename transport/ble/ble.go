@@ -516,6 +516,7 @@ func (c *Conn) Closed() bool {
 	return c.closed
 }
 
+// shut closes the notification channel one time.
 func (c *Conn) shut() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

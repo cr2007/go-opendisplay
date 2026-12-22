@@ -64,7 +64,9 @@ type prepareResult struct {
 	DataSHA256 string    `json:"data_sha256"`
 }
 
+// runPrepare times Prepare for each selected case and prints one JSON line per case.
 func runPrepare(args []string) error {
+	// Step 1: parse the flags.
 	fs := flag.NewFlagSet("prepare", flag.ExitOnError)
 	name := fs.String("case", "all", "case name, or all")
 	n := fs.Int("n", 15, "timed runs per case (DBS cases: 3)")
@@ -76,11 +78,13 @@ func runPrepare(args []string) error {
 	if *n < 1 || *warmup < 0 {
 		return errors.New("-n must be >= 1 and -warmup >= 0")
 	}
+	// Step 2: load the image.
 	src, err := benchcase.Load(*path)
 	if err != nil {
 		return err
 	}
 	enc, matched := json.NewEncoder(os.Stdout), false
+	// Step 3: time each case.
 	for _, c := range benchcase.Cases {
 		if *name != "all" && c.Name != *name {
 			continue
@@ -107,6 +111,7 @@ func runPrepare(args []string) error {
 				r.MS = append(r.MS, ms(el))
 			}
 		}
+		// Step 3.1: print the result.
 		r.DataBytes, r.DataSHA256 = len(data), sha(data)
 		if err := enc.Encode(r); err != nil {
 			return err
@@ -132,6 +137,7 @@ type counter struct {
 	notes  []event
 }
 
+// newCounter wraps c and records the time and size of each notification.
 func newCounter(c *ble.Conn) *counter {
 	ct := &counter{Conn: c, out: make(chan []byte, 1024)}
 	go func() {
@@ -147,6 +153,7 @@ func newCounter(c *ble.Conn) *counter {
 	return ct
 }
 
+// Write sends frame and records the start and end times of the write.
 func (c *counter) Write(frame []byte, withResponse bool) error {
 	start := time.Now()
 	err := c.Conn.Write(frame, withResponse)
@@ -185,7 +192,9 @@ type deviceResult struct {
 	DataSHA256      string  `json:"data_sha256"`
 }
 
+// runDevice times one upload to the display in OPENDISPLAY_DEVICE and prints one JSON line.
 func runDevice(args []string) error {
+	// Step 1: read the flags and the target.
 	fs := flag.NewFlagSet("device", flag.ExitOnError)
 	path := fs.String("image", benchcase.Photo, "source image")
 	run := fs.Int("run", 1, "run number for the output")
@@ -200,6 +209,7 @@ func runDevice(args []string) error {
 	}
 	r := deviceResult{Impl: "go", Kind: "device", Run: *run}
 
+	// Step 2: find and connect.
 	tScan := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -219,6 +229,7 @@ func runDevice(args []string) error {
 	}
 	defer conn.Close()
 	tAuth := time.Now()
+	// Step 3: open the session and read the config.
 	ct := newCounter(conn)
 	dev, err := opendisplay.Open(ct, key)
 	if err != nil {
@@ -245,6 +256,7 @@ func runDevice(args []string) error {
 	t := opendisplay.TargetFor(caps)
 	opts := opendisplay.PrepareOptions{Fit: imaging.FitCover, Dither: dither.DefaultOptions()}
 
+	// Step 4: prepare and compress the image.
 	tPrep := time.Now()
 	data, _, err := opendisplay.Prepare(src, t, opts)
 	if err != nil {
@@ -256,6 +268,7 @@ func runDevice(args []string) error {
 	if disp.SupportsZip() || disp.SupportsStreamingDecompression() {
 		f.Compressed = imaging.Compress(data)
 	}
+	// Step 5: send the frame and close.
 	tUp := time.Now()
 	ct.mu.Lock()
 	mark := len(ct.writes)
@@ -271,6 +284,7 @@ func runDevice(args []string) error {
 	}
 	tEnd := time.Now()
 
+	// Step 6: count the upload writes and notifications.
 	ct.mu.Lock()
 	defer ct.mu.Unlock()
 	ws := ct.writes[mark:]
@@ -301,6 +315,7 @@ func runDevice(args []string) error {
 	if refreshed.IsZero() {
 		return errors.New("no refresh notification (00 73) seen")
 	}
+	// Step 7: print the times.
 	r.Scan, r.Connect, r.Auth = ms(tFound.Sub(tScan)), ms(tAuth.Sub(tConn)), ms(tFW.Sub(tAuth))
 	r.FWVersion, r.ConfigRead = ms(tCfg.Sub(tFW)), ms(tCfgEnd.Sub(tCfg))
 	r.Prepare, r.Compress = ms(tComp.Sub(tPrep)), ms(tUp.Sub(tComp))

@@ -304,6 +304,7 @@ func ExportJSON(c *Config) ([]byte, error) {
 
 // pyQuote gives s as a JSON string with ASCII escapes, as Python json.dumps does.
 func pyQuote(s string) string {
+	// Step 1: write each rune, escaped as Python does.
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {
@@ -322,6 +323,7 @@ func pyQuote(s string) string {
 			b.WriteString(`\b`)
 		case r == '\f':
 			b.WriteString(`\f`)
+		// Step 1.1: keep ASCII, write other runes as \u.
 		case r >= 0x20 && r <= 0x7e:
 			b.WriteRune(r)
 		case r < 0x10000:
@@ -384,6 +386,7 @@ func (c *Config) importPackets(top map[string]json.RawMessage) error {
 	return nil
 }
 
+// importItem adds one entry of the JSON "packets" list to c.
 func (c *Config) importItem(item any) error {
 	pkt, ok := item.(map[string]any)
 	if !ok {
@@ -423,6 +426,7 @@ func (c *Config) importRaw(top map[string]json.RawMessage) (err error) {
 	return err
 }
 
+// parseTail gives the bytes of the "unparsed_tail" hex string. A 0x prefix is optional.
 func parseTail(raw json.RawMessage) ([]byte, error) {
 	text, err := pyStr(decodeAny(raw))
 	if err != nil {
@@ -653,6 +657,7 @@ type fieldReader struct {
 	err error
 }
 
+// get gives the field key, or the string def when it is absent.
 func (r *fieldReader) get(key, def string) any {
 	if v, ok := r.f[key]; ok {
 		return v
@@ -660,6 +665,7 @@ func (r *fieldReader) get(key, def string) any {
 	return def
 }
 
+// fail records the error of the field key. Only the first error stays.
 func (r *fieldReader) fail(key string, err error) {
 	if r.err == nil {
 		r.err = fmt.Errorf("field %s: %w", key, err)
@@ -848,6 +854,7 @@ func cutHexPrefix(s string) string {
 // pyFromHex decodes s as Python bytes.fromhex does. The error gives the position
 // of the first bad rune.
 func pyFromHex(s string) ([]byte, error) {
+	// Step 1: reject any rune that is not ASCII.
 	rs := []rune(s)
 	bad := func(i int) error {
 		return fmt.Errorf("non-hexadecimal number found in fromhex() arg at position %d", i)
@@ -857,6 +864,7 @@ func pyFromHex(s string) ([]byte, error) {
 			return nil, bad(i)
 		}
 	}
+	// Step 2: define the hex digit reader.
 	nib := func(i int) (byte, bool) {
 		if i >= len(rs) {
 			return 0, false
@@ -872,6 +880,7 @@ func pyFromHex(s string) ([]byte, error) {
 		}
 		return 0, false
 	}
+	// Step 3: join digit pairs and skip white space.
 	var out []byte
 	for i := 0; i < len(rs); {
 		if strings.ContainsRune(" \t\n\r\v\f", rs[i]) {
@@ -936,6 +945,7 @@ func parseLengthPrefixed(raw json.RawMessage) ([]LengthPrefixedPacket, error) {
 	return out, nil
 }
 
+// lpEntry gives the type, number and body of one "length_prefixed_packets" entry.
 func lpEntry(v any) (typ, number int64, body []byte, err error) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -969,10 +979,12 @@ func firstRunes(s string, n int) string {
 
 // pyRepr gives s as Python repr() does.
 func pyRepr(s string) string {
+	// Step 1: select the quote as Python does.
 	q := '\''
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
 		q = '"'
 	}
+	// Step 2: write each rune, escaped as needed.
 	var b strings.Builder
 	b.WriteRune(q)
 	for _, r := range s {
@@ -1010,9 +1022,11 @@ func pyReprValue(v any) string {
 // reprJSON gives the JSON value raw like Python repr() of the decoded value,
 // but a number keeps its JSON text.
 func reprJSON(raw []byte) string {
+	// Step 1: read the JSON tokens in order.
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	var b strings.Builder
+	// Step 2: write one value, with its children.
 	var walk func() bool
 	walk = func() bool {
 		t, err := d.Token()
@@ -1051,6 +1065,7 @@ func reprJSON(raw []byte) string {
 		}
 		return true
 	}
+	// Step 3: write the top value.
 	walk()
 	return b.String()
 }

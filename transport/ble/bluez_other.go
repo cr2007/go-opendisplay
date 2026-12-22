@@ -8,8 +8,10 @@ import (
 	"tinygo.org/x/bluetooth"
 )
 
+// watch does nothing on this system.
 func watch(*Conn) func() { return func() {} }
 
+// cancelConnect does nothing on this system.
 func cancelConnect(bluetooth.Address) {}
 
 // notify calls cb with each value of c.char. The function it returns
@@ -21,4 +23,5 @@ func notify(_ context.Context, c *Conn, cb func([]byte)) (func(), error) {
 	return func() { _ = c.char.EnableNotifications(nil) }, nil
 }
 
+// connected gives false on this system.
 func connected(bluetooth.Address) bool { return false }

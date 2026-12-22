@@ -229,6 +229,7 @@ const (
 
 var defaultDeviceID = []byte{0, 0, 0, 1}
 
+// authEcho gives an error unless frame is an authenticate response of 3 bytes or more.
 func authEcho(frame []byte) error {
 	if len(frame) < 3 {
 		return fmt.Errorf("auth response: %w (%d bytes)", ErrShort, len(frame))
@@ -306,12 +307,14 @@ const maxConfigChunks = 256
 
 // Add consumes one frame. It returns true when the config is complete.
 func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
+	// Step 1: check the frame.
 	if code, ok := NACK(frame, CmdConfigRead); ok {
 		return false, fmt.Errorf("config read refused (NACK 0x%02x)", code)
 	}
 	if !IsACK(frame, CmdConfigRead) || len(frame) < 4 {
 		return false, fmt.Errorf("config read: unexpected frame % x", head(frame))
 	}
+	// Step 2: read the chunk number and data.
 	chunk := int(binary.LittleEndian.Uint16(frame[2:]))
 	data := frame[4:]
 	if chunk == 0 {
@@ -321,6 +324,7 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 		r.Total = int(binary.LittleEndian.Uint16(frame[4:]))
 		data = frame[6:]
 	}
+	// Step 3: keep the chunk by number.
 	if r.chunks == nil {
 		r.chunks = map[int][]byte{}
 	}
@@ -334,6 +338,7 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 	if _, ok := r.chunks[0]; !ok {
 		return false, nil
 	}
+	// Step 4: count the bytes with no gap.
 	n, run := 0, 0
 	for ; ; run++ {
 		c, ok := r.chunks[run]
@@ -348,6 +353,7 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 	if n < r.Total {
 		return false, nil
 	}
+	// Step 5: join the chunks.
 	r.buf = r.buf[:0]
 	for i := range run {
 		r.buf = append(r.buf, r.chunks[i]...)
@@ -496,4 +502,5 @@ func be32(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
 func le16(v uint16) []byte { return binary.LittleEndian.AppendUint16(nil, v) }
 func le32(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
 
+// head gives the first 8 bytes of f at most.
 func head(f []byte) []byte { return f[:min(len(f), 8)] }

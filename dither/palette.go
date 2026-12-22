@@ -26,6 +26,7 @@ type paletteEntry struct {
 	nominal    [3]uint8
 }
 
+// isInk reports whether e has a name. An entry with no name is not an ink.
 func (e paletteEntry) isInk() bool { return e.name != "" }
 
 const whiteTolerance = 0.5
@@ -40,6 +41,7 @@ func appearance(a []*float64, i int) (lab, error) {
 
 // LoadPalette parses an "epaper-palette" version 1 JSON document. Unknown keys are ignored.
 func LoadPalette(data []byte) (Palette, error) {
+	// Step 1: check the format and the version.
 	var head struct {
 		Format  string          `json:"format"`
 		Version json.RawMessage `json:"version"`
@@ -57,6 +59,7 @@ func LoadPalette(data []byte) (Palette, error) {
 	if version != 1 {
 		return Palette{}, fmt.Errorf("unsupported palette file version %d", version)
 	}
+	// Step 2: decode the entries.
 	var file struct {
 		Entries []struct {
 			Appearance []*float64 `json:"appearance"`
@@ -70,6 +73,7 @@ func LoadPalette(data []byte) (Palette, error) {
 	if file.Entries == nil {
 		return Palette{}, errors.New(`invalid palette file: missing field "entries"`)
 	}
+	// Step 3: check each entry and build the palette.
 	entries := make([]paletteEntry, len(file.Entries))
 	for i, e := range file.Entries {
 		if entries[i].appearance, err = appearance(e.Appearance, i); err != nil {
@@ -92,6 +96,7 @@ func LoadPalette(data []byte) (Palette, error) {
 	return newPalette(entries)
 }
 
+// parseNominal gives the red, green and blue of a "#rrggbb" string.
 func parseNominal(s string) ([3]uint8, error) {
 	var c [3]uint8
 	if len(s) != 7 || s[0] != '#' {
@@ -111,6 +116,7 @@ func parseNominal(s string) ([3]uint8, error) {
 // entries with finite appearances and unique ink names and nominals. An entry
 // named white must be near L* 100.
 func newPalette(entries []paletteEntry) (Palette, error) {
+	// Step 1: check the count and the L*a*b* values.
 	n := len(entries)
 	if n < 2 {
 		return Palette{}, fmt.Errorf("a palette needs at least 2 entries, got %d", n)
@@ -125,6 +131,7 @@ func newPalette(entries []paletteEntry) (Palette, error) {
 			return Palette{}, fmt.Errorf("entry %d has an appearance that is not a finite L*a*b* value", i)
 		}
 	}
+	// Step 2: reject a repeated ink name or nominal.
 	names := map[string]bool{}
 	for _, e := range entries {
 		if e.isInk() && names[e.name] {
@@ -142,6 +149,7 @@ func newPalette(entries []paletteEntry) (Palette, error) {
 		}
 		nominals[e.nominal] = true
 	}
+	// Step 3: check the white entry.
 	for _, e := range entries {
 		if e.name == "white" {
 			if d := deltaE76(e.appearance, lab{100, 0, 0}); d > whiteTolerance {
@@ -150,6 +158,7 @@ func newPalette(entries []paletteEntry) (Palette, error) {
 			break
 		}
 	}
+	// Step 4: compute the sRGB of each entry.
 	p := Palette{entries: entries, srgb: make([][3]uint8, n)}
 	for i, e := range entries {
 		p.srgb[i] = labToSRGB(e.appearance)

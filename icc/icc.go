@@ -26,6 +26,7 @@ import (
 // ErrUnsupported marks a profile that this package does not convert.
 var ErrUnsupported = errors.New("unsupported ICC profile")
 
+// unsupported gives an error that wraps [ErrUnsupported], with the formatted text.
 func unsupported(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrUnsupported, fmt.Sprintf(format, a...))
 }
@@ -49,6 +50,7 @@ func Extract(file []byte) ([]byte, error) {
 // fromPNG gives the inflated profile of the iCCP chunk in the PNG chunks b, or
 // nil when no iCCP chunk comes before the pixel data.
 func fromPNG(b []byte) ([]byte, error) {
+	// Step 1: find the iCCP chunk before IDAT.
 	for len(b) >= 12 {
 		n, typ := uint64(be.Uint32(b)), string(b[4:8])
 		if typ == "IDAT" || typ == "IEND" {
@@ -61,6 +63,7 @@ func fromPNG(b []byte) ([]byte, error) {
 			b = b[12+n:]
 			continue
 		}
+		// Step 2: check the header and inflate the profile.
 		data := b[8 : 8+n]
 		i := bytes.IndexByte(data, 0)
 		malformed := i < 1 || i+2 > len(data) || data[i+1] != 0
@@ -83,6 +86,7 @@ func fromPNG(b []byte) ([]byte, error) {
 // fromJPEG joins the ICC_PROFILE APP2 segments in the JPEG segments b by their
 // sequence numbers, or gives nil when there are none.
 func fromJPEG(b []byte) ([]byte, error) {
+	// Step 1: walk the markers up to the scan.
 	var parts [][]byte
 	for len(b) >= 2 && b[0] == 0xFF {
 		m := b[1]
@@ -104,6 +108,7 @@ func fromJPEG(b []byte) ([]byte, error) {
 		if n < 2 || len(b) < 2+n {
 			return nil, errors.New("JPEG segment is cut")
 		}
+		// Step 1.1: keep each ICC_PROFILE segment by number.
 		seg := b[4 : 2+n]
 		b = b[2+n:]
 		notICCSegment := m != 0xE2 || len(seg) < 14 || string(seg[:12]) != "ICC_PROFILE\x00"
@@ -120,6 +125,7 @@ func fromJPEG(b []byte) ([]byte, error) {
 		}
 		parts[seq-1] = seg[14:]
 	}
+	// Step 2: join the segments.
 	if parts == nil {
 		return nil, nil
 	}
@@ -164,6 +170,7 @@ func readTags(b []byte) (map[string][]byte, error) {
 
 // Parse reads the colorants and tone curves of an RGB matrix profile.
 func Parse(b []byte) (*Profile, error) {
+	// Step 1: accept only an RGB matrix profile.
 	if len(b) < 132 || string(b[36:40]) != "acsp" {
 		return nil, unsupported("not a profile")
 	}
@@ -179,6 +186,7 @@ func Parse(b []byte) (*Profile, error) {
 			return nil, unsupported("lookup table profile")
 		}
 	}
+	// Step 2: read the colorants.
 	var colorants [9]float64
 	for c, s := range []string{"rXYZ", "gXYZ", "bXYZ"} {
 		t := tags[s]
@@ -189,6 +197,7 @@ func Parse(b []byte) (*Profile, error) {
 			colorants[3*r+c] = float64(int32(be.Uint32(t[8+4*r:]))) / 65536
 		}
 	}
+	// Step 3: read the tone curves.
 	p := &Profile{srgb: describesSRGB(tags["desc"]), m: mul3(xyzToSRGB, colorants)}
 	for c, s := range []string{"rTRC", "gTRC", "bTRC"} {
 		trc, err := curve(tags[s])
@@ -204,6 +213,7 @@ func Parse(b []byte) (*Profile, error) {
 // should skip the conversion then, as py-opendisplay does.
 func (p *Profile) IsSRGB() bool { return p.srgb }
 
+// describesSRGB reports whether the desc tag holds "srgb", in any case.
 func describesSRGB(desc []byte) bool {
 	if len(desc) < 8 {
 		return false
@@ -216,8 +226,10 @@ func curve(t []byte) (*[256]float64, error) {
 	if len(t) < 12 {
 		return nil, unsupported("short curve")
 	}
+	// Step 1: make the function of the curve type.
 	var f func(x float64) float64
 	switch string(t[:4]) {
+	// Step 1.1: identity, gamma or table.
 	case "curv":
 		switch n := uint64(be.Uint32(t[8:])); {
 		case n == 0:
@@ -239,6 +251,7 @@ func curve(t []byte) (*[256]float64, error) {
 		default:
 			return nil, unsupported("short curve")
 		}
+	// Step 1.2: parametric curve.
 	case "para":
 		kind := be.Uint16(t[8:])
 		if kind > 4 || len(t) < 12+4*[...]int{1, 3, 4, 5, 7}[kind] {
@@ -269,6 +282,7 @@ func curve(t []byte) (*[256]float64, error) {
 	default:
 		return nil, unsupported("curve type %q", t[:4])
 	}
+	// Step 2: sample 256 points and clamp.
 	var out [256]float64
 	for i := range out {
 		out[i] = min(max(f(float64(i)/255), 0), 1)
@@ -312,6 +326,7 @@ func (p *Profile) ToSRGB(img *image.RGBA) {
 	})
 }
 
+// mul3 gives the product a*b of two row-major 3x3 matrices.
 func mul3(a, b [9]float64) (o [9]float64) {
 	for i := range 3 {
 		for j := range 3 {

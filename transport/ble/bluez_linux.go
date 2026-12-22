@@ -23,6 +23,7 @@ func call(ctx context.Context, o dbus.BusObject, method string, args ...any) *db
 // watch closes c when BlueZ says that its device lost the link, or when the
 // signal channel closes. The function it gives stops the watch.
 func watch(c *Conn) func() {
+	// Step 1: match the property changes of the device.
 	bus, err := dbus.SystemBus()
 	if err != nil {
 		return func() {}
@@ -33,6 +34,7 @@ func watch(c *Conn) func() {
 	if bus.AddMatchSignal(match...) != nil {
 		return func() {}
 	}
+	// Step 2: close c at a drop, or end at stop.
 	ch := make(chan *dbus.Signal, 16)
 	bus.Signal(ch)
 	stop := make(chan struct{})
@@ -71,6 +73,7 @@ func changed(s *dbus.Signal, path dbus.ObjectPath, owner, iface string) (map[str
 	return m, ok
 }
 
+// dropped reports whether s says that the device at path is not connected.
 func dropped(s *dbus.Signal, path dbus.ObjectPath, owner string) bool {
 	props, _ := changed(s, path, owner, "org.bluez.Device1")
 	v, ok := props["Connected"]
@@ -89,6 +92,7 @@ func cancelConnect(addr bluetooth.Address) {
 	_ = call(ctx, bus.Object("org.bluez", macPath(addr.MAC.String())), "org.bluez.Device1.Disconnect").Err
 }
 
+// connected reports whether BlueZ has a connection to addr. An error gives false.
 func connected(addr bluetooth.Address) bool {
 	bus, err := dbus.SystemBus()
 	if err != nil {
@@ -162,6 +166,7 @@ func bluezOwner(bus *dbus.Conn) string {
 
 func devicePath(c *Conn) dbus.ObjectPath { return macPath(c.dev.Address.MAC.String()) }
 
+// macPath gives the BlueZ object path of the device mac on hci0.
 func macPath(mac string) dbus.ObjectPath {
 	return dbus.ObjectPath("/org/bluez/hci0/dev_" + strings.ReplaceAll(mac, ":", "_"))
 }
@@ -184,6 +189,7 @@ func charPath(ctx context.Context, bus *dbus.Conn, dev dbus.ObjectPath, uuid str
 	return "", fmt.Errorf("characteristic %s not found in BlueZ", uuid)
 }
 
+// notifyValue gives the bytes of a notification when s is one for path.
 func notifyValue(s *dbus.Signal, path dbus.ObjectPath, owner string) ([]byte, bool) {
 	props, _ := changed(s, path, owner, "org.bluez.GattCharacteristic1")
 	v, ok := props["Value"].Value().([]byte)

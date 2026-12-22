@@ -114,6 +114,7 @@ func (g *gen) b() byte {
 // op adds the steps of command k. A START during an upload sends more data of
 // it; a DATA or END that does not fit the upload becomes an END 0x72.
 func (g *gen) op(k byte) {
+	// Step 1: route data ops to the open upload.
 	direct := g.up != nil && !g.up.pipe
 	pipe := g.up != nil && g.up.pipe
 	switch {
@@ -126,6 +127,7 @@ func (g *gen) op(k byte) {
 	case (k == 7 || k == 8) && !pipe:
 		k = 5
 	}
+	// Step 2: add the steps of the op.
 	switch k {
 	case 0:
 		g.unknown()

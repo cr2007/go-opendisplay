@@ -104,6 +104,7 @@ type link struct {
 func (l *link) Notifications() <-chan []byte { return l.notes }
 func (l *link) MaxFrame() int                { return protocol.DefaultMaxFrame }
 
+// Close closes the notification channel. A second call does nothing.
 func (l *link) Close() error {
 	l.d.mu.Lock()
 	defer l.d.mu.Unlock()
@@ -111,6 +112,7 @@ func (l *link) Close() error {
 	return nil
 }
 
+// drop closes the link one time. The caller holds l.d.mu.
 func (l *link) drop() {
 	if !l.closed {
 		l.closed = true
@@ -121,6 +123,7 @@ func (l *link) drop() {
 // Write answers one frame as the display does and records the upload. It
 // fails when the link is closed. It ignores an END with no open direct upload.
 func (l *link) Write(frame []byte, _ bool) error {
+	// Step 1: count the frame of the open upload.
 	l.d.mu.Lock()
 	defer l.d.mu.Unlock()
 	if l.closed {
@@ -130,6 +133,7 @@ func (l *link) Write(frame []byte, _ bool) error {
 		l.cur.Frames++
 		l.cur.WireBytes += len(frame)
 	}
+	// Step 2: answer the command.
 	op, p := protocol.Code(frame), frame[2:]
 	switch op {
 	case protocol.CmdFirmwareVersion:
@@ -177,6 +181,7 @@ func (l *link) begin(u Upload, start []byte, op byte) bool {
 	return false
 }
 
+// directStart answers a direct START with an ACK or a NACK and opens the upload.
 func (l *link) directStart(frame []byte) {
 	if !l.d.panel.DirectStartOK(frame[2:]) {
 		l.notes <- []byte{0xFF, 0x70}
@@ -204,6 +209,7 @@ func (l *link) data(n int) {
 	l.notes <- []byte{0x00, 0x71}
 }
 
+// faulted drops the link and reports true when the open upload has the fault f.
 func (l *link) faulted(f Fault) bool {
 	if l.cur == nil || l.cur.Fault != f {
 		return false
@@ -239,6 +245,7 @@ func (l *link) end(end []byte, echo byte) {
 	l.cur = nil
 }
 
+// pipeStart answers a pipe START with an ACK or a NACK and opens the upload.
 func (l *link) pipeStart(frame []byte) {
 	p := frame[2:]
 	if code := l.d.panel.PipeStartNACK(p, l.d.etag); code != 0 {
@@ -304,6 +311,7 @@ func (l *link) nack(code byte) {
 	l.notes <- fwsim.DataNACK(code, byte(max(l.next-1, 0)), 0xFFFFFFFF)
 }
 
+// ack sends a DATA ACK up to the last sequence. It does nothing before the first frame.
 func (l *link) ack() {
 	if l.next == 0 {
 		return

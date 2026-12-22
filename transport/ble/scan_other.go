@@ -12,6 +12,8 @@ import (
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
+// isOpenDisplay reports whether r is from a display and gives its manufacturer data.
+// The data is nil when only the service UUID matches.
 func isOpenDisplay(r bluetooth.ScanResult) ([]byte, bool) {
 	for _, m := range r.ManufacturerData() {
 		if m.CompanyID == protocol.ManufacturerID {

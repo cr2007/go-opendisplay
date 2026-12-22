@@ -22,6 +22,7 @@ func CMAC(key, msg []byte) ([]byte, error) {
 	return cmac(b, msg), nil
 }
 
+// cmac gives the 16-byte AES-CMAC tag of msg under the cipher b.
 func cmac(b cipher.Block, msg []byte) []byte {
 	var l, k1, k2 [bs]byte
 	b.Encrypt(l[:], l[:])
@@ -51,6 +52,7 @@ func cmac(b cipher.Block, msg []byte) []byte {
 	return x[:]
 }
 
+// dbl writes src times 2 in GF(2^128) to dst, as CMAC subkeys need.
 func dbl(dst, src []byte) {
 	carry := src[0] >> 7
 	for i := range bs - 1 {
@@ -109,6 +111,7 @@ func (c *CCM) Open(nonce, sealed, aad []byte) ([]byte, error) {
 	return pt, nil
 }
 
+// ctr writes src XOR the counter stream to dst. It gives block S0, which masks the tag.
 func (c *CCM) ctr(nonce, dst, src []byte) [bs]byte {
 	q := 15 - c.nonceLen
 	var a, s [bs]byte
@@ -127,7 +130,9 @@ func (c *CCM) ctr(nonce, dst, src []byte) [bs]byte {
 	return s0
 }
 
+// mac gives the 16-byte CBC-MAC of nonce, aad and pt, before the mask and the cut.
 func (c *CCM) mac(nonce, pt, aad []byte) []byte {
+	// Step 1: encrypt block B0.
 	q := 15 - c.nonceLen
 	var x [bs]byte
 	flags := byte((c.tagLen-2)/2) << 3
@@ -142,6 +147,7 @@ func (c *CCM) mac(nonce, pt, aad []byte) []byte {
 	}
 	c.b.Encrypt(x[:], x[:])
 
+	// Step 2: add the aad, with its length prefix.
 	block := func(p []byte) {
 		for len(p) > 0 {
 			n := min(len(p), bs)
@@ -157,6 +163,7 @@ func (c *CCM) mac(nonce, pt, aad []byte) []byte {
 		}
 		block(append(hdr, aad...))
 	}
+	// Step 3: add the plaintext.
 	block(pt)
 	return append([]byte(nil), x[:]...)
 }

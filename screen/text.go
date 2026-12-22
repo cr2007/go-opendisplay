@@ -21,6 +21,7 @@ type Font struct {
 	load func() *opentype.Font
 }
 
+// newFont gives the embedded font file. It parses it at first use and panics on a bad file.
 func newFont(file string) *Font {
 	return &Font{file, sync.OnceValue(func() *opentype.Font {
 		b, err := fontFiles.ReadFile("fonts/" + file)
@@ -80,6 +81,7 @@ var (
 	DescLarge    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .description--large
 )
 
+// face gives a new face of the font at st.Size. The caller can use it from one goroutine.
 func (st Style) face() font.Face {
 	f, err := opentype.NewFace(st.Font.load(), &opentype.FaceOptions{Size: float64(st.Size), DPI: 72, Hinting: font.HintingNone})
 	if err != nil {
@@ -98,9 +100,11 @@ func (st Style) Width(s string) int {
 // the style that draws each rune (glyphStyles). It kerns a glyph only after a
 // glyph of the same style; an ignorable rune has no width.
 func (st Style) layout(s string) ([]fixed.Int26_6, []uint8) {
+	// Step 1: select a style for each rune.
 	var buf sfnt.Buffer
 	rs := []rune(s)
 	styles := st.glyphStyles(&buf, rs)
+	// Step 2: move the pen with kerning and advance.
 	pos := make([]fixed.Int26_6, len(rs)+1)
 	var pen fixed.Int26_6
 	var last *Style
@@ -176,6 +180,7 @@ var ringOffsets = []image.Point{
 	{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1},
 }
 
+// paintMask sets the ink at each pixel of m that is not zero.
 func (c *Canvas) paintMask(m *image.Alpha, ink bool) {
 	for y := m.Rect.Min.Y; y < m.Rect.Max.Y; y++ {
 		for x := m.Rect.Min.X; x < m.Rect.Max.X; x++ {
@@ -186,6 +191,7 @@ func (c *Canvas) paintMask(m *image.Alpha, ink bool) {
 	}
 }
 
+// mask gives s as a mask of 0 and 0xff, cut to its ink, and its advance width.
 func (st Style) mask(x, top int, s string) (*image.Alpha, int) {
 	m, w := st.raster(x, top, s)
 	bounds := image.Rectangle{}
@@ -205,15 +211,20 @@ func (st Style) mask(x, top int, s string) (*image.Alpha, int) {
 	return out, w
 }
 
+// raster draws s with anti-aliasing at x, with the line top at top.
+// It gives the mask and the advance width in px.
 func (st Style) raster(x, top int, s string) (*image.Alpha, int) {
+	// Step 1: lay out the text.
 	base := top + st.Baseline()
 	pos, styles := st.layout(s)
 	w := pos[len(pos)-1].Ceil()
+	// Step 2: make the mask with a margin.
 	pad := st.Size
 	for _, i := range styles {
 		pad = max(pad, st.pick(i).Size)
 	}
 	m := image.NewAlpha(image.Rect(x-pad, base-2*pad, x+w+pad, base+pad))
+	// Step 3: draw each glyph.
 	type key struct {
 		f    *Font
 		size int

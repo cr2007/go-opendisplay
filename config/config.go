@@ -50,6 +50,7 @@ type Config struct {
 // ErrParse is the base error for malformed config bytes.
 var ErrParse = errors.New("config parse error")
 
+// parseErr gives an error that wraps [ErrParse], with the formatted text.
 func parseErr(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrParse, fmt.Sprintf(format, a...))
 }
@@ -93,10 +94,12 @@ func ParseTLV(data []byte, version uint8, requireDisplay bool) (*Config, error) 
 // the last body of each key. It keeps the other packets and an unknown tail in
 // c, and fails on a cut fixed packet.
 func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error) {
+	// Step 1: walk the packets of data.
 	var order []packetKey
 	bodies := map[packetKey][]byte{}
 	for off := 0; off < len(data)-1; {
 		num, typ := data[off], data[off+1]
+		// Step 1.1: take a length-prefixed or unknown packet.
 		if typ >= LengthPrefixedMinType {
 			off = c.readLengthPrefixed(data, off)
 			continue
@@ -106,6 +109,7 @@ func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error
 			c.UnparsedTail = clone(data[off:])
 			break
 		}
+		// Step 1.2: cut the fixed-size body.
 		body, err := fixedBody(data[off+2:], typ, size)
 		if err != nil {
 			return nil, nil, err
@@ -115,6 +119,7 @@ func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error
 			c.FindMyRaw = append(append(c.FindMyRaw, num, typ), body...)
 			continue
 		}
+		// Step 1.3: keep the last body of each key.
 		k := packetKey{typ, num}
 		if _, seen := bodies[k]; !seen {
 			order = append(order, k)
@@ -168,6 +173,7 @@ func (c *Config) missing(display bool) []string {
 	return m
 }
 
+// decodeAs gives the packet body b decoded as a T.
 func decodeAs[T any](b []byte) T {
 	var v T
 	decodePacket(b, &v)
@@ -300,6 +306,7 @@ func CRC16(data []byte) uint16 {
 	return crc
 }
 
+// crcByte gives the CRC-16 (polynomial 0x1021) of crc after the byte b.
 func crcByte(crc uint16, b byte) uint16 {
 	crc ^= uint16(b) << 8
 	for range 8 {
@@ -312,4 +319,5 @@ func crcByte(crc uint16, b byte) uint16 {
 	return crc
 }
 
+// clone gives a copy of b. It gives nil when b is empty.
 func clone(b []byte) []byte { return append([]byte(nil), b...) }
