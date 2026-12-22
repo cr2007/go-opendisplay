@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"bytes"
 	"encoding/json"
 	"image"
 	"os"
@@ -107,5 +108,37 @@ func TestPaletteIsWhiteBlack(t *testing.T) {
 	}
 	if r, g, b, _ := c.Palette[0].RGBA(); r != 0xffff || g != 0xffff || b != 0xffff {
 		t.Fatal("index 0 must be white")
+	}
+}
+
+func TestItemChipGreyAndIndex(t *testing.T) {
+	draw := func(emphasis int, index string) *Canvas {
+		c := New(false)
+		c.Item(20, 20, emphasis, index, "", "")
+		return c
+	}
+	for emphasis, grey := range map[int]Gray{1: Gray70, 2: Gray40, 3: Gray20} {
+		want := New(false)
+		want.Fill(image.Rect(20, 20, 30, 20+TitleSmall.LineHeight), grey, 3)
+		if !bytes.Equal(draw(emphasis, "").Pix, want.Pix) {
+			t.Errorf("emphasis %d: the chip is not %v", emphasis, grey)
+		}
+	}
+	if bytes.Equal(draw(1, "7").Pix, draw(1, "").Pix) {
+		t.Error("an index draws nothing")
+	}
+}
+
+func TestProgressBarEmphasisAndPercentRange(t *testing.T) {
+	draw := func(pct, emphasis int) []uint8 {
+		c := New(false)
+		c.ProgressBar(20, 20, 200, "a", "", pct, emphasis)
+		return c.Pix
+	}
+	if !bytes.Equal(draw(150, 1), draw(100, 1)) || !bytes.Equal(draw(-20, 1), draw(0, 1)) {
+		t.Error("a percent out of 0 to 100 is not clamped")
+	}
+	if bytes.Equal(draw(50, 1), draw(50, 2)) || bytes.Equal(draw(50, 2), draw(50, 3)) || bytes.Equal(draw(50, 1), draw(50, 3)) {
+		t.Error("emphasis 1, 2 and 3 do not give 3 bars")
 	}
 }

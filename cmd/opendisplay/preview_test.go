@@ -243,3 +243,61 @@ func TestPreviewCloseStartsNoConnect(t *testing.T) {
 		t.Fatalf("quit during the connect: %d connects, %d closes; want 1 and 3", calls, closes)
 	}
 }
+
+func TestPreviewCtrlPanicsForAnUnknownName(t *testing.T) {
+	m := testPreview(t)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("no panic")
+		}
+	}()
+	m.ctrl("none")
+}
+
+func TestPreviewRedithersOnlyWithAPanel(t *testing.T) {
+	m := newPreview(t.Context(), "", image.NewGray(image.Rect(0, 0, 4, 4)), false, false)
+	var waits []time.Duration
+	m.after = func(d time.Duration, msg tea.Msg) tea.Cmd {
+		waits = append(waits, d)
+		return nil
+	}
+	if m.redither(); m.gen != 0 || len(waits) != 0 {
+		t.Fatalf("before the panel is known: generation %d, waits %v", m.gen, waits)
+	}
+	m.t.Width = 800
+	if m.redither(); m.gen != 1 || len(waits) == 0 || waits[0] != 90*time.Millisecond {
+		t.Fatalf("with a panel: generation %d, waits %v; want 1 and 90ms first", m.gen, waits)
+	}
+}
+
+func TestPreviewStartsNoActionWithoutAFreeLink(t *testing.T) {
+	m := testPreview(t)
+	run := func() bool { return m.withLink("x", nil, nil) != nil }
+	if run() {
+		t.Error("an action started with no link")
+	}
+	m.sh = &shell{}
+	m.sending = true
+	if run() {
+		t.Error("an action started during a send")
+	}
+	m.sending = false
+	if !run() || !m.acting {
+		t.Fatal("no action on a free link")
+	}
+	if run() {
+		t.Error("a second action started while one runs")
+	}
+}
+
+func TestPreviewSpinsAfter150ms(t *testing.T) {
+	m := testPreview(t)
+	for _, c := range []struct {
+		busy time.Time
+		want bool
+	}{{time.Time{}, false}, {time.Now().Add(-100 * time.Millisecond), false}, {time.Now().Add(-200 * time.Millisecond), true}} {
+		if m.busy = c.busy; m.spinning() != c.want {
+			t.Errorf("busy since %v: spinning %v, want %v", time.Since(c.busy), !c.want, c.want)
+		}
+	}
+}

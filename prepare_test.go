@@ -3,11 +3,13 @@ package opendisplay
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"os"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/palettes"
 )
 
 var schemeByName = map[string]int{
@@ -162,5 +164,37 @@ func TestPrepareNegativeRotate(t *testing.T) {
 	_, pos, err := Prepare(src, tg, PrepareOptions{Rotate: 270, Dither: dither.DefaultOptions()})
 	if err != nil || !bytes.Equal(neg.Pix, pos.Pix) {
 		t.Fatalf("-90 and 270 differ: %v", err)
+	}
+}
+
+func TestFittedKeepsAPanelSizePalettedImage(t *testing.T) {
+	opaque := checkerPaletted(8, 4, color.Palette{color.White, color.Black})
+	clearInk := checkerPaletted(8, 4, color.Palette{color.White, color.Transparent})
+	for _, c := range []struct {
+		img    *image.Paletted
+		rotate int
+		same   bool
+	}{{opaque, 0, true}, {opaque, 360, true}, {opaque, 180, false}, {clearInk, 0, false}} {
+		got, err := fitted(c.img, Target{Width: 8, Height: 4}, PrepareOptions{Rotate: c.rotate})
+		if err != nil || (got == image.Image(c.img)) != c.same {
+			t.Errorf("rotate %d, opaque %v: same image %v, %v; want %v", c.rotate, c.img.Opaque(), got == image.Image(c.img), err, c.same)
+		}
+	}
+}
+
+func TestPrepareTakesPanelICMinusOneAsUnknown(t *testing.T) {
+	img := checkerPaletted(8, 4, color.Palette{color.White, color.Gray{128}})
+	for _, scheme := range []int{palettes.BWRY, 5} {
+		var got [2][]byte
+		for i, ic := range []int{-1, 0xFFFF} {
+			data, _, err := Prepare(img, Target{Width: 8, Height: 4, ColorScheme: scheme, PanelIC: ic}, PrepareOptions{Dither: dither.DefaultOptions()})
+			if err != nil {
+				t.Fatalf("scheme %d, panel IC %d: %v", scheme, ic, err)
+			}
+			got[i] = data
+		}
+		if !bytes.Equal(got[0], got[1]) {
+			t.Errorf("scheme %d: panel IC -1 differs from a panel IC with no table", scheme)
+		}
 	}
 }

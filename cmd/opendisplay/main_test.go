@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -401,4 +403,32 @@ func TestInfoReadsFreshBattery(t *testing.T) {
 	if strings.Contains(out.String(), "battery_mv") {
 		t.Errorf("info shows the old advert value after a failed read:\n%s", out)
 	}
+}
+
+func TestConfirmAcceptsOnlyYes(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldIn, oldErr := os.Stdin, stderr
+	os.Stdin, stderr = r, io.Discard
+	t.Cleanup(func() { os.Stdin, stderr = oldIn, oldErr; _, _ = w.Close(), r.Close() })
+	for in, want := range map[string]bool{"y\n": true, " YES \n": true, "n\n": false, "\n": false, "ye\n": false, "yes please\n": false} {
+		if _, err := w.WriteString(in); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := confirm(t.Context(), "go"); got != want || err != nil {
+			t.Errorf("answer %q: %v, %v; want %v", in, got, err, want)
+		}
+	}
+	end := time.AfterFunc(10*time.Second, func() { _, _ = w.WriteString("y\n") })
+	defer end.Stop()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if ok, err := confirm(ctx, "go"); ok || !errors.Is(err, context.Canceled) {
+			t.Errorf("with an ended context: %v, %v; want context.Canceled", ok, err)
+		}
+		_, _ = w.WriteString("\n")
+	})
 }

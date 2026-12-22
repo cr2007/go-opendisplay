@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -253,6 +254,59 @@ func TestLoadPaletteRefusesBadAppearance(t *testing.T) {
 	for _, a := range []string{"[0,0]", "[]", "[0,0,0,9]", "[null,0,0]"} {
 		if _, err := LoadPalette(doc(a)); err == nil {
 			t.Errorf("appearance %s was accepted", a)
+		}
+	}
+}
+
+func TestShadowsAndHighlightsClampToTheirRange(t *testing.T) {
+	run := func(shadows, highlights float64) [][3]float64 {
+		px := [][3]float64{{0.02, 0.02, 0.02}, {0.7, 0.7, 0.7}}
+		applyShadowsHighlights(px, shadows, highlights)
+		return px
+	}
+	for _, c := range []struct{ shadows, highlights, asShadows, asHighlights float64 }{
+		{3, 0.5, 1, 0.5}, {0.5, 3, 0.5, 1}, {-1, 0.5, 0, 0.5}, {0.5, -1, 0.5, 0},
+	} {
+		if got, want := run(c.shadows, c.highlights), run(c.asShadows, c.asHighlights); !slices.Equal(got, want) {
+			t.Errorf("shadows %v, highlights %v: %v, want %v", c.shadows, c.highlights, got, want)
+		}
+	}
+}
+
+func TestDBSDefaultsAndPassLimit(t *testing.T) {
+	if d := DefaultDBSParams(); d != (DBSParams{ViewingDistanceCM: 40, PPI: 127, MaxPasses: 10}) {
+		t.Fatalf("defaults %+v, want 40 cm, 127 ppi, 10 passes", d)
+	}
+	img := image.NewGray(image.Rect(0, 0, 32, 32))
+	for i := range img.Pix {
+		img.Pix[i] = uint8(i / 4)
+	}
+	run := func(dbs *DBSParams) []uint8 {
+		o := DefaultOptions()
+		o.DBS = dbs
+		out, err := Dither(img, loadTestPalette(t, "ideal_mono.json"), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Pix
+	}
+	d := DefaultDBSParams()
+	d.MaxPasses = 0
+	if !slices.Equal(run(&d), run(nil)) {
+		t.Error("0 passes changed the image")
+	}
+}
+
+func TestDizzyIndexIsAPermutation(t *testing.T) {
+	for bits := range 17 {
+		mask := uint64(1)<<bits - 1
+		seen := make([]bool, mask+1)
+		for q := range mask + 1 {
+			i := dizzyIndex(q, mask)
+			if i < 0 || i > int(mask) || seen[i] {
+				t.Fatalf("mask %#x: entry %d gives %d again or out of range", mask, q, i)
+			}
+			seen[i] = true
 		}
 	}
 }

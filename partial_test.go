@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"slices"
 	"testing"
+	"testing/synctest"
 
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/internal/fwsim"
@@ -437,5 +438,30 @@ func TestUpdateNeverSendsAStartTheFirmwareRefuses(t *testing.T) {
 		if fw.startNACKs != 0 {
 			t.Errorf("%v: the display refused %d START frames", size, fw.startNACKs)
 		}
+	}
+}
+
+func TestSendPartialTellsIfPartialDataWentOut(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*fakeFW)
+		ok   bool
+	}{
+		{"sent", func(*fakeFW) {}, true},
+		{"no pipe", func(fw *fakeFW) { fw.pipe = false }, false},
+		{"data NACK", func(fw *fakeFW) { fw.nackData = true }, true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			fw, d := pipeFake(t)
+			var s imaging.PartialState
+			p := monoFrame(image.Rect(10, 10, 50, 50))
+			if _, err := d.Update(p, frameOf(t, p), &s, monoOpts); err != nil {
+				t.Fatal(err)
+			}
+			c.set(fw)
+			if ok, err := d.sendPartial(p, image.Rect(0, 0, 8, 8), &s, monoOpts); ok != c.ok {
+				t.Errorf("%s: ok %v, %v; want %v", c.name, ok, err, c.ok)
+			}
+		})
 	}
 }

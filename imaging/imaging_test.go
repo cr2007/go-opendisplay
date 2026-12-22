@@ -572,3 +572,17 @@ func TestEncodeSegmentWireFrameRelative(t *testing.T) {
 		t.Fatalf("frame with origin (8,8): % x, %v; want % x, as at origin (0,0)", got, err, want)
 	}
 }
+
+func TestPartialStateKeepsACopyAndNeedsAnEtag(t *testing.T) {
+	p := paletted(16, 2, make([]byte, 32))
+	var s PartialState
+	s.Commit(7, p)
+	p.SetColorIndex(9, 1, 1)
+	if _, res := ComputePartialRegion(p, &s, PartialRegions, SchemeMono); res != PartialRegion {
+		t.Errorf("a change after Commit: got %v, want a region: Commit must copy the pixels", res)
+	}
+	s.Etag = 0
+	if _, res := ComputePartialRegion(p, &s, PartialRegions, SchemeMono); res != PartialFallbackFull {
+		t.Errorf("etag 0: got %v, want a full frame", res)
+	}
+}

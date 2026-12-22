@@ -7,10 +7,12 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/dither"
@@ -145,5 +147,22 @@ func TestUploadExifStdinRefused(t *testing.T) {
 	code, _, errOut := runCLI(t, "upload", "-exif", "-")
 	if code == 0 || !strings.Contains(errOut, "-exif cannot read") {
 		t.Fatalf("exit %d, stderr %q; want the -exif usage error", code, errOut)
+	}
+}
+
+func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
+	if testing.Short() {
+		t.Skip("reads 256 MiB")
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 32, 32))); err != nil {
+		t.Fatal(err)
+	}
+	if img, err := readAndDecode(iotest.OneByteReader(bytes.NewReader(b.Bytes())), "in"); err != nil || img.Bounds().Dx() != 32 {
+		t.Fatalf("an image that comes byte by byte: %v", err)
+	}
+	big := io.MultiReader(bytes.NewReader(b.Bytes()), bytes.NewReader(make([]byte, maxImageBytes)))
+	if _, err := readAndDecode(big, "in"); err == nil || !strings.Contains(err.Error(), "MiB limit") {
+		t.Fatalf("an image above the limit: %v", err)
 	}
 }

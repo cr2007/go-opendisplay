@@ -168,3 +168,26 @@ func TestScanTimeEndsInsideABlueZCall(t *testing.T) {
 		t.Fatalf("got %v, want no error: the scan ran until ctx ended", err)
 	}
 }
+
+type lateObjects struct{ bus *dbus.Conn }
+
+// GetManagedObjects gives no device, but first signals that one was added.
+func (o lateObjects) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, *dbus.Error) {
+	_ = o.bus.Emit("/", "org.freedesktop.DBus.ObjectManager.InterfacesAdded", testDev,
+		map[string]map[string]dbus.Variant{"org.bluez.Device1": testProps([]byte{3}, false)})
+	return fakeObjects{}.GetManagedObjects()
+}
+
+func TestScanListensBeforeItReadsTheDeviceList(t *testing.T) {
+	addr := privateBus(t)
+	bluez := fakeBlueZ(t, addr, &fakeAdapter{})
+	if err := bluez.Export(lateObjects{bluez}, "/", "org.freedesktop.DBus.ObjectManager"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	found := false
+	if err := scanBus(ctx, busConn(t, addr), func(Found) { found = true; cancel() }); err != nil || !found {
+		t.Fatalf("display added while the list was read: found %v, %v", found, err)
+	}
+}

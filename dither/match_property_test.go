@@ -124,3 +124,36 @@ func nearest(px oklab, pal []oklab) int {
 	}
 	return best
 }
+
+func TestRootAndPairBoundsHoldTheBox(t *testing.T) {
+	m := newMatcher(paletteLab([][3]uint8{{0, 0, 0}, {255, 255, 255}, {200, 30, 30}, {230, 200, 20}}), 0)
+	r := rand.New(rand.NewPCG(1, 2))
+	const side = blockSide + 1
+	for range 2000 {
+		i, j, k := r.IntN(blockSide), r.IntN(blockSide), r.IntN(blockSide)
+		fa, fb := &m.corner[(i*side+j)*side+k], &m.corner[((i+1)*side+j+1)*side+k+1]
+		lo, hi := m.box(i, j, k, 1)
+		for c := range 3 {
+			x := fa.lms[c] + r.Float64()*(fb.lms[c]-fa.lms[c])
+			if l, h := rootBounds(x, fa, fb, c); l > libmCbrt(x)+boundSlack || h < libmCbrt(x)-boundSlack {
+				t.Fatalf("block %d %d %d: cube root %v of %v is not in %v to %v", i, j, k, libmCbrt(x), x, l, h)
+			}
+		}
+		p := &m.pair[r.IntN(len(m.pair))]
+		want := math.Inf(1)
+		for corner := range 8 {
+			v := p.b
+			for c := range 3 {
+				root := lo[c]
+				if corner>>c&1 != 0 {
+					root = hi[c]
+				}
+				v += (p.pos[c] + p.neg[c]) * root
+			}
+			want = min(want, v)
+		}
+		if got := p.min(lo, hi); math.Abs(got-want) > 1e-9 {
+			t.Fatalf("block %d %d %d: min %v, lowest corner %v", i, j, k, got, want)
+		}
+	}
+}

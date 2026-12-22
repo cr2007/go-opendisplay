@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,5 +54,13 @@ func TestPromoteFailKeepsKeyFile(t *testing.T) {
 	}
 	if got, err := opendisplay.LoadKey(path, ""); err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("key file after a failed promote: %x, %v", got, err)
+	}
+}
+
+func TestOpenKeyedFailsWhileServeRuns(t *testing.T) {
+	fakeServe(t)
+	var ue *usageError
+	if _, _, err := (&devFlags{}).openKeyed(t.Context()); !errors.As(err, &ue) || !strings.Contains(err.Error(), "serve runs") {
+		t.Fatalf("got %v, want the usage error \"serve runs\"", err)
 	}
 }

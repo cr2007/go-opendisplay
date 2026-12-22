@@ -81,3 +81,14 @@ func TestCCMLongAAD(t *testing.T) {
 		}
 	}
 }
+
+func TestNewCCMBounds(t *testing.T) {
+	for _, c := range []struct {
+		nonce, tag int
+		ok         bool
+	}{{7, 4, true}, {13, 16, true}, {6, 8, false}, {14, 8, false}, {13, 2, false}, {13, 18, false}, {13, 5, false}} {
+		if _, err := NewCCM(make([]byte, 16), c.nonce, c.tag); (err == nil) != c.ok {
+			t.Errorf("nonce %d, tag %d: %v; want good %v", c.nonce, c.tag, err, c.ok)
+		}
+	}
+}

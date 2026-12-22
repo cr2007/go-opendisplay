@@ -141,3 +141,16 @@ func TestPreviewSettingKeysAreFree(t *testing.T) {
 		used[c.key] = fmt.Sprint("setting ", c.name)
 	}
 }
+
+func TestPreviewLowWindowDropsBlankLinesThenGroupNames(t *testing.T) {
+	m := testPreview(t)
+	full := m.controlLines(true, true)
+	groups, bare := m.controlLines(true, false), m.controlLines(false, false)
+	for h, want := range map[int][]string{
+		len(full): full, len(full) - 1: groups, len(groups) - 1: bare, len(bare) - 1: bare[:len(bare)-1],
+	} {
+		if got := m.controls(h); got != strings.Join(want, "\n") {
+			t.Errorf("%d lines:\n%s\nwant:\n%s", h, got, strings.Join(want, "\n"))
+		}
+	}
+}

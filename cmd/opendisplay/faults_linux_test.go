@@ -1,9 +1,11 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,9 +94,14 @@ func TestCtrlCStopsAHangingConnect(t *testing.T) {
 	for _, args := range [][]string{{"buzz", "-d", bluezsim.Address}, {"serve", "-d", bluezsim.Address}} {
 		s := bluezsim.Start(t, mono.config())
 		connecting, release := make(chan struct{}), make(chan struct{})
+		var cancelled atomic.Bool
 		s.Hook(func(_ uint32, method string) *dbus.Error {
 			if method == "Connect" {
 				close(connecting)
+				<-release
+			}
+			if method == "Disconnect" {
+				cancelled.Store(true)
 				<-release
 			}
 			return nil
@@ -113,5 +120,85 @@ func TestCtrlCStopsAHangingConnect(t *testing.T) {
 		if d := time.Since(stopped); code != 130 || d > slow*8*time.Second {
 			t.Errorf("%s: exit %d %v after Ctrl-C, want 130 at once\n%s", args[0], code, d, out)
 		}
+		if !cancelled.Load() {
+			t.Errorf("%s: BlueZ got no request to stop the connect", args[0])
+		}
+	}
+}
+
+func TestOpenKeyedFailsWithNoKnownKeyFile(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	cmd := cliOn(t, s)("unclaim", "-y", "-d", bluezsim.Address)
+	cmd.Env = append(cmd.Env, "HOME=")
+	if code, out := output(t, cmd); code != 1 || !strings.Contains(out, "no key file") {
+		t.Fatalf("exit %d\n%s\nwant exit 1 and \"no key file\"", code, out)
+	}
+}
+
+func TestShellConnectsAgainAfterADropAndARestart(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	events := make(chan string, 64)
+	s.Log(func(_ uint32, what string) { events <- what })
+	count := map[string]int{}
+	await := func(what string) {
+		for {
+			select {
+			case e := <-events:
+				if count[e]++; e == what {
+					return
+				}
+			case <-time.After(slow * 20 * time.Second):
+				t.Fatalf("no %q: %v", what, count)
+			}
+		}
+	}
+	cmd := cliOn(t, s)("shell", "-d", bluezsim.Address)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := begin(t, cmd)
+	_, _ = io.WriteString(in, "buzz\n")
+	await("notify")
+	time.Sleep(slow * 500 * time.Millisecond)
+	bus, err := dbus.Connect(s.Bus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	if err := bus.Object("org.bluez", dbus.ObjectPath("/org/bluez/hci0/dev_"+strings.ReplaceAll(bluezsim.Address, ":", "_"))).Call("org.bluez.Device1.Disconnect", 0).Err; err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(slow * 500 * time.Millisecond)
+	_, _ = io.WriteString(in, "buzz\nreboot\nbuzz\nexit\n")
+	code, out := end()
+	for len(events) > 0 {
+		count[<-events]++
+	}
+	if code != 0 || count["connect"] != 3 || strings.Count(out, "Link lost") != 1 || strings.Count(out, "Buzzer 0 plays") != 3 {
+		t.Fatalf("exit %d, %d connects, want 3 connects, 1 lost link and 3 buzzes\n%s", code, count["connect"], out)
+	}
+}
+
+func TestScanTimeForANameAndForTheOnlyDisplay(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scans for 20 s")
+	}
+	t.Parallel()
+	for _, c := range []struct {
+		args []string
+		wait time.Duration
+	}{{[]string{"info", "-d", "nobody"}, 20 * time.Second}, {[]string{"info"}, 5 * time.Second}} {
+		t.Run(c.wait.String(), func(t *testing.T) {
+			t.Parallel()
+			cmd := cliOn(t, bluezsim.Start(t, mono.config()))(c.args...)
+			start := time.Now()
+			_, out := output(t, cmd)
+			if d := time.Since(start); d < c.wait || d > c.wait+slow*8*time.Second {
+				t.Errorf("%v took %v, want about %v\n%s", c.args, d, c.wait, out)
+			}
+		})
 	}
 }

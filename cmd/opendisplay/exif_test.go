@@ -90,3 +90,25 @@ func FuzzOrientation(f *testing.F) {
 	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 0xFE, 0xFF, 0xFF, 0x7F})
 	f.Fuzz(func(t *testing.T, b []byte) { _ = orientation(b) })
 }
+
+func TestCutExifGivesNoOrientation(t *testing.T) {
+	b, err := os.ReadFile(jpegWithOrientation(t, 6, binary.LittleEndian))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app1 := 4 + int(binary.BigEndian.Uint16(b[4:]))
+	for n := range app1 {
+		if got := orientation(b[:n]); got != 0 {
+			t.Fatalf("JPEG cut to %d bytes: orientation %d, want 0", n, got)
+		}
+	}
+	tiff := b[12:app1]
+	for n := range 8 + 2 + 12 {
+		if got := tiffOrientation(tiff[:n]); got != 0 {
+			t.Fatalf("TIFF cut to %d bytes: orientation %d, want 0", n, got)
+		}
+	}
+	if orientation(b[:app1]) != 6 || tiffOrientation(tiff) != 6 {
+		t.Fatal("the whole data gives no orientation")
+	}
+}

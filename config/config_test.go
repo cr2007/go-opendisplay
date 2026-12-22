@@ -275,3 +275,37 @@ func TestSupportsZlib(t *testing.T) {
 		}
 	}
 }
+
+func TestShortDriveBodiesAreRefused(t *testing.T) {
+	lut := func(b []byte) bool { _, ok := parseDisplayLUT(b); return ok }
+	cal := func(b []byte) bool { _, ok := parseDisplayCalibration(b); return ok }
+	panel := func(b []byte) bool { _, ok := parseDisplayPanel(b); return ok }
+	entries := append([]byte{0, 0, 0, 1}, make([]byte, 8)...)
+	sleep := append(make([]byte, 12), 2, 0xAA, 0xBB)
+	for _, c := range []struct {
+		name  string
+		parse func([]byte) bool
+		body  []byte
+	}{{"0xAF", lut, make([]byte, 4)}, {"0xB0", cal, entries}, {"0xB0 header", cal, make([]byte, 4)},
+		{"0xB1", panel, sleep}, {"0xB1 header", panel, make([]byte, 13)}} {
+		if !c.parse(c.body) || c.parse(c.body[:len(c.body)-1]) {
+			t.Errorf("%s: want the whole body read and one byte less refused", c.name)
+		}
+	}
+}
+
+func TestDisplayModeKeepsAtMost8Passes(t *testing.T) {
+	b := make([]byte, 37)
+	b[15] = 20
+	m, ok := parseDisplayMode(b)
+	if !ok || len(m.LUTSlots) != 8 || len(m.VSN1) != 8 {
+		t.Fatalf("20 passes: %v, %d LUT slots, %d VSN1; want 8 and 8", ok, len(m.LUTSlots), len(m.VSN1))
+	}
+}
+
+func TestUnknownRotationGivesZeroCapability(t *testing.T) {
+	c := &Config{Displays: []DisplayConfig{{Rotation: 45}}}
+	if caps, err := c.Capabilities(); err != nil || caps.Rotation != 0 {
+		t.Fatalf("rotation byte 45: %d degrees, %v; want 0", caps.Rotation, err)
+	}
+}

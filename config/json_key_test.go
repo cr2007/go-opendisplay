@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -60,5 +61,31 @@ func TestImportJSONRefusesOutOfRangeValues(t *testing.T) {
 				t.Errorf("%s %s: error %v, want a %s error", c.field, v, err, c.field)
 			}
 		}
+	}
+}
+
+func TestImportJSONSkipsNullRawKeys(t *testing.T) {
+	var top map[string]any
+	if err := json.Unmarshal(readGolden(t, "builder_lenient.import.json"), &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"findmy_config_raw", "length_prefixed_packets", "unparsed_tail"} {
+		if top[key] == nil {
+			t.Fatalf("fixture has no %s", key)
+		}
+		top[key] = nil
+	}
+	data, err := json.Marshal(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := ImportJSON(data); err != nil || c.FindMyRaw != nil || c.LengthPrefixed != nil || c.UnparsedTail != nil {
+		t.Fatalf("null raw keys: %+v, %v; want them skipped", c, err)
+	}
+}
+
+func TestImportJSONNeedsAPacketID(t *testing.T) {
+	if _, err := ImportJSON([]byte(`{"packets": [{"fields": {}}]}`)); err == nil || !strings.Contains(err.Error(), "packet has no id") {
+		t.Fatalf("got %v, want \"packet has no id\"", err)
 	}
 }

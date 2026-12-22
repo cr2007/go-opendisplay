@@ -5,7 +5,9 @@ import (
 	"errors"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/config"
@@ -438,5 +440,134 @@ func TestUploadOptionsFor(t *testing.T) {
 	}
 	if got := UploadOptionsFor(config.DisplayConfig{}); !reflect.DeepEqual(got, UploadOptions{}) {
 		t.Fatalf("no modes: got %+v, want the zero options", got)
+	}
+}
+
+type scriptLink struct {
+	notes  chan []byte
+	on     func(frame []byte) [][]byte
+	writes int
+}
+
+// newScriptLink gives a scriptLink and a device open on it with no key.
+func newScriptLink(t *testing.T, on func([]byte) [][]byte) (*scriptLink, *Device) {
+	t.Helper()
+	l := &scriptLink{notes: make(chan []byte, 64), on: on}
+	d, err := Open(l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l, d
+}
+
+func (l *scriptLink) Write(frame []byte, _ bool) error {
+	l.writes++
+	if l.on != nil {
+		for _, f := range l.on(frame) {
+			l.notes <- f
+		}
+	}
+	return nil
+}
+
+func (l *scriptLink) Notifications() <-chan []byte { return l.notes }
+func (l *scriptLink) MaxFrame() int                { return protocol.DefaultMaxFrame }
+func (l *scriptLink) Close() error                 { return nil }
+
+func TestRoundTripSkipsTwoStrayChallenges(t *testing.T) {
+	challenge := append([]byte{0x00, 0x50, protocol.AuthOK}, make([]byte, 20)...)
+	for strays, ok := range map[int]bool{2: true, 3: false} {
+		_, d := newScriptLink(t, func([]byte) [][]byte {
+			out := slices.Repeat([][]byte{challenge}, strays)
+			return append(out, []byte{0x00, 0x44, 1})
+		})
+		got, err := d.Raw([]byte{0x00, 0x44}, time.Second)
+		if err != nil || bytes.Equal(got, []byte{0x00, 0x44, 1}) != ok {
+			t.Errorf("%d stray challenges: reply % x, %v; want the real reply: %v", strays, got, err, ok)
+		}
+	}
+}
+
+func TestRawWithNoWaitDoesNotRead(t *testing.T) {
+	l, d := newScriptLink(t, func([]byte) [][]byte { return [][]byte{{0x00, 0x44}} })
+	if got, err := d.Raw([]byte{0x00, 0x44}, 0); got != nil || err != nil || len(l.notes) != 1 {
+		t.Fatalf("reply % x, %v, %d replies left; want no reply and 1 left", got, err, len(l.notes))
+	}
+}
+
+func TestSilenceAndDropAreSuccessAfterDeepSleep(t *testing.T) {
+	for _, drop := range []bool{false, true} {
+		l, d := newScriptLink(t, nil)
+		if drop {
+			l.on = func([]byte) [][]byte { close(l.notes); return nil }
+		}
+		if err := d.DeepSleep(60); err != nil {
+			t.Errorf("drop %v: %v; want success", drop, err)
+		}
+	}
+}
+
+func TestPipeEndAllows32StrayACKs(t *testing.T) {
+	for strays, ok := range map[int]bool{32: true, 33: false} {
+		_, d := newScriptLink(t, func([]byte) [][]byte {
+			return append(slices.Repeat([][]byte{fwsim.DataACK(0, 0)}, strays), []byte{0x00, 0x82})
+		})
+		if err := d.pipeEnd(Frame{}); (err == nil) != ok {
+			t.Errorf("%d stray ACKs: %v; want success: %v", strays, err, ok)
+		}
+	}
+}
+
+func TestPipeTailProbeSendsTheBaseOnce(t *testing.T) {
+	l, d := newScriptLink(t, nil)
+	s := &pipeSender{d: d, chunks: [][]byte{{1}, {2}}, p: pipeParams{window: 32, ackEvery: 8},
+		explicitEnd: true, next: 2, highest: -1, tailProbed: -1, maxRetx: 8, timeout: time.Second}
+	for range 3 {
+		if wait, err := s.wait(); err != nil || wait != pipeTailFlush {
+			t.Fatalf("wait %v, %v; want %v", wait, err, pipeTailFlush)
+		}
+	}
+	if l.writes != 1 {
+		t.Fatalf("base chunk sent %d times, want 1", l.writes)
+	}
+}
+
+func TestPipeFailsOnACKsWithoutProgress(t *testing.T) {
+	s := &pipeSender{maxRetx: 2, highest: -1}
+	for i := 1; i <= 3; i++ {
+		if _, err := s.receive(fwsim.DataACK(0, 0)); (err != nil) != (i == 3) {
+			t.Fatalf("ACK %d with no progress: %v; want an error at ACK 3 only", i, err)
+		}
+	}
+}
+
+func TestUploadOptionDefaults(t *testing.T) {
+	if o := withDefaults(UploadOptions{}); o.Window != 32 || o.ACKEvery != 8 {
+		t.Fatalf("window %d, ACK interval %d; want 32 and 8", o.Window, o.ACKEvery)
+	}
+}
+
+func TestSilentPipeStartTurnsOffAPipeThatNeverWorked(t *testing.T) {
+	for _, worked := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) { silentPipeStart(t, worked) })
+	}
+}
+
+// silentPipeStart uploads with a silent pipe START, after a good pipe upload when worked.
+func silentPipeStart(t *testing.T, worked bool) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	send := func(pipe bool) {
+		fw.pipe = pipe
+		if err := d.Send(Frame{Data: panel()}, UploadOptions{Pipe: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if worked {
+		send(true)
+	}
+	send(false)
+	if d.noPipe == worked {
+		t.Errorf("pipe worked before %v: pipe off %v", worked, d.noPipe)
 	}
 }

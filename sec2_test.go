@@ -316,3 +316,14 @@ func TestSec2ExchangeStopsAtDeadline(t *testing.T) {
 		t.Fatalf("got %v, want ErrTimeout after %s of other frames", err, sec2AuthTimeout)
 	}
 }
+
+func TestSec2UsedUpSendCounterEndsSession(t *testing.T) {
+	s := recordSession(t, loadSec2Vectors(t))
+	s.send = sec2CtrMax - 1
+	if _, err := s.wrap([]byte{0x00, 0x71}); err != nil {
+		t.Fatalf("the last counter: %v", err)
+	}
+	if _, err := s.wrap([]byte{0x00, 0x71}); !errors.Is(err, ErrSessionLost) {
+		t.Fatalf("after the last counter: %v, want ErrSessionLost", err)
+	}
+}

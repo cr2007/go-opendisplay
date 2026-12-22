@@ -1,9 +1,21 @@
 package ble
 
 import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"os"
+	"os/exec"
+	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/godbus/dbus/v5"
+	"tinygo.org/x/bluetooth"
+
+	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/internal/bluezsim"
 )
 
 func TestDropped(t *testing.T) {
@@ -57,6 +69,189 @@ func TestNotifyValue(t *testing.T) {
 	} {
 		if v, ok := notifyValue(s, path, bluez); ok {
 			t.Errorf("%s: got % x", name, v)
+		}
+	}
+}
+
+// inChild runs the calling test again as a process whose system bus is addr.
+// It reports true in that process.
+func inChild(t *testing.T, addr string) bool {
+	t.Helper()
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		return true
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(os.Environ(), "OD_BLE_CHILD=1", "DBUS_SYSTEM_BUS_ADDRESS="+addr)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	return false
+}
+
+func TestConnOnBlueZ(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		connChild(t)
+		return
+	}
+	s := bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
+	var disconnects, unnotifies atomic.Int32
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method != "Disconnect" || disconnects.Add(1) == 2 {
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+		return dbus.NewError("org.bluez.Error.Failed", []any{"boom"})
+	})
+	s.Log(func(_ uint32, what string) {
+		if what == "unnotify" {
+			unnotifies.Add(1)
+		}
+	})
+	monitor := busConn(t, s.Bus)
+	if err := monitor.BusObject().Call("org.freedesktop.DBus.Monitoring.BecomeMonitor", 0, []string{"member='WriteValue'"}, uint32(0)).Err; err != nil {
+		t.Fatal(err)
+	}
+	messages := make(chan *dbus.Message, 16)
+	monitor.Eavesdrop(messages)
+	inChild(t, s.Bus)
+	var kinds []any
+	for len(kinds) < 2 {
+		select {
+		case m := <-messages:
+			if m.Type == dbus.TypeMethodCall {
+				options, _ := m.Body[1].(map[string]dbus.Variant)
+				kinds = append(kinds, options["type"].Value())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("writes: %v", kinds)
+		}
+	}
+	if !slices.Equal(kinds, []any{"request", "command"}) {
+		t.Errorf("write types %v, want request with a response and command without", kinds)
+	}
+	if n := unnotifies.Load(); n != 2 {
+		t.Errorf("%d stops of the notifications, want 2: one Close and one Close after a drop", n)
+	}
+}
+
+// connChild closes one link twice at once, then closes a link that dropped.
+func connChild(t *testing.T) {
+	dial := func() *Conn {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		f, err := Find(ctx, bluezsim.Address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := Connect(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	closed := func(c *Conn) {
+		for {
+			select {
+			case _, ok := <-c.Notifications():
+				if !ok {
+					return
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the notification channel stays open")
+			}
+		}
+	}
+	c := dial()
+	for _, withResponse := range []bool{true, false} {
+		if err := c.Write([]byte{0x00, 0x43}, withResponse); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := make(chan error)
+	go func() { first <- c.Close() }()
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	second := c.Close()
+	if d := time.Since(start); d < 200*time.Millisecond || second == nil {
+		t.Errorf("the second Close gave %v after %v; want the error of the first one, after its end", second, d)
+	}
+	if err := <-first; err == nil {
+		t.Error("Close gave no disconnect error")
+	}
+	closed(c)
+	c = dial()
+	bus, err := dbus.SystemBus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bus.Object("org.bluez", macPath(bluezsim.Address)).Call("org.bluez.Device1.Disconnect", 0).Err; err != nil {
+		t.Fatal(err)
+	}
+	closed(c)
+	if err := c.Close(); err != nil {
+		t.Errorf("Close after a drop: %v, want no error", err)
+	}
+}
+
+type fakeChar struct {
+	bus  *dbus.Conn
+	path dbus.ObjectPath
+}
+
+// StartNotify sends 2000 numbered values before it returns.
+func (f fakeChar) StartNotify() *dbus.Error {
+	for i := range uint32(2000) {
+		v := map[string]dbus.Variant{"Value": dbus.MakeVariant(binary.LittleEndian.AppendUint32(nil, i))}
+		_ = f.bus.Emit(f.path, "org.freedesktop.DBus.Properties.PropertiesChanged", "org.bluez.GattCharacteristic1", v, []string{})
+	}
+	return nil
+}
+
+func (fakeChar) StopNotify() *dbus.Error { return nil }
+
+type charObjects struct{ path dbus.ObjectPath }
+
+// GetManagedObjects lists one characteristic with a zero UUID.
+func (o charObjects) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, *dbus.Error) {
+	return map[dbus.ObjectPath]map[string]map[string]dbus.Variant{o.path: {"org.bluez.GattCharacteristic1": {
+		"UUID": dbus.MakeVariant(bluetooth.UUID{}.String())}}}, nil
+}
+
+func TestNotifyKeepsTheOrder(t *testing.T) {
+	const path = dbus.ObjectPath("/org/bluez/hci0/dev_00_00_00_00_00_00/service0001/char0001")
+	if os.Getenv("OD_BLE_CHILD") == "" {
+		addr := privateBus(t)
+		bluez := busConn(t, addr)
+		if _, err := bluez.RequestName("org.bluez", dbus.NameFlagDoNotQueue); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(bluez.Export(fakeChar{bluez, path}, path, "org.bluez.GattCharacteristic1"),
+			bluez.Export(charObjects{path}, "/", "org.freedesktop.DBus.ObjectManager")); err != nil {
+			t.Fatal(err)
+		}
+		inChild(t, addr)
+		return
+	}
+	got := make(chan uint32, 4000)
+	stop, err := notify(&Conn{}, func(b []byte) {
+		i := binary.LittleEndian.Uint32(b)
+		if i%100 == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		got <- i
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	for want := range uint32(2000) {
+		select {
+		case i := <-got:
+			if i != want {
+				t.Fatalf("value %d came in place %d", i, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%d of 2000 values", want)
 		}
 	}
 }

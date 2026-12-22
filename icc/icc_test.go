@@ -126,6 +126,7 @@ func TestCurve(t *testing.T) {
 		"curv gamma 2":  {curvGamma(2), [3]float64{0, 0.04, 1}},
 		"curv table":    {append([]byte("curv\x00\x00\x00\x00\x00\x00\x00\x03"), 0, 0, 0x40, 0, 0xFF, 0xFF), [3]float64{0, 0.2 * 2 * 0x4000 / 65535.0, 1}},
 		"para 0":        {paraTag(0, 2), [3]float64{0, 0.04, 1}},
+		"para clamped":  {paraTag(2, 1, 2, 0, -0.5), [3]float64{0, 0, 1}},
 		"para 1":        {paraTag(1, 1, 1, -0.25), [3]float64{0, 0, 0.75}},
 		"para 2":        {paraTag(2, 1, 1, -0.25, 0.1), [3]float64{0.1, 0.1, 0.85}},
 		"para 3":        {paraTag(3, 1, 1, -0.25, 0.5, 0.25), [3]float64{0, 0.1, 0.75}},
@@ -321,5 +322,19 @@ func TestCurveTwoEntryTable(t *testing.T) {
 		if want := float64(c) / 255; math.Abs(v-want) > 1e-4 {
 			t.Fatalf("code %d gives %.5f, want %.5f", c, v, want)
 		}
+	}
+}
+
+func TestReadTagsChecksEachTagAndKeepsTheUsedOnes(t *testing.T) {
+	s := srgbSpec
+	s.extra = []tag{{"zzzz", []byte("data")}}
+	b := s.build()
+	tags, err := readTags(b)
+	if err != nil || tags["rXYZ"] == nil || tags["zzzz"] != nil {
+		t.Fatalf("tags %v, %v; want rXYZ and no zzzz", tags, err)
+	}
+	binary.BigEndian.PutUint32(b[bytes.Index(b, []byte("zzzz"))+4:], 1<<30)
+	if _, err := readTags(b); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("an unused tag out of range: %v, want ErrUnsupported", err)
 	}
 }

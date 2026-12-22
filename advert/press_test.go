@@ -222,3 +222,12 @@ func TestPressTrackerUnseenRestart(t *testing.T) {
 		t.Fatalf("got %+v, want one press of id 1", got)
 	}
 }
+
+func TestPressTrackerCountsMissedPresses(t *testing.T) {
+	tr := NewPressTracker(0)
+	tr.Feed(v1(0, false, 0x09))
+	tr.Feed(v1(0, false, 0x09))
+	if got := tr.Feed(v1(1, false, 0x21)); len(got) != 1 || got[0].Count != 3 {
+		t.Fatalf("count 1 then 4: %+v, want one Press with Count 3", got)
+	}
+}
