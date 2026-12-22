@@ -27,7 +27,8 @@ func KeyPath(mac string) string {
 // a spoof with the same name. An address target, "" or a display with a key passes.
 func CheckNamed(target, mac string) error {
 	path := KeyPath(mac)
-	if target == "" || strings.EqualFold(target, mac) || path == "" {
+	exempt := target == "" || strings.EqualFold(target, mac) || path == ""
+	if exempt {
 		return nil
 	}
 	if _, err := os.Stat(path); err == nil {

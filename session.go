@@ -137,7 +137,8 @@ func authenticate(rw frameRW, master []byte) (*session, error) {
 		}
 		serverNonce, deviceID, err = protocol.ParseAuthChallenge(resp)
 		var ae *protocol.AuthError
-		if errors.As(err, &ae) && ae.Status == protocol.AuthAlready && attempt == 0 {
+		retryAuth := errors.As(err, &ae) && ae.Status == protocol.AuthAlready && attempt == 0
+		if retryAuth {
 			continue
 		}
 		if err != nil {

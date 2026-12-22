@@ -177,7 +177,8 @@ func sec2Status(rw frameRW) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(st) < 19 || st[0] != 0x00 || st[1] != byte(cmdSecStatus) {
+	badStatus := len(st) < 19 || st[0] != 0x00 || st[1] != byte(cmdSecStatus)
+	if badStatus {
 		return nil, fmt.Errorf("SEC_STATUS: unexpected reply % x", st)
 	}
 	return st, nil
@@ -262,10 +263,12 @@ func sec2Exchange(rw frameRW, cmd, sub byte, msg []byte, size, fragMax int) ([]b
 		if err != nil {
 			return nil, err
 		}
-		if len(f) == 4 && f[0] == 0xFF && f[1] == cmd {
+		refused := len(f) == 4 && f[0] == 0xFF && f[1] == cmd
+		if refused {
 			return nil, &Sec2Error{Sub: f[2], Code: f[3]}
 		}
-		if len(f) < 4 || f[0] != 0x00 || f[1] != cmd {
+		otherFrame := len(f) < 4 || f[0] != 0x00 || f[1] != cmd
+		if otherFrame {
 			continue
 		}
 		data, last := f[4:], f[3]&sec2FragLast != 0

@@ -250,7 +250,8 @@ var gateErrs = map[byte]error{
 
 // gateErr returns the error for a gate refusal [FF][cmd][FD, FC or FB], or nil.
 func gateErr(raw []byte) error {
-	if len(raw) != 3 || raw[0] != protocol.StatusNACK || gateErrs[raw[2]] == nil {
+	notGateRefusal := len(raw) != 3 || raw[0] != protocol.StatusNACK || gateErrs[raw[2]] == nil
+	if notGateRefusal {
 		return nil
 	}
 	return fmt.Errorf("command 0x%04x: %w", raw[1], gateErrs[raw[2]])
@@ -270,7 +271,8 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 	}
 	resp, err := d.read(timeout)
 	for range 2 {
-		if err != nil || protocol.Code(frame) == protocol.CmdAuthenticate || !protocol.IsAuthChallenge(resp) {
+		finalReply := err != nil || protocol.Code(frame) == protocol.CmdAuthenticate || !protocol.IsAuthChallenge(resp)
+		if finalReply {
 			break
 		}
 		resp, err = d.read(timeout)
@@ -303,7 +305,8 @@ func (d *Device) renewFor(margin time.Duration) error {
 	}
 	life := cmp.Or(d.timeout, d.sess.lifetime())
 	keep := min(life*9/10, life-min(margin, life/2))
-	if !d.lost && (life == 0 || time.Since(d.sess.since()) < keep) {
+	sessionFresh := !d.lost && (life == 0 || time.Since(d.sess.since()) < keep)
+	if sessionFresh {
 		return nil
 	}
 	d.renewing = true

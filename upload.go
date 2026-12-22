@@ -250,7 +250,8 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 			if err := startRefusal(resp, protocol.CmdPipeWriteStart); err != nil {
 				return nil, false, err
 			}
-			if nack == protocol.PipeStartNACKCompr && compressed && retry {
+			retryRaw := nack == protocol.PipeStartNACKCompr && compressed && retry
+			if retryRaw {
 				compressed = false
 				continue
 			}
@@ -385,7 +386,8 @@ func (s *pipeSender) fill() error {
 // END pipe it sends the base chunk again once and gives a short wait.
 func (s *pipeSender) wait() (time.Duration, error) {
 	n := len(s.chunks)
-	if !s.explicitEnd || s.next < n || n-s.base >= s.p.ackEvery || s.highest >= s.base {
+	atTail := s.explicitEnd && s.next >= n && n-s.base < s.p.ackEvery && s.highest < s.base
+	if !atTail {
 		return s.timeout, nil
 	}
 	if s.tailProbed != s.base {

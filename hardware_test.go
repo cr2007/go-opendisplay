@@ -168,7 +168,8 @@ func advertAfter(t *testing.T, t0 time.Time, limit time.Duration, ok func(ble.Fo
 	defer cancel()
 	var at time.Duration
 	err := ble.Scan(ctx, func(f ble.Found) {
-		if at == 0 && (strings.EqualFold(f.Address, target) || f.Name == target) && ok(f) {
+		firstMatch := at == 0 && (strings.EqualFold(f.Address, target) || f.Name == target) && ok(f)
+		if firstMatch {
 			at = time.Since(t0)
 			cancel()
 		}

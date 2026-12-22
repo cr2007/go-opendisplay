@@ -140,7 +140,8 @@ func (s *fakeSec2) secKey(notes chan []byte, pt []byte) {
 }
 
 func (s *fakeSec2) seal(frame []byte) []byte {
-	if s.sess == nil || frame[0] == 0x00 && sec2PlainSet(frame[1]) {
+	plaintext := s.sess == nil || frame[0] == 0x00 && sec2PlainSet(frame[1])
+	if plaintext {
 		return frame
 	}
 	s.devSend++
@@ -254,7 +255,9 @@ func TestUnclaimedFirmwareWithoutSHA(t *testing.T) {
 	if !errors.Is(err, ErrUnclaimed) || d == nil {
 		t.Fatalf("open: %v; want ErrUnclaimed and the device", err)
 	}
-	if v, err := d.FirmwareVersion(); err != nil || v.Major != 3 || v.SHA != "" {
+	v, err := d.FirmwareVersion()
+	wrongVersion := err != nil || v.Major != 3 || v.SHA != ""
+	if wrongVersion {
 		t.Fatalf("version %+v, %v; want 3.x with no SHA", v, err)
 	}
 }

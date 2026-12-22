@@ -79,12 +79,18 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 // paletted image at the panel size with no rotation comes back as it is.
 func fitted(img image.Image, t Target, o PrepareOptions) (image.Image, error) {
 	rot := ((t.Rotation+o.Rotate)%360 + 360) % 360
-	if p, ok := img.(*image.Paletted); ok && rot == 0 && p.Rect.Dx() == t.Width && p.Rect.Dy() == t.Height && p.Opaque() {
+	p, ok := img.(*image.Paletted)
+	asIs := ok && rot == 0 && p.Rect.Dx() == t.Width && p.Rect.Dy() == t.Height && p.Opaque()
+	if asIs {
 		return p, nil
 	}
 	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation(rot))
-	if err != nil || rgba.Bounds().Dx() == t.Width && rgba.Bounds().Dy() == t.Height {
+	if err != nil {
 		return rgba, err
+	}
+	sizeFits := rgba.Bounds().Dx() == t.Width && rgba.Bounds().Dy() == t.Height
+	if sizeFits {
+		return rgba, nil
 	}
 	return imaging.Fit(rgba, t.Width, t.Height, o.Fit)
 }

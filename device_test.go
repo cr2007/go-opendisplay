@@ -186,7 +186,8 @@ func TestConfigReadsAndParses(t *testing.T) {
 	fw.cfg = raw
 	d := openFake(t, fw)
 	c, err := d.Config()
-	if err != nil || len(c.Buzzers) != 1 || c.Buzzers[0].DutyPercent != 30 || d.timeout != 10*time.Minute {
+	wrongConfig := err != nil || len(c.Buzzers) != 1 || c.Buzzers[0].DutyPercent != 30 || d.timeout != 10*time.Minute
+	if wrongConfig {
 		t.Fatalf("config %+v, error %v, session timeout %v; want one buzzer at 30%% and 10m", c, err, d.timeout)
 	}
 	fw.cfg = []byte{1, 2}
@@ -204,7 +205,9 @@ func TestFireAndForgetRenewsAndSeesLostSession(t *testing.T) {
 	}
 	old := d.sess
 	d.sess.(*sec2Session).started = time.Now().Add(-2 * time.Hour)
-	if err := d.Reboot(); err != nil || d.sess == old || fw.reboots != 1 {
+	err = d.Reboot()
+	notRenewed := err != nil || d.sess == old || fw.reboots != 1
+	if notRenewed {
 		t.Fatalf("reboot on an old session: %v, renewed %v, reboots %d; want a renew, then the reboot", err, d.sess != old, fw.reboots)
 	}
 	if d, err = Open(fw, key); err != nil {
@@ -251,7 +254,8 @@ func TestAuthStatusErrorIsNotIntegrity(t *testing.T) {
 	fw.authError = true
 	_, err := Open(fw, fw.key)
 	var ae *protocol.AuthError
-	if !errors.As(err, &ae) || ae.Status != protocol.AuthGeneric || errors.Is(err, ErrIntegrity) {
+	wrongError := !errors.As(err, &ae) || ae.Status != protocol.AuthGeneric || errors.Is(err, ErrIntegrity)
+	if wrongError {
 		t.Fatalf("open: %v; want the AuthError with status 0xff and not ErrIntegrity", err)
 	}
 	if strings.Contains(err.Error(), "decrypt") || strings.Contains(err.Error(), "0xff") {
@@ -328,7 +332,9 @@ func TestRenewOnUnclaimedDisplayFails(t *testing.T) {
 	}
 	fw.sec2.state = 0
 	d.sess.(*sec2Session).started = time.Now().Add(-2 * time.Hour)
-	if _, err := d.FirmwareVersion(); err == nil || !strings.Contains(err.Error(), "no longer claimed") || !d.Encrypted() {
+	_, err = d.FirmwareVersion()
+	wrongRenew := err == nil || !strings.Contains(err.Error(), "no longer claimed") || !d.Encrypted()
+	if wrongRenew {
 		t.Fatalf("renew on a display that is no longer claimed: %v, encrypted %v; want the error and the old session", err, d.Encrypted())
 	}
 }

@@ -226,7 +226,8 @@ func TestBeginClaimRefuses2x(t *testing.T) {
 	d := openFake(t, fw)
 	start := time.Now()
 	_, err := d.BeginClaim()
-	if err == nil || !strings.Contains(err.Error(), "firmware 3.x") || time.Since(start) > time.Second {
+	notFastRefusal := err == nil || !strings.Contains(err.Error(), "firmware 3.x") || time.Since(start) > time.Second
+	if notFastRefusal {
 		t.Fatalf("got %v after %v", err, time.Since(start))
 	}
 }
@@ -287,7 +288,8 @@ func TestSec2ClaimAcceptPending(t *testing.T) {
 	saves, holds := 0, 0
 	cl.OnAcceptPending = func() { holds++ }
 	s, err := cl.confirm(code, func([]byte) error { saves++; return nil })
-	if err != nil || s == nil || saves != 1 || holds != 1 || rw.n != len(rw.writes) {
+	notClaimed := err != nil || s == nil || saves != 1 || holds != 1 || rw.n != len(rw.writes)
+	if notClaimed {
 		t.Fatalf("session %v, error %v, %d saves, %d prompts, %d of %d frames; want a session, one save, one prompt, three CONFIRM", s != nil, err, saves, holds, rw.n, len(rw.writes))
 	}
 }
@@ -297,7 +299,8 @@ func TestSec2ClaimAcceptWindowCloses(t *testing.T) {
 	fastAccept(t, acceptWindow)
 	_, err := cl.confirm(code, func([]byte) error { return nil })
 	var se *Sec2Error
-	if !errors.As(err, &se) || se.Code != 0x02 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes) {
+	wrongTimeout := !errors.As(err, &se) || se.Code != 0x02 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes)
+	if wrongTimeout {
 		t.Fatalf("got %v, %d of %d frames; want BAD_STATE and ErrAcceptTimeout", err, rw.n, len(rw.writes))
 	}
 }
@@ -318,7 +321,8 @@ func TestSec2ClaimAcceptGivesUp(t *testing.T) {
 		fastAccept(t, 0)
 		_, err := cl.confirm(code, func([]byte) error { return nil })
 		var se *Sec2Error
-		if !errors.As(err, &se) || se.Code != 0x10 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes) {
+		wrongAbort := !errors.As(err, &se) || se.Code != 0x10 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes)
+		if wrongAbort {
 			t.Fatalf("got %v, %d of %d frames; want the pending error, ErrAcceptTimeout and ABORT", err, rw.n, len(rw.writes))
 		}
 	})

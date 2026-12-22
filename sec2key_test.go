@@ -107,7 +107,9 @@ func TestSec2UnclaimVector(t *testing.T) {
 	l := &vecLink{t: t, writes: []string{v.Sealed.UnclaimSealed}, replies: [][]byte{reply}}
 	d := rotationDevice(t, v, l)
 	d.sess.(*sec2Session).send, d.sess.(*sec2Session).recv = 2, 2
-	if err := d.Unclaim(); err != nil || d.Encrypted() || l.n != 1 {
+	err := d.Unclaim()
+	notUnclaimed := err != nil || d.Encrypted() || l.n != 1
+	if notUnclaimed {
 		t.Fatalf("unclaim: %v, encrypted %v", err, d.Encrypted())
 	}
 }
@@ -123,7 +125,8 @@ func TestSec2RotateFake(t *testing.T) {
 	if err := d.RotateKey(func(k []byte) error { saved = k; return nil }); err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
-	if !bytes.Equal(saved, fw.sec2.kDev) || bytes.Equal(saved, key) || !d.Encrypted() {
+	keyNotInUse := !bytes.Equal(saved, fw.sec2.kDev) || bytes.Equal(saved, key) || !d.Encrypted()
+	if keyNotInUse {
 		t.Fatal("the new key is not in use")
 	}
 	data := panel()
@@ -158,7 +161,9 @@ func TestSec2UnclaimFake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Unclaim(); err != nil || fw.sec2.state != 0 || d.Encrypted() {
+	err = d.Unclaim()
+	notUnclaimed := err != nil || fw.sec2.state != 0 || d.Encrypted()
+	if notUnclaimed {
 		t.Fatalf("unclaim: %v, state %d", err, fw.sec2.state)
 	}
 }
@@ -170,7 +175,8 @@ func TestSec2KeyNeedsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Unclaim() == nil || d.RotateKey(func([]byte) error { return nil }) == nil || fw.writes != 2 {
+	secKeySent := d.Unclaim() == nil || d.RotateKey(func([]byte) error { return nil }) == nil || fw.writes != 2
+	if secKeySent {
 		t.Fatalf("SEC_KEY went to a 2.x display (%d writes)", fw.writes)
 	}
 }

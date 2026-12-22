@@ -161,7 +161,8 @@ func (k *keyFiles) open(r *keyRig) (*Device, error) {
 	l := r.connect()
 	d, err := Open(l, k.file)
 	var se *Sec2Error
-	if err != nil && errors.As(err, &se) && se.Code == 0x07 && k.staged != nil {
+	retryStaged := err != nil && errors.As(err, &se) && se.Code == 0x07 && k.staged != nil
+	if retryStaged {
 		if d, err = Open(l, k.staged); err == nil {
 			k.promote()
 		}
@@ -223,7 +224,8 @@ func (k *keyFiles) step(t *testing.T, r *keyRig, d *Device, op byte) {
 func (k *keyFiles) check(t *testing.T, r *keyRig, i int) {
 	s := r.fw.sec2
 	claimed := s != nil && s.state == secClaimed
-	if claimed && !bytes.Equal(k.file, s.kDev) && !bytes.Equal(k.staged, s.kDev) {
+	keyLost := claimed && !bytes.Equal(k.file, s.kDev) && !bytes.Equal(k.staged, s.kDev)
+	if keyLost {
 		t.Fatalf("after step %d the display has key %x; the key file has %x and the staged file %x", i, s.kDev, k.file, k.staged)
 	}
 	d, err := k.open(r)

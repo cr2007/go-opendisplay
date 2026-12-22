@@ -32,7 +32,8 @@ func updateFrame(i int) *image.Paletted {
 }
 
 func samePixels(a, b *image.Paletted, skip image.Rectangle) bool {
-	if a == nil || b == nil || a.Rect != b.Rect {
+	otherShape := a == nil || b == nil || a.Rect != b.Rect
+	if otherShape {
 		return false
 	}
 	for y := a.Rect.Min.Y; y < a.Rect.Max.Y; y++ {
@@ -51,7 +52,8 @@ type refusingFW struct {
 }
 
 func (r *refusingFW) Write(frame []byte, withResponse bool) error {
-	if r.refuse && !r.dropLink && protocol.Code(frame) == protocol.CmdPipeWriteData {
+	refuseData := r.refuse && !r.dropLink && protocol.Code(frame) == protocol.CmdPipeWriteData
+	if refuseData {
 		r.refuse, r.etag = false, nil
 		r.reply([]byte{0xFF, 0x81, 0x01, 0x00, 0, 0, 0, 0})
 		return nil
@@ -101,7 +103,8 @@ func FuzzUpdateShowsTarget(f *testing.F) {
 			res0, err0 := runs[0].step(t, o, ops[i:i+3], false)
 			res1, err1 := runs[1].step(t, o, ops[i:i+3], true)
 			a, b := runs[0].fw, runs[1].fw
-			if res0 != res1 || (err0 == nil) != (err1 == nil) || !bytes.Equal(a.image, b.image) || (a.etag == nil) != (b.etag == nil) {
+			originMatters := res0 != res1 || (err0 == nil) != (err1 == nil) || !bytes.Equal(a.image, b.image) || (a.etag == nil) != (b.etag == nil)
+			if originMatters {
 				t.Fatalf("step %d: the frame gives %v, %v; the same frame at another origin gives %v, %v", i/3, res0, err0, res1, err1)
 			}
 		}
@@ -156,7 +159,8 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 	case errors.Is(err, ErrDisconnected):
 		r.fw, r.d = reconnect(t, fw.fakeFW)
 	case err == nil && !send:
-		if res != Unchanged || !r.stale || o.Verify {
+		mustShow := res != Unchanged || !r.stale || o.Verify
+		if mustShow {
 			checkShown(t, fw.fakeFW, res, before, p, frame)
 			r.shown = p
 		}
@@ -174,7 +178,8 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 	takes := r.s.Etag != 0 && len(r.fw.etag) == 4 && binary.BigEndian.Uint32(r.fw.etag) == r.s.Etag
 	gone := r.s.Etag != 0 && !r.stale && !takes
 	wrongFrame := takes && !samePixels(r.s.Last(), r.shown, image.Rectangle{})
-	if gone || wrongFrame && !r.d.etagLost {
+	etagWrong := gone || wrongFrame && !r.d.etagLost
+	if etagWrong {
 		t.Fatalf("step (fault %d, flags %#x, %v, %v): the display takes the state etag, but it shows another frame, or the state etag is gone", fault, flags, res, err)
 	}
 	return res, err

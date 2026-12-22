@@ -62,7 +62,8 @@ func TestSaveKey(t *testing.T) {
 		}
 	}
 	fi, err := os.Stat(path)
-	if err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+	badFile := err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600
+	if badFile {
 		t.Fatalf("mode %v, %v", fi.Mode(), err)
 	}
 	if ents, _ := os.ReadDir(filepath.Dir(path)); len(ents) != 1 {
@@ -87,7 +88,8 @@ func TestOpenKeyFilePromotesStagedKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, promoted, err := OpenKeyFile(fw, path, "")
-	if err != nil || !promoted || !d.Encrypted() {
+	notPromoted := err != nil || !promoted || !d.Encrypted()
+	if notPromoted {
 		t.Fatalf("with FILE.new: promoted %v, err %v", promoted, err)
 	}
 	if got, _ := LoadKey(path, ""); !bytes.Equal(got, newKey) {
@@ -105,7 +107,8 @@ func TestOpenKeyFileRightKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, promoted, err := OpenKeyFile(sec2Fake(t, key, secClaimed), path, "")
-	if err != nil || promoted || !d.Encrypted() {
+	wrongOpen := err != nil || promoted || !d.Encrypted()
+	if wrongOpen {
 		t.Fatalf("promoted %v, err %v", promoted, err)
 	}
 }
@@ -121,7 +124,8 @@ type flipFW struct {
 }
 
 func (f *flipFW) Write(b []byte, r bool) error {
-	if len(b) >= 2 && b[0] == 0 && b[1] == byte(cmdSecStatus) {
+	statusQuery := len(b) >= 2 && b[0] == 0 && b[1] == byte(cmdSecStatus)
+	if statusQuery {
 		if f.n++; f.n == 2 {
 			f.sec2.state = 0
 		}
@@ -140,7 +144,9 @@ func TestOpenKeyFileKeepsKeyWithoutSession(t *testing.T) {
 	}
 	fw := &flipFW{fakeFW: sec2Fake(t, bytes.Repeat([]byte{3}, 16), secClaimed)}
 	d, promoted, err := OpenKeyFile(fw, path, "")
-	if se, ok := errors.AsType[*Sec2Error](err); !ok || se.Code != 0x07 || promoted || d != nil {
+	se, ok := errors.AsType[*Sec2Error](err)
+	unexpected := !ok || se.Code != 0x07 || promoted || d != nil
+	if unexpected {
 		t.Fatalf("device %v, promoted %v, error %v; want the wrong-key error and no promotion", d != nil, promoted, err)
 	}
 	if got, _ := LoadKey(path, ""); !bytes.Equal(got, old) {
@@ -158,7 +164,8 @@ func TestOpenKeyFileRefusesUnclaimedPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _, err := OpenKeyFile(sec2Fake(t, key, 0), path, "")
-	if !errors.Is(err, ErrUnclaimed) || d == nil || !d.Unclaimed() {
+	notUnclaimed := !errors.Is(err, ErrUnclaimed) || d == nil || !d.Unclaimed()
+	if notUnclaimed {
 		t.Fatalf("got %v; want ErrUnclaimed and the unclaimed device", err)
 	}
 }
@@ -190,7 +197,8 @@ func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
 func TestOpenKeyFileNoDefaultKeyFile(t *testing.T) {
 	tempHome(t)
 	d, promoted, err := OpenKeyFile(newFakeFW(t), "", "aa:bb:cc:dd:ee:ff")
-	if err != nil || d == nil || promoted {
+	notPlain := err != nil || d == nil || promoted
+	if notPlain {
 		t.Fatalf("device %v, promoted %v, error %v; want a plain session with no key", d != nil, promoted, err)
 	}
 }
