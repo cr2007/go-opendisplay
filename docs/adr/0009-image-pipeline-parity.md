@@ -58,6 +58,11 @@ The image pipeline must give the same panel bytes as py-opendisplay. Its referen
 17. **Empty ink name.** `LoadPalette` refuses an empty ink name, which the Rust core accepts, because this port uses "" for "no ink". No palette file has one (`TestLoadPaletteErrors`).
 18. **DBS blur limit.** `checkDBS` refuses a chroma blur radius above 64 pixels, which the Rust core accepts. The radius grows with PPI times viewing distance; the defaults give 6. Each DBS pass costs (4r+1)^2 per pixel, so PPI 1e5 at 40 cm (radius 4583) ran for hours. The limit allows about 10 times the default distance or density (`TestDitherRejectsBadOptions`).
 
+### Build options
+
+19. **GOAMD64=v3, rejected.** On Go 1.27.5 linux/amd64, a v3 build of `Prepare` ran 0.00 % to 0.17 % fewer instructions on five `BenchmarkPrepare` cases, and `Compress` ran 0.22 % more (perf stat, A B B A, 4 runs each, p < 0.01 for 5 of 6). Cycles did not change (p 0.56 or more). The hot code has no `math.FMA` (item 8d), so v3 has nothing to remove. A v3 build fuses `x*y + z` into one FMA instruction (Go 1.25 release notes), which changes the rounding: `TestNoImplicitFMA` checks the amd64 v3 build too. Releases keep the default v1 (2026-12-23).
+20. **PGO, rejected.** A profile of 15 s of `BenchmarkPrepare` and `BenchmarkCompress` made `Prepare` run 1.7 % to 3.9 % more instructions on the same five cases (p < 0.001) and `Compress` 0.65 % fewer. Cycles did not change (p 0.46 or more). A deflate matcher got slower with PGO in golang/go#58298 too. A profile is tied to the lines of the hot functions, so each change to them needs a new one. The repo has no `default.pgo` (2026-12-23).
+
 ## Consequences
 
 - A change to float code needs the arm64 FMA check and the golden tests.
