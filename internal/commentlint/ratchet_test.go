@@ -23,10 +23,12 @@ func TestCommentRatchet(t *testing.T) {
 			return err
 		}
 		n := d.Name()
-		if d.IsDir() && p != "../.." && (n[0] == '.' || n[0] == '_' || n == "testdata" || n == "vendor" || n == "bench-results") {
+		notRepoCode := n[0] == '.' || n[0] == '_' || n == "testdata" || n == "vendor" || n == "bench-results"
+		if d.IsDir() && p != "../.." && notRepoCode {
 			return filepath.SkipDir
 		}
-		if d.IsDir() || !strings.HasSuffix(n, ".go") {
+		goFile := !d.IsDir() && strings.HasSuffix(n, ".go")
+		if !goFile {
 			return nil
 		}
 		f, err := parser.ParseFile(fset, p, nil, parser.ParseComments)
@@ -59,7 +61,9 @@ func TestCommentRatchet(t *testing.T) {
 	update := os.Getenv("UPDATE_COMMENT_BASELINE") != ""
 	lower := false
 	for dir, n := range base {
-		if _, ok := found[dir]; !ok && n > 0 {
+		_, present := found[dir]
+		gone := !present && n > 0
+		if gone {
 			t.Errorf("%s: package gone, baseline %d; run UPDATE_COMMENT_BASELINE=1 go test ./internal/commentlint", dir, n)
 			lower = true
 		}
@@ -76,7 +80,8 @@ func TestCommentRatchet(t *testing.T) {
 			lower = true
 		}
 	}
-	if update && lower && !t.Failed() {
+	saveLower := update && lower && !t.Failed()
+	if saveLower {
 		writeBaseline(t, found)
 	}
 }
