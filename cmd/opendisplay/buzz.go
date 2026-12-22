@@ -188,14 +188,23 @@ func play(ctx context.Context, dev *opendisplay.Device, inst byte, fs []payload.
 		if err := dev.Buzzer(inst, f); err != nil {
 			return err
 		}
-		if i == len(fs)-1 {
-			return nil
+		err := ctx.Err()
+		if i < len(fs)-1 {
+			err = wait(ctx, time.Duration(playMS(f))*time.Millisecond-time.Since(sent))
 		}
-		if err := wait(ctx, time.Duration(playMS(f))*time.Millisecond-time.Since(sent)); err != nil {
+		if err != nil {
+			stopBuzzer(dev, inst)
 			return err
 		}
 	}
 	return nil
+}
+
+// stopBuzzer sends a frame of one empty pattern, which stops the melody at
+// once, and reads its reply for at most 1 s.
+func stopBuzzer(dev *opendisplay.Device, inst byte) {
+	stop, _ := payload.BuzzerActivateConfig{Patterns: []payload.BuzzerPattern{{}}}.Bytes()
+	_, _ = dev.Raw(protocol.Frame(protocol.CmdBuzzer, []byte{inst}, stop), time.Second)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
