@@ -22,7 +22,7 @@ main.(*previewModel).key 16
 main.(*shell).execArgs 19
 main.(*uploadArgs).run 19
 main.buzzFlags 16
-main.forward 19
+main.forward 18
 main.scanFlags 23
 main.volumeFlags 19
 main.writeFlags 21

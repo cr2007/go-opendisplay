@@ -326,18 +326,21 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	lost := func() error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("serve closed the link before the command ended")
+	}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return 0, true, err
+		return 0, true, lost()
 	}
 	// Step 4: copy the output until the exit code
 	r := bufio.NewReader(conn)
 	for {
 		typ, p, err := readFrame(r)
 		if err != nil {
-			if ctx.Err() != nil {
-				return 0, true, ctx.Err()
-			}
-			return 0, true, errors.New("serve closed the link before the command ended")
+			return 0, true, lost()
 		}
 		switch typ {
 		case frameOut:
