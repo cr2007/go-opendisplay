@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -99,4 +100,29 @@ func TestTryAcrossProcesses(t *testing.T) {
 		t.Fatalf("after the helper ended: %v", err)
 	}
 	rel()
+}
+
+// TestBenchScriptSharesLock checks the default lock of tools/bench/run_device.sh.
+func TestBenchScriptSharesLock(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the script takes the lock with flock, a Linux tool")
+	}
+	b, err := os.ReadFile("../tools/bench/run_device.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, _ := strings.Cut(string(b), "\nLOCK=")
+	line, _, _ := strings.Cut(after, "\n")
+	for _, dir := range []string{t.TempDir(), ""} {
+		t.Setenv("XDG_RUNTIME_DIR", dir)
+		cmd := exec.Command("bash", "-uc", "LOCK="+line+`; printf %s "$LOCK"`)
+		cmd.Env = append(os.Environ(), "SCRATCH=/scratch", "DEVICE_LOCK=")
+		got, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != Path() {
+			t.Errorf("XDG_RUNTIME_DIR=%q: the script locks %q, want %q", dir, got, Path())
+		}
+	}
 }
