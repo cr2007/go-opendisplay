@@ -7,9 +7,15 @@
 // buzzer, and gives no reply to any other opcode. When the config has a display,
 // the fake also checks the sizes and the partial rectangle of a START, as the
 // firmware does.
+//
+// The fake has no encryption until [Display.SetKey] gives it a key. With a key
+// it acts as a claimed firmware 3.x display: it opens a SEC2 session, takes
+// sealed commands only and answers key rotate and unclaim. It has no claim, no
+// claim mode, no 2.x session and no session expiry.
 package opendisplaytest
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"image"
@@ -18,6 +24,7 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/internal/fwsim"
+	"github.com/cr2007/go-opendisplay/internal/sec2wire"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -56,6 +63,7 @@ type Display struct {
 	faults  map[int]Fault
 	uploads []Upload
 	link    *link
+	sec     *fwsim.SEC2
 }
 
 // New gives a fake display with the configuration cfg.
@@ -67,10 +75,31 @@ func New(cfg *config.Config) (*Display, error) {
 	return &Display{cfg: raw, panel: fwsim.PanelOf(cfg), faults: map[int]Fault{}}, nil
 }
 
-// Connect gives a new link to the display, for [opendisplay.Open] with a nil key.
+// SetKey makes the display a claimed firmware 3.x display with the 16-byte
+// device key, or removes the encryption when key is nil. Call it before
+// [Display.Connect].
+func (d *Display) SetKey(key []byte) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch len(key) {
+	case 0:
+		d.sec = nil
+	case 16:
+		d.sec = &fwsim.SEC2{Key: bytes.Clone(key), UID: []byte("fakeuid1"), State: sec2wire.StateClaimed}
+	default:
+		return errors.New("opendisplaytest: a key has 16 bytes")
+	}
+	return nil
+}
+
+// Connect gives a new link to the display, for [opendisplay.Open] with a nil
+// key, or with the key of [Display.SetKey]. A new link has no session.
 func (d *Display) Connect() opendisplay.Transport {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.sec != nil {
+		d.sec.Session, d.sec.Body = nil, nil
+	}
 	d.link = &link{d: d, notes: make(chan []byte, 4096)}
 	return d.link
 }
@@ -97,6 +126,7 @@ type link struct {
 	closed bool
 
 	cur                     *Upload
+	wire                    int
 	total, got, nEff, since int
 	next, win               int
 }
@@ -120,6 +150,14 @@ func (l *link) drop() {
 	}
 }
 
+// reply queues frame for the client, sealed when a session is open.
+func (l *link) reply(frame []byte) {
+	if l.d.sec != nil {
+		frame = l.d.sec.Seal(frame)
+	}
+	l.notes <- frame
+}
+
 // Write answers one frame as the display does and records the upload. It
 // fails when the link is closed. It ignores an END with no open direct upload.
 func (l *link) Write(frame []byte, _ bool) error {
@@ -129,21 +167,29 @@ func (l *link) Write(frame []byte, _ bool) error {
 	if l.closed {
 		return errClosed
 	}
+	l.wire = len(frame)
 	if l.cur != nil {
 		l.cur.Frames++
-		l.cur.WireBytes += len(frame)
+		l.cur.WireBytes += l.wire
 	}
-	// Step 2: answer the command.
+	// Step 2: with a key, run the SEC2 layer and open the seal.
+	if l.d.sec != nil {
+		var err error
+		if frame, err = l.d.sec.Write(l.notes, frame); frame == nil {
+			return err
+		}
+	}
+	// Step 3: answer the command.
 	op, p := protocol.Code(frame), frame[2:]
 	switch op {
 	case protocol.CmdFirmwareVersion:
-		l.notes <- fwsim.FirmwareVersion(3, 0, 1)
+		l.reply(fwsim.FirmwareVersion(3, 0, 1))
 	case protocol.CmdConfigRead:
 		for _, c := range fwsim.ConfigRead(l.d.cfg) {
-			l.notes <- c
+			l.reply(c)
 		}
 	case protocol.CmdReadMSD:
-		l.notes <- append([]byte{0x00, 0x44}, fwsim.MSD()...)
+		l.reply(append([]byte{0x00, 0x44}, fwsim.MSD()...))
 	case protocol.CmdDirectWriteStart:
 		l.directStart(frame)
 	case protocol.CmdDirectWriteData:
@@ -161,7 +207,7 @@ func (l *link) Write(frame []byte, _ bool) error {
 		l.ack()
 		l.end(p, 0x82)
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk, protocol.CmdConfigClear, protocol.CmdBuzzer:
-		l.notes <- fwsim.ACK(op)
+		l.reply(fwsim.ACK(op))
 	case protocol.CmdReboot:
 		l.d.etag = nil
 		l.drop()
@@ -170,28 +216,28 @@ func (l *link) Write(frame []byte, _ bool) error {
 }
 
 // begin starts upload u with its START frame. It is false when a fault refuses the START.
-func (l *link) begin(u Upload, start []byte, op byte) bool {
+func (l *link) begin(u Upload, op byte) bool {
 	l.d.uploads = append(l.d.uploads, u)
 	l.cur = &l.d.uploads[len(l.d.uploads)-1]
-	l.cur.Refresh, l.cur.Frames, l.cur.WireBytes = -1, 1, len(start)
+	l.cur.Refresh, l.cur.Frames, l.cur.WireBytes = -1, 1, l.wire
 	l.cur.Fault = l.d.faults[len(l.d.uploads)]
 	if l.cur.Fault != PanelBusy {
 		return true
 	}
 	l.cur = nil
-	l.notes <- []byte{0xFF, op, protocol.StartNACKPanelBusy, 0x00}
+	l.reply([]byte{0xFF, op, protocol.StartNACKPanelBusy, 0x00})
 	return false
 }
 
 // directStart answers a direct START with an ACK or a NACK and opens the upload.
 func (l *link) directStart(frame []byte) {
 	if !l.d.panel.DirectStartOK(frame[2:]) {
-		l.notes <- []byte{0xFF, 0x70}
+		l.reply([]byte{0xFF, 0x70})
 		return
 	}
 	l.got = 0
-	if l.begin(Upload{Compressed: len(frame) > 2}, frame, 0x70) {
-		l.notes <- []byte{0x00, 0x70}
+	if l.begin(Upload{Compressed: len(frame) > 2}, 0x70) {
+		l.reply([]byte{0x00, 0x70})
 	}
 }
 
@@ -208,7 +254,7 @@ func (l *link) data(n int) {
 		l.end(nil, 0x72)
 		return
 	}
-	l.notes <- []byte{0x00, 0x71}
+	l.reply([]byte{0x00, 0x71})
 }
 
 // faulted drops the link and reports true when the open upload has the fault f.
@@ -226,7 +272,7 @@ func (l *link) faulted(f Fault) bool {
 func (l *link) end(end []byte, echo byte) {
 	if l.cur == nil {
 		if echo == 0x82 {
-			l.notes <- []byte{0xFF, echo}
+			l.reply([]byte{0xFF, echo})
 		}
 		return
 	}
@@ -238,11 +284,11 @@ func (l *link) end(end []byte, echo byte) {
 	if l.faulted(LostEndACK) {
 		return
 	}
-	l.notes <- []byte{0x00, echo}
+	l.reply([]byte{0x00, echo})
 	if l.cur.Fault == RefreshError {
-		l.notes <- []byte{0x00, 0x74}
+		l.reply([]byte{0x00, 0x74})
 	} else {
-		l.notes <- []byte{0x00, 0x73}
+		l.reply([]byte{0x00, 0x73})
 	}
 	l.cur = nil
 }
@@ -255,7 +301,7 @@ func (l *link) pipeStart(frame []byte) {
 		if partialClearsEtag {
 			l.d.etag = nil
 		}
-		l.notes <- fwsim.StartNACK(code)
+		l.reply(fwsim.StartNACK(code))
 		return
 	}
 	flags, w, n := p[1], p[2], p[3]
@@ -264,13 +310,13 @@ func (l *link) pipeStart(frame []byte) {
 		g := func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
 		u.Rect = image.Rect(g(0), g(1), g(0)+g(2), g(1)+g(3))
 	}
-	if !l.begin(u, frame, 0x80) {
+	if !l.begin(u, 0x80) {
 		return
 	}
 	l.total, l.got, l.since, l.next = int(binary.LittleEndian.Uint32(p[6:])), 0, 0, 0
 	l.win = max(1, min(int(w), 32))
 	l.nEff = max(1, min(int(n), 8, l.win))
-	l.notes <- fwsim.PipeStartACK(32, 8, protocol.DefaultMaxFrame, true, u.Partial)
+	l.reply(fwsim.PipeStartACK(32, 8, protocol.DefaultMaxFrame, true, u.Partial))
 }
 
 // pipeData takes chunks in order. A repeat (the tail probe of the device) gets an ACK.
@@ -310,7 +356,7 @@ func (l *link) nack(code byte) {
 		l.d.etag = nil
 	}
 	l.cur = nil
-	l.notes <- fwsim.DataNACK(code, byte(max(l.next-1, 0)), 0xFFFFFFFF)
+	l.reply(fwsim.DataNACK(code, byte(max(l.next-1, 0)), 0xFFFFFFFF))
 }
 
 // ack sends a DATA ACK up to the last sequence. It does nothing before the first frame.
@@ -319,5 +365,5 @@ func (l *link) ack() {
 		return
 	}
 	l.since = 0
-	l.notes <- fwsim.DataACK(byte(l.next-1), 0xFFFFFFFF)
+	l.reply(fwsim.DataACK(byte(l.next-1), 0xFFFFFFFF))
 }
