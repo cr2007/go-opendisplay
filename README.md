@@ -108,7 +108,7 @@ have (`screen.NewFont` loads TTF and OTF, `screen.NewFonts` TTC and OTC; see
 [ADR 16](docs/adr/0016-font-fallback.md)). `render-demo` writes its demo board. `upload -exact` sends a PNG of pure black and
 white at the panel size with no fit, resize or dither; `-state` works with it.
 
-The demo rebuilds the framework baseline `composition-1bit.png` (without the progress dots).
+The demo rebuilds the framework baseline `composition-1bit.png`.
 Against that Chromium screenshot thresholded at 50 percent, 0 pixel-font text pixels, 6 tile
 pixels and 9 border pixels differ (`go test ./screen -run Reference -v`). The rest are in the
 corners of fractional or antialiased boxes. Inter text differs (1163 px): this package draws
