@@ -441,7 +441,8 @@ func (s *pipeSender) receive(resp []byte) (ended bool, err error) {
 	s.pto = 0
 	s.ack(resp)
 	missing := s.missing()
-	if len(missing) == 0 {
+	rewoundAlready := !s.p.selective && s.rewound == s.base
+	if len(missing) == 0 || rewoundAlready {
 		if s.stall++; s.stall > s.maxRetx {
 			return false, fmt.Errorf("pipe: %d ACKs without progress", s.stall)
 		}
@@ -485,9 +486,6 @@ func (s *pipeSender) missing() []int {
 // the window goes back to the base once.
 func (s *pipeSender) repair(missing []int) error {
 	if !s.p.selective {
-		if s.rewound == s.base {
-			return nil
-		}
 		s.next, s.rewound = s.base, s.base
 		clear(s.pending)
 		return s.spend()

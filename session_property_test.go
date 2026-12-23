@@ -5,6 +5,9 @@ import (
 	"encoding/binary"
 	"testing"
 	"time"
+
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 func FuzzSessionOpen(f *testing.F) {
@@ -137,6 +140,66 @@ func FuzzSessionReflectedCommand(f *testing.F) {
 		fw.notes <- fw.sess.seal([]byte{0x00, 0x70})
 		if _, err := d.read(time.Second); err != nil {
 			t.Fatalf("the reply after a reflected command: %v", err)
+		}
+	})
+}
+
+type repeater struct {
+	notes      chan []byte
+	start, ack []byte
+	stop       chan struct{}
+	over       bool
+}
+
+func (r *repeater) Notifications() <-chan []byte { return r.notes }
+func (r *repeater) MaxFrame() int                { return 244 }
+func (r *repeater) Close() error                 { return nil }
+
+// Write answers a START and then repeats the ACK, at most 5000 times.
+func (r *repeater) Write(frame []byte, _ bool) error {
+	switch protocol.Code(frame) {
+	case protocol.CmdFirmwareVersion:
+		r.notes <- fwsim.FirmwareVersion(2, 27, 1)
+	case protocol.CmdPipeWriteStart:
+		r.notes <- r.start
+		go func() {
+			for range 5000 {
+				select {
+				case r.notes <- r.ack:
+				case <-r.stop:
+					return
+				}
+			}
+			r.over = true
+			close(r.notes)
+		}()
+	}
+	return nil
+}
+
+func FuzzPipeRepeatedACK(f *testing.F) {
+	f.Add(false, byte(2), uint32(0))
+	f.Add(true, byte(2), uint32(0))
+	f.Add(false, byte(0), uint32(0))
+	f.Fuzz(func(t *testing.T, selective bool, highest byte, mask uint32) {
+		flags := byte(0)
+		if selective {
+			flags = 1
+		}
+		r := &repeater{
+			notes: make(chan []byte, 1),
+			start: []byte{0x00, 0x80, 1, 32, 1, 0xf4, 0, flags},
+			ack:   binary.LittleEndian.AppendUint32([]byte{0x00, 0x81, highest}, mask),
+			stop:  make(chan struct{}),
+		}
+		defer close(r.stop)
+		d, err := Open(r, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = d.Send(Frame{Data: make([]byte, 48000)}, UploadOptions{Pipe: true, Window: 32, ACKEvery: 1})
+		if err != nil && r.over {
+			t.Fatalf("the upload ran to the end of 5000 repeated ACKs: %v", err)
 		}
 	})
 }
