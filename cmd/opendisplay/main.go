@@ -201,13 +201,22 @@ func dispatch(ctx context.Context, args []string) error {
 		return &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
 	c := all[i]
-	// Step 3: try to run through serve
+	// Step 3: run it, and give serve the files that only this process can use
+	if c == uploadCmd && serving() {
+		return withLocalFiles(ctx, rest, func(rest []string) error { return c.run(ctx, rest) })
+	}
+	return c.run(ctx, rest)
+}
+
+// run runs c through serve if it takes the command, else here.
+func (c *command) run(ctx context.Context, rest []string) error {
+	// Step 1: try to run through serve
 	if c.link {
 		if code, ok, err := forward(ctx, c, rest, stdout, stderr, st.tty); ok {
 			return cmp.Or(err, error(exitCode(code)))
 		}
 	}
-	// Step 4: run it here
+	// Step 2: run it here
 	body, err := c.parse(rest, nil)
 	if body != nil {
 		err = body(ctx)

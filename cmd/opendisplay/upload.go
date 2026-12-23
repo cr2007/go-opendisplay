@@ -27,7 +27,7 @@ import (
 var uploadCmd = &command{
 	name: "upload", args: "[flags] IMAGE", nargs: 1,
 	summary: "Send an image to the display.",
-	details: "IMAGE is a PNG, JPEG or GIF file, or - for stdin.\nThe command converts an embedded ICC profile to sRGB when it can.\nCtrl-C closes the link and stops the upload.",
+	details: "IMAGE is a PNG, JPEG or GIF file, or - for stdin (not in the shell).\nThe command converts an embedded ICC profile to sRGB when it can.\nCtrl-C closes the link and stops the upload.",
 	examples: []string{
 		"opendisplay upload photo.jpg",
 		"opendisplay upload -d AA:BB:CC:DD:EE:FF -fit cover -dither floyd_steinberg photo.jpg",

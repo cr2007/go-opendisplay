@@ -1,0 +1,132 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"flag"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// ownPath reports whether only this process can use path: "-", a path in /dev
+// or /proc, or a file that is not regular. serve would open its own file.
+func ownPath(path string) bool {
+	if path == "-" {
+		return true
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		p := filepath.ToSlash(abs)
+		device := strings.HasPrefix(p, "/dev/") && !strings.HasPrefix(p, "/dev/shm/")
+		if device || strings.HasPrefix(p, "/proc/") {
+			return true
+		}
+	}
+	fi, err := os.Stat(path)
+	return err == nil && !fi.Mode().IsRegular() && !fi.IsDir()
+}
+
+// withLocalFiles runs run with the upload args, with a temporary file in place
+// of an image or -preview path that serve cannot use. It then writes the preview.
+func withLocalFiles(ctx context.Context, args []string, run func([]string) error) error {
+	// Step 1: find the two paths
+	image, preview, ok := uploadPaths(args)
+	ownImage, ownPreview := ok && ownPath(image), preview != "" && ownPath(preview)
+	if !ownImage && !ownPreview {
+		return run(args)
+	}
+	// Step 2: make a temporary folder next to the socket
+	sock, err := socketPath(false)
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(filepath.Dir(sock), "opendisplay-upload-*")
+	if err != nil {
+		return err
+	}
+	temp := func(name string) string { return filepath.Join(dir, name) }
+	defer func() {
+		_ = os.Remove(temp("image"))
+		_ = os.Remove(temp("preview.png"))
+		_ = os.Remove(dir)
+	}()
+	out := slices.Clone(args[:len(args)-1])
+	if n := len(out); n > 0 && out[n-1] == "--" {
+		out = out[:n-1]
+	}
+	// Step 3: copy the image and point -preview at the folder
+	if ownImage {
+		if err := copyImage(ctx, temp("image"), image); err != nil {
+			return err
+		}
+		image = temp("image")
+	}
+	if ownPreview {
+		out = append(out, "-preview="+temp("preview.png"))
+	}
+	err = run(append(out, "--", image))
+	// Step 4: write the preview
+	if ownPreview {
+		return cmp.Or(copyPreview(preview, temp("preview.png")), err)
+	}
+	return err
+}
+
+// uploadPaths gives the image and the -preview path of the upload args. ok is
+// false for a command line that upload refuses.
+func uploadPaths(args []string) (image, preview string, ok bool) {
+	fs := flag.NewFlagSet(uploadCmd.name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	deviceFlags(fs)
+	uploadFlags(fs)
+	if fs.Parse(args) != nil || fs.NArg() != 1 {
+		return "", "", false
+	}
+	return fs.Arg(0), fs.Lookup("preview").Value.String(), true
+}
+
+// copyPreview writes the preview that serve made in the file from to the path
+// to. It does nothing when serve made none.
+func copyPreview(to, from string) error {
+	b, err := os.ReadFile(from)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, b, 0o644)
+}
+
+// copyImage copies the image of path, or of stdin for "-", to the file to, at
+// most one byte over maxImageBytes. The end of ctx stops the wait.
+func copyImage(ctx context.Context, to, path string) error {
+	res := make(chan error, 1)
+	go func() { res <- writeLimited(to, path) }()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-res:
+		return err
+	}
+}
+
+// writeLimited does the copy of copyImage.
+func writeLimited(to, path string) (err error) {
+	in := os.Stdin
+	if path != "-" {
+		if in, err = os.Open(path); err != nil {
+			return err
+		}
+		defer in.Close()
+	}
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, io.LimitReader(in, maxImageBytes+1))
+	return errors.Join(err, out.Close())
+}
