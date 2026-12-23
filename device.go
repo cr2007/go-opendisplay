@@ -41,6 +41,10 @@ const (
 	pipeTailFlush    = 500 * time.Millisecond
 
 	uploadSessionMargin = 2 * time.Minute
+
+	uploadSendMargin = time.Minute
+	defaultByteTime  = time.Millisecond
+	rateMinBytes     = 4096
 )
 
 // Errors a caller may want to tell apart.
@@ -79,6 +83,7 @@ type Device struct {
 	sec2           bool
 	renewing, lost bool
 	sent           uint64
+	byteTime       time.Duration
 }
 
 // Open wraps a connected transport. With a key it authenticates first: the
@@ -152,7 +157,8 @@ func (d *Device) Unclaimed() bool { return d.key != nil && d.sec2 && d.sess == n
 
 // SetSessionTimeout sets the session lifetime (the security config's
 // session_timeout_seconds). The device re-authenticates at 90% of it, earlier
-// before an upload START, and at once after a lost session.
+// before an upload START (also when the estimated send does not fit in the time
+// left), and at once after a lost session.
 func (d *Device) SetSessionTimeout(t time.Duration) { d.timeout = t }
 
 // drain drops the replies that wait. closed is true when the link is closed.
@@ -260,7 +266,7 @@ func gateErr(raw []byte) error {
 // roundTrip sends frame and gives its reply. It renews an old session first,
 // and it skips up to two stray auth challenges.
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
-	if err := d.renewFor(uploadMargin(frame)); err != nil {
+	if err := d.renewFor(uploadMargin(frame), 0); err != nil {
 		return nil, err
 	}
 	if d.drain() {
@@ -290,7 +296,7 @@ func (d *Device) dropped(err error) error {
 }
 
 // renew authenticates again when the session is lost or near the end of its lifetime.
-func (d *Device) renew() error { return d.renewFor(0) }
+func (d *Device) renew() error { return d.renewFor(0, 0) }
 
 // uploadMargin gives the session time that frame needs left: not 0 only for an upload start.
 func uploadMargin(frame []byte) time.Duration {
@@ -301,14 +307,14 @@ func uploadMargin(frame []byte) time.Duration {
 	return 0
 }
 
-// renewFor authenticates again when the session is lost or has less than margin left.
-// With no session it does nothing.
-func (d *Device) renewFor(margin time.Duration) error {
+// renewFor authenticates again when the session is lost, or has less time left than
+// margin (at most half the life) or send (at most 90% of it). With no session it does nothing.
+func (d *Device) renewFor(margin, send time.Duration) error {
 	if d.sess == nil || d.renewing {
 		return nil
 	}
 	life := cmp.Or(d.timeout, d.sess.lifetime())
-	keep := min(life*9/10, life-min(margin, life/2))
+	keep := min(life*9/10, life-max(min(margin, life/2), min(send, life*9/10)))
 	sessionFresh := !d.lost && (life == 0 || time.Since(d.sess.since()) < keep)
 	if sessionFresh {
 		return nil

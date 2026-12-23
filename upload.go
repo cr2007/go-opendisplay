@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -160,7 +161,7 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 		}
 		start, rest = protocol.DirectWriteStartCompressed(len(f.Data), f.Compressed, maxStart)
 	}
-	resp, err := d.roundTrip(start, firstChunkWait)
+	resp, err := d.startUpload(start, len(f.Data), firstChunkWait)
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +189,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		return false, err
 	}
 	// Step 2: send the data chunk by chunk
+	began := time.Now()
 	size, err := d.chunkSize()
 	if err != nil {
 		return false, err
@@ -208,6 +210,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		switch {
 		case protocol.IsACK(resp, protocol.CmdDirectWriteData):
 		case protocol.IsACK(resp, protocol.CmdDirectWriteEnd):
+			d.noteRate(len(rest), began)
 			return true, d.awaitRefresh()
 		default:
 			return false, fmt.Errorf("direct write DATA: unexpected reply % x", resp)
@@ -224,6 +227,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteEnd) {
 		return false, fmt.Errorf("direct write END: unexpected reply % x", resp)
 	}
+	d.noteRate(len(rest), began)
 	return false, d.awaitRefresh()
 }
 
@@ -294,6 +298,7 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 	if compressed {
 		timeout = pipeDataCompr
 	}
+	began := time.Now()
 	auto, err = d.sendPipe(chunks, p, compressed || p.partial, timeout, len(data), progress)
 	if err != nil {
 		return false, err
@@ -303,6 +308,7 @@ func (d *Device) runPipe(data []byte, p pipeParams, compressed bool, f Frame, pr
 			return false, err
 		}
 	}
+	d.noteRate(len(data), began)
 	return auto, d.awaitRefresh()
 }
 
@@ -554,5 +560,23 @@ func (d *Device) pipeStart(compressed bool, maxFrame uint16, total int, o Upload
 	if err != nil {
 		return nil, err
 	}
-	return d.roundTrip(start, pipeStartTimeout)
+	return d.startUpload(start, total, pipeStartTimeout)
+}
+
+// startUpload sends the START of an upload of n bytes and gives the reply. It
+// renews the session first when the estimated send does not fit in the time left.
+func (d *Device) startUpload(start []byte, n int, timeout time.Duration) ([]byte, error) {
+	send := time.Duration(n)*cmp.Or(d.byteTime, defaultByteTime) + uploadSendMargin
+	if err := d.renewFor(uploadSessionMargin, send); err != nil {
+		return nil, err
+	}
+	return d.roundTrip(start, timeout)
+}
+
+// noteRate keeps the link time per byte of a transfer of n bytes that began at
+// began. A small transfer says little about the rate and does not count.
+func (d *Device) noteRate(n int, began time.Time) {
+	if n >= rateMinBytes {
+		d.byteTime = time.Since(began) / time.Duration(n)
+	}
 }
