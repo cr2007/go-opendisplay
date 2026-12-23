@@ -1,0 +1,144 @@
+package screen
+
+import (
+	"encoding/binary"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// sfntTables reads the table directory of a single sfnt font.
+func sfntTables(d []byte) map[string][]byte {
+	be := binary.BigEndian
+	m := map[string][]byte{}
+	for i := range int(be.Uint16(d[4:])) {
+		e := d[12+16*i:]
+		off, n := be.Uint32(e[8:]), be.Uint32(e[12:])
+		m[string(e[:4])] = append([]byte(nil), d[off:off+n]...)
+	}
+	return m
+}
+
+// sfntBuild writes d again with the tables m.
+func sfntBuild(d []byte, m map[string][]byte) []byte {
+	be := binary.BigEndian
+	n := int(be.Uint16(d[4:]))
+	out := append([]byte(nil), d[:12+16*n]...)
+	for i := range n {
+		tag := string(out[12+16*i:][:4])
+		for len(out)%4 != 0 {
+			out = append(out, 0)
+		}
+		be.PutUint32(out[12+16*i+8:], uint32(len(out)))
+		be.PutUint32(out[12+16*i+12:], uint32(len(m[tag])))
+		out = append(out, m[tag]...)
+	}
+	return out
+}
+
+// compoundFont gives a font in which each glyph below depth holds fan copies of the next one. The
+// last glyph has points on-curve points, or no data for 0.
+func compoundFont(t *testing.T, fan, depth, points int) []byte {
+	be := binary.BigEndian
+	d := loadFixture(t, "fixture.ttf")
+	m := sfntTables(d)
+	var glyf, loca, hmtx []byte
+	mark := func() { loca = be.AppendUint32(loca, uint32(len(glyf))) }
+	mark()
+	for k := range depth {
+		glyf = append(glyf, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0)
+		for i := range fan {
+			flags := uint16(0x0002)
+			if i < fan-1 {
+				flags |= 0x0020
+			}
+			glyf = be.AppendUint16(be.AppendUint16(glyf, flags), uint16(k+1))
+			glyf = append(glyf, 0, 0)
+		}
+		mark()
+	}
+	if points > 0 {
+		glyf = append(glyf, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0)
+		glyf = be.AppendUint16(be.AppendUint16(glyf, uint16(points-1)), 0)
+		for left := points; left > 0; left -= 256 {
+			glyf = append(glyf, 0x39, byte(min(left, 256)-1))
+		}
+		glyf = append(glyf, make([]byte, len(glyf)%2)...)
+	}
+	mark()
+	for range depth + 1 {
+		hmtx = be.AppendUint32(hmtx, 600<<16)
+	}
+	m["glyf"], m["loca"], m["hmtx"] = glyf, loca, hmtx
+	be.PutUint16(m["head"][50:], 1)
+	be.PutUint16(m["maxp"][4:], uint16(depth+1))
+	be.PutUint16(m["hhea"][34:], uint16(depth+1))
+	m["post"] = append([]byte{0, 3, 0, 0}, make([]byte, 28)...)
+	return sfntBuild(d, m)
+}
+
+// allocated gives the bytes that f allocates.
+func allocated(f func()) uint64 {
+	var a, b runtime.MemStats
+	runtime.ReadMemStats(&a)
+	f()
+	runtime.ReadMemStats(&b)
+	return b.TotalAlloc - a.TotalAlloc
+}
+
+// TestNewFontsBoundsCompoundGlyphs checks small fonts whose glyphs expand far above their size.
+func TestNewFontsBoundsCompoundGlyphs(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		fan, depth, points int
+		want               string
+	}{
+		{"many points", 4, 1, 65535, "expands"},
+		{"many loads", 9, 7, 0, "expands"},
+		{"deep", 1, 20, 3, "nests"},
+	} {
+		data := compoundFont(t, c.fan, c.depth, c.points)
+		var err error
+		n := allocated(func() { _, err = NewFonts(data) })
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %d byte font: error %v, want %q", c.name, len(data), err, c.want)
+		}
+		if n > 4<<20 {
+			t.Errorf("%s: %d bytes allocated", c.name, n)
+		}
+	}
+	if _, err := NewFonts(compoundFont(t, 4, 3, 100)); err != nil {
+		t.Errorf("a small compound font: %v", err)
+	}
+}
+
+// TestTextBoundsGlyphSize checks a font with 1 unit per em, so each glyph is thousands of em.
+func TestTextBoundsGlyphSize(t *testing.T) {
+	d := loadFixture(t, "fixture.ttf")
+	m := sfntTables(d)
+	binary.BigEndian.PutUint16(m["head"][18:], 1)
+	f, err := NewFont(sfntBuild(d, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := Style{Font: f, Size: 10, LineHeight: 10}
+	c := New(false)
+	var w int
+	n := allocated(func() { w = c.Text(0, 0, st, "中") })
+	if w > 16*st.Size || n > 1<<20 {
+		t.Errorf("one rune: width %d, %d bytes allocated", w, n)
+	}
+}
+
+// FuzzNewFonts checks that the glyf walk of a parsed font does not panic.
+func FuzzNewFonts(f *testing.F) {
+	for _, name := range []string{"fixture.ttf", "fixture.otf", "fixture.ttc", "blank.ttf"} {
+		if b, err := os.ReadFile("testdata/fonts/" + name); err == nil {
+			f.Add(b)
+		}
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		NewFonts(data)
+	})
+}

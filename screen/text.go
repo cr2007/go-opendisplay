@@ -17,13 +17,16 @@ var fontFiles embed.FS
 
 // Font is a typeface: an embedded one, or one from [NewFont] or [NewFonts].
 type Font struct {
-	file string
-	load func() *opentype.Font
+	file   string
+	load   func() *opentype.Font
+	caller bool
 }
+
+const maxEm = 16
 
 // newFont gives the embedded font file. It parses it at first use and panics on a bad file.
 func newFont(file string) *Font {
-	return &Font{file, sync.OnceValue(func() *opentype.Font {
+	return &Font{file: file, load: sync.OnceValue(func() *opentype.Font {
 		b, err := fontFiles.ReadFile("fonts/" + file)
 		if err != nil {
 			panic(err)
@@ -88,7 +91,23 @@ func (st Style) face() font.Face {
 	if err != nil {
 		panic(err)
 	}
+	if st.Font.caller {
+		return boundedFace{f, st}
+	}
 	return f
+}
+
+type boundedFace struct {
+	font.Face
+	st Style
+}
+
+// Glyph is Face.Glyph, with false for a glyph above maxEm.
+func (b boundedFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, image.Image, image.Point, fixed.Int26_6, bool) {
+	if !b.st.fits(r) {
+		return image.Rectangle{}, nil, image.Point{}, 0, false
+	}
+	return b.Face.Glyph(dot, r)
 }
 
 // Width is the advance width of s in px.
@@ -117,21 +136,38 @@ func (st Style) layout(s string) ([]fixed.Int26_6, []uint8) {
 		}
 		s := st.pick(styles[i])
 		f, ppem := s.Font.load(), fixed.I(s.Size)
+		lim := maxEm * ppem
 		g, _ := f.GlyphIndex(&buf, r)
 		sameFace := last != nil && last.Font == s.Font && last.Size == s.Size
 		if sameFace {
 			if k, err := f.Kern(&buf, prev, g, ppem, font.HintingNone); err == nil {
-				pen += k
+				pen += min(max(k, -lim), lim)
 				pos[i] = pen
 			}
 		}
 		if a, err := f.GlyphAdvance(&buf, g, ppem, font.HintingNone); err == nil {
-			pen += a
+			pen += min(max(a, 0), lim)
 		}
 		last, prev = s, g
 	}
 	pos[len(rs)] = pen
 	return pos, styles
+}
+
+// fits reports whether the glyph of r is at most maxEm times the size of st in each direction.
+func (st Style) fits(r rune) bool {
+	var buf sfnt.Buffer
+	f, ppem := st.Font.load(), fixed.I(st.Size)
+	g, err := f.GlyphIndex(&buf, r)
+	if err != nil {
+		return false
+	}
+	segs, err := f.LoadGlyph(&buf, g, ppem, nil)
+	if err != nil {
+		return false
+	}
+	b, lim := segs.Bounds(), int64(maxEm*ppem)
+	return int64(b.Max.X)-int64(b.Min.X) <= lim && int64(b.Max.Y)-int64(b.Min.Y) <= lim
 }
 
 // Baseline is the baseline offset from the top of the line box. Like Blink,
