@@ -25,8 +25,9 @@ var serveCmd = &command{
 	details: `serve connects once, then waits on a Unix socket:
 $XDG_RUNTIME_DIR/opendisplay.sock, else opendisplay.sock in the folder
 opendisplay-UID of the temp folder (mode 0700). While it runs, info, upload, buzz, volume, export-config, reboot,
-sleep and raw use its link, so they skip the connect (5 to 9 s). A command
-for another display connects on its own, as usual.
+sleep and raw use its link, so they skip the connect (5 to 9 s). serve holds
+the device lock, so a command for another display fails until serve stops.
+Windows has no device lock: there the command connects on its own.
 Commands run one at a time, in the folder of the caller. Ctrl-C in the
 caller stops its command. Ctrl-C in serve stops serve.
 A lost link connects again before the next command.`,
@@ -275,7 +276,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		return
 	}
 	if req.Target != "" && !s.held.Matches(req.Target) {
-		_ = writeFrame(timedConn{c}, frameOther, nil)
+		_ = writeFrame(timedConn{c}, frameOther, []byte(cmp.Or(s.held.Name, s.held.Address)))
 		return
 	}
 	if clientGone(c) {
@@ -315,6 +316,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 // it; the caller then runs it on its own link.
 func forward(ctx context.Context, c *command, args []string, out, errOut io.Writer, tty bool) (code int, ok bool, err error) {
 	// Step 1: check the command line
+	servedDisplay = ""
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	d := deviceFlags(fs)
@@ -363,6 +365,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 		case frameErr:
 			errOut.Write(p)
 		case frameOther:
+			servedDisplay = string(p)
 			return 0, false, nil
 		case frameExit:
 			if len(p) == 1 {

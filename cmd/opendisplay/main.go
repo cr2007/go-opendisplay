@@ -452,6 +452,9 @@ func (d *devFlags) userKeyFile() string {
 // errDeviceBusy, errNotFound, errBluetooth, or a usage error for several.
 func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	if err := holdDeviceLock(devicelock.Path()); err != nil {
+		if servedDisplay != "" {
+			err = serveHoldsError(servedDisplay)
+		}
 		return ble.Found{}, err
 	}
 	target := cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))

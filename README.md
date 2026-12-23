@@ -168,8 +168,9 @@ a slow dither still shows a busy text.
 folder. The socket has mode 0600. serve and its callers refuse a folder that is a link, belongs to another
 user or is open to other users.
 While it runs, `info`, `upload`, `buzz`, `volume`, `export-config`, `reboot`, `sleep` and `raw`
-in other terminals or scripts use its link. They skip the connect. A command for another display
-(`-d` or `$OPENDISPLAY_DEVICE`) connects on its own, as usual.
+in other terminals or scripts use its link. They skip the connect. `serve` holds the device lock, so a
+command for another display (`-d` or `$OPENDISPLAY_DEVICE`) fails until `serve` stops. Windows has no
+device lock: there the command connects on its own.
 
 ```sh
 opendisplay serve &
