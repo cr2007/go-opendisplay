@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/devicelock"
@@ -23,8 +24,9 @@ var serveCmd = &command{
 	name: "serve", args: "[flags]",
 	summary: "Hold the link, and run the commands of other calls on it.",
 	details: `serve connects once, then waits on a Unix socket:
-$XDG_RUNTIME_DIR/opendisplay.sock, else opendisplay.sock in the folder
-opendisplay-UID of the temp folder (mode 0700). While it runs, info, upload, buzz, volume, export-config, reboot,
+$XDG_RUNTIME_DIR/opendisplay.sock, else /run/user/UID/opendisplay.sock, else
+opendisplay.sock in the folder opendisplay-UID of the temp folder (mode 0700).
+While it runs, info, upload, buzz, volume, export-config, reboot,
 sleep and raw use its link, so they skip the connect (5 to 9 s). serve holds
 the device lock, so a command for another display fails until serve stops.
 Windows has no device lock: there the command connects on its own.
@@ -101,10 +103,15 @@ func (d *devFlags) pinKeyFile() (err error) {
 	return err
 }
 
-// socketPath gives the serve socket in $XDG_RUNTIME_DIR, else in the folder
-// opendisplay-UID of the temp folder, which it makes when create is true. The folder must be private.
+var runUserRoot = "/run/user"
+
+// socketPath gives the serve socket in $XDG_RUNTIME_DIR, else /run/user/UID, else
+// opendisplay-UID of the temp folder (made when create is true). The folder must be private.
 func socketPath(create bool) (string, error) {
 	d := os.Getenv("XDG_RUNTIME_DIR")
+	if run := filepath.Join(runUserRoot, strconv.Itoa(os.Getuid())); d == "" && exists(run) {
+		d = run
+	}
 	if d == "" {
 		d = filepath.Join(os.TempDir(), fmt.Sprintf("opendisplay-%d", os.Getuid()))
 		if create {
@@ -117,6 +124,12 @@ func socketPath(create bool) (string, error) {
 		return "", err
 	}
 	return filepath.Join(d, "opendisplay.sock"), nil
+}
+
+// exists reports whether there is a file at path.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // serving reports whether a serve answers on its socket.
