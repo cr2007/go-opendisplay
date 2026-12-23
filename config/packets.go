@@ -445,9 +445,3 @@ func invalidPrefixLen(b []byte) int {
 	}
 	return n
 }
-
-// putCString zeroes dst and copies s into it. A long s is cut, with no NUL.
-func putCString(dst []byte, s string) {
-	clear(dst)
-	copy(dst, s)
-}

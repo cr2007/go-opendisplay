@@ -565,10 +565,10 @@ func (c *Config) importPacket(id int64, r *fieldReader) {
 		c.BinaryInputs = append(c.BinaryInputs, b)
 	case PacketWifi:
 		w := &WifiConfig{}
-		putCString(w.SSID[:], r.str("ssid"))
-		putCString(w.Password[:], r.str("password"))
+		r.cString(w.SSID[:], "ssid")
+		r.cString(w.Password[:], "password")
 		w.EncryptionType = r.mask8("encryption_type", "0")
-		putCString(w.ServerURL[:], r.str("server_url"))
+		r.cString(w.ServerURL[:], "server_url")
 		w.ServerPort = num[uint16](r, "server_port", "2446")
 		c.Wifi = w
 	case PacketSecurity:
@@ -646,7 +646,7 @@ func (c *Config) importPacket(id int64, r *fieldReader) {
 			{e.CustomString1[:], "custom_string_1"}, {e.CustomString2[:], "custom_string_2"},
 			{e.CustomString3[:], "custom_string_3"},
 		} {
-			putCString(f.dst, r.str(f.key))
+			r.cString(f.dst, f.key)
 		}
 		c.DataExtended = e
 	}
@@ -670,6 +670,16 @@ func (r *fieldReader) fail(key string, err error) {
 	if r.err == nil {
 		r.err = fmt.Errorf("field %s: %w", key, err)
 	}
+}
+
+// cString copies the string field key into dst, NUL-padded. It fails when the string is longer than dst.
+func (r *fieldReader) cString(dst []byte, key string) {
+	s := r.str(key)
+	if len(s) > len(dst) {
+		r.fail(key, fmt.Errorf("%d bytes, at most %d", len(s), len(dst)))
+	}
+	clear(dst)
+	copy(dst, s)
 }
 
 // int gives the field key as Python int() does, or def when it is absent.

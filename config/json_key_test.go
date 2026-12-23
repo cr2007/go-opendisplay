@@ -91,3 +91,35 @@ func TestImportJSONNeedsAPacketID(t *testing.T) {
 		t.Fatalf("got %v, want \"packet has no id\"", err)
 	}
 }
+
+// TestImportJSONRefusesLongStrings checks that a string longer than its field fails.
+func TestImportJSONRefusesLongStrings(t *testing.T) {
+	for _, c := range []struct {
+		id, field string
+		size      int
+	}{
+		{"38", "ssid", 32}, {"38", "password", 32}, {"38", "server_url", 64},
+		{"44", "friendly_name", len(DataExtended{}.FriendlyName)},
+	} {
+		doc := func(n int) []byte {
+			var top map[string]any
+			if err := json.Unmarshal(readGolden(t, "builder_lenient.import.json"), &top); err != nil {
+				t.Fatal(err)
+			}
+			top["packets"] = append(top["packets"].([]any), map[string]any{"id": c.id, "fields": map[string]any{c.field: strings.Repeat("s", n)}})
+			b, err := json.Marshal(top)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+		if _, err := ImportJSON(doc(c.size)); err != nil {
+			t.Errorf("%s of %d bytes: %v", c.field, c.size, err)
+		}
+		_, err := ImportJSON(doc(c.size + 1))
+		badError := err == nil || !strings.Contains(err.Error(), c.field) || strings.Contains(err.Error(), "sss")
+		if badError {
+			t.Errorf("%s of %d bytes: error %v, want a %s error without the value", c.field, c.size+1, err, c.field)
+		}
+	}
+}
