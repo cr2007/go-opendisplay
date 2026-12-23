@@ -2,6 +2,7 @@ package opendisplay
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/subtle"
@@ -98,7 +99,14 @@ func (d *Device) BeginClaim() (*Claim, error) {
 // display that stays unclaimed is harmless. A code that differs, or a failed
 // save, aborts the claim. On success the device has a session with the key.
 func (c *Claim) Confirm(typed string, save func(key []byte) error) ([]byte, error) {
-	s, err := c.confirm(typed, save)
+	return c.ConfirmContext(context.Background(), typed, save)
+}
+
+// ConfirmContext is [Claim.Confirm], which the end of ctx stops: it sends ABORT
+// and gives the error of ctx. A key that save got stays saved. A claim that the
+// display confirms before the end of ctx shows still succeeds.
+func (c *Claim) ConfirmContext(ctx context.Context, typed string, save func(key []byte) error) ([]byte, error) {
+	s, err := c.confirm(ctx, typed, save)
 	if err != nil {
 		return nil, err
 	}
@@ -179,17 +187,20 @@ func (c *Claim) nonce(nc []byte) error {
 }
 
 // confirm saves the key with save, sends CONFIRM and gives the new session. A
-// wrong code or a failed save aborts the claim.
-func (c *Claim) confirm(typed string, save func([]byte) error) (*sec2Session, error) {
+// wrong code, a failed save or the end of ctx aborts the claim.
+func (c *Claim) confirm(ctx context.Context, typed string, save func([]byte) error) (*sec2Session, error) {
 	digits := strings.NewReplacer(" ", "", "-", "", ".", "").Replace(strings.TrimSpace(typed))
 	if c.kDev == nil || subtle.ConstantTimeCompare([]byte(digits), []byte(c.code)) != 1 {
 		return nil, c.abort(ErrClaimCode)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, c.abort(err)
 	}
 	if err := save(bytes.Clone(c.kDev)); err != nil {
 		return nil, c.abort(fmt.Errorf("claim: the new key was not saved; the claim was aborted: %w", err))
 	}
 	kConf := sec2KDF(c.kDev, "OD2/k-conf", c.uid)
-	reply, err := c.sendConfirm(sec2KDF(kConf, "OD2/claim-c", c.tc))
+	reply, err := c.sendConfirm(ctx, sec2KDF(kConf, "OD2/claim-c", c.tc))
 	if err != nil {
 		return nil, err
 	}
@@ -202,8 +213,8 @@ func (c *Claim) confirm(typed string, save func([]byte) error) (*sec2Session, er
 }
 
 // sendConfirm sends CONFIRM and repeats it every acceptPoll while the display
-// answers ACCEPT_PENDING, until the accept hold ends or acceptWindow is over.
-func (c *Claim) sendConfirm(tag []byte) ([]byte, error) {
+// answers ACCEPT_PENDING, until the accept hold, acceptWindow or ctx ends.
+func (c *Claim) sendConfirm(ctx context.Context, tag []byte) ([]byte, error) {
 	deadline := time.Now().Add(acceptWindow)
 	prompted := false
 	for {
@@ -225,6 +236,19 @@ func (c *Claim) sendConfirm(tag []byte) ([]byte, error) {
 			c.OnAcceptPending()
 		}
 		prompted = true
-		time.Sleep(acceptPoll)
+		select {
+		case <-ctx.Done():
+			return nil, c.cancelWait(ctx.Err())
+		case <-time.After(acceptPoll):
+		}
 	}
+}
+
+// cancelWait aborts a claim that waits for the accept hold and gives cause, with
+// the ABORT error when the display did not take it.
+func (c *Claim) cancelWait(cause error) error {
+	if err := c.Abort(); err != nil {
+		return fmt.Errorf("%w; ABORT failed, so the display may be claimed, and the saved key then opens it: %w", cause, err)
+	}
+	return cause
 }
