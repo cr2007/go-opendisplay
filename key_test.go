@@ -214,3 +214,39 @@ func TestCheckNamedGlobCharInHome(t *testing.T) {
 		t.Fatal("a display with no key file passed, although another display has one")
 	}
 }
+
+func TestOpenKeyFileStagedKeyErrorIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.key")
+	key := bytes.Repeat([]byte{7}, 16)
+	if err := SaveKey(path, bytes.Repeat([]byte{1}, 16)); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveKey(path+".new", key); err != nil {
+		t.Fatal(err)
+	}
+	l := &secondAuthFails{fakeFW: sec2Fake(t, key, secClaimed)}
+	d, promoted, err := OpenKeyFile(l, path, "")
+	var se *Sec2Error
+	bothReported := errors.As(err, &se) && se.Code == 0x07 && errors.Is(err, errSecondAuth)
+	notRefused := d != nil || promoted || !bothReported
+	if notRefused {
+		t.Fatalf("got %v; want the wrong-key refusal and the staged key error", err)
+	}
+}
+
+var errSecondAuth = errors.New("second open failed")
+
+type secondAuthFails struct {
+	*fakeFW
+	statuses int
+}
+
+func (l *secondAuthFails) Write(frame []byte, withResponse bool) error {
+	if frame[1] == byte(cmdSecStatus) {
+		l.statuses++
+	}
+	if l.statuses > 1 {
+		return errSecondAuth
+	}
+	return l.fakeFW.Write(frame, withResponse)
+}

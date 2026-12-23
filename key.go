@@ -157,8 +157,12 @@ func OpenKeyFile(t Transport, path, mac string) (d *Device, promoted bool, err e
 	if lerr != nil {
 		return nil, false, err
 	}
-	if d, lerr = Open(t, staged); lerr != nil || !d.Encrypted() {
+	d, lerr = Open(t, staged)
+	if errors.Is(lerr, ErrUnclaimed) {
 		return nil, false, err
+	}
+	if lerr != nil {
+		return nil, false, errors.Join(err, lerr)
 	}
 	return d, true, PromoteKey(path)
 }
