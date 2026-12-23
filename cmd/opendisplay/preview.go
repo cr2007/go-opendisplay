@@ -95,11 +95,18 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		defer func() { stderr, st.tty = oldErr, oldTTY }()
 		p := tea.NewProgram(m, tea.WithContext(ctx))
 		m.post = p.Send
+		ownCtrlC.Store(true)
 		_, err = p.Run()
-		// Step 4: free images and close links
+		ownCtrlC.Store(false)
+		// Step 4: free images, then close the links under a status line
 		fmt.Fprint(os.Stdout, m.freeAll())
 		cancel()
+		stderr, st.tty = oldErr, oldTTY
+		if started.Load() {
+			st.stage("closing the link to the display")
+		}
 		closePreviewLinks(m.sh, started.Load(), connect)
+		st.stage("")
 		if err == nil {
 			err = m.linkErr
 		}

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -74,6 +75,7 @@ The key: -key-file FILE, else $OPENDISPLAY_KEY_FILE, else
 ~/.config/go-opendisplay/keys/AABBCCDDEEFF.key (the MAC without colons).
 The file holds 32 hex characters. A display without encryption needs no key.
 Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted.
+Ctrl-C stops the command and closes the link. A second Ctrl-C quits at once.
 
 Run "opendisplay help COMMAND" to see the flags and examples of a command.
 Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
@@ -81,14 +83,38 @@ Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	context.AfterFunc(ctx, stop)
+	said := make(chan struct{})
+	context.AfterFunc(ctx, func() {
+		stop()
+		if !ownCtrlC.Load() {
+			fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr)))
+		}
+		close(said)
+	})
+	waitStopping = func() { <-said }
 	os.Exit(run(ctx, os.Args[1:]))
+}
+
+var (
+	ownCtrlC     atomic.Bool
+	waitStopping = func() {}
+)
+
+// stoppingLine gives the line that the first Ctrl-C prints at once: the stop
+// starts, and a second Ctrl-C quits. On a terminal it starts below the ^C.
+func stoppingLine(tty bool) string {
+	line := "stopping (press Ctrl-C again to quit at once)\n"
+	if tty {
+		return "\n" + line
+	}
+	return line
 }
 
 // run runs the command in args and gives its exit status, 130 after Ctrl-C.
 func run(ctx context.Context, args []string) int {
 	err := dispatch(ctx, args)
 	if err != nil && ctx.Err() != nil {
+		waitStopping()
 		st.stage("")
 		fmt.Fprintln(stderr, "interrupted")
 		return 130

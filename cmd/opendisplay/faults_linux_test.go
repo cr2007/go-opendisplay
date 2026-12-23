@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -126,6 +127,97 @@ func TestCtrlCStopsAHangingConnect(t *testing.T) {
 		if !cancelled.Load() {
 			t.Errorf("%s, held %s: BlueZ got no request to stop the connect", c.command, c.held)
 		}
+	}
+}
+
+func TestCtrlCSaysStoppingAtOnce(t *testing.T) {
+	t.Parallel()
+	const line = "stopping (press Ctrl-C again to quit at once)"
+	for _, twice := range []bool{false, true} {
+		// Step 1: Hold StartNotify and the Disconnect, so the stop waits the whole grace.
+		s := bluezsim.Start(t, mono.config())
+		notifying, release := make(chan struct{}), make(chan struct{})
+		s.Hook(func(_ uint32, method string) *dbus.Error {
+			switch method {
+			case "StartNotify":
+				close(notifying)
+				<-release
+			case "Disconnect":
+				<-release
+			}
+			return nil
+		})
+		cmd, out := cliOn(t, s)("buzz", "-d", bluezsim.Address), &lockedBuffer{}
+		cmd.Stdout, cmd.Stderr = out, out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		kill := time.AfterFunc(slow*30*time.Second, func() { _ = cmd.Process.Signal(syscall.SIGQUIT) })
+		select {
+		case <-notifying:
+		case <-time.After(slow * 10 * time.Second):
+			t.Error("no StartNotify")
+		}
+		// Step 2: Ctrl-C prints the line at once, while the stop goes on.
+		_ = cmd.Process.Signal(os.Interrupt)
+		said := false
+		for deadline := time.Now().Add(slow * time.Second); !said && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			said = strings.Contains(out.String(), line)
+		}
+		if !said {
+			t.Errorf("twice %v: no %q within %v of Ctrl-C\n%s", twice, line, slow*time.Second, out)
+		}
+		// Step 3: A second Ctrl-C quits at once. With one, the stop ends with exit 130.
+		second := time.Now()
+		if twice {
+			_ = cmd.Process.Signal(os.Interrupt)
+		}
+		_ = cmd.Wait()
+		took := time.Since(second)
+		kill.Stop()
+		close(release)
+		ws, _ := cmd.ProcessState.Sys().(syscall.WaitStatus)
+		killedBySIGINT := ws.Signaled() && ws.Signal() == syscall.SIGINT
+		got := out.String()
+		saidOnceFirst := strings.Count(got, line) == 1 && (twice || strings.Index(got, line) < strings.Index(got, "interrupted"))
+		secondQuitLate := twice && (!killedBySIGINT || took > slow*time.Second)
+		switch {
+		case secondQuitLate:
+			t.Errorf("second Ctrl-C: %v after %v, want the end by SIGINT at once\n%s", cmd.ProcessState, took, got)
+		case !twice && cmd.ProcessState.ExitCode() != 130:
+			t.Errorf("one Ctrl-C: %v, want exit 130 after the stop\n%s", cmd.ProcessState, got)
+		case !saidOnceFirst:
+			t.Errorf("twice %v: want %q once, before \"interrupted\"\n%s", twice, line, got)
+		}
+	}
+}
+
+func TestShellCtrlCSaysNoStopping(t *testing.T) {
+	t.Parallel()
+	// Step 1: Run one command in a shell, so that its loop runs, then press Ctrl-C between commands.
+	s := bluezsim.Start(t, mono.config())
+	cmd, out := cliOn(t, s)("shell", "-d", bluezsim.Address), &lockedBuffer{}
+	cmd.Stdout, cmd.Stderr = out, out
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kill := time.AfterFunc(slow*30*time.Second, func() { _ = cmd.Process.Signal(syscall.SIGQUIT) })
+	defer kill.Stop()
+	_, _ = io.WriteString(in, "help\n")
+	for deadline := time.Now().Add(slow * 10 * time.Second); out.String() == "" && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = cmd.Process.Signal(os.Interrupt)
+	time.Sleep(200 * time.Millisecond)
+	// Step 2: The shell goes on, so it says nothing about a stop, and ends at the end of its input.
+	_ = in.Close()
+	_ = cmd.Wait()
+	if code, got := cmd.ProcessState.ExitCode(), out.String(); code != 0 || strings.Contains(got, "stopping") {
+		t.Errorf("exit %d\n%s\nwant exit 0 and no stop line", code, got)
 	}
 }
 

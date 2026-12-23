@@ -245,6 +245,25 @@ func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
 	}
 }
 
+func TestPreviewCtrlCShowsTheLinkClose(t *testing.T) {
+	// Step 1: Quit a preview on a link with Ctrl-C.
+	var out lockedBuffer
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"), tuitest.WithOutputMirror(&out))
+	ready(t, term)
+	if err := term.SendKeys(tuitest.Ctrl('c')); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := term.WaitExit(10 * time.Second); err != nil || code != 0 {
+		t.Fatalf("exit %d, %v; want 0\n%s", code, err, term.Snapshot())
+	}
+	// Step 2: After the alt screen ends, a status line names the link close.
+	raw := out.String()
+	left := strings.LastIndex(raw, "\x1b[?1049l")
+	if shown := strings.LastIndex(raw, "closing the link to the display"); shown < left {
+		t.Errorf("no status line about the link close after the alt screen ends:\n%q", raw[max(0, left):])
+	}
+}
+
 func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {
 	t.Helper()
 	if err := term.SendKeys("q"); err != nil {

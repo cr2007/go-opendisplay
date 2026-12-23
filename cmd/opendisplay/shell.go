@@ -137,6 +137,8 @@ func (s *shell) run(in io.Reader) error {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt)
 	defer signal.Stop(sigs)
+	ownCtrlC.Store(true)
+	defer ownCtrlC.Store(false)
 	// Step 3: run each line
 	for {
 		line, end, err := s.next(lines, readErr, sigs)
