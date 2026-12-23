@@ -61,6 +61,7 @@ The client must give the same bytes as py-opendisplay and must work on hardware 
 | P14 | `FuzzKeyHeldAndOpens` | The key file or its staged copy holds the display key while it is claimed, and open succeeds whenever a valid key exists. | 86d29ab, efaeece, ed1d01e |
 | P15 | `FuzzPreviewKittyFrees` | Preview deletes each kitty image it sends, by id, on the alt screen. | a9741b8, 8befad8 |
 | P16 | `FuzzFramesFitTheLink` | No write is larger than `Transport.MaxFrame`. | b5be052 |
+| P17 | `FuzzPressTrackerReboot` | With restarts and late copies of reboot adverts, each press counts once. | issue #2 |
 
 Fixes with no property: the BLE and BlueZ fixes (the hardware suite covers them); one-case terminal fixes (3718f52, 3560f59, 2dbf6b2, d09a7e7, 31215ad) and cb11bb3 (Windows), which keep the regression test of their fix; 46f3c97, a race of microseconds that a property cannot catch in a stable way; b742fd0, which shows only on arm64, where the CI goldens check it.
 
