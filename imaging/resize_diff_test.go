@@ -89,3 +89,12 @@ func TestPassHVMatchesPasses(t *testing.T) {
 }
 
 var _ = par.For
+
+// TestCoeffsSizeIsLinear pins the accepted cost of a long source side (ADR 9 item 22).
+func TestCoeffsSizeIsLinear(t *testing.T) {
+	for _, c := range []struct{ in, out int }{{1, 480}, {800, 480}, {100_000, 1}, {4_000_000, 480}} {
+		if _, _, kk := coeffs(c.in, 0, float32(c.in), c.out); len(kk) > 6*c.in+7*c.out {
+			t.Errorf("coeffs %d to %d: %d weights, want at most %d", c.in, c.out, len(kk), 6*c.in+7*c.out)
+		}
+	}
+}
