@@ -111,7 +111,7 @@ func (d *Device) partialAllowed(p *image.Paletted, state *imaging.PartialState, 
 	}
 	underCount := o.FullAfter <= 0 || state.Partials < uint32(o.FullAfter)
 	smallChange := o.FullShare <= 0 || changedShare(state.Last(), p) <= o.FullShare
-	return underCount && smallChange
+	return underCount && smallChange && d.room() >= partialStartRoom
 }
 
 // changedShare gives the share of the pixels of b whose index differs in a.

@@ -45,6 +45,7 @@ const (
 	uploadSendMargin = time.Minute
 	defaultByteTime  = time.Millisecond
 	rateMinBytes     = 4096
+	configReadFrame  = 100
 )
 
 // Errors a caller may want to tell apart.
@@ -359,7 +360,15 @@ func (d *Device) FirmwareVersion() (payload.FirmwareVersion, error) {
 
 // ReadConfig reads the raw TLV config (0x0040), reassembled. When the config
 // has a security block, it also sets the session timeout from it ([Device.SetSessionTimeout]).
+// It fails when [Transport.MaxFrame] is below the reply frame of 100 bytes, more in a session.
 func (d *Device) ReadConfig() ([]byte, error) {
+	need := configReadFrame
+	if d.sess != nil {
+		need += d.sess.overhead() - 1
+	}
+	if limit := d.t.MaxFrame(); limit < need {
+		return nil, fmt.Errorf("a config read needs a link frame of %d bytes and this link carries %d: the ATT MTU is too small", need, limit)
+	}
 	resp, err := d.roundTrip(protocol.Frame(protocol.CmdConfigRead), ackTimeout)
 	var r protocol.ConfigReader
 	for err == nil {
@@ -388,8 +397,12 @@ func (d *Device) Config() (*config.Config, error) {
 }
 
 // WriteConfig writes a raw TLV config (0x0041, then 0x0042 chunks).
+// The chunks are 200 bytes: it fails when [Transport.MaxFrame] cannot carry the first frame.
 func (d *Device) WriteConfig(data []byte) error {
 	first, rest := protocol.ConfigWrite(data)
+	if n := len(first) - 2; n > d.room() {
+		return fmt.Errorf("a config write of %d bytes needs %d bytes in a frame and this link carries %d: the ATT MTU is too small", len(data), n, d.room())
+	}
 	if err := d.expectConfigACK(first, protocol.CmdConfigWrite); err != nil {
 		return err
 	}
@@ -538,6 +551,16 @@ func (d *Device) LED(instance byte, cfg payload.LedFlashConfig) error {
 // LEDStop stops an LED pattern (0x0075).
 func (d *Device) LEDStop(instance byte) error {
 	return d.expectACKReasons(protocol.Frame(protocol.CmdLEDStop, []byte{instance}), protocol.CmdLEDStop, ackTimeout, ledStopReasons)
+}
+
+// BuzzerSteps gives the most steps of one pattern that a [Device.Buzzer] frame carries on this link.
+// A session frame carries fewer. It is 0 when the link frame is too small for a step.
+func (d *Device) BuzzerSteps() int {
+	over := 0
+	if d.sess != nil {
+		over = protocol.EnvelopeOverhead - 2
+	}
+	return max(0, (min(d.t.MaxFrame(), protocol.DefaultMaxFrame)-over-6)/2)
 }
 
 // Buzzer plays a pattern (0x0077); it fails on a bad cfg or a display refusal.

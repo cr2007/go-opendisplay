@@ -107,9 +107,13 @@ func TestCheckBuzzer(t *testing.T) {
 	}
 }
 
-func TestFrameSteps(t *testing.T) {
-	if a, b := frameSteps(true), frameSteps(false); a != 104 || b != 119 {
-		t.Errorf("frameSteps = %d sealed, %d plain; want 104 and 119", a, b)
+func TestFramesRefuseASmallLink(t *testing.T) {
+	c, err := buzzConfig(defaultHz, defaultMS, 1, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := frames(c, 0); err == nil || !strings.Contains(err.Error(), "too small") {
+		t.Errorf("0 steps in a frame: %v", err)
 	}
 }
 

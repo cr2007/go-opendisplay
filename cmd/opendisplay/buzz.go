@@ -13,7 +13,6 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/payload"
-	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 const (
@@ -83,7 +82,7 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 			return err
 		}
 		// Step 3: split into frames and play them
-		fs, err := frames(cfg, frameSteps(dev.Encrypted()))
+		fs, err := frames(cfg, dev.BuzzerSteps())
 		if err != nil {
 			return err
 		}
@@ -167,6 +166,9 @@ func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConf
 	const limit = maxPlayMS * time.Millisecond
 	steps := c.Patterns[0].Steps
 	single := c.OuterRepeats <= 1
+	if n < 1 {
+		return nil, errors.New("the link frame is too small for a buzzer melody: the ATT MTU is too small")
+	}
 	if len(steps) > n && !single {
 		return nil, usagef("-repeat cannot go with a melody of more than %d notes on this display", n)
 	}
@@ -187,15 +189,6 @@ func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConf
 		out, steps = append(out, f), steps[k:]
 	}
 	return out, nil
-}
-
-// frameSteps gives the most buzzer steps that fit in one frame. A sealed frame holds fewer.
-func frameSteps(encrypted bool) int {
-	over := 0
-	if encrypted {
-		over = protocol.EnvelopeOverhead - 2
-	}
-	return (protocol.DefaultMaxFrame - over - 6) / 2
 }
 
 var wait = sleepCtx
