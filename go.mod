@@ -2,6 +2,8 @@ module github.com/cr2007/go-opendisplay
 
 go 1.27.4
 
+toolchain go1.27.5
+
 require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.2.0
