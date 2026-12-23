@@ -108,6 +108,26 @@ func stopOnDone(ctx context.Context, stop func()) (release func()) {
 	return func() { close(done) }
 }
 
+// joined gives fn behind a lock, and end: it waits for a running call of fn,
+// and later calls do nothing.
+func joined(fn func(Found)) (call func(Found), end func()) {
+	var mu sync.Mutex
+	var ended bool
+	call = func(f Found) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !ended {
+			fn(f)
+		}
+	}
+	end = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		ended = true
+	}
+	return call, end
+}
+
 // Rebooted reports the reboot flag of the advert in MSD: the display restarted
 // and shows its boot screen, so the next upload must be a full frame.
 func (f Found) Rebooted() bool {
@@ -408,11 +428,13 @@ func connect(ctx context.Context, f Found) (*Conn, error) {
 	}
 	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String(), shared: shared}
 	c.release = sync.OnceValue(c.disconnect)
+	// Step 1: Track the link before the setup, so that a drop in it closes c.
+	track(c)
 	if err := c.setup(ctx); err != nil {
+		untrack(c)
 		_ = disconnectWithin(dev.Disconnect)
 		return nil, err
 	}
-	track(c)
 	c.stop = watch(c)
 	return c, nil
 }
@@ -442,6 +464,15 @@ func track(c *Conn) {
 	connsMu.Lock()
 	conns[c.addr] = c
 	connsMu.Unlock()
+}
+
+// untrack removes c from the links that a drop closes.
+func untrack(c *Conn) {
+	connsMu.Lock()
+	defer connsMu.Unlock()
+	if conns[c.addr] == c {
+		delete(conns, c.addr)
+	}
 }
 
 var errNoService = errors.New("the display does not offer it")
@@ -555,11 +586,7 @@ func (c *Conn) disconnect() error {
 	c.mu.Lock()
 	dropped := c.closed
 	c.mu.Unlock()
-	connsMu.Lock()
-	if conns[c.addr] == c {
-		delete(conns, c.addr)
-	}
-	connsMu.Unlock()
+	untrack(c)
 	err := disconnectWithin(func() error {
 		if c.quiet != nil {
 			c.quiet()

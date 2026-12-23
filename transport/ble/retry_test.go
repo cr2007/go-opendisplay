@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -171,5 +172,24 @@ func TestEnableRetriesAfterFailure(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("adapter enabled %d times, want 2 (no call after a success)", calls)
+	}
+}
+
+func TestJoinedWaitsForTheScanCallback(t *testing.T) {
+	var calls atomic.Int32
+	entered := make(chan struct{})
+	fn, end := joined(func(Found) {
+		if calls.Add(1) == 1 {
+			close(entered)
+			time.Sleep(100 * time.Millisecond)
+			calls.Add(10)
+		}
+	})
+	go fn(Found{})
+	<-entered
+	end()
+	fn(Found{})
+	if n := calls.Load(); n != 11 {
+		t.Errorf("state %d after end, want 11: the running call ended and no later one ran", n)
 	}
 }

@@ -404,3 +404,37 @@ func TestForeignSignalDuringConnect(t *testing.T) {
 	})
 	inChild(t, s.Bus)
 }
+
+func TestDropHandlerKnowsTheLinkInSetup(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		f, done := findSim(t), make(chan struct{})
+		go func() {
+			defer close(done)
+			if c, err := Connect(f); err == nil {
+				_ = c.Close()
+			}
+		}()
+		for {
+			connsMu.Lock()
+			n := len(conns)
+			connsMu.Unlock()
+			select {
+			case <-done:
+				t.Fatal("the drop handler did not know the link before the setup ended")
+			case <-time.After(10 * time.Millisecond):
+			}
+			if n > 0 {
+				<-done
+				return
+			}
+		}
+	}
+	s := startSim(t)
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "StartNotify" {
+			time.Sleep(time.Second)
+		}
+		return nil
+	})
+	inChild(t, s.Bus)
+}
