@@ -122,3 +122,19 @@ func TestNewSizeRefusesEmpty(t *testing.T) {
 	}()
 	NewSize(0, 480, false)
 }
+
+func TestInterBoldDrawsMoreInk(t *testing.T) {
+	ink := func(f *Font) (n int) {
+		c := NewSize(330, 40, false)
+		st := ValueSmall
+		st.Font = f
+		c.Text(8, 4, st, "Checks passing 98%")
+		for _, v := range c.Pix {
+			n += int(v)
+		}
+		return n
+	}
+	if regular, bold := ink(Inter), ink(InterBold); bold <= regular {
+		t.Errorf("InterBold ink %d, Inter ink %d", bold, regular)
+	}
+}

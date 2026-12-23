@@ -46,6 +46,7 @@ var (
 	TRMNL21     = newFont("TRMNL21-Regular.ttf")
 	TRMNL21Bold = newFont("TRMNL21-Bold.ttf")
 	Inter       = newFont("Inter.ttf")
+	InterBold   = newFont("Inter-Bold.ttf")
 )
 
 // Style is a font at a size in px with a CSS line-height in px.

@@ -101,7 +101,7 @@ flags. See `icc/testdata/README.md`.
 
 The `screen` package paints 800x480 1-bit status screens by the rules of the
 [TRMNL framework](https://github.com/usetrmnl/trmnl-framework) 3.4.7, with no browser: the
-16x16 grey tiles, border levels, dotted frames, the TRMNL pixel fonts and Inter, the title bar,
+16x16 grey tiles, border levels, dotted frames, the TRMNL pixel fonts, Inter and Inter Bold, the title bar,
 value, label, description, item, progress bar, divider, the full view and the 2x2 mashup, and
 dark mode. A `Style` can have a chain of fallback fonts for the glyphs that its font does not
 have (`screen.NewFont` loads TTF and OTF, `screen.NewFonts` TTC and OTC; see
