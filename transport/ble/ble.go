@@ -115,10 +115,24 @@ func (f Found) Rebooted() bool {
 	return err == nil && a.RebootFlag
 }
 
-// Matches reports whether target is the address (any letter case) or the
-// exact advertised name of f.
+// Matches reports whether target is the address (any letter case) or the exact
+// advertised name of f. A target in address form matches the address only.
 func (f Found) Matches(target string) bool {
-	return strings.EqualFold(f.Address, target) || f.Name == target
+	return strings.EqualFold(f.Address, target) || f.Name == target && !isAddress(target)
+}
+
+// isAddress reports whether s is a MAC address with colons, or a UUID as macOS gives it.
+func isAddress(s string) bool {
+	var err error
+	switch len(s) {
+	case 17:
+		_, err = bluetooth.ParseMAC(s)
+	case 36:
+		_, err = bluetooth.ParseUUID(s)
+	default:
+		return false
+	}
+	return err == nil
 }
 
 // Find scans for a device by address (AA:BB:...) or advertised name.
