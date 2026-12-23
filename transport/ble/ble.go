@@ -395,6 +395,11 @@ func connect(ctx context.Context, f Found) (*Conn, error) {
 	}
 	dev, err := connectRetry(func() (bluetooth.Device, error) {
 		return connectWithin(ctx, func() (bluetooth.Device, error) {
+			if !shared {
+				if err := linkUp(f.addr); err != nil {
+					return bluetooth.Device{}, err
+				}
+			}
 			return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
 		}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
 	})

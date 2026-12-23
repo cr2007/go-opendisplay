@@ -11,6 +11,9 @@ import (
 // watch does nothing on this system.
 func watch(*Conn) func() { return func() {} }
 
+// linkUp does nothing on this system.
+func linkUp(bluetooth.Address) error { return nil }
+
 // cancelConnect does nothing on this system.
 func cancelConnect(bluetooth.Address) {}
 

@@ -81,6 +81,19 @@ func dropped(s *dbus.Signal, path dbus.ObjectPath, owner string) bool {
 	return ok && isBool && !up
 }
 
+// linkUp connects BlueZ to addr before tinygo does. tinygo then starts no signal
+// reader, which panics on a signal of another bus client. It has no time limit.
+func linkUp(addr bluetooth.Address) error {
+	bus, err := dbus.SystemBus()
+	if err != nil {
+		return err
+	}
+	if err := bus.Object("org.bluez", macPath(addr.MAC.String())).Call("org.bluez.Device1.Connect", 0).Err; err != nil {
+		return fmt.Errorf("bluetooth: failed to connect: %w", err)
+	}
+	return nil
+}
+
 // cancelConnect asks BlueZ to stop a connect to addr. It waits 5 s at most.
 func cancelConnect(addr bluetooth.Address) {
 	bus, err := dbus.SystemBus()

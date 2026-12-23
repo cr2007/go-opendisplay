@@ -383,3 +383,24 @@ func TestCancelEndsTheDiscovery(t *testing.T) {
 	s.Unresolved()
 	inChild(t, s.Bus)
 }
+
+func TestForeignSignalDuringConnect(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Close()
+		return
+	}
+	s := startSim(t)
+	other := busConn(t, s.Bus)
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "Connect" {
+			_ = other.Emit("/x", "org.freedesktop.DBus.Properties.PropertiesChanged")
+			time.Sleep(200 * time.Millisecond)
+		}
+		return nil
+	})
+	inChild(t, s.Bus)
+}
