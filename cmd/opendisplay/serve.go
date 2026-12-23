@@ -181,12 +181,26 @@ func refuseWaiting(ln net.Listener) {
 	for c, err := ln.Accept(); err == nil; c, err = ln.Accept() {
 		_ = c.SetReadDeadline(time.Now().Add(requestTimeout))
 		_ = json.NewDecoder(io.LimitReader(c, maxFrame)).Decode(&request{})
-		_ = writeFrame(c, frameOther, nil)
+		_ = writeFrame(timedConn{c}, frameOther, nil)
 		c.Close()
 	}
 }
 
 var requestTimeout = 5 * time.Second
+
+var writeTimeout = 5 * time.Second
+
+type timedConn struct{ net.Conn }
+
+// Write writes p within writeTimeout.
+func (c timedConn) Write(p []byte) (int, error) {
+	_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
+	n, err := c.Conn.Write(p)
+	if err != nil {
+		_ = c.Close()
+	}
+	return n, err
+}
 
 type request struct {
 	Args   []string
@@ -261,7 +275,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		return
 	}
 	if req.Target != "" && !s.held.Matches(req.Target) {
-		_ = writeFrame(c, frameOther, nil)
+		_ = writeFrame(timedConn{c}, frameOther, nil)
 		return
 	}
 	if clientGone(c) {
@@ -269,7 +283,8 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	}
 	// Step 1: Run it with the output on c; a close of c is Ctrl-C.
 	oldOut, oldErr, oldTTY := stdout, stderr, st.tty
-	stdout, stderr, st.tty, st.text = frameWriter{c, frameOut}, frameWriter{c, frameErr}, req.TTY, ""
+	w := timedConn{c}
+	stdout, stderr, st.tty, st.text = frameWriter{w, frameOut}, frameWriter{w, frameErr}, req.TTY, ""
 	err := os.Chdir(req.Cwd)
 	if err == nil {
 		sigs := make(chan os.Signal, 1)
@@ -293,7 +308,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		code = report(errors.New("serve stopped before the command ended"))
 	}
 	stdout, stderr, st.tty, st.text = oldOut, oldErr, oldTTY, ""
-	_ = writeFrame(c, frameExit, []byte{byte(code)})
+	_ = writeFrame(w, frameExit, []byte{byte(code)})
 }
 
 // forward runs c with args through serve. ok is false when no serve takes

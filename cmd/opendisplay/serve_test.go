@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"net"
@@ -387,5 +388,32 @@ func TestServeOnFailsUnlessTheContextEnds(t *testing.T) {
 	}
 	if err := (&shell{}).serveOn(context.Background(), ln); err == nil {
 		t.Fatal("serve ended with no error when Accept failed")
+	}
+}
+
+func TestServeDropsACallerThatDoesNotRead(t *testing.T) {
+	sv := fakeServe(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"", "other"} {
+		server, client := net.Pipe()
+		defer client.Close()
+		go func() { _ = json.NewEncoder(client).Encode(request{Args: []string{"buzz"}, Cwd: cwd, Target: target}) }()
+		done := make(chan struct{})
+		go func() {
+			sv.s.handle(context.Background(), server)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(slow * 20 * time.Second):
+			t.Fatalf("target %q: serve waits for a caller that does not read", target)
+		}
+	}
+	code, ok, _, errOut, err := sv.call(t, context.Background(), "buzz")
+	if failed := !ok || err != nil || code != 0; failed {
+		t.Fatalf("the next call: code %d, ok %v, err %v\n%s", code, ok, err, errOut)
 	}
 }
