@@ -63,6 +63,7 @@ Results go to stdout and status goes to stderr. On a terminal, one status line s
 and the upload progress. Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
 Ctrl-C during an upload closes the link. The first Ctrl-C prints `stopping (press Ctrl-C again to quit at once)` at once, then
 the CLI stops the melody and closes the link, which can take up to 5 s. A second Ctrl-C quits at once.
+Ctrl-C while `claim` waits for the button hold sends ABORT and ends the command.
 
 ### Partial refresh
 

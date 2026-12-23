@@ -60,7 +60,7 @@ func TestPromoteFailKeepsKeyFile(t *testing.T) {
 func TestOpenKeyedFailsWhileServeRuns(t *testing.T) {
 	fakeServe(t)
 	var ue *usageError
-	if _, _, err := (&devFlags{}).openKeyed(t.Context()); !errors.As(err, &ue) || !strings.Contains(err.Error(), "serve runs") {
+	if _, _, err := (&devFlags{}).openKeyed(t.Context(), t.Context()); !errors.As(err, &ue) || !strings.Contains(err.Error(), "serve runs") {
 		t.Fatalf("got %v, want the usage error \"serve runs\"", err)
 	}
 }
