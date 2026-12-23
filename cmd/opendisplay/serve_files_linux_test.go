@@ -7,8 +7,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/cr2007/go-opendisplay/internal/bluezsim"
 )
@@ -73,5 +76,28 @@ func TestServeReadsTheFilesOfTheCaller(t *testing.T) {
 	}
 	if _, err := png.Decode(&stdout); err != nil {
 		t.Fatalf("-preview /dev/stdout: %v", err)
+	}
+}
+
+func TestServeRefusesAFifoFromAnOlderCaller(t *testing.T) {
+	sv := fakeServe(t)
+	fifo := filepath.Join(t.TempDir(), "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{fifo, "/dev/stdin", "-"} {
+		done := make(chan error, 1)
+		go func() {
+			_, err := sv.s.execArgs([]string{"upload", "--", path}, nil)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if _, ok := err.(*usageError); !ok {
+				t.Errorf("upload %s: %v, want a usage error", path, err)
+			}
+		case <-time.After(slow * 5 * time.Second):
+			t.Fatalf("upload %s blocks", path)
+		}
 	}
 }

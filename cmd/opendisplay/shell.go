@@ -239,10 +239,10 @@ func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err e
 		return false, &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
 	c := commands[i]
-	// Step 3: refuse an image from stdin
-	readsStdin := c.name == "upload" && len(rest) > 0 && rest[len(rest)-1] == "-"
-	if readsStdin {
-		return false, usagef("upload cannot read the image from stdin in the shell or through serve; pass a file")
+	// Step 3: refuse an image that would block the shell or serve
+	blocks := c.name == "upload" && len(rest) > 0 && ownPath(rest[len(rest)-1])
+	if blocks {
+		return false, usagef("upload cannot read the image from stdin or a pipe in the shell or through serve; pass a file")
 	}
 	// Step 4: run it and add a hint
 	body, err := c.parse(rest, s.open)
