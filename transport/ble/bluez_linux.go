@@ -150,7 +150,10 @@ func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
 		}
 	}()
 	return sync.OnceFunc(func() {
-		_ = call(context.Background(), obj, "org.bluez.GattCharacteristic1.StopNotify").Err
+		// Step 4: Stop, with half of the grace, so a held stop leaves time for the Disconnect.
+		ctx, cancel := context.WithTimeout(context.Background(), disconnectGrace/2)
+		defer cancel()
+		_ = call(ctx, obj, "org.bluez.GattCharacteristic1.StopNotify").Err
 		bus.RemoveSignal(ch)
 		_ = bus.RemoveMatchSignal(match...)
 		close(done)

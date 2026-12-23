@@ -521,15 +521,17 @@ func (c *Conn) disconnect() error {
 	c.mu.Lock()
 	dropped := c.closed
 	c.mu.Unlock()
-	if c.quiet != nil {
-		c.quiet()
-	}
 	connsMu.Lock()
 	if conns[c.addr] == c {
 		delete(conns, c.addr)
 	}
 	connsMu.Unlock()
-	err := disconnectWithin(c.dev.Disconnect)
+	err := disconnectWithin(func() error {
+		if c.quiet != nil {
+			c.quiet()
+		}
+		return c.dev.Disconnect()
+	})
 	c.shut()
 	if dropped {
 		return nil

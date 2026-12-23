@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -279,4 +280,60 @@ func TestMaxFrameOnBlueZ(t *testing.T) {
 	s := bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
 	s.SetMTU(23)
 	inChild(t, s.Bus)
+}
+
+// startSim starts a fake BlueZ with a mono display.
+func startSim(t *testing.T) *bluezsim.Sim {
+	return bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
+}
+
+// findSim scans for the fake display.
+func findSim(t *testing.T) Found {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	f, err := Find(ctx, bluezsim.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestCloseOnAStuckBlueZ(t *testing.T) {
+	for name, held := range map[string]string{"both": "StopNotify Disconnect", "StopNotify": "StopNotify"} {
+		t.Run(name, func(t *testing.T) {
+			if os.Getenv("OD_BLE_CHILD") != "" {
+				disconnectGrace = time.Second
+				c, err := Connect(findSim(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				start := time.Now()
+				err = c.Close()
+				if d := time.Since(start); d > 5*time.Second {
+					t.Errorf("Close took %v with a grace of 1 s", d)
+				}
+				if (err != nil) != (os.Getenv("OD_HELD") != "StopNotify") {
+					t.Errorf("Close gave %v", err)
+				}
+				return
+			}
+			s := startSim(t)
+			release, asked := make(chan struct{}), make(chan struct{}, 8)
+			t.Cleanup(func() { close(release) })
+			s.Hook(func(_ uint32, method string) *dbus.Error {
+				if method == "Disconnect" {
+					asked <- struct{}{}
+				}
+				if strings.Contains(held, method) {
+					<-release
+				}
+				return nil
+			})
+			t.Setenv("OD_HELD", held)
+			inChild(t, s.Bus)
+			if len(asked) == 0 {
+				t.Error("BlueZ got no Disconnect")
+			}
+		})
+	}
 }
