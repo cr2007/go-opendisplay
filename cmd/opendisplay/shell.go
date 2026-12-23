@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
@@ -139,6 +140,14 @@ func (s *shell) run(in io.Reader) error {
 	defer signal.Stop(sigs)
 	ownCtrlC.Store(true)
 	defer ownCtrlC.Store(false)
+	term, stop := signal.NotifyContext(s.base, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(term, func() {
+		signal.Stop(sigs)
+		stop()
+	})
+	defer func(base context.Context) { s.base = base }(s.base)
+	s.base = term
 	// Step 3: run each line
 	for {
 		line, end, err := s.next(lines, readErr, sigs)
@@ -146,6 +155,9 @@ func (s *shell) run(in io.Reader) error {
 			return err
 		}
 		done, err := s.exec(line, sigs)
+		if term.Err() != nil {
+			return errTerminated
+		}
 		switch {
 		case done:
 			return nil
@@ -183,6 +195,8 @@ func (s *shell) next(lines <-chan string, readErr <-chan error, sigs <-chan os.S
 	case <-sigs:
 		fmt.Fprintln(stderr)
 		return "", false, nil
+	case <-s.base.Done():
+		return "", true, errTerminated
 	}
 }
 

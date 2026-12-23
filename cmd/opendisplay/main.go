@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -74,26 +75,42 @@ display in range.
 The key: -key-file FILE, else $OPENDISPLAY_KEY_FILE, else
 ~/.config/go-opendisplay/keys/AABBCCDDEEFF.key (the MAC without colons).
 The file holds 32 hex characters. A display without encryption needs no key.
-Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted.
-Ctrl-C stops the command and closes the link. A second Ctrl-C quits at once.
+Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted, 143 terminated.
+Ctrl-C or SIGTERM stops the command and closes the link. A second one quits
+at once.
 
 Run "opendisplay help COMMAND" to see the flags and examples of a command.
 Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
 `
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+func main() { os.Exit(run(stopContext(), os.Args[1:])) }
+
+// stopContext gives the context that the first Ctrl-C or SIGTERM ends. It
+// prints the stop line; a second signal ends the process.
+func stopContext() context.Context {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	said := make(chan struct{})
-	context.AfterFunc(ctx, func() {
-		stop()
-		if !ownCtrlC.Load() {
-			fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr)))
+	go func() {
+		sig := <-sigs
+		signal.Stop(sigs)
+		if sig == syscall.SIGTERM {
+			cancel(errTerminated)
+			fmt.Fprint(os.Stderr, "stopping (send SIGTERM again to quit at once)\n")
+		} else {
+			cancel(nil)
+			if !ownCtrlC.Load() {
+				fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr)))
+			}
 		}
 		close(said)
-	})
+	}()
 	waitStopping = func() { <-said }
-	os.Exit(run(ctx, os.Args[1:]))
+	return ctx
 }
+
+var errTerminated = errors.New("terminated")
 
 var (
 	ownCtrlC     atomic.Bool
@@ -110,16 +127,27 @@ func stoppingLine(tty bool) string {
 	return line
 }
 
-// run runs the command in args and gives its exit status, 130 after Ctrl-C.
+// run runs the command in args and gives its exit status, 130 after Ctrl-C
+// and 143 after SIGTERM.
 func run(ctx context.Context, args []string) int {
 	err := dispatch(ctx, args)
-	if err != nil && ctx.Err() != nil {
-		waitStopping()
-		st.stage("")
-		fmt.Fprintln(stderr, "interrupted")
-		return 130
+	terminated := context.Cause(ctx) == errTerminated || errors.Is(err, errTerminated)
+	interrupted := err != nil && ctx.Err() != nil
+	if !terminated && !interrupted {
+		return report(err)
 	}
-	return report(err)
+	if ctx.Err() != nil {
+		waitStopping()
+	}
+	st.stage("")
+	code, word := 130, "interrupted"
+	if terminated {
+		code, word = 143, "terminated"
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, word)
+	}
+	return code
 }
 
 // report prints err and its hint to stderr and gives the exit status: 0, 1,

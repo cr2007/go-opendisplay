@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func previewChild(spec string) int {
 		}
 		return fakePreviewShell(ctx, p, os.Getenv("OD_TUI_SENT"))
 	}
-	return run(context.Background(), os.Args[1:])
+	return run(stopContext(), os.Args[1:])
 }
 
 // startPreview starts preview of img with text blocks on the fake display fake.
@@ -261,6 +262,20 @@ func TestPreviewCtrlCShowsTheLinkClose(t *testing.T) {
 	left := strings.LastIndex(raw, "\x1b[?1049l")
 	if shown := strings.LastIndex(raw, "closing the link to the display"); shown < left {
 		t.Errorf("no status line about the link close after the alt screen ends:\n%q", raw[max(0, left):])
+	}
+}
+
+func TestPreviewSIGTERMRestoresTheTerminal(t *testing.T) {
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
+	ready(t, term)
+	if err := syscall.Kill(term.Pid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := term.WaitExit(10 * time.Second); err != nil || code != 143 {
+		t.Fatalf("exit %d, %v; want 143\n%s", code, err, term.Snapshot())
+	}
+	if st := term.TermState(); st.Dirty() {
+		t.Fatalf("the terminal is not restored: %s", st.Describe())
 	}
 }
 
