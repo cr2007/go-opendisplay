@@ -1,4 +1,4 @@
-. 7
+. 6
 cmd/opendisplay 6
 dither 6
 icc 1

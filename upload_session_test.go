@@ -6,13 +6,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 type expiringLink struct {
 	*fakeFW
 	life, perByte     time.Duration
-	seen              *sec2Session
+	seen              *fwsim.SEC2Session
 	start             time.Time
 	hellos, midRenews int
 	inTransfer        bool
