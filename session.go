@@ -87,7 +87,7 @@ func (s *session) open(raw []byte) ([]byte, error) {
 	if len(pt) == 0 || int(pt[0]) > len(pt)-1 {
 		return nil, errors.New("decrypt response: bad inner length")
 	}
-	return append(append([]byte(nil), raw[:2]...), pt[1:1+pt[0]]...), nil
+	return append(append([]byte(nil), raw[:2]...), pt[1:1+int(pt[0])]...), nil
 }
 
 type sealer interface {

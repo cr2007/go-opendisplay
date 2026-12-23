@@ -91,3 +91,26 @@ func FuzzPlaintextConfigIgnored(f *testing.F) {
 		}
 	})
 }
+
+func FuzzSessionInnerLength(f *testing.F) {
+	f.Add(append([]byte{255}, make([]byte, 255)...))
+	f.Add([]byte{3, 1, 2, 3})
+	f.Add([]byte{9, 1})
+	f.Fuzz(func(t *testing.T, pt []byte) {
+		if len(pt) > 1024 {
+			return
+		}
+		key, n := bytes.Repeat([]byte{7}, 16), bytes.Repeat([]byte{5}, 16)
+		s, err := newSession(key, n, n, []byte{1, 2, 3, 4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := append([]byte{0x00, 0x40}, binary.BigEndian.AppendUint64(append([]byte(nil), s.id...), 1)...)
+		got, err := s.open(append(raw, s.ccm.Seal(raw[5:18], pt, raw[:2])...))
+		bad := len(pt) == 0 || int(pt[0]) > len(pt)-1
+		wrongResult := bad != (err != nil) || !bad && len(got) != 2+int(pt[0])
+		if wrongResult {
+			t.Fatalf("plaintext of %d bytes: got %d bytes, %v", len(pt), len(got), err)
+		}
+	})
+}
