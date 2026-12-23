@@ -101,12 +101,15 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		// Step 4: free images, then close the links under a status line
 		fmt.Fprint(os.Stdout, m.freeAll())
 		cancel()
-		stderr, st.tty = oldErr, oldTTY
-		if started.Load() {
-			st.stage("closing the link to the display")
+		const closing = "closing the link to the display"
+		showClosing := oldTTY && started.Load()
+		if showClosing {
+			fmt.Fprint(oldErr, statusLine(closing, 0))
 		}
 		closePreviewLinks(m.sh, started.Load(), connect)
-		st.stage("")
+		if showClosing {
+			fmt.Fprint(oldErr, statusLine("", len(closing)))
+		}
 		if err == nil {
 			err = m.linkErr
 		}
