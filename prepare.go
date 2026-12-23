@@ -48,7 +48,9 @@ type PrepareOptions struct {
 // the uncompressed frame and the dithered palette indexes. It does not convert
 // colour profiles; package icc does that.
 func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Paletted, error) {
-	if int64(t.Width)*int64(t.Height) > MaxPanelPixels {
+	tooLarge := t.Width > MaxPanelPixels || t.Height > MaxPanelPixels ||
+		int64(t.Width)*int64(t.Height) > MaxPanelPixels
+	if tooLarge {
 		return nil, nil, fmt.Errorf("panel %dx%d is above the %d pixel limit", t.Width, t.Height, MaxPanelPixels)
 	}
 	src, err := fitted(img, t, o)

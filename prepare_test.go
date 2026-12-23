@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"math/bits"
 	"os"
 	"testing"
 
@@ -102,7 +103,8 @@ func TestPrepareGolden(t *testing.T) {
 
 func TestPrepareRejectsBadPanel(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 1, 1))
-	for _, tg := range []Target{{Width: 65535, Height: 65535}, {Width: 0, Height: 0}, {Width: 800, Height: 0}, {Width: 0, Height: 480}} {
+	half := 1 << (bits.UintSize / 2)
+	for _, tg := range []Target{{Width: half, Height: half}, {Width: 65535, Height: 65535}, {Width: 0, Height: 0}, {Width: 800, Height: 0}, {Width: 0, Height: 480}} {
 		if _, _, err := Prepare(src, tg, PrepareOptions{}); err == nil {
 			t.Errorf("%dx%d panel accepted", tg.Width, tg.Height)
 		}
