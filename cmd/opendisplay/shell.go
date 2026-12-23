@@ -111,7 +111,7 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 		if err != nil {
 			return nil, err
 		}
-		l.cfg, s.l, s.planned = s.l.cfg, l, false
+		s.l, s.planned = l, false
 		if _, err := l.config(); err != nil {
 			return nil, err
 		}

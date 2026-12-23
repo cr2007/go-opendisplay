@@ -4,7 +4,7 @@
 // what went over the link: the refresh kind, the partial rectangle, the
 // frames and the wire bytes of each upload. It answers the commands of an
 // upload, the config, the firmware version, the manufacturer data and the
-// buzzer, and gives no reply to any other opcode. When the config has a display,
+// buzzer (a config write replaces the config of later reads), and gives no reply to any other opcode. When the config has a display,
 // the fake also checks the sizes and the partial rectangle of a START, as the
 // firmware does.
 //
@@ -64,6 +64,8 @@ type Display struct {
 	uploads []Upload
 	link    *link
 	sec     *fwsim.SEC2
+	written []byte
+	total   int
 }
 
 // New gives a fake display with the configuration cfg.
@@ -206,13 +208,36 @@ func (l *link) Write(frame []byte, _ bool) error {
 	case protocol.CmdPipeWriteEnd:
 		l.ack()
 		l.end(p, 0x82)
-	case protocol.CmdConfigWrite, protocol.CmdConfigChunk, protocol.CmdConfigClear, protocol.CmdBuzzer:
+	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
+		l.configWrite(op, p)
+		l.reply(fwsim.ACK(op))
+	case protocol.CmdConfigClear, protocol.CmdBuzzer:
 		l.reply(fwsim.ACK(op))
 	case protocol.CmdReboot:
 		l.d.etag = nil
 		l.drop()
 	}
 	return nil
+}
+
+// configWrite stores the config of a write, after its last chunk. It ignores a
+// chunk with no open write.
+func (l *link) configWrite(op uint16, p []byte) {
+	d := l.d
+	switch {
+	case op == protocol.CmdConfigWrite && len(p) <= protocol.ConfigChunkSize:
+		d.cfg, d.total = bytes.Clone(p), 0
+		return
+	case op == protocol.CmdConfigWrite:
+		d.total, d.written = int(binary.LittleEndian.Uint16(p)), bytes.Clone(p[2:])
+	case d.total > 0:
+		d.written = append(d.written, p...)
+	default:
+		return
+	}
+	if len(d.written) >= d.total {
+		d.cfg, d.total = d.written, 0
+	}
 }
 
 // begin starts upload u with its START frame. It is false when a fault refuses the START.
