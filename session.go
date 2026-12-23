@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cr2007/go-opendisplay/internal/aesmode"
+	"github.com/cr2007/go-opendisplay/internal/sec2wire"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -26,18 +27,7 @@ type session struct {
 	started time.Time
 }
 
-// cmac gives the AES-CMAC of the joined parts. It panics on a bad key length.
-func cmac(key []byte, parts ...[]byte) []byte {
-	var msg []byte
-	for _, p := range parts {
-		msg = append(msg, p...)
-	}
-	m, err := aesmode.CMAC(key, msg)
-	if err != nil {
-		panic(err)
-	}
-	return m
-}
+var cmac = sec2wire.CMAC
 
 // deriveSessionKey gives the 16-byte session key from the master key, both nonces and the device ID.
 func deriveSessionKey(master, clientNonce, serverNonce, deviceID []byte) []byte {
