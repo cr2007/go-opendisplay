@@ -86,7 +86,7 @@ func fakeDisplayWith(c *config.Config) (*fakeDisplay, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw}, nil
+	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw, msd: fwsim.MSD()}, nil
 }
 
 // Write answers frame as the firmware does, and records what it changes.

@@ -54,6 +54,10 @@ func FirmwareVersion(major, minor, patch byte) []byte {
 	return append(append([]byte{0x00, 0x43, major, minor, byte(len(sha))}, sha...), patch)
 }
 
+// MSD gives the 16-byte manufacturer data record of a 0x44 reply: the company
+// ID 46 24 and 14 zero bytes, which give no battery value.
+func MSD() []byte { return append([]byte{0x46, 0x24}, make([]byte, 14)...) }
+
 // ACK gives the 4-byte ACK of a config, config chunk, config clear or buzzer
 // command: [00 op 00 00].
 func ACK(op uint16) []byte { return []byte{0x00, byte(op), 0x00, 0x00} }

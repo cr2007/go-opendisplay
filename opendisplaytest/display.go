@@ -3,8 +3,8 @@
 // A test runs the real [opendisplay.Device] (Send, Update) on it and reads
 // what went over the link: the refresh kind, the partial rectangle, the
 // frames and the wire bytes of each upload. It answers the commands of an
-// upload, the config, the firmware version and the buzzer, and gives no reply
-// to any other opcode, as the firmware does. When the config has a display,
+// upload, the config, the firmware version, the manufacturer data and the
+// buzzer, and gives no reply to any other opcode. When the config has a display,
 // the fake also checks the sizes and the partial rectangle of a START, as the
 // firmware does.
 package opendisplaytest
@@ -142,6 +142,8 @@ func (l *link) Write(frame []byte, _ bool) error {
 		for _, c := range fwsim.ConfigRead(l.d.cfg) {
 			l.notes <- c
 		}
+	case protocol.CmdReadMSD:
+		l.notes <- append([]byte{0x00, 0x44}, fwsim.MSD()...)
 	case protocol.CmdDirectWriteStart:
 		l.directStart(frame)
 	case protocol.CmdDirectWriteData:

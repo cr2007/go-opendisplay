@@ -32,6 +32,7 @@ const (
 	r14 = "R14: Pipe DATA in order gets an ACK [00 81][highest][mask:4 LE] after each nEff chunks (nEff: the ACK interval of the START, at most the window); a duplicate gets an ACK at once; mask bit i is chunk highest-1-i. [ADR 6 item 6 (0006-upload-direct-write-and-pipe.md:22)]"
 	r15 = "R15: Pipe DATA over 248 bytes gets NACK 03, a sequence number out of the window on both sides NACK 04: [FF 81][code][highest][mask:4 LE]. The NACK ends the upload, and a partial upload loses the etag. [ADR 15 item 4b (0015-test-strategy.md:27 and :29, display_service.cpp:2735, 3001-3090); ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15)]"
 	r16 = "R16: The last byte of an uncompressed full pipe frame ends it, and a partial pipe ends on its END: [00 82], then the refresh reply. A flush ACK can come before [00 82]. [ADR 6 items 5 and 10 (0006-upload-direct-write-and-pipe.md:21, :26); ADR 7 item 9 (0007-partial-refresh-and-frame-state.md:26)]"
+	r17 = "R17: A manufacturer data read 0x0044 on a display without encryption gets [00 44] and the 16-byte record, and changes nothing. [ADR 15 item 4b (0015-test-strategy.md:32, communication.cpp:428-437); docs/research.md:102; ADR 11 item 11 (0011-device-commands.md:34)]"
 )
 
 const (
@@ -65,11 +66,12 @@ type Step struct {
 	Fail    bool   // the refresh of the upload in progress, or of the next one, times out
 	Etag    []byte // the etag on the display after the frame
 
-	want   [][]byte
-	flush  bool
-	care   uint32
-	config []byte
-	rules  []string
+	want     [][]byte
+	flush    bool
+	care     uint32
+	config   []byte
+	msdReply bool
+	rules    []string
 }
 
 type upload struct {
@@ -97,6 +99,7 @@ func script(cfg []byte, panel bool, data []byte) []Step {
 	for len(g.in) > 0 && len(g.steps) < maxSteps {
 		g.op(g.b() % 10)
 	}
+	g.msd()
 	g.probe()
 	return g.steps
 }
@@ -498,6 +501,13 @@ func (g *gen) fill() {
 	}
 }
 
+// msd adds a manufacturer data read when no upload is open.
+func (g *gen) msd() {
+	if g.up == nil {
+		g.add(Step{Frame: protocol.Frame(protocol.CmdReadMSD), msdReply: true, rules: []string{r17}})
+	}
+}
+
 // probe ends the script with a partial START that shows the etag of the
 // display: it names the etag of the table, or else the last END etag.
 func (g *gen) probe() {
@@ -533,6 +543,9 @@ func (s Step) check(got [][]byte) error {
 	if s.config != nil {
 		return checkConfig(s.config, got)
 	}
+	if s.msdReply {
+		return checkMSD(got)
+	}
 	want := s.want
 	flushAbsent := s.flush && (len(got) == 0 || !s.same(got[0], want[0]))
 	if flushAbsent {
@@ -540,6 +553,15 @@ func (s Step) check(got [][]byte) error {
 	}
 	if !slices.EqualFunc(got, want, s.same) {
 		return fmt.Errorf("replies % x, want % x (flush ACK can be absent: %t)", got, s.want, s.flush)
+	}
+	return nil
+}
+
+// checkMSD checks that got is one [00 44] reply with a 16-byte record.
+func checkMSD(got [][]byte) error {
+	oneRecord := len(got) == 1 && len(got[0]) == 18 && bytes.HasPrefix(got[0], []byte{0x00, 0x44})
+	if !oneRecord {
+		return fmt.Errorf("replies % x, want one [00 44] reply with a 16-byte record", got)
 	}
 	return nil
 }
