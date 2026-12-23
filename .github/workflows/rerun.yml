@@ -1,0 +1,37 @@
+name: rerun
+
+# GitHub cancels a hosted macOS job after about 15 minutes when no machine
+# comes online (actions/runner-images#15291). Run such a run again, at most twice.
+on:
+  workflow_run:
+    workflows: [test, release]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.run_attempt < 3 &&
+      (github.event.workflow_run.conclusion == 'cancelled' ||
+       github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          queued=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length')
+          tip=$(gh api "repos/$REPO/branches/$BRANCH" --jq .commit.sha 2>/dev/null || true)
+          if [ "$queued" -gt 0 ] && [ "$tip" = "$SHA" ]; then
+            echo "$queued job(s) got no runner; rerun $RUN"
+            gh run rerun "$RUN" --failed -R "$REPO"
+          else
+            echo "no queue cancel on the branch tip ($queued jobs, tip $tip); nothing to do"
+          fi
