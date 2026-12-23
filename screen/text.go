@@ -76,7 +76,7 @@ var (
 	TitleSmall   = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 16} // .title--small
 	TitleBase    = Style{Font: TRMNL21, Size: 21, LineHeight: 21}     // .title
 	LabelBase    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .label
-	LabelSmall   = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .label--small
+	LabelSmall   = Style{Font: TRMNL12, Size: 12, LineHeight: 14}     // .label--small
 	Description  = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .description
 	DescLarge    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .description--large
 )

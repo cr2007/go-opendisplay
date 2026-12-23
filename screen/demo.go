@@ -28,7 +28,7 @@ func demo(c *Canvas) {
 			c.Fill(r, s.bg, 10)
 		}
 		c.Text(r.Min.X+12, r.Min.Y+12, ValueLarge, s.value)
-		c.Text(r.Min.X+12, r.Max.Y-12-1-LabelSmall.LineHeight, LabelSmall, s.label)
+		c.Text(r.Min.X+12, r.Max.Y-12-LabelSmall.LineHeight, LabelSmall, s.label)
 	}
 
 	c.Divider(lay.Min.X, 214, lay.Dx())
