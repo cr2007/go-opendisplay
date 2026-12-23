@@ -49,6 +49,7 @@ type Sim struct {
 	link  opendisplay.Transport
 	msd   []byte
 	mtu   uint16
+	raw   bool
 	pids  map[dbus.Sender]uint32
 	scans map[dbus.Sender]bool
 	subs  map[dbus.Sender]bool
@@ -250,6 +251,13 @@ func (s *Sim) advert() dbus.Variant {
 	return dbus.MakeVariant(map[uint16]dbus.Variant{protocol.ManufacturerID: dbus.MakeVariant(s.msd)})
 }
 
+// Unresolved makes BlueZ never resolve the services of the display.
+func (s *Sim) Unresolved() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.raw = true
+}
+
 // SetMTU sets the ATT MTU of the link, 256 at the start.
 func (s *Sim) SetMTU(mtu uint16) {
 	s.mu.Lock()
@@ -266,7 +274,7 @@ func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
 	m := map[dbus.ObjectPath]map[string]map[string]dbus.Variant{
 		hci: {"org.bluez.Adapter1": {"Address": dbus.MakeVariant("AA:BB:CC:DD:EE:00"), "Powered": dbus.MakeVariant(true), "Discovering": dbus.MakeVariant(len(s.scans) > 0)}},
 		device: {"org.bluez.Device1": {"Address": dbus.MakeVariant(Address), "AddressType": dbus.MakeVariant("public"), "Name": dbus.MakeVariant(Name),
-			"Connected": up, "ServicesResolved": up, "UUIDs": dbus.MakeVariant([]string{protocol.ServiceUUID}), "ManufacturerData": s.advert()}},
+			"Connected": up, "ServicesResolved": dbus.MakeVariant(s.link != nil && !s.raw), "UUIDs": dbus.MakeVariant([]string{protocol.ServiceUUID}), "ManufacturerData": s.advert()}},
 	}
 	if s.link != nil {
 		m[service] = map[string]map[string]dbus.Variant{"org.bluez.GattService1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID)}}

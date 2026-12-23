@@ -93,13 +93,13 @@ func cancelConnect(addr bluetooth.Address) {
 }
 
 // connected reports whether BlueZ has a connection to addr. An error gives false.
-func connected(addr bluetooth.Address) bool {
+func connected(ctx context.Context, addr bluetooth.Address) bool {
 	bus, err := dbus.SystemBus()
 	if err != nil {
 		return false
 	}
 	var b bool
-	err = call(context.Background(), bus.Object("org.bluez", macPath(addr.MAC.String())),
+	err = call(ctx, bus.Object("org.bluez", macPath(addr.MAC.String())),
 		"org.freedesktop.DBus.Properties.Get", "org.bluez.Device1", "Connected").Store(&b)
 	return err == nil && b
 }

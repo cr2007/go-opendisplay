@@ -375,7 +375,10 @@ func Connect(f Found) (*Conn, error) { return connect(context.Background(), f) }
 // connect is [Connect], which the end of ctx stops.
 func connect(ctx context.Context, f Found) (*Conn, error) {
 	listenDrops()
-	shared := connected(f.addr)
+	shared := connected(ctx, f.addr)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
+	}
 	dev, err := connectRetry(func() (bluetooth.Device, error) {
 		return connectWithin(ctx, func() (bluetooth.Device, error) {
 			return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
@@ -428,16 +431,14 @@ var errNoService = errors.New("the display does not offer it")
 // notifications. It fails when the service or the characteristic is missing,
 // or when ctx ends first.
 func (c *Conn) setup(ctx context.Context) error {
-	// Step 1: Find the characteristic.
-	svcs, err := c.dev.DiscoverServices([]bluetooth.UUID{serviceID})
-	if err != nil || len(svcs) == 0 {
-		return fmt.Errorf("find the display service: %w", cmp.Or(err, errNoService))
+	// Step 1: Find the characteristic. tinygo takes no context there.
+	dev := c.dev
+	char, err := connectWithin(ctx, func() (bluetooth.DeviceCharacteristic, error) { return discover(dev) },
+		func() {}, func(bluetooth.DeviceCharacteristic) {})
+	if err != nil {
+		return err
 	}
-	chars, err := svcs[0].DiscoverCharacteristics(nil)
-	if err != nil || len(chars) == 0 {
-		return fmt.Errorf("find the display characteristic: %w", cmp.Or(err, errNoService))
-	}
-	c.char = chars[0]
+	c.char = char
 	mtu, err := connectWithin(ctx, c.char.GetMTU, func() {}, func(uint16) {})
 	c.frame = linkFrame(mtu, err, runtime.GOOS)
 	// Step 2: Subscribe. A value that does not fit c.notes is lost.
@@ -456,6 +457,20 @@ func (c *Conn) setup(ctx context.Context) error {
 		return fmt.Errorf("subscribe to the display: %w", err)
 	}
 	return nil
+}
+
+// discover gives the OpenDisplay characteristic of dev.
+func discover(dev bluetooth.Device) (bluetooth.DeviceCharacteristic, error) {
+	var none bluetooth.DeviceCharacteristic
+	svcs, err := dev.DiscoverServices([]bluetooth.UUID{serviceID})
+	if err != nil || len(svcs) == 0 {
+		return none, fmt.Errorf("find the display service: %w", cmp.Or(err, errNoService))
+	}
+	chars, err := svcs[0].DiscoverCharacteristics(nil)
+	if err != nil || len(chars) == 0 {
+		return none, fmt.Errorf("find the display characteristic: %w", cmp.Or(err, errNoService))
+	}
+	return chars[0], nil
 }
 
 // Write sends one frame.

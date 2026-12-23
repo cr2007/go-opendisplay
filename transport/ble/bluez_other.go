@@ -24,4 +24,4 @@ func notify(_ context.Context, c *Conn, cb func([]byte)) (func(), error) {
 }
 
 // connected gives false on this system.
-func connected(bluetooth.Address) bool { return false }
+func connected(context.Context, bluetooth.Address) bool { return false }

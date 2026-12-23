@@ -337,3 +337,49 @@ func TestCloseOnAStuckBlueZ(t *testing.T) {
 		})
 	}
 }
+
+type heldProps struct{ release chan struct{} }
+
+// Get gives no answer until release closes.
+func (p heldProps) Get(string, string) (dbus.Variant, *dbus.Error) {
+	<-p.release
+	return dbus.MakeVariant(false), nil
+}
+
+func TestCancelEndsTheSharedLinkCheck(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err := connect(ctx, Found{})
+		if d := time.Since(start); d > 5*time.Second || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("connect gave %v after %v, want the context error at once", err, d)
+		}
+		return
+	}
+	addr := privateBus(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	bluez := fakeBlueZ(t, addr, &fakeAdapter{})
+	if err := bluez.Export(heldProps{release}, macPath("00:00:00:00:00:00"), "org.freedesktop.DBus.Properties"); err != nil {
+		t.Fatal(err)
+	}
+	inChild(t, addr)
+}
+
+func TestCancelEndsTheDiscovery(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		f := findSim(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err := connect(ctx, f)
+		if d := time.Since(start); d > 5*time.Second || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("connect gave %v after %v, want the context error at once", err, d)
+		}
+		return
+	}
+	s := startSim(t)
+	s.Unresolved()
+	inChild(t, s.Bus)
+}
