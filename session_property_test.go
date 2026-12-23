@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"testing"
+	"time"
 )
 
 func FuzzSessionOpen(f *testing.F) {
@@ -111,6 +112,31 @@ func FuzzSessionInnerLength(f *testing.F) {
 		wrongResult := bad != (err != nil) || !bad && len(got) != 2+int(pt[0])
 		if wrongResult {
 			t.Fatalf("plaintext of %d bytes: got %d bytes, %v", len(pt), len(got), err)
+		}
+	})
+}
+
+func FuzzSessionReflectedCommand(f *testing.F) {
+	f.Add([]byte{0x00, 0x42, 1, 2, 3})
+	f.Add([]byte{0x00, 0x81, 0, 9, 9, 9, 9})
+	f.Fuzz(func(t *testing.T, frame []byte) {
+		if len(frame) < 2 || len(frame) > 200 {
+			return
+		}
+		fw := newFakeFW(t)
+		fw.key = bytes.Repeat([]byte{3}, 16)
+		d := openFake(t, fw)
+		sealed := d.sess.(*session).seal(frame)
+		if got, err := d.sess.open(sealed); err == nil {
+			t.Fatalf("the client took its own command % x as a reply: % x", frame, got)
+		}
+		fw.notes <- sealed
+		if _, err := d.read(time.Second); err == nil {
+			t.Fatal("read took a reflected command")
+		}
+		fw.notes <- fw.sess.seal([]byte{0x00, 0x70})
+		if _, err := d.read(time.Second); err != nil {
+			t.Fatalf("the reply after a reflected command: %v", err)
 		}
 	})
 }

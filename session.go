@@ -21,6 +21,7 @@ type session struct {
 	key     []byte
 	id      []byte
 	counter uint64
+	client  bool
 	ccm     *aesmode.CCM
 	lastIn  uint64
 	gotIn   bool
@@ -70,12 +71,17 @@ func (s *session) seal(frame []byte) []byte {
 // sealed reports whether raw is long enough to hold a sealed frame.
 func (s *session) sealed(raw []byte) bool { return len(raw) >= protocol.EnvelopeOverhead }
 
-// open gives the plain frame of raw. It fails for a wrong session ID, a replayed counter or a bad tag.
+// open gives the plain frame of raw. It fails for a wrong session ID, a replayed or
+// client counter or a bad tag.
 func (s *session) open(raw []byte) ([]byte, error) {
 	if !bytes.Equal(raw[2:10], s.id) {
 		return nil, fmt.Errorf("decrypt response 0x%04x: wrong session id", protocol.Code(raw))
 	}
 	n := binary.BigEndian.Uint64(raw[10:18])
+	reflected := s.client && n >= 1<<63
+	if reflected {
+		return nil, fmt.Errorf("decrypt response 0x%04x: the counter %d is from a client command", protocol.Code(raw), n)
+	}
 	if s.gotIn && n <= s.lastIn {
 		return nil, fmt.Errorf("decrypt response 0x%04x: replayed or stale counter %d (last %d)", protocol.Code(raw), n, s.lastIn)
 	}
@@ -185,6 +191,6 @@ func authenticate(rw frameRW, master []byte) (*session, error) {
 	if subtle.ConstantTimeCompare(proof, cmac(s.key, serverNonce, clientNonce, deviceID)) != 1 {
 		return nil, errors.New("device failed mutual authentication (server proof mismatch)")
 	}
-	s.counter = 1 << 63
+	s.counter, s.client = 1<<63, true
 	return s, nil
 }
