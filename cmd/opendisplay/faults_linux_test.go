@@ -93,7 +93,7 @@ func TestCtrlCStopsAScan(t *testing.T) {
 func TestCtrlCStopsAHangingConnect(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ command, held string }{{"buzz", "Connect"}, {"serve", "Connect"}, {"buzz", "StartNotify"}} {
-		// Step 1: Hold the BlueZ call, and the Disconnect of a held Connect.
+		// Step 1: Hold the BlueZ call and the Disconnect.
 		s := bluezsim.Start(t, mono.config())
 		connecting, release := make(chan struct{}), make(chan struct{})
 		var cancelled atomic.Bool
@@ -104,9 +104,7 @@ func TestCtrlCStopsAHangingConnect(t *testing.T) {
 			}
 			if method == "Disconnect" {
 				cancelled.Store(true)
-				if c.held == "Connect" {
-					<-release
-				}
+				<-release
 			}
 			return nil
 		})
@@ -128,6 +126,31 @@ func TestCtrlCStopsAHangingConnect(t *testing.T) {
 		if !cancelled.Load() {
 			t.Errorf("%s, held %s: BlueZ got no request to stop the connect", c.command, c.held)
 		}
+	}
+}
+
+func TestHeldDisconnectEndsAOneShotCommand(t *testing.T) {
+	t.Parallel()
+	// Step 1: Hold each Disconnect until the command ends.
+	s := bluezsim.Start(t, mono.config())
+	release := make(chan struct{})
+	var asked atomic.Bool
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "Disconnect" {
+			asked.Store(true)
+			<-release
+		}
+		return nil
+	})
+	// Step 2: The command does its work, asks BlueZ to disconnect, and ends.
+	start := time.Now()
+	code, out := output(t, cliOn(t, s)("buzz", "-d", bluezsim.Address))
+	close(release)
+	if d := time.Since(start); code != 0 || d > slow*10*time.Second {
+		t.Errorf("exit %d after %v, want 0 within the disconnect grace\n%s", code, d, out)
+	}
+	if !asked.Load() {
+		t.Error("BlueZ got no Disconnect")
 	}
 }
 

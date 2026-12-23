@@ -352,6 +352,21 @@ func connectWithin[T any](ctx context.Context, connect func() (T, error), cancel
 	return zero, err
 }
 
+const disconnectGrace = 5 * time.Second
+
+// disconnectWithin asks BlueZ to disconnect dev and gives its answer, or an
+// error after disconnectGrace. A held call then goes on in the background.
+func disconnectWithin(dev bluetooth.Device) error {
+	done := make(chan error, 1)
+	go func() { done <- dev.Disconnect() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(disconnectGrace):
+		return fmt.Errorf("no answer to Disconnect from BlueZ in %s", disconnectGrace)
+	}
+}
+
 // Connect connects to a device found by Scan or Find.
 func Connect(f Found) (*Conn, error) { return connect(context.Background(), f) }
 
@@ -370,7 +385,7 @@ func connect(ctx context.Context, f Found) (*Conn, error) {
 	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String(), shared: shared}
 	c.release = sync.OnceValue(c.disconnect)
 	if err := c.setup(ctx); err != nil {
-		_ = dev.Disconnect()
+		_ = disconnectWithin(dev)
 		return nil, err
 	}
 	track(c)
@@ -501,7 +516,7 @@ func (c *Conn) disconnect() error {
 		delete(conns, c.addr)
 	}
 	connsMu.Unlock()
-	err := c.dev.Disconnect()
+	err := disconnectWithin(c.dev)
 	c.shut()
 	if dropped {
 		return nil
