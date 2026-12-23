@@ -184,7 +184,8 @@ func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
 		ok          bool
 	}{
 		{"panel", own, true},
-		{"", other, true},
+		{"", own, true},
+		{"", other, false},
 		{strings.ToLower(other), other, true},
 		{"panel", other, false},
 	} {

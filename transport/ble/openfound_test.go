@@ -102,3 +102,22 @@ func TestOpenWithChecksNamedTarget(t *testing.T) {
 		t.Fatalf("name target with a key path: err %v, dialled %v; want the connect to run", err, dialled)
 	}
 }
+
+func TestOpenWithChecksEmptyTarget(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := opendisplay.SaveKey(opendisplay.KeyPath("00:00:00:00:00:01"), make([]byte, 16)); err != nil {
+		t.Fatal(err)
+	}
+	dialled := false
+	dial = func(context.Context, Found) (*Conn, error) { dialled = true; return nil, errors.New("no link") }
+	t.Cleanup(func() { dial = connect })
+	f := Found{Address: "AA:BB:CC:DD:EE:FF"}
+	if _, err := OpenWith(t.Context(), f, OpenOptions{}); err == nil || dialled {
+		t.Fatalf("empty target without key: err %v, dialled %v; want a refusal and no connect", err, dialled)
+	}
+	if _, err := OpenFound(f, ""); err == nil || !dialled {
+		t.Fatalf("OpenFound: err %v, dialled %v; want the connect to run", err, dialled)
+	}
+}

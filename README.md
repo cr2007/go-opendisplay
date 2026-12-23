@@ -210,6 +210,7 @@ exact name. `-d` takes the UUID or the display name.
 
 ```go
 // "" finds the only display in range; the key comes from the default key file.
+// While other key files exist, that display must have one: else give its address.
 // After ErrDisconnected or ErrSessionLost, close dev and call ble.Open again.
 dev, _, _ := ble.Open(ctx, "", "")
 defer dev.Close()

@@ -22,12 +22,12 @@ func KeyPath(mac string) string {
 	return filepath.Join(home, ".config", "go-opendisplay", "keys", strings.ToUpper(strings.ReplaceAll(mac, ":", ""))+".key")
 }
 
-// CheckNamed refuses a display that a name target found when it has no key
-// file ([KeyPath]) but the key folder holds keys of other displays: it can be
-// a spoof with the same name. An address target, "" or a display with a key passes.
+// CheckNamed refuses a display that a name target or an empty target found when
+// it has no key file ([KeyPath]) but the key folder holds keys of other
+// displays: it can be a spoof. An address target or a display with a key passes.
 func CheckNamed(target, mac string) error {
 	path := KeyPath(mac)
-	exempt := target == "" || strings.EqualFold(target, mac) || path == ""
+	exempt := strings.EqualFold(target, mac) || path == ""
 	if exempt {
 		return nil
 	}
@@ -44,7 +44,11 @@ func CheckNamed(target, mac string) error {
 	if !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".key") }) {
 		return nil
 	}
-	return fmt.Errorf("%q found %s, which has no key file, but other displays have one; target %s by address to use it without a key", target, mac, mac)
+	found := fmt.Sprintf("%q found %s", target, mac)
+	if target == "" {
+		found = "the only display in range is " + mac
+	}
+	return fmt.Errorf("%s, which has no key file, but other displays have one; target %s by address to use it without a key", found, mac)
 }
 
 // LoadKey reads a 16-byte key stored as 32 hex characters. An empty path

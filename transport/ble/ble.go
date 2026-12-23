@@ -308,7 +308,7 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 // OpenFound connects to a display that a scan found and opens it with its key file
 // ([opendisplay.OpenKeyFile]). On any error, [opendisplay.ErrUnclaimed] included, it closes the link.
 func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
-	o, err := OpenWith(context.Background(), f, OpenOptions{KeyPath: keyPath})
+	o, err := OpenWith(context.Background(), f, OpenOptions{Target: f.Address, KeyPath: keyPath})
 	return o.Device, err
 }
 
