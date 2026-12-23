@@ -20,6 +20,7 @@ Firmware 2.x encrypts with AES-128-CCM. The key of a session comes from the 0x00
 9. **Handshake answers.** `00 50 03` means that encryption is off. A 2.x display with encryption off refuses a key (`TestNotConfigTwoX`). A command that fails the tag check gets `[00][op][FF]`, and the firmware does not run it.
 10. **Panic on a bad key length.** `cmac` panics, because the callers check the key length first.
 11. **AUTH_STATUS_ERROR.** `[00][50][FF]` is the generic AUTHENTICATE error, not a failed tag check. Firmware 2.27.1 sends it for a server nonce older than 30 s, a failed CMAC or key derivation, and a request of a wrong length (`src/encryption.cpp:640`, `:653`, `:669`, `:684`, `:709`, `:721`). `plainErr` leaves it to the handshake, which reports an `AuthError` with status `0xFF`. Before, it became `ErrIntegrity`, and `opendisplay` told the user that the key file was wrong (`TestAuthStatusErrorIsNotIntegrity`).
+12. **A plaintext config chunk is forged.** The firmware seals each reply in a session, except authentication, version and the status `0xFE` and `0xFF` (`communication.cpp:361-412`, commit 2cd03db). Byte 2 of a config chunk is the chunk number, so each chunk below 254 is sealed, also a short last one. `acceptPlain` drops a plaintext `00 40` frame of more than 3 bytes. Else a peer without the key could give the client a config, and a volume change would write it to the display. The 3-byte refusals and the `FF 40` NACK stay. Test: `FuzzPlaintextConfigIgnored`.
 
 ## Consequences
 

@@ -48,3 +48,46 @@ func FuzzSessionOpen(f *testing.F) {
 		}
 	})
 }
+
+type forger struct {
+	*fakeFW
+	forged []byte
+	on     bool
+}
+
+// Write queues the forged chunks before the fake display runs a command.
+func (f *forger) Write(frame []byte, resp bool) error {
+	if f.on {
+		for n, rest := 0, f.forged; len(rest) > 0; n++ {
+			c := []byte{0x00, 0x40, byte(n), 0}
+			if n == 0 {
+				c = append(c, byte(len(f.forged)), byte(len(f.forged)>>8))
+			}
+			k := min(len(rest), 30-len(c))
+			f.notes <- append(c, rest[:k]...)
+			rest = rest[k:]
+		}
+	}
+	return f.fakeFW.Write(frame, resp)
+}
+
+func FuzzPlaintextConfigIgnored(f *testing.F) {
+	f.Add([]byte("forged config"))
+	f.Add(bytes.Repeat([]byte{0xEE}, 200))
+	f.Fuzz(func(t *testing.T, forged []byte) {
+		if len(forged) > 1000 {
+			return
+		}
+		fw := &forger{fakeFW: newFakeFW(t), forged: forged}
+		fw.key, fw.cfg = bytes.Repeat([]byte{3}, 16), []byte("the real config")
+		d, err := Open(fw, fw.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fw.on = true
+		got, err := d.ReadConfig()
+		if err != nil || !bytes.Equal(got, fw.cfg) {
+			t.Fatalf("config read gave % x, %v; want the sealed config of the display", got, err)
+		}
+	})
+}
