@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -164,4 +165,29 @@ func utf16(s string) []byte {
 		b = binary.BigEndian.AppendUint16(b, uint16(r))
 	}
 	return b
+}
+
+// TestDecodeImageKeepsGIFScreen checks a GIF whose first frame is smaller than its screen.
+func TestDecodeImageKeepsGIFScreen(t *testing.T) {
+	frame := image.NewPaletted(image.Rect(2, 1, 3, 2), color.Palette{color.Black})
+	var b bytes.Buffer
+	if err := gif.EncodeAll(&b, &gif.GIF{Image: []*image.Paletted{frame}, Delay: []int{0}, Config: image.Config{Width: 8, Height: 4}}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "in.gif")
+	if err := os.WriteFile(file, b.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	img, _ := decodeWarnings(t, file)
+	if got := img.Bounds(); got != image.Rect(0, 0, 8, 4) {
+		t.Fatalf("bounds %v, want the 8x4 screen", got)
+	}
+	for p, want := range map[image.Point]color.Color{{2, 1}: color.Black, {0, 0}: color.White, {3, 1}: color.White} {
+		r, g, bl, a := img.At(p.X, p.Y).RGBA()
+		wr, wg, wb, wa := want.RGBA()
+		differs := r != wr || g != wg || bl != wb || a != wa
+		if differs {
+			t.Errorf("pixel %v = %v, want %v", p, img.At(p.X, p.Y), want)
+		}
+	}
 }

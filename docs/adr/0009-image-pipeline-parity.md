@@ -62,6 +62,7 @@ The image pipeline must give the same panel bytes as py-opendisplay. Its referen
 
 19. **GOAMD64=v3, rejected.** On Go 1.27.5 linux/amd64, a v3 build of `Prepare` ran 0.00 % to 0.17 % fewer instructions on five `BenchmarkPrepare` cases, and `Compress` ran 0.22 % more (perf stat, A B B A, 4 runs each, p < 0.01 for 5 of 6). Cycles did not change (p 0.56 or more). The hot code has no `math.FMA` (item 8d), so v3 has nothing to remove. A v3 build fuses `x*y + z` into one FMA instruction (Go 1.25 release notes), which changes the rounding: `TestNoImplicitFMA` checks the amd64 v3 build too. Releases keep the default v1 (2026-12-23).
 20. **PGO, rejected.** A profile of 15 s of `BenchmarkPrepare` and `BenchmarkCompress` made `Prepare` run 1.7 % to 3.9 % more instructions on the same five cases (p < 0.001) and `Compress` 0.65 % fewer. Cycles did not change (p 0.46 or more). A deflate matcher got slower with PGO in golang/go#58298 too. A profile is tied to the lines of the hot functions, so each change to them needs a new one. The repo has no `default.pgo` (2026-12-23).
+21. **GIF screen size.** The CLI draws the first frame of a GIF on a white image of the screen size, as Pillow keeps that size. Go gives the frame rectangle only, so a 1x1 first frame filled the panel (`TestDecodeImageKeepsGIFScreen`, 2026-12-23).
 
 ## Consequences
 
