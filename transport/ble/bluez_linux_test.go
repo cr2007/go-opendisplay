@@ -257,3 +257,26 @@ func TestNotifyKeepsTheOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestMaxFrameOnBlueZ(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		f, err := Find(ctx, bluezsim.Address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := Connect(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+		if n, p := c.MaxFrame(), c.NotifyPayload(); n != 20 || p != 20 {
+			t.Errorf("MTU 23: MaxFrame %d, NotifyPayload %d; want 20 and 20", n, p)
+		}
+		return
+	}
+	s := bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
+	s.SetMTU(23)
+	inChild(t, s.Bus)
+}

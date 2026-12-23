@@ -48,6 +48,7 @@ type Sim struct {
 	logs  func(who uint32, event string)
 	link  opendisplay.Transport
 	msd   []byte
+	mtu   uint16
 	pids  map[dbus.Sender]uint32
 	scans map[dbus.Sender]bool
 	subs  map[dbus.Sender]bool
@@ -59,7 +60,7 @@ type Sim struct {
 func Start(t testing.TB, cfg *config.Config) *Sim {
 	// Step 1: start the bus and the fake display.
 	t.Helper()
-	s := &Sim{Bus: daemon(t), msd: make([]byte, 14),
+	s := &Sim{Bus: daemon(t), mtu: 256, msd: make([]byte, 14),
 		pids: map[dbus.Sender]uint32{}, scans: map[dbus.Sender]bool{}, subs: map[dbus.Sender]bool{}, left: map[dbus.Sender]bool{}}
 	var err error
 	if s.Display, err = opendisplaytest.New(cfg); err != nil {
@@ -249,6 +250,13 @@ func (s *Sim) advert() dbus.Variant {
 	return dbus.MakeVariant(map[uint16]dbus.Variant{protocol.ManufacturerID: dbus.MakeVariant(s.msd)})
 }
 
+// SetMTU sets the ATT MTU of the link, 256 at the start.
+func (s *Sim) SetMTU(mtu uint16) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mtu = mtu
+}
+
 // objects gives the BlueZ object tree. The GATT objects exist only while a link is open.
 // It takes s.mu.
 func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
@@ -262,7 +270,7 @@ func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
 	}
 	if s.link != nil {
 		m[service] = map[string]map[string]dbus.Variant{"org.bluez.GattService1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID)}}
-		m[char] = map[string]map[string]dbus.Variant{"org.bluez.GattCharacteristic1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID), "MTU": dbus.MakeVariant(uint16(256))}}
+		m[char] = map[string]map[string]dbus.Variant{"org.bluez.GattCharacteristic1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID), "MTU": dbus.MakeVariant(s.mtu)}}
 	}
 	return m
 }

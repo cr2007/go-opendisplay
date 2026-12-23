@@ -282,6 +282,7 @@ func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
 type Conn struct {
 	dev    bluetooth.Device
 	char   bluetooth.DeviceCharacteristic
+	frame  int
 	notes  chan []byte
 	addr   string
 	shared bool
@@ -437,6 +438,8 @@ func (c *Conn) setup(ctx context.Context) error {
 		return fmt.Errorf("find the display characteristic: %w", cmp.Or(err, errNoService))
 	}
 	c.char = chars[0]
+	mtu, err := connectWithin(ctx, c.char.GetMTU, func() {}, func(uint16) {})
+	c.frame = linkFrame(mtu, err, runtime.GOOS)
 	// Step 2: Subscribe. A value that does not fit c.notes is lost.
 	c.quiet, err = notify(ctx, c, func(b []byte) {
 		c.mu.Lock()
@@ -475,8 +478,17 @@ func (c *Conn) Write(frame []byte, withResponse bool) error {
 // Notifications delivers inbound frames; it is closed on disconnect.
 func (c *Conn) Notifications() <-chan []byte { return c.notes }
 
-// MaxFrame is the client frame ceiling (the HA native GATT write limit).
-func (c *Conn) MaxFrame() int { return protocol.DefaultMaxFrame }
+// MaxFrame is the largest frame for the ATT MTU of the link at connect: [Conn.NotifyPayload],
+// at most 244. It is 244 when the stack does not say the MTU.
+func (c *Conn) MaxFrame() int { return cmp.Or(c.frame, protocol.DefaultMaxFrame) }
+
+// linkFrame gives the value of MaxFrame for the GetMTU result mtu and err.
+func linkFrame(mtu uint16, err error, goos string) int {
+	if err != nil || mtu < 20 {
+		return protocol.DefaultMaxFrame
+	}
+	return min(notifyPayload(mtu, err, goos), protocol.DefaultMaxFrame)
+}
 
 // NotifyPayload is the largest notification that the link carries, from the
 // ATT MTU. It is 20, the size at the minimum MTU 23, when the stack does not say.
