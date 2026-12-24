@@ -2,6 +2,7 @@ package ble
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,11 +16,18 @@ func TestOnly(t *testing.T) {
 	if f, err := only([]Found{a}); err != nil || f.Address != a.Address {
 		t.Fatalf("one display: %v, %v", f, err)
 	}
-	_, err := only([]Found{a, b})
+	c := Found{Name: "OD000000", Address: "AA:BB:CC:DD:EE:00", RSSI: -50}
+	_, err := only([]Found{a, b, c})
 	se, ok := errors.AsType[*SeveralError](err)
-	notBothStrongestFirst := !ok || len(se.Found) != 2 || se.Found[0].Address != b.Address
-	if notBothStrongestFirst {
-		t.Fatalf("two displays: %v; want both, strongest first", err)
+	if !ok {
+		t.Fatalf("three displays: %v; want a SeveralError", err)
+	}
+	var got []string
+	for _, f := range se.Found {
+		got = append(got, f.Address)
+	}
+	if want := []string{c.Address, b.Address, a.Address}; !slices.Equal(got, want) {
+		t.Fatalf("three displays: %v; want %v, strongest first, then by address", got, want)
 	}
 }
 

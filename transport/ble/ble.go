@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -206,8 +207,8 @@ func only(seen []Found) (Found, error) {
 	case 1:
 		return seen[0], nil
 	}
-	slices.SortFunc(seen, func(a, b Found) int {
-		return cmp.Or(cmp.Compare(b.RSSI, a.RSSI), cmp.Compare(a.Address, b.Address))
+	sort.Slice(seen, func(i, j int) bool {
+		return cmp.Or(cmp.Compare(seen[j].RSSI, seen[i].RSSI), cmp.Compare(seen[i].Address, seen[j].Address)) < 0
 	})
 	return Found{}, &SeveralError{seen}
 }
