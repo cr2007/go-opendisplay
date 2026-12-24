@@ -170,6 +170,10 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 	}
 	leaf := simple(1, 0, 2, 0, 0, 0x39, 2)
 	part := func(g byte) []byte { return append(simple(-1), 0, 2, 0, g, 0, 0) }
+	scaled := func(flag byte, n int) []byte {
+		g := append(append(simple(-1), 0, 0x20|flag, 0, 1, 0, 0), make([]byte, n)...)
+		return append(g, 0, 0, 0, 2, 0, 0)
+	}
 	withLoca := func(d []byte, offs ...uint32) []byte {
 		m := sfntTables(d)
 		m["loca"] = nil
@@ -200,6 +204,9 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 		{"a cut part of 4 bytes", glyphFont(t, append(simple(-1), 0, 0, 0, 2), leaf, simple(1, 0xFF, 0xFF)), "expands"},
 		{"a cut header", glyphFont(t, simple(1), leaf), ""},
 		{"two contours, cut", glyphFont(t, simple(2, 0, 0), leaf), ""},
+		{"a scaled part", glyphFont(t, scaled(0x08, 2), leaf, simple(1, 0xFF, 0xFF)), "expands"},
+		{"a part scaled in x and y", glyphFont(t, scaled(0x40, 4), leaf, simple(1, 0xFF, 0xFF)), "expands"},
+		{"a part with a 2x2 transform", glyphFont(t, scaled(0x80, 8), leaf, simple(1, 0xFF, 0xFF)), "expands"},
 		{"a glyph that ends before it starts", withLoca(glyphFont(t, leaf, leaf), 0, 16, 8), ""},
 		{"a glyph that ends at the end of the file", withLoca(one, 0, uint32(len(one))-glyfAt), ""},
 	} {
