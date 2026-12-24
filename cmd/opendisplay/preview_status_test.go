@@ -120,3 +120,18 @@ func TestPreviewSpinsDuringTheRefresh(t *testing.T) {
 		t.Fatalf("the spinner stays at %q during the refresh, want a new frame each 80 ms", first)
 	}
 }
+
+func TestPreviewStopNote(t *testing.T) {
+	if note := testPreview(t).stopNote(); note != "" {
+		t.Errorf("quit with no send: %q, want no line", note)
+	}
+	m := sendingPreview(t, &link{conn: &ble.Conn{}})
+	drive(m, progMsg{50, 100})
+	if note := m.stopNote(); note != "The send was stopped. The display keeps its old image.\n" {
+		t.Errorf("quit during the data: %q, want the old image kept", note)
+	}
+	drive(m, progMsg{100, 100})
+	if note := m.stopNote(); note != "Result not known: the display may show the new image.\n" {
+		t.Errorf("quit during the refresh: %q, want the result not known", note)
+	}
+}
