@@ -152,3 +152,33 @@ func TestLargeMTUFramesDoNotChange(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadAtTheRoomEdges(t *testing.T) {
+	data := panel()
+	etag := uint32(1)
+	l, d := mtuOpen(t, 2+endRoom, nil, false)
+	if err := d.Send(Frame{Data: data, Etag: &etag}, UploadOptions{}); err != nil {
+		t.Errorf("direct write on a link of %d bytes: %v", 2+endRoom, err)
+	}
+	l, d = mtuOpen(t, 2+pipeStartRoom, nil, true)
+	if err := d.Send(Frame{Data: data, Etag: &etag}, UploadOptions{Pipe: true}); err != nil || l.pipeStarts != 1 {
+		t.Errorf("pipe on a link of %d bytes: %d pipe STARTs, %v; want 1", 2+pipeStartRoom, l.pipeStarts, err)
+	}
+	_, d = mtuOpen(t, 2+partialStartRoom, nil, true)
+	var s imaging.PartialState
+	for i, want := range []UpdateResult{UpdatedFull, UpdatedPartial} {
+		p := monoFrame(image.Rect(0, 0, 8+8*i, 8))
+		if res, err := d.Update(p, frameOf(t, p), &s, monoOpts); err != nil || res != want {
+			t.Errorf("update %d on a link of %d bytes: %v, %v; want %v", i, 2+partialStartRoom, res, err, want)
+		}
+	}
+	l, d = mtuOpen(t, 40, nil, false)
+	if err := d.Send(Frame{Data: data, Compressed: imaging.Compress(data)}, UploadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range l.frames {
+		if protocol.Code(f) == protocol.CmdDirectWriteStart && len(f) != 40 {
+			t.Errorf("compressed START of %d bytes on a link of 40, want it to fill the frame", len(f))
+		}
+	}
+}

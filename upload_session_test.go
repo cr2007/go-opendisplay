@@ -120,3 +120,15 @@ func TestUploadUsesTheRateOfTheLastSend(t *testing.T) {
 		})
 	}
 }
+
+func TestNoteRateCountsFromTheMinimum(t *testing.T) {
+	var d Device
+	d.noteRate(rateMinBytes-1, time.Now().Add(-time.Second))
+	if d.byteTime != 0 {
+		t.Errorf("a transfer of %d bytes set the rate to %v, want no rate", rateMinBytes-1, d.byteTime)
+	}
+	d.noteRate(rateMinBytes, time.Now().Add(-time.Second))
+	if d.byteTime == 0 {
+		t.Errorf("a transfer of %d bytes did not set the rate", rateMinBytes)
+	}
+}
