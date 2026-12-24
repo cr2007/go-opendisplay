@@ -47,3 +47,17 @@ func TestPressTrackerForgetsOldRebootReports(t *testing.T) {
 		}
 	})
 }
+
+// TestPressTrackerLateCopyWindowEndsAt45s counts a restart exactly 45 s
+// later, and keeps no reboot report of that age.
+func TestPressTrackerLateCopyWindowEndsAt45s(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := restarted()
+		time.Sleep(lateCopyAge)
+		got := tr.Feed(v1(0, true, 0x0a))
+		notWakeClick := len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1
+		if notWakeClick || len(tr.booted) != 1 {
+			t.Fatalf("a restart %v later gave %+v and keeps %d reboot reports, want the wake click and 1", lateCopyAge, got, len(tr.booted))
+		}
+	})
+}
