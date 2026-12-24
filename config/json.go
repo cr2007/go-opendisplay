@@ -20,10 +20,17 @@ type jsonPacket struct {
 	fields   []field
 }
 
+//go:noinline
 func dec[T uint8 | uint16 | uint32 | uint64](v T) string { return strconv.FormatUint(uint64(v), 10) }
-func hx[T uint8 | uint16 | uint32 | uint64](v T) string  { return fmt.Sprintf("0x%x", v) }
-func hx2(v uint8) string                                 { return fmt.Sprintf("0x%02x", v) }
-func hexBytes(b []byte) string                           { return "0x" + hex.EncodeToString(b) }
+
+//go:noinline
+func hx[T uint8 | uint16 | uint32 | uint64](v T) string { return fmt.Sprintf("0x%x", v) }
+
+//go:noinline
+func hx2(v uint8) string { return fmt.Sprintf("0x%02x", v) }
+
+//go:noinline
+func hexBytes(b []byte) string { return "0x" + hex.EncodeToString(b) }
 
 // ExportJSON encodes c in the Config Builder JSON format, byte for byte as
 // py-opendisplay config_to_json with json.dumps(indent=2). The output holds the
