@@ -142,3 +142,64 @@ func FuzzNewFonts(f *testing.F) {
 		NewFonts(data)
 	})
 }
+
+// glyphFont gives the fixture font with the glyphs gs and a long loca table.
+func glyphFont(t *testing.T, gs ...[]byte) []byte {
+	be := binary.BigEndian
+	d := loadFixture(t, "fixture.ttf")
+	m := sfntTables(d)
+	var glyf, loca, hmtx []byte
+	for _, g := range gs {
+		loca = be.AppendUint32(loca, uint32(len(glyf)))
+		glyf, hmtx = append(glyf, g...), be.AppendUint32(hmtx, 600<<16)
+	}
+	m["glyf"], m["loca"], m["hmtx"] = glyf, be.AppendUint32(loca, uint32(len(glyf))), hmtx
+	be.PutUint16(m["head"][50:], 1)
+	be.PutUint16(m["maxp"][4:], uint16(len(gs)))
+	be.PutUint16(m["hhea"][34:], uint16(len(gs)))
+	m["post"] = append([]byte{0, 3, 0, 0}, make([]byte, 28)...)
+	return sfntBuild(d, m)
+}
+
+// TestNewFontsGlyphEdges checks fonts at the glyph limits and odd glyph records.
+func TestNewFontsGlyphEdges(t *testing.T) {
+	simple := func(contours int16, tail ...byte) []byte {
+		return append(binary.BigEndian.AppendUint16(nil, uint16(contours)), append(make([]byte, 8), tail...)...)
+	}
+	leaf := simple(1, 0, 2, 0, 0, 0x39, 2)
+	part := func(g byte) []byte { return append(simple(-1), 0, 2, 0, g, 0, 0) }
+	for _, c := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"depth at the limit", compoundFont(t, 1, maxGlyphDepth, 3), ""},
+		{"depth above the limit", compoundFont(t, 1, maxGlyphDepth+1, 3), "nests"},
+		{"cost at the limit", compoundFont(t, 2, 1, maxGlyphCost/2-1), ""},
+		{"cost above the limit", compoundFont(t, 2, 1, maxGlyphCost/2), "expands"},
+		{"a part past the last glyph", glyphFont(t, part(2), leaf), ""},
+		{"only an empty glyph", glyphFont(t, simple(0, 0, 0)), "no glyph outlines"},
+		{"an empty glyph with instructions", glyphFont(t, simple(0, append([]byte{0, 32}, make([]byte, 32)...)...), leaf), ""},
+		{"a cut glyph of 65536 points", glyphFont(t, part(1), simple(1, 0xFF, 0xFF), leaf), "expands"},
+		{"a cut part of 4 bytes", glyphFont(t, append(simple(-1), 0, 0, 0, 2), leaf, simple(1, 0xFF, 0xFF)), "expands"},
+		{"a cut header", glyphFont(t, simple(1), leaf), ""},
+		{"two contours, cut", glyphFont(t, simple(2, 0, 0), leaf), ""},
+	} {
+		_, err := NewFonts(c.data)
+		wrongResult := (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want)
+		if wrongResult {
+			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestKindTextOfEachFont(t *testing.T) {
+	for _, c := range []struct {
+		f    *Font
+		want kind
+	}{{Inter, kindInterText}, {InterBold, kindInterText}, {TRMNL16Bold, kindPixelText}} {
+		if got := kindText(Style{Font: c.f}); got != c.want {
+			t.Errorf("kindText of %p = %d, want %d", c.f, got, c.want)
+		}
+	}
+}
