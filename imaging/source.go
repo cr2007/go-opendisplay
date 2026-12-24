@@ -109,6 +109,10 @@ func Rotate(img *image.RGBA, r Rotation) (*image.RGBA, error) {
 	return out, nil
 }
 
+// MaxSide is the longest source side, in pixels, that Fit takes. The resize
+// table grows with each pixel of a side (ADR 9 item 22).
+const MaxSide = 65535
+
 // Fit fits img to w x h, as py-opendisplay fit_image does.
 func Fit(img *image.RGBA, w, h int, mode FitMode) (*image.RGBA, error) {
 	if w < 1 || h < 1 {
@@ -117,6 +121,9 @@ func Fit(img *image.RGBA, w, h int, mode FitMode) (*image.RGBA, error) {
 	sw, sh := img.Rect.Dx(), img.Rect.Dy()
 	if sw < 1 || sh < 1 {
 		return nil, fmt.Errorf("imaging: empty source image %dx%d", sw, sh)
+	}
+	if sw > MaxSide || sh > MaxSide {
+		return nil, fmt.Errorf("imaging: source image %dx%d has a side above the %d px limit", sw, sh, MaxSide)
 	}
 	switch mode {
 	case FitStretch:
