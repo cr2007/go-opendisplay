@@ -101,9 +101,9 @@ func TestServeForwards(t *testing.T) {
 func TestServeUsageError(t *testing.T) {
 	sv := fakeServe(t)
 	code, ok, _, errOut, _ := sv.call(t, context.Background(), "buzz", "-tone", "50")
-	wrongUsageError := !ok || code != 2 || !strings.Contains(errOut, "error: -tone 50 Hz") || !strings.Contains(errOut, `hint: run "opendisplay help buzz"`)
+	wrongUsageError := !ok || code != 2 || !strings.Contains(errOut, "error: -tone 50 Hz") || !strings.Contains(errOut, `hint: run "opendisplay help buzz"`) || strings.Contains(errOut, "restart serve")
 	if wrongUsageError {
-		t.Fatalf("code %d, ok %v, stderr %q; want 2 with the error and the CLI hint", code, ok, errOut)
+		t.Fatalf("code %d, ok %v, stderr %q; want 2 with the error and the CLI hint, and no restart hint for the same build", code, ok, errOut)
 	}
 }
 

@@ -224,11 +224,12 @@ type request struct {
 }
 
 const (
-	maxFrame   = 1 << 20
-	frameOut   = 'o'
-	frameErr   = 'e'
-	frameExit  = 'x'
-	frameOther = 'n'
+	maxFrame     = 1 << 20
+	frameOut     = 'o'
+	frameErr     = 'e'
+	frameExit    = 'x'
+	frameOther   = 'n'
+	frameVersion = 'v'
 )
 
 // writeFrame writes typ, the length of p as 4 big-endian bytes, then p.
@@ -298,6 +299,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	// Step 1: Run it with the output on c; a close of c is Ctrl-C.
 	oldOut, oldErr, oldTTY := stdout, stderr, st.tty
 	w := timedConn{c}
+	_ = writeFrame(w, frameVersion, []byte(clientVersion()))
 	stdout, stderr, st.tty, st.text = frameWriter{w, frameOut}, frameWriter{w, frameErr}, req.TTY, ""
 	err := os.Chdir(req.Cwd)
 	if err == nil {
@@ -367,12 +369,15 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	}
 	// Step 4: copy the output until the exit code
 	r := bufio.NewReader(conn)
+	serveVersion := ""
 	for {
 		typ, p, err := readFrame(r)
 		if err != nil {
 			return 0, true, lost()
 		}
 		switch typ {
+		case frameVersion:
+			serveVersion = string(p)
 		case frameOut:
 			out.Write(p)
 		case frameErr:
@@ -382,8 +387,17 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 			return 0, false, nil
 		case frameExit:
 			if len(p) == 1 {
+				hintOtherBuild(errOut, p[0], serveVersion)
 				return int(p[0]), true, nil
 			}
 		}
+	}
+}
+
+// hintOtherBuild adds a line to a usage error (exit 2) from a serve of another
+// build or with no version frame. Its flags can differ from those of this program.
+func hintOtherBuild(errOut io.Writer, code byte, serveVersion string) {
+	if code == 2 && serveVersion != clientVersion() {
+		fmt.Fprintf(errOut, "hint: serve runs %s, not %s: restart serve\n", cmp.Or(serveVersion, "an older build"), clientVersion())
 	}
 }
