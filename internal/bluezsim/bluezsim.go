@@ -50,6 +50,7 @@ type Sim struct {
 	msd   []byte
 	mtu   uint16
 	raw   bool
+	bare  bool
 	pids  map[dbus.Sender]uint32
 	scans map[dbus.Sender]bool
 	subs  map[dbus.Sender]bool
@@ -258,6 +259,13 @@ func (s *Sim) Unresolved() {
 	s.raw = true
 }
 
+// NoCharacteristic makes the display service hold no characteristic.
+func (s *Sim) NoCharacteristic() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bare = true
+}
+
 // SetMTU sets the ATT MTU of the link, 256 at the start.
 func (s *Sim) SetMTU(mtu uint16) {
 	s.mu.Lock()
@@ -279,6 +287,9 @@ func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
 	if s.link != nil {
 		m[service] = map[string]map[string]dbus.Variant{"org.bluez.GattService1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID)}}
 		m[char] = map[string]map[string]dbus.Variant{"org.bluez.GattCharacteristic1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID), "MTU": dbus.MakeVariant(s.mtu)}}
+	}
+	if s.bare {
+		delete(m, char)
 	}
 	return m
 }

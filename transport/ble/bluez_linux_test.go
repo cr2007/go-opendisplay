@@ -438,3 +438,19 @@ func TestDropHandlerKnowsTheLinkInSetup(t *testing.T) {
 	})
 	inChild(t, s.Bus)
 }
+
+func TestConnectRefusesAServiceWithNoCharacteristic(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err == nil {
+			_ = c.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "find the display characteristic") {
+			t.Fatalf("connect to a service with no characteristic: %v, want the characteristic error", err)
+		}
+		return
+	}
+	s := startSim(t)
+	s.NoCharacteristic()
+	inChild(t, s.Bus)
+}
