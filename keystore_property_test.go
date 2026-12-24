@@ -183,7 +183,7 @@ func (k *keyFiles) save(fails bool, to *[]byte) func([]byte) error {
 	}
 }
 
-func (k *keyFiles) step(t *testing.T, r *keyRig, d *Device, op byte) {
+func (k *keyFiles) step(t *testing.T, r *keyRig, d *Device, op byte) error {
 	saveFails, wrongCode := op&0x04 != 0, op&0x08 != 0
 	switch op & 0x03 {
 	case 0:
@@ -193,32 +193,39 @@ func (k *keyFiles) step(t *testing.T, r *keyRig, d *Device, op byte) {
 			if err == nil || time.Since(start) > time.Second {
 				t.Fatalf("claim on firmware 2.x: %v after %v; want a refusal at once", err, time.Since(start))
 			}
-			return
+			return nil
 		}
 		c, err := d.BeginClaim()
 		if err != nil {
-			return
+			return err
 		}
 		code := []byte(c.code)
 		if wrongCode {
 			code[0] = '0' + (code[0]-'0'+1)%10
 		}
 		var saved []byte
-		if key, err := c.Confirm(string(code), k.save(saveFails, &saved)); err == nil && saved == nil {
+		key, err := c.Confirm(string(code), k.save(saveFails, &saved))
+		if err == nil && saved == nil {
 			_ = k.save(saveFails, &saved)(key)
 		}
 		if saved != nil {
 			k.file = saved
 		}
+		return err
 	case 1:
-		if d.RotateKey(k.save(saveFails, &k.staged)) == nil {
+		err := d.RotateKey(k.save(saveFails, &k.staged))
+		if err == nil {
 			k.promote()
 		}
+		return err
 	case 2:
-		if d.Unclaim() == nil {
+		err := d.Unclaim()
+		if err == nil {
 			k.file = nil
 		}
+		return err
 	}
+	return nil
 }
 
 func (k *keyFiles) check(t *testing.T, r *keyRig, i int) {
@@ -279,5 +286,53 @@ func FuzzKeyHeldAndOpens(f *testing.F) {
 			r.dropAt = 0
 			k.check(t, r, i)
 		}
+	})
+}
+
+// runLosing opens the display and runs key command op; write n of the command
+// loses its reply, and n 0 loses none.
+func (k *keyFiles) runLosing(t *testing.T, r *keyRig, op byte, n int) error {
+	d, err := k.open(r)
+	if err != nil && !errors.Is(err, ErrUnclaimed) {
+		return err
+	}
+	defer d.Close()
+	r.dropAt, r.dropReply = r.writes+n, true
+	defer func() { r.dropAt = 0 }()
+	return k.step(t, r, d, op)
+}
+
+// namesNextStep reports whether err tells the caller the next step.
+func namesNextStep(err error) bool {
+	return errors.Is(err, ErrUnclaimed) || errors.Is(err, ErrClaimUnknown)
+}
+
+// FuzzKeyCommandLostReply loses one reply of a key command. The command or its
+// next run must finish or name the next step, and the key on disk must still
+// open a claimed display.
+func FuzzKeyCommandLostReply(f *testing.F) {
+	for op := range byte(3) {
+		for n := range byte(8) {
+			f.Add(op, n+1)
+		}
+	}
+	f.Fuzz(func(t *testing.T, op, n byte) {
+		op %= 3
+		r := &keyRig{t: t, fw: newFakeFW(t)}
+		r.fw.sec2 = &fakeSec2{uid: []byte{0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77}}
+		k := &keyFiles{}
+		if op != 0 {
+			key := bytes.Repeat([]byte{0x7A}, 16)
+			r.fw.sec2.kDev, r.fw.sec2.state, k.file = key, secClaimed, key
+		}
+		first := k.runLosing(t, r, op, int(n))
+		k.check(t, r, 0)
+		if first == nil || namesNextStep(first) {
+			return
+		}
+		if err := k.runLosing(t, r, op, 0); err != nil && !namesNextStep(err) {
+			t.Fatalf("command %d lost the reply of write %d (%v); the next run fails and names no next step: %v", op, n, first, err)
+		}
+		k.check(t, r, 1)
 	})
 }
