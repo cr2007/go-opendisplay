@@ -3,7 +3,6 @@
 package dither
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"image"
@@ -474,9 +473,7 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 // their errors: by dy, then by dx, from high to low.
 func gatherTaps(kernel []kernelTap) []kernelTap {
 	taps := slices.Clone(kernel)
-	slices.SortFunc(taps, func(a, b kernelTap) int {
-		return cmp.Or(cmp.Compare(b.dy, a.dy), cmp.Compare(b.dx, a.dx))
-	})
+	slices.Reverse(taps)
 	return taps
 }
 
