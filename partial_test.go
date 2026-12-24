@@ -240,7 +240,7 @@ func TestUpdateFullShare(t *testing.T) {
 	var s imaging.PartialState
 	o := monoOpts
 	o.FullShare = 0.2
-	frames := []image.Rectangle{image.Rect(10, 10, 50, 50), image.Rect(10, 10, 60, 50), image.Rect(0, 0, 800, 200), image.Rect(0, 0, 800, 260)}
+	frames := []image.Rectangle{image.Rect(10, 10, 50, 50), image.Rect(10, 10, 60, 50), image.Rect(0, 0, 800, 200), image.Rect(0, 0, 800, 260), image.Rect(0, 0, 800, 356)}
 	var got []UpdateResult
 	for _, r := range frames {
 		p := monoFrame(r)
@@ -250,7 +250,7 @@ func TestUpdateFullShare(t *testing.T) {
 		}
 		got = append(got, res)
 	}
-	want := []UpdateResult{UpdatedFull, UpdatedPartial, UpdatedFull, UpdatedPartial}
+	want := []UpdateResult{UpdatedFull, UpdatedPartial, UpdatedFull, UpdatedPartial, UpdatedPartial}
 	if !slices.Equal(got, want) {
 		t.Fatalf("results %v, want %v", got, want)
 	}
