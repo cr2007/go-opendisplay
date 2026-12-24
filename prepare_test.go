@@ -200,3 +200,16 @@ func TestPrepareTakesPanelICMinusOneAsUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestPrepareChecksTheCodeMap(t *testing.T) {
+	img := checkerPaletted(8, 4, color.Palette{color.White, color.Black})
+	for _, c := range []struct {
+		codes [4]int
+		ok    bool
+	}{{[4]int{3, 2, 1, 0}, true}, {[4]int{0, 1, 2, 2}, false}, {[4]int{0, 1, 2, 4}, false}, {[4]int{-1, 1, 2, 3}, false}, {[4]int{0, 1, 2, 67}, false}} {
+		_, _, err := Prepare(img, Target{Width: 8, Height: 4, ColorScheme: palettes.BWRY, BWRYCodes: &c.codes}, PrepareOptions{Dither: dither.DefaultOptions()})
+		if (err == nil) != c.ok {
+			t.Errorf("code map %v: error %v, want ok %v", c.codes, err, c.ok)
+		}
+	}
+}

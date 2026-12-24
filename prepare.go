@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
-	"slices"
 
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/dither"
@@ -67,7 +66,13 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 	}
 	bwry := palettes.BWRYCodes(t.PanelIC)
 	if t.BWRYCodes != nil {
-		if s := slices.Sorted(slices.Values(t.BWRYCodes[:])); !slices.Equal(s, []int{0, 1, 2, 3}) {
+		seen := 0
+		for _, c := range t.BWRYCodes {
+			if uint(c) < 4 {
+				seen |= 1 << c
+			}
+		}
+		if seen != 0b1111 {
 			return nil, nil, fmt.Errorf("device code_map %v is not a permutation of 0..3", *t.BWRYCodes)
 		}
 		bwry = *t.BWRYCodes
