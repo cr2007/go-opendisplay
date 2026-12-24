@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"image"
@@ -98,8 +99,9 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		ownCtrlC.Store(true)
 		_, err = p.Run()
 		ownCtrlC.Store(false)
-		// Step 4: free images, then close the links under a status line
+		// Step 4: free images, say how a stopped send ends, then close the links under a status line
 		fmt.Fprint(os.Stdout, m.freeAll())
+		fmt.Fprint(oldErr, m.stopNote())
 		cancel()
 		const closing = "closing the link to the display"
 		showClosing := oldTTY && started.Load()
@@ -329,6 +331,7 @@ type previewModel struct {
 	state   imaging.PartialState
 
 	sending  bool
+	stage    string
 	sendBar  spring
 	sendFrac float64
 	acting   bool
@@ -343,7 +346,7 @@ type previewModel struct {
 	nextID    int
 	sentIDs   [255]bool
 	animating bool
-	spin      int
+	spin      int64
 	lastFrame time.Time
 }
 
@@ -501,11 +504,11 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cur, m.cmp = msg.f, msg.cmp
 		m.clampPan()
 	case progMsg:
-		m.sendFrac = float64(msg.n) / float64(max(msg.total, 1))
+		m.progress(msg.n, msg.total)
 	case sentMsg:
 		m.sending = false
 		if msg.err != nil {
-			m.say("send failed: "+msg.err.Error(), true)
+			m.say(m.failText(msg.err), true)
 			break
 		}
 		m.sendFrac = 1
@@ -695,7 +698,10 @@ func (m *previewModel) send() tea.Cmd {
 		return nil
 	}
 	// Step 2: build the frame
-	m.sending, m.sendFrac, m.sendBar = true, 0, spring{}
+	m.sending, m.sendFrac, m.sendBar, m.stage = true, 0, spring{}, "sending"
+	if m.sh.stale() {
+		m.stage = "reconnecting"
+	}
 	m.say("", false)
 	sh, ctx, f, uo, post, state := m.sh, m.ctx, m.cur, m.uo, m.post, &m.state
 	fr := opendisplay.Frame{Data: f.data}
@@ -720,6 +726,37 @@ func (m *previewModel) send() tea.Cmd {
 	}
 }
 
+const resultUnknown = "Result not known: the display may show the new image."
+
+// progress records n of total bytes sent. The refresh stage starts when all are out.
+func (m *previewModel) progress(n, total int) {
+	m.sendFrac, m.stage = float64(n)/float64(max(total, 1)), "sending"
+	if n >= total {
+		m.stage = "refreshing"
+	}
+}
+
+// failText gives the status of a failed send. A lost link after all data went
+// out gives a result that is not known.
+func (m *previewModel) failText(err error) string {
+	lost := errors.Is(err, opendisplay.ErrDisconnected) || errors.Is(err, opendisplay.ErrTimeout) || errors.Is(err, opendisplay.ErrSessionLost)
+	if lost && m.stage == "refreshing" {
+		return resultUnknown
+	}
+	return "send failed: " + err.Error()
+}
+
+// stopNote gives the line for a send that the quit stopped, or "" with no send.
+func (m *previewModel) stopNote() string {
+	switch {
+	case !m.sending:
+		return ""
+	case m.stage == "refreshing":
+		return resultUnknown + "\n"
+	}
+	return "The send was stopped. The display keeps its old image.\n"
+}
+
 // animate moves the bars and the spinner one step and gives the next frame
 // tick while something moves.
 func (m *previewModel) animate() tea.Cmd {
@@ -741,8 +778,8 @@ func (m *previewModel) animate() tea.Cmd {
 	} else if m.sendBar.step(m.sendFrac, 18, dt) {
 		moving = true
 	}
-	if m.spinning() {
-		m.spin = int(time.Since(m.busy) / (80 * time.Millisecond))
+	if m.spinning() || m.waiting() {
+		m.spin = now.UnixMilli() / 80
 		moving = moving || m.motion
 	}
 	if !moving || m.animating {
@@ -762,6 +799,9 @@ func (m *previewModel) clampPan() {
 	m.pan.X = min(max(m.pan.X, 0), b.Dx()-min(aw, b.Dx()))
 	m.pan.Y = min(max(m.pan.Y, 0), b.Dy()-2*min(ah, b.Dy()/2))
 }
+
+// waiting reports whether a send waits for the link or the refresh, with no percent to show.
+func (m *previewModel) waiting() bool { return m.sending && m.stage != "sending" }
 
 // spinning reports whether a dither runs for more than 150 ms.
 func (m *previewModel) spinning() bool {

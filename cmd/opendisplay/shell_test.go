@@ -62,6 +62,7 @@ type fakeDisplay struct {
 	msd         []byte
 	onClose     func()
 	direct      bool
+	hold, drop  uint16
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -92,6 +93,10 @@ func fakeDisplayWith(c *config.Config) (*fakeDisplay, error) {
 // Write answers frame as the firmware does, and records what it changes.
 func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 	switch protocol.Code(frame) {
+	case f.hold:
+		select {}
+	case f.drop:
+		close(f.notes)
 	case protocol.CmdConfigRead:
 		f.configReads++
 		for _, c := range fwsim.ConfigRead(f.cfg) {

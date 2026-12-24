@@ -21,6 +21,7 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/palettes"
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 func TestMain(m *testing.M) {
@@ -34,11 +35,15 @@ func TestMain(m *testing.M) {
 }
 
 // previewChild runs the CLI with a fake display that spec names: "fail:MSG",
-// "slow:FILE", or a panel as "SCHEME WxH".
+// "slow:FILE", "hold:start" or "hold:end", or a panel as "SCHEME WxH".
 func previewChild(spec string) int {
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
 		if msg, ok := strings.CutPrefix(spec, "fail:"); ok {
 			return nil, errors.New(msg)
+		}
+		if at, ok := strings.CutPrefix(spec, "hold:"); ok {
+			previewHold = map[string]uint16{"start": protocol.CmdDirectWriteStart, "end": protocol.CmdDirectWriteEnd}[at]
+			return fakePreviewShell(ctx, mono, "")
 		}
 		if file, ok := strings.CutPrefix(spec, "slow:"); ok {
 			time.Sleep(time.Second)
@@ -205,6 +210,26 @@ func TestPreviewSendsThePreparedFrame(t *testing.T) {
 		t.Fatalf("the display got %d bytes that differ from the %d prepared bytes", len(got), len(want))
 	}
 	quit(t, term)
+}
+
+func TestPreviewQuitDuringASendSaysTheResult(t *testing.T) {
+	for _, c := range []struct{ hold, stage, line string }{
+		{"start", "sending", "The send was stopped. The display keeps its old image."},
+		{"end", "refreshing", "Result not known: the display may show the new image."},
+	} {
+		t.Run(c.hold, func(t *testing.T) {
+			t.Parallel()
+			term := startPreview(t, "hold:"+c.hold, 120, 36, stripes(t, mono, "s.png"))
+			ready(t, term)
+			if err := term.SendKeys("s"); err != nil {
+				t.Fatal(err)
+			}
+			if err := term.WaitForText(c.stage, slow*10*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			quitWith(t, term, 0, c.line)
+		})
+	}
 }
 
 func TestPreviewVolumeOnTerminal(t *testing.T) {

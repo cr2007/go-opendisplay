@@ -94,11 +94,14 @@ type shell struct {
 	stop    func() bool
 }
 
+// stale reports whether the next open connects again: after a drop, a cancel
+// or a restart of the display.
+func (s *shell) stale() bool { return s.planned || s.l.closing || s.l.conn.Closed() }
+
 // reopen gives the link for the next command. It connects again after a drop,
 // a cancel or a restart of the display, and closes the link when ctx ends.
 func (s *shell) reopen(ctx context.Context) (*link, error) {
-	needsReopen := s.planned || s.l.closing || s.l.conn.Closed()
-	if needsReopen {
+	if s.stale() {
 		if !s.planned && !s.l.closing {
 			st.println("Link lost. Reconnecting.")
 		}
