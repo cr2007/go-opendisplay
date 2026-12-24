@@ -310,8 +310,18 @@ func TestSec2ClaimAcceptDropIsNotTimeout(t *testing.T) {
 	cl, _, code := pendingClaim(t, []string{"ff550310"}, nil)
 	fastAccept(t, acceptWindow)
 	_, err := cl.confirm(t.Context(), code, func([]byte) error { return nil })
-	if !errors.Is(err, ErrTimeout) || errors.Is(err, ErrAcceptTimeout) {
-		t.Fatalf("got %v; want ErrTimeout and not ErrAcceptTimeout: the hold may have claimed the display", err)
+	notUnknown := !errors.Is(err, ErrTimeout) || errors.Is(err, ErrAcceptTimeout) || !errors.Is(err, ErrClaimUnknown)
+	if notUnknown {
+		t.Fatalf("got %v; want ErrTimeout and ErrClaimUnknown, not ErrAcceptTimeout: the hold may have claimed the display", err)
+	}
+}
+
+func TestSec2ClaimLostConfirmReplyIsUnknown(t *testing.T) {
+	cl, _, code := pendingClaim(t, nil)
+	_, err := cl.confirm(t.Context(), code, func([]byte) error { return nil })
+	notUnknown := !errors.Is(err, ErrClaimUnknown) || !errors.Is(err, ErrTimeout) || errors.Is(err, ErrAcceptTimeout)
+	if notUnknown {
+		t.Fatalf("got %v; want ErrClaimUnknown and ErrTimeout: the display may have taken CONFIRM", err)
 	}
 }
 

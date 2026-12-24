@@ -386,6 +386,8 @@ func hint(err error) string {
 		return bluetoothHint
 	case errors.Is(err, errNotFound):
 		return `run "opendisplay scan" to list the displays in range`
+	case errors.Is(err, opendisplay.ErrClaimUnknown):
+		return `run "opendisplay info" with the same flags. It opens the display only when the claim went through. When it reports unclaimed, run "opendisplay claim" again`
 	case errors.Is(err, opendisplay.ErrTimeout):
 		return "move closer, or the display may be asleep (press its button)"
 	case errors.Is(err, opendisplay.ErrPanelBusy):

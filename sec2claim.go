@@ -41,6 +41,11 @@ var ErrClaimCode = errors.New("opendisplay: the code does not match; the claim w
 // claim it again.
 var ErrAcceptTimeout = errors.New("opendisplay: the button was not held in time, so the display stays unclaimed; claim it again")
 
+// ErrClaimUnknown is returned by Confirm when CONFIRM got no answer, so the
+// display can be claimed or not. If it is claimed, the saved key opens it; if
+// Open then gives [ErrUnclaimed], claim it again.
+var ErrClaimUnknown = errors.New("opendisplay: the display did not answer CONFIRM, so the result of the claim is not known")
+
 // Claim is a claim in progress. Confirm or Abort it.
 type Claim struct {
 	d       *Device
@@ -224,8 +229,8 @@ func (c *Claim) sendConfirm(ctx context.Context, tag []byte) ([]byte, error) {
 		case refused && se.Code == sec2AcceptPending:
 		case refused && prompted:
 			return nil, fmt.Errorf("%w: %w", ErrAcceptTimeout, err)
-		case err != nil && prompted:
-			return nil, fmt.Errorf("claim: the accept hold did not finish: %w", err)
+		case err != nil && !refused:
+			return nil, fmt.Errorf("%w: %w", ErrClaimUnknown, err)
 		default:
 			return reply, err
 		}

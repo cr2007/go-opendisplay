@@ -55,7 +55,7 @@ var claimCmd = &command{
 			// Step 3: confirm; the link stays open so that a Ctrl-C can send ABORT
 			keepLink()
 			if _, err := c.ConfirmContext(ctx, typed, func(key []byte) error { return opendisplay.SaveKey(path, key) }); err != nil {
-				return err
+				return claimError(err, path)
 			}
 			st.stage("")
 			fmt.Fprintln(stdout, "Claimed. The new key is in the key file of the display.")
@@ -199,4 +199,13 @@ func unclaimError(err error, path string) error {
 		return err
 	}
 	return fmt.Errorf("the display already reports that it is unclaimed, so unclaim made no change. The key file %s stays, because a display that is not yours can also say this. Delete it to finish, but only when no display uses its key", path)
+}
+
+// claimError gives the error of a failed Confirm. For [opendisplay.ErrClaimUnknown]
+// it names the key file path that holds the saved key.
+func claimError(err error, path string) error {
+	if errors.Is(err, opendisplay.ErrClaimUnknown) {
+		return fmt.Errorf("%w. The key is saved in %s", err, path)
+	}
+	return err
 }
