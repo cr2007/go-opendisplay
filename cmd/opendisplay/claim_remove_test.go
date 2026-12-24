@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
 func TestUnclaimKeepsAFileOfTheUser(t *testing.T) {
@@ -46,5 +49,17 @@ func TestRemoveKeyFileKeepsTheCause(t *testing.T) {
 	}
 	if err := removeKeyFile(filepath.Join(dir, "none.key")); err != nil {
 		t.Errorf("missing file: %v", err)
+	}
+}
+
+func TestUnclaimAnUnclaimedDisplayNamesTheKeyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
+	var e bytes.Buffer
+	stderr = &e
+	t.Cleanup(func() { stderr = os.Stderr })
+	code := report(unclaimError(opendisplay.ErrUnclaimed, path))
+	noNextStep := code != 1 || !strings.Contains(e.String(), "already") || !strings.Contains(e.String(), path)
+	if noNextStep {
+		t.Fatalf("exit %d, stderr %q; want 1, the display already unclaimed and the key file to delete", code, e.String())
 	}
 }

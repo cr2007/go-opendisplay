@@ -122,7 +122,7 @@ var unclaimCmd = &command{
 			}
 			st.stage("Unclaiming")
 			if err := l.dev.Unclaim(); err != nil {
-				return err
+				return unclaimError(err, path)
 			}
 			note, err := d.forgetKey(path)
 			if err != nil {
@@ -190,4 +190,13 @@ func removeKeyFile(path string) error {
 
 func stageKey(path string) func([]byte) error {
 	return func(key []byte) error { return opendisplay.SaveKey(path+".new", key) }
+}
+
+// unclaimError gives the error of a failed Unclaim. For [opendisplay.ErrUnclaimed]
+// it names the key file path, which stays.
+func unclaimError(err error, path string) error {
+	if !errors.Is(err, opendisplay.ErrUnclaimed) {
+		return err
+	}
+	return fmt.Errorf("the display already reports that it is unclaimed, so unclaim made no change. The key file %s stays, because a display that is not yours can also say this. Delete it to finish, but only when no display uses its key", path)
 }
