@@ -286,8 +286,8 @@ func TestDataOutOfTheWindowIsRefused(t *testing.T) {
 	exchange(t, l, start)
 	exchange(t, l, protocol.PipeData(0, []byte{1}))
 	got := exchange(t, l, protocol.PipeData(100, []byte{1}))
-	if len(got) != 1 || !bytes.HasPrefix(got[0], []byte{0xFF, 0x81, 0x04}) {
-		t.Fatalf("chunk 100 after chunk 0 got % x, want an 8-byte NACK with code 04", got)
+	if want := []byte{0xFF, 0x81, 0x04, 0x00, 0xFF, 0xFF, 0xFF, 0xFF}; len(got) != 1 || !bytes.Equal(got[0], want) {
+		t.Fatalf("chunk 100 after chunk 0 got % x, want the NACK % x: code 04, last chunk 0", got, want)
 	}
 	if got := exchange(t, l, protocol.PipeData(1, []byte{1})); len(got) != 0 {
 		t.Errorf("a frame after the NACK got % x, want silence", got)
@@ -343,5 +343,33 @@ func TestRawPartialUploadWaitsForEnd(t *testing.T) {
 	noEndReplies := n < 2 || !bytes.Equal(got[n-2], []byte{0x00, 0x82}) || !bytes.Equal(got[n-1], []byte{0x00, 0x73})
 	if noEndReplies {
 		t.Fatalf("END got % x, want the END ack and the refresh reply", got)
+	}
+}
+
+func TestDuplicateDataGetsTheLastACK(t *testing.T) {
+	l := newPanel(t).Connect()
+	start, _ := protocol.PipeStart(true, 32, 8, 244, 48000, nil)
+	exchange(t, l, start)
+	exchange(t, l, protocol.PipeData(0, []byte{1}))
+	got := exchange(t, l, protocol.PipeData(0, []byte{1}))
+	if want := []byte{0x00, 0x81, 0x00, 0xFF, 0xFF, 0xFF, 0xFF}; len(got) != 1 || !bytes.Equal(got[0], want) {
+		t.Fatalf("chunk 0 again got % x, want the ACK % x of chunk 0", got, want)
+	}
+}
+
+func TestConfigWriteIsReadBack(t *testing.T) {
+	fd, d := panel(t)
+	for _, n := range []int{protocol.ConfigChunkSize, protocol.ConfigChunkSize + 1, 500} {
+		data := bytes.Repeat([]byte{byte(n)}, n)
+		if err := d.WriteConfig(data); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := d.ReadConfig(); err != nil || !bytes.Equal(got, data) {
+			t.Errorf("config of %d bytes read back as %d bytes, %v", n, len(got), err)
+		}
+	}
+	exchange(t, fd.Connect(), protocol.Frame(protocol.CmdConfigChunk, []byte{9, 9, 9}))
+	if got, err := d.ReadConfig(); err != nil || len(got) != 500 {
+		t.Errorf("a config chunk with no open write changed the config to %d bytes, %v", len(got), err)
 	}
 }
