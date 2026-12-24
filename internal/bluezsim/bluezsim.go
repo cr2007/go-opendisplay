@@ -8,6 +8,7 @@ package bluezsim
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -51,6 +52,7 @@ type Sim struct {
 	mtu   uint16
 	raw   bool
 	bare  bool
+	gone  bool
 	pids  map[dbus.Sender]uint32
 	scans map[dbus.Sender]bool
 	subs  map[dbus.Sender]bool
@@ -236,11 +238,16 @@ func (s *Sim) unscan(from dbus.Sender) {
 }
 
 // advertise reports the display every 20 ms while a client scans and no link is open.
+// A removed device comes back at the first advert.
 func (s *Sim) advertise(ctx context.Context) {
 	for ctx.Err() == nil {
 		time.Sleep(20 * time.Millisecond)
 		s.mu.Lock()
 		if len(s.scans) > 0 && s.link == nil {
+			if s.gone {
+				s.gone = false
+				_ = s.conn.Emit("/", "org.freedesktop.DBus.ObjectManager.InterfacesAdded", device, map[string]map[string]dbus.Variant{"org.bluez.Device1": s.deviceProps()})
+			}
 			s.changed(device, "org.bluez.Device1", map[string]dbus.Variant{"RSSI": dbus.MakeVariant(int16(-50)), "ManufacturerData": s.advert()})
 		}
 		s.mu.Unlock()
@@ -266,6 +273,29 @@ func (s *Sim) NoCharacteristic() {
 	s.bare = true
 }
 
+// Remove drops the link and removes the device object, as BlueZ does at a
+// RemoveDevice call. A call on the device then fails as on BlueZ, until a scan
+// sees the display again. The new object resolves its services.
+func (s *Sim) Remove() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drop()
+	s.gone, s.raw = true, false
+	_ = s.conn.Emit("/", "org.freedesktop.DBus.ObjectManager.InterfacesRemoved", device, []string{"org.bluez.Device1"})
+}
+
+// missing gives the libdbus error of a call on path while the device is
+// removed, or nil. It takes s.mu.
+func (s *Sim) missing(path dbus.ObjectPath, method, sig, iface string) *dbus.Error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.gone || !strings.HasPrefix(string(path), string(device)) {
+		return nil
+	}
+	text := fmt.Sprintf("Method %q with signature %q on interface %q doesn't exist\n", method, sig, iface)
+	return dbus.NewError("org.freedesktop.DBus.Error.UnknownMethod", []any{text})
+}
+
 // SetMTU sets the ATT MTU of the link, 256 at the start.
 func (s *Sim) SetMTU(mtu uint16) {
 	s.mu.Lock()
@@ -278,11 +308,12 @@ func (s *Sim) SetMTU(mtu uint16) {
 func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	up := dbus.MakeVariant(s.link != nil)
 	m := map[dbus.ObjectPath]map[string]map[string]dbus.Variant{
-		hci: {"org.bluez.Adapter1": {"Address": dbus.MakeVariant("AA:BB:CC:DD:EE:00"), "Powered": dbus.MakeVariant(true), "Discovering": dbus.MakeVariant(len(s.scans) > 0)}},
-		device: {"org.bluez.Device1": {"Address": dbus.MakeVariant(Address), "AddressType": dbus.MakeVariant("public"), "Name": dbus.MakeVariant(Name),
-			"Connected": up, "ServicesResolved": dbus.MakeVariant(s.link != nil && !s.raw), "UUIDs": dbus.MakeVariant([]string{protocol.ServiceUUID}), "ManufacturerData": s.advert()}},
+		hci:    {"org.bluez.Adapter1": {"Address": dbus.MakeVariant("AA:BB:CC:DD:EE:00"), "Powered": dbus.MakeVariant(true), "Discovering": dbus.MakeVariant(len(s.scans) > 0)}},
+		device: {"org.bluez.Device1": s.deviceProps()},
+	}
+	if s.gone {
+		delete(m, device)
 	}
 	if s.link != nil {
 		m[service] = map[string]map[string]dbus.Variant{"org.bluez.GattService1": {"UUID": dbus.MakeVariant(protocol.ServiceUUID)}}
@@ -292,6 +323,12 @@ func (s *Sim) objects() map[dbus.ObjectPath]map[string]map[string]dbus.Variant {
 		delete(m, char)
 	}
 	return m
+}
+
+// deviceProps gives the Device1 properties of the display. s.mu is held.
+func (s *Sim) deviceProps() map[string]dbus.Variant {
+	return map[string]dbus.Variant{"Address": dbus.MakeVariant(Address), "AddressType": dbus.MakeVariant("public"), "Name": dbus.MakeVariant(Name),
+		"Connected": dbus.MakeVariant(s.link != nil), "ServicesResolved": dbus.MakeVariant(s.link != nil && !s.raw), "UUIDs": dbus.MakeVariant([]string{protocol.ServiceUUID}), "ManufacturerData": s.advert()}
 }
 
 type manager struct{ s *Sim }
@@ -307,6 +344,9 @@ type props struct {
 
 // Get gives one property, or an UnknownObject error when it is absent.
 func (p props) Get(iface, name string) (dbus.Variant, *dbus.Error) {
+	if err := p.s.missing(p.path, "Get", "ss", "org.freedesktop.DBus.Properties"); err != nil {
+		return dbus.Variant{}, err
+	}
 	v, ok := p.s.objects()[p.path][iface][name]
 	if !ok {
 		return dbus.Variant{}, dbus.NewError("org.freedesktop.DBus.Error.UnknownObject", []any{"no " + iface + "." + name})
@@ -332,6 +372,9 @@ type dev struct{ s *Sim }
 
 // Connect opens a link to the fake display; a second client shares it.
 func (d dev) Connect(from dbus.Sender) *dbus.Error {
+	if err := d.s.missing(device, "Connect", "", "org.bluez.Device1"); err != nil {
+		return err
+	}
 	return d.s.do(from, "Connect", "connect", func() {
 		if d.s.link == nil {
 			d.s.link = d.s.Display.Connect()
@@ -342,6 +385,9 @@ func (d dev) Connect(from dbus.Sender) *dbus.Error {
 }
 
 func (d dev) Disconnect(from dbus.Sender) *dbus.Error {
+	if err := d.s.missing(device, "Disconnect", "", "org.bluez.Device1"); err != nil {
+		return err
+	}
 	return d.s.do(from, "Disconnect", "disconnect", d.s.drop)
 }
 

@@ -454,3 +454,42 @@ func TestConnectRefusesAServiceWithNoCharacteristic(t *testing.T) {
 	s.NoCharacteristic()
 	inChild(t, s.Bus)
 }
+
+func TestConnectFindsARemovedDevice(t *testing.T) {
+	for _, at := range []string{"connect", "discovery"} {
+		t.Run(at, func(t *testing.T) {
+			if os.Getenv("OD_BLE_CHILD") != "" {
+				c, err := Connect(findSim(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = c.Close()
+				return
+			}
+			// Step 1: Remove the device once, in the Connect call or while its services resolve.
+			s := startSim(t)
+			var removed atomic.Bool
+			if at == "connect" {
+				s.Hook(func(_ uint32, method string) *dbus.Error {
+					if method != "Connect" || removed.Swap(true) {
+						return nil
+					}
+					s.Remove()
+					return dbus.NewError("org.bluez.Error.Failed", []any{"br-connection-canceled"})
+				})
+			} else {
+				s.Unresolved()
+				s.Log(func(_ uint32, event string) {
+					if event == "connect" && !removed.Swap(true) {
+						time.AfterFunc(100*time.Millisecond, s.Remove)
+					}
+				})
+			}
+			// Step 2: Connect in a child.
+			inChild(t, s.Bus)
+			if !removed.Load() {
+				t.Error("the device was not removed")
+			}
+		})
+	}
+}

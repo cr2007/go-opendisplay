@@ -336,8 +336,10 @@ func (c *Conn) Shared() bool { return c.shared }
 var (
 	connectAttempts = 4
 	connectBackoff  = 250 * time.Millisecond
-	transientErrors = []string{"le-connection-abort-by-local", "br-connection-canceled"}
+	transientErrors = []string{"le-connection-abort-by-local", "br-connection-canceled", objectGone}
 )
+
+const objectGone = "doesn't exist"
 
 // connectRetry calls connect up to connectAttempts times while it fails with
 // a transient BlueZ error. It gives the last result.
@@ -407,23 +409,35 @@ func disconnectWithin(disconnect func() error) error {
 // Connect connects to a device found by Scan or Find.
 func Connect(f Found) (*Conn, error) { return connect(context.Background(), f) }
 
-// connect is [Connect], which the end of ctx stops.
+// connect is [Connect], which the end of ctx stops. When BlueZ removed the
+// device object, it scans for f before the next attempt.
 func connect(ctx context.Context, f Found) (*Conn, error) {
 	listenDrops()
+	return connectRetry(func() (*Conn, error) {
+		c, err := connectOnce(ctx, f)
+		if err != nil && strings.Contains(err.Error(), objectGone) {
+			if _, serr := FindTarget(ctx, f.Address); serr != nil {
+				return nil, serr
+			}
+		}
+		return c, err
+	})
+}
+
+// connectOnce makes one attempt of [Connect]: the link and its setup.
+func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	shared := connected(ctx, f.addr)
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
-	dev, err := connectRetry(func() (bluetooth.Device, error) {
-		return connectWithin(ctx, func() (bluetooth.Device, error) {
-			if !shared {
-				if err := linkUp(f.addr); err != nil {
-					return bluetooth.Device{}, err
-				}
+	dev, err := connectWithin(ctx, func() (bluetooth.Device, error) {
+		if !shared {
+			if err := linkUp(f.addr); err != nil {
+				return bluetooth.Device{}, err
 			}
-			return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
-		}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
-	})
+		}
+		return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+	}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
