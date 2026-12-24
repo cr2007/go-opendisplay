@@ -115,6 +115,9 @@ func TestFramesRefuseASmallLink(t *testing.T) {
 	if _, err := frames(c, 0); err == nil || !strings.Contains(err.Error(), "too small") {
 		t.Errorf("0 steps in a frame: %v", err)
 	}
+	if _, err := frames(c, 1); err != nil {
+		t.Errorf("1 step in a frame: %v", err)
+	}
 }
 
 func TestFramesSplit(t *testing.T) {
