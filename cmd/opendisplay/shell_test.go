@@ -243,6 +243,12 @@ func TestShellExec(t *testing.T) {
 	if _, err := s.exec("upload -", nil); err == nil {
 		t.Error("upload from stdin accepted")
 	}
+	if _, err := s.exec("upload", nil); err == nil {
+		t.Error("upload with no image accepted")
+	}
+	if _, err := s.exec("info -", nil); err == nil || strings.Contains(err.Error(), "stdin") {
+		t.Errorf("info -: %v; want the error of info, not the stdin refusal of upload", err)
+	}
 	if *opens != 0 {
 		t.Fatalf("%d opens, want 0: no line needed the display", *opens)
 	}
