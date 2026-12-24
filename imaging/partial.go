@@ -196,15 +196,19 @@ const (
 )
 
 // Commit records p as the frame the device now shows under etag. It
-// stores a copy of the pixels.
+// copies the pixels into the buffer of the last frame when it fits.
 func (s *PartialState) Commit(etag uint32, p *image.Paletted) {
 	w, h := p.Rect.Dx(), p.Rect.Dy()
-	pix := make([]byte, 0, w*h)
+	pix := s.lastImage[:0]
+	if cap(pix) < w*h {
+		pix = make([]byte, 0, w*h)
+	}
 	rows(p, func(row []uint8) { pix = append(pix, row...) })
 	*s = PartialState{Etag: etag, lastImage: pix, width: uint32(w), height: uint32(h), bytesPerPixel: 1}
 }
 
 // Last returns the frame in s as palette indices, or nil when s has none.
+// The frame shares the memory of s: the next Commit overwrites it.
 func (s *PartialState) Last() *image.Paletted {
 	hasFrame := s.lastImage != nil && s.width > 0 && s.height > 0
 	sizeMatches := uint64(s.width)*uint64(s.height) == uint64(len(s.lastImage))
