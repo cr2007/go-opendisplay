@@ -146,3 +146,19 @@ func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
 		t.Fatalf("an image above the limit: %v", err)
 	}
 }
+
+func TestDecodeImageTakesASideAtMaxSide(t *testing.T) {
+	for _, r := range []image.Rectangle{image.Rect(0, 0, imaging.MaxSide, 1), image.Rect(0, 0, 1, imaging.MaxSide)} {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewGray(r)); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "side.png")
+		if err := os.WriteFile(file, b.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := decodeImage(file); err != nil {
+			t.Errorf("a %dx%d image: %v", r.Dx(), r.Dy(), err)
+		}
+	}
+}
