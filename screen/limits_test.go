@@ -168,6 +168,20 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 	}
 	leaf := simple(1, 0, 2, 0, 0, 0x39, 2)
 	part := func(g byte) []byte { return append(simple(-1), 0, 2, 0, g, 0, 0) }
+	withLoca := func(d []byte, offs ...uint32) []byte {
+		m := sfntTables(d)
+		m["loca"] = nil
+		for _, o := range offs {
+			m["loca"] = binary.BigEndian.AppendUint32(m["loca"], o)
+		}
+		return sfntBuild(d, m)
+	}
+	one, glyfAt := glyphFont(t, leaf), uint32(0)
+	for i := range int(binary.BigEndian.Uint16(one[4:])) {
+		if e := one[12+16*i:]; string(e[:4]) == "glyf" {
+			glyfAt = binary.BigEndian.Uint32(e[8:])
+		}
+	}
 	for _, c := range []struct {
 		name string
 		data []byte
@@ -184,6 +198,8 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 		{"a cut part of 4 bytes", glyphFont(t, append(simple(-1), 0, 0, 0, 2), leaf, simple(1, 0xFF, 0xFF)), "expands"},
 		{"a cut header", glyphFont(t, simple(1), leaf), ""},
 		{"two contours, cut", glyphFont(t, simple(2, 0, 0), leaf), ""},
+		{"a glyph that ends before it starts", withLoca(glyphFont(t, leaf, leaf), 0, 16, 8), ""},
+		{"a glyph that ends at the end of the file", withLoca(one, 0, uint32(len(one))-glyfAt), ""},
 	} {
 		_, err := NewFonts(c.data)
 		wrongResult := (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want)
