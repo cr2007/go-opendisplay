@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -328,5 +329,15 @@ func TestSec2UsedUpSendCounterEndsSession(t *testing.T) {
 	}
 	if _, err := s.wrap([]byte{0x00, 0x71}); !errors.Is(err, ErrSessionLost) {
 		t.Fatalf("after the last counter: %v, want ErrSessionLost", err)
+	}
+}
+
+func TestSec2UnknownStateIsAnError(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	d := &Device{t: sec2Fake(t, key, 4), key: key, sec2: true}
+	s, err := d.authenticate()
+	noClearError := s != nil || err == nil || errors.Is(err, ErrUnclaimed) || !strings.Contains(err.Error(), "state 4")
+	if noClearError {
+		t.Fatalf("session %v, error %v; want an error that names state 4", s != nil, err)
 	}
 }

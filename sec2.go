@@ -28,8 +28,9 @@ const (
 	sec2FragMin   = 20
 	sec2FragMax   = 244
 
-	secClaimed = sec2wire.StateClaimed
-	secLocked  = 3
+	secUnclaimed = 0
+	secClaimed   = sec2wire.StateClaimed
+	secLocked    = 3
 
 	sec2AuthTimeout = 5 * time.Second
 )
@@ -135,7 +136,8 @@ func (s *sec2Session) since() time.Time        { return s.started }
 func (s *sec2Session) lifetime() time.Duration { return s.life }
 
 // sec2Authenticate opens a SEC2 session with the device key kDev. It gives nil
-// and no error for an unclaimed display, and an error for a locked one.
+// and no error for an unclaimed display, and an error for a locked one or an
+// unknown state.
 func sec2Authenticate(rw frameRW, kDev []byte, fragMax int) (*sec2Session, error) {
 	st, err := sec2Status(rw)
 	if err != nil {
@@ -145,8 +147,10 @@ func sec2Authenticate(rw frameRW, kDev []byte, fragMax int) (*sec2Session, error
 	case secClaimed:
 	case secLocked:
 		return nil, errors.New("display is locked; factory-reset it (five quick power cycles)")
-	default:
+	case secUnclaimed:
 		return nil, nil
+	default:
+		return nil, fmt.Errorf("the display reports security state %d, which this go-opendisplay does not know: it can be older than the firmware. Update go-opendisplay, and keep the key file", st[3])
 	}
 	priv, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {

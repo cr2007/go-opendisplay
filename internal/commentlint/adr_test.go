@@ -24,6 +24,7 @@ var outsideNames = []string{
 	"BuzzerConfig.duty_percent",
 	"shaLen",
 	"docs/SECURITY_V2.md",
+	"docs/SECURITY_V3.md",
 	"gap_linux.go",
 	"gap_darwin.go",
 	"gap_windows.go",
