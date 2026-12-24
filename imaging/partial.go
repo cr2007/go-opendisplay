@@ -137,27 +137,39 @@ func EncodeSegmentWire(p *image.Paletted, r image.Rectangle, scheme ColorScheme)
 	if sub.Rect != abs {
 		return nil, fmt.Errorf("imaging: segment %v is outside the image", r)
 	}
-	// Step 1: Pack the pixels of the segment.
-	var flat []byte
-	rows(sub, func(row []uint8) { flat = append(flat, row...) })
-	var ppb int
+	// Step 1: Map each palette index to its code.
+	var bpp uint
 	var val func(v uint8) uint8
 	switch scheme {
 	case SchemeMono:
-		ppb, val = 8, func(v uint8) uint8 { return uint8(btoi(v > 0)) }
+		bpp, val = 1, func(v uint8) uint8 { return uint8(btoi(v > 0)) }
 	case SchemeBWRY, SchemeGray4:
-		ppb, val = 4, func(v uint8) uint8 { return v & 3 }
+		bpp, val = 2, func(v uint8) uint8 { return v & 3 }
 	case SchemeBWGBRY:
-		ppb, val = 2, func(v uint8) uint8 { return bwgbryLUT[v&0x0F] }
+		bpp, val = 4, func(v uint8) uint8 { return bwgbryLUT[v&0x0F] }
 	case SchemeGray16:
-		ppb, val = 2, func(v uint8) uint8 { return v & 0x0F }
+		bpp, val = 4, func(v uint8) uint8 { return v & 0x0F }
 	default:
 		return EncodeImage(sub, scheme)
 	}
-	bits := 8 / ppb
-	out := make([]byte, (len(flat)+ppb-1)/ppb)
-	for i, v := range flat {
-		out[i/ppb] |= val(v) << (8 - bits*(i%ppb+1))
+	var code [256]uint8
+	for v := range code {
+		code[v] = val(uint8(v))
+	}
+	// Step 2: Pack the codes flat across rows, MSB first.
+	ppb := 8 / bpp
+	out := make([]byte, 0, (int64(r.Dx())*int64(r.Dy())+int64(ppb)-1)/int64(ppb))
+	var acc, n uint
+	for y := sub.Rect.Min.Y; y < sub.Rect.Max.Y; y++ {
+		for _, v := range sub.Pix[sub.PixOffset(sub.Rect.Min.X, y):][:sub.Rect.Dx()] {
+			acc, n = acc<<(bpp&7)|uint(code[v]), n+1
+			if n == ppb {
+				out, acc, n = append(out, byte(acc)), 0, 0
+			}
+		}
+	}
+	if n > 0 {
+		out = append(out, byte(acc<<((bpp*(ppb-n))&7)))
 	}
 	return out, nil
 }
