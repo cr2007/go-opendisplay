@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"golang.org/x/image/font/sfnt"
 )
 
 // sfntTables reads the table directory of a single sfnt font.
@@ -216,6 +218,52 @@ func TestKindTextOfEachFont(t *testing.T) {
 	}{{Inter, kindInterText}, {InterBold, kindInterText}, {TRMNL16Bold, kindPixelText}} {
 		if got := kindText(Style{Font: c.f}); got != c.want {
 			t.Errorf("kindText of %p = %d, want %d", c.f, got, c.want)
+		}
+	}
+}
+
+// TestFitsAtTheGlyphSizeLimit checks one glyph at and above maxEm times the size in each direction.
+func TestFitsAtTheGlyphSizeLimit(t *testing.T) {
+	be := binary.BigEndian
+	fixture, err := NewFont(loadFixture(t, "fixture.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf sfnt.Buffer
+	gid, err := fixture.load().GlyphIndex(&buf, 'A')
+	if err != nil {
+		t.Fatal(err)
+	}
+	const em = 64
+	line := func(x0, y0, x1, y1 int16) []byte {
+		g := append(be.AppendUint16(nil, 1), make([]byte, 8)...)
+		g = append(g, 0, 1, 0, 0, 1, 1)
+		for _, v := range []int16{x0, x1 - x0, y0, y1 - y0} {
+			g = be.AppendUint16(g, uint16(v))
+		}
+		return g
+	}
+	for _, c := range []struct {
+		name string
+		g    []byte
+		fits bool
+	}{
+		{"16 em wide", line(0, 0, 16*em, 0), true},
+		{"17 em wide", line(0, 0, 17*em, 0), false},
+		{"10 em wide at 10 em", line(10*em, 0, 20*em, 0), true},
+		{"16 em high", line(0, 0, 0, 16*em), true},
+		{"10 em high at 10 em down", line(0, -20*em, 0, -10*em), true},
+	} {
+		gs := make([][]byte, gid+1)
+		gs[gid] = c.g
+		m := sfntTables(glyphFont(t, gs...))
+		be.PutUint16(m["head"][18:], em)
+		f, err := NewFont(sfntBuild(loadFixture(t, "fixture.ttf"), m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (Style{Font: f, Size: 10}).fits('A'); got != c.fits {
+			t.Errorf("%s: fits %v, want %v", c.name, got, c.fits)
 		}
 	}
 }
