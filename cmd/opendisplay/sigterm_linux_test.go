@@ -74,6 +74,12 @@ func startStopRun(t *testing.T, held string, args ...string) *stopRun {
 	return r
 }
 
+// killedBy reports whether cmd ended by sig.
+func killedBy(cmd *exec.Cmd, sig syscall.Signal) bool {
+	ws, _ := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	return ws.Signaled() && ws.Signal() == sig
+}
+
 // await waits for c, or for text in the output when c is nil.
 func (r *stopRun) await(t *testing.T, c chan struct{}, text string) {
 	t.Helper()
@@ -97,6 +103,7 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 	}{
 		{name: "one-shot", command: "buzz", held: "WriteValue"},
 		{name: "serve", command: "serve", ready: "Serving"},
+		{name: "serve while it connects", command: "serve", held: "StartNotify"},
 		{name: "idle shell", command: "shell", input: "help\n", ready: "Commands:"},
 		{name: "idle shell after Ctrl-C", command: "shell", input: "help\n", ready: "Commands:", ctrlCFirst: true},
 		{name: "shell command", command: "shell", held: "WriteValue", input: "help\n", ready: "Commands:", then: "buzz\n"},
@@ -128,9 +135,13 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 			_ = r.cmd.Process.Signal(syscall.SIGTERM)
 			_ = r.cmd.Wait()
 			took, got := time.Since(start), r.out.String()
-			wrongEnd := r.cmd.ProcessState.ExitCode() != 143 || took > slow*15*time.Second
+			want, asWanted := "the end by SIGTERM", killedBy(r.cmd, syscall.SIGTERM)
+			if c.command == "serve" {
+				want, asWanted = "exit 0", r.cmd.ProcessState.ExitCode() == 0
+			}
+			wrongEnd := !asWanted || took > slow*15*time.Second
 			if wrongEnd {
-				t.Errorf("%v after %v, want exit 143\n%s", r.cmd.ProcessState, took, got)
+				t.Errorf("%v after %v, want %s\n%s", r.cmd.ProcessState, took, want, got)
 			}
 			if len(r.disconnected) == 0 {
 				t.Errorf("BlueZ got no Disconnect\n%s", got)
@@ -153,8 +164,8 @@ func TestSIGTERMSaysStopping(t *testing.T) {
 	_ = r.cmd.Wait()
 	got := r.out.String()
 	inOrder := strings.Count(got, line) == 1 && strings.Index(got, line) < strings.Index(got, "terminated\n")
-	if !inOrder || r.cmd.ProcessState.ExitCode() != 143 {
-		t.Errorf("%v\n%s\nwant %q once, then \"terminated\" and exit 143", r.cmd.ProcessState, got, line)
+	if !inOrder || !killedBy(r.cmd, syscall.SIGTERM) {
+		t.Errorf("%v\n%s\nwant %q once, then \"terminated\" and the end by SIGTERM", r.cmd.ProcessState, got, line)
 	}
 }
 
@@ -188,8 +199,7 @@ func TestSecondSignalAfterSIGTERMQuitsAtOnce(t *testing.T) {
 				_ = r.cmd.Process.Signal(second)
 				_ = r.cmd.Wait()
 				took := time.Since(start)
-				ws, _ := r.cmd.ProcessState.Sys().(syscall.WaitStatus)
-				killedAtOnce := ws.Signaled() && ws.Signal() == second && took < slow*time.Second
+				killedAtOnce := killedBy(r.cmd, second) && took < slow*time.Second
 				if !killedAtOnce {
 					t.Errorf("%v after %v, want the end by %v at once\n%s", r.cmd.ProcessState, took, second, r.out.String())
 				}

@@ -75,15 +75,16 @@ display in range.
 The key: -key-file FILE, else $OPENDISPLAY_KEY_FILE, else
 ~/.config/go-opendisplay/keys/AABBCCDDEEFF.key (the MAC without colons).
 The file holds 32 hex characters. A display without encryption needs no key.
-Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted, 143 terminated.
+Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
 Ctrl-C or SIGTERM stops the command and closes the link. A second one quits
-at once.
+at once. After SIGTERM, serve exits 0, and each other command ends by that
+signal (a shell shows 143).
 
 Run "opendisplay help COMMAND" to see the flags and examples of a command.
 Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
 `
 
-func main() { os.Exit(run(stopContext(), os.Args[1:])) }
+func main() { exit(run(stopContext(), os.Args[1:])) }
 
 // stopContext gives the context that the first Ctrl-C or SIGTERM ends. It
 // prints the stop line; a second signal ends the process.
@@ -127,8 +128,8 @@ func stoppingLine(tty bool) string {
 	return line
 }
 
-// run runs the command in args and gives its exit status, 130 after Ctrl-C
-// and 143 after SIGTERM.
+// run runs the command in args and gives its exit status: 130 after Ctrl-C,
+// 143 after SIGTERM, and 0 for serve after SIGTERM.
 func run(ctx context.Context, args []string) int {
 	err := dispatch(ctx, args)
 	terminated := context.Cause(ctx) == errTerminated || errors.Is(err, errTerminated)
@@ -146,6 +147,10 @@ func run(ctx context.Context, args []string) int {
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, word)
+	}
+	daemonStop := terminated && len(args) > 0 && args[0] == serveCmd.name
+	if daemonStop {
+		return 0
 	}
 	return code
 }

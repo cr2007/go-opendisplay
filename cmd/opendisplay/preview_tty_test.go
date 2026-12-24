@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 		main()
 	}
 	if spec := os.Getenv("OD_TUI_FAKE"); spec != "" {
-		os.Exit(previewChild(spec))
+		exit(previewChild(spec))
 	}
 	os.Exit(m.Run())
 }
@@ -271,8 +271,11 @@ func TestPreviewSIGTERMRestoresTheTerminal(t *testing.T) {
 	if err := syscall.Kill(term.Pid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	if code, err := term.WaitExit(10 * time.Second); err != nil || code != 143 {
-		t.Fatalf("exit %d, %v; want 143\n%s", code, err, term.Snapshot())
+	if _, err := term.WaitExit(10 * time.Second); err != nil {
+		t.Fatalf("%v\n%s", err, term.Snapshot())
+	}
+	if end, _ := term.ExitStatus(); !end.Signaled || end.Signal != syscall.SIGTERM {
+		t.Fatalf("%v, want the end by SIGTERM\n%s", end, term.Snapshot())
 	}
 	if st := term.TermState(); st.Dirty() {
 		t.Fatalf("the terminal is not restored: %s", st.Describe())

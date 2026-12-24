@@ -60,14 +60,15 @@ The display is `-d ADDRESS` (or an advertised name), else `$OPENDISPLAY_DEVICE`,
 display that answers a 5 s scan. When several displays answer, the CLI lists them and asks for `-d`.
 
 Results go to stdout and status goes to stderr. On a terminal, one status line shows the stage
-and the upload progress. Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C),
-143 terminated (SIGTERM).
+and the upload progress. Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
 Ctrl-C during an upload closes the link. The first Ctrl-C prints `stopping (press Ctrl-C again to quit at once)` at once, then
 the CLI stops the melody and closes the link, which can take up to 5 s. A second Ctrl-C quits at once.
 SIGTERM (`kill`, `timeout`, `systemctl stop`) stops the command in the same way, ends a
 shell or `serve`, and prints `stopping (send SIGTERM again to quit at once)`. A second
-SIGTERM or Ctrl-C quits at once. For a systemd unit that runs `serve`, set
-`SuccessExitStatus=143`.
+SIGTERM or Ctrl-C quits at once. After the link is closed, `serve` exits 0, so its systemd
+unit needs no extra setting. Each other command and the shell end by SIGTERM: a shell shows
+status 143, and systemd marks an unfinished `Type=oneshot` unit as failed. On Windows, and
+as PID 1 in a container, they exit with status 143 instead.
 Ctrl-C while `claim` waits for the button hold sends ABORT and ends the command.
 
 ### Partial refresh
