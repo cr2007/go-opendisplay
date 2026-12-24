@@ -3,9 +3,10 @@
 //
 //	odbench prepare [-case NAME|all] [-n 15] [-warmup 2] [-image PATH]
 //	odbench device  [-image PATH] [-run N]
+//	odbench e2e     [-image PATH] [-run N] [-version LABEL] [-timeout 3m]
 //
-// device takes the display from $OPENDISPLAY_DEVICE and the key from
-// $OPENDISPLAY_KEY_FILE or the default key path. It draws on the panel.
+// device and e2e take the display from $OPENDISPLAY_DEVICE and the key from
+// $OPENDISPLAY_KEY_FILE or the default key path. They draw on the panel.
 package main
 
 import (
@@ -31,13 +32,15 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: odbench prepare|device [flags]")
+		fmt.Fprintln(os.Stderr, "usage: odbench prepare|device|e2e [flags]")
 		os.Exit(2)
 	}
 	var err error
 	switch os.Args[1] {
 	case "prepare":
 		err = runPrepare(os.Args[2:])
+	case "e2e":
+		err = runE2E(os.Args[2:])
 	case "device":
 		err = runDevice(os.Args[2:])
 	default:
