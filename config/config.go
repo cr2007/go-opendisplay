@@ -174,54 +174,18 @@ func (c *Config) missing(display bool) []string {
 	return m
 }
 
-// decodeAs gives the packet body b decoded as a T.
-func decodeAs[T any](b []byte) T {
-	var v T
-	decodePacket(b, &v)
-	return v
-}
-
 // addPacket decodes the body b of a fixed packet of type typ into c. It ignores
 // an unknown type.
 func (c *Config) addPacket(typ byte, b []byte) {
-	switch typ {
-	case PacketSystem:
-		c.System = new(decodeAs[SystemConfig](b))
-	case PacketManufacturer:
-		c.Manufacturer = new(decodeAs[ManufacturerData](b))
-	case PacketPower:
-		c.Power = new(decodeAs[PowerOption](b))
-	case PacketDisplay:
-		c.Displays = append(c.Displays, decodeAs[DisplayConfig](b))
-	case PacketLED:
-		c.LEDs = append(c.LEDs, decodeAs[LedConfig](b))
-	case PacketSensor:
-		c.Sensors = append(c.Sensors, decodeAs[SensorData](b))
-	case PacketDataBus:
-		c.DataBuses = append(c.DataBuses, decodeAs[DataBus](b))
-	case PacketBinaryInput:
-		c.BinaryInputs = append(c.BinaryInputs, decodeAs[BinaryInputs](b))
-	case PacketWifi:
-		if len(b) == wifiLegacySize {
-			w := WifiConfig{EncryptionType: b[64], ServerPort: 2446}
-			copy(w.SSID[:], b[0:32])
-			copy(w.Password[:], b[32:64])
-			c.Wifi = &w
-		} else {
-			c.Wifi = new(decodeAs[WifiConfig](b))
-		}
-	case PacketSecurity:
-		c.Security = new(decodeAs[SecurityConfig](b))
-	case PacketTouch:
-		c.TouchControllers = append(c.TouchControllers, decodeAs[TouchController](b))
-	case PacketPassiveBuzzer:
-		c.Buzzers = append(c.Buzzers, decodeAs[PassiveBuzzer](b))
-	case PacketNFC:
-		c.NFC = append(c.NFC, decodeAs[NfcConfig](b))
-	case PacketFlash:
-		c.Flash = append(c.Flash, decodeAs[FlashConfig](b))
-	case PacketDataExtended:
-		c.DataExtended = new(decodeAs[DataExtended](b))
+	if typ == PacketWifi && len(b) == wifiLegacySize {
+		w := WifiConfig{EncryptionType: b[64], ServerPort: 2446}
+		copy(w.SSID[:], b[0:32])
+		copy(w.Password[:], b[32:64])
+		c.Wifi = &w
+		return
+	}
+	if v, ok := c.newPacket(typ); ok {
+		decodePacket(b, v.Addr().Interface())
 	}
 }
 
@@ -279,25 +243,10 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// appendRepeated appends the first maxInstances items to out as packets of type
-// typ, numbered from 0.
-func appendRepeated[T any](out []byte, typ byte, items []T) []byte {
-	for i := range items {
-		if i >= maxInstances {
-			break
-		}
-		out = append(out, byte(i), typ)
-		out = append(out, encodePacket(&items[i])...)
-	}
-	return out
-}
-
-// appendSingle appends v to out as packet 0 of type typ, or nothing for a nil v.
-func appendSingle[T any](out []byte, typ byte, v *T) []byte {
-	if v == nil {
-		return out
-	}
-	return append(append(out, 0, typ), encodePacket(v)...)
+var serialOrder = []byte{
+	PacketSystem, PacketManufacturer, PacketPower, PacketDisplay, PacketLED, PacketSensor, PacketDataBus,
+	PacketBinaryInput, PacketWifi, PacketSecurity, PacketTouch, PacketPassiveBuzzer, PacketFlash,
+	PacketDataExtended, PacketNFC,
 }
 
 // Serialize encodes c for WRITE_CONFIG: [0x0000][version][packets][crc:2 LE].
@@ -311,21 +260,14 @@ func Serialize(c *Config) ([]byte, error) {
 	}
 	// Step 1: Append the packets in the firmware order.
 	out := []byte{0, 0, c.Version}
-	out = appendSingle(out, PacketSystem, c.System)
-	out = appendSingle(out, PacketManufacturer, c.Manufacturer)
-	out = appendSingle(out, PacketPower, c.Power)
-	out = appendRepeated(out, PacketDisplay, c.Displays)
-	out = appendRepeated(out, PacketLED, c.LEDs)
-	out = appendRepeated(out, PacketSensor, c.Sensors)
-	out = appendRepeated(out, PacketDataBus, c.DataBuses)
-	out = appendRepeated(out, PacketBinaryInput, c.BinaryInputs)
-	out = appendSingle(out, PacketWifi, c.Wifi)
-	out = appendSingle(out, PacketSecurity, c.Security)
-	out = appendRepeated(out, PacketTouch, c.TouchControllers)
-	out = appendRepeated(out, PacketPassiveBuzzer, c.Buzzers)
-	out = appendRepeated(out, PacketFlash, c.Flash)
-	out = appendSingle(out, PacketDataExtended, c.DataExtended)
-	out = appendRepeated(out, PacketNFC, c.NFC)
+	for _, typ := range serialOrder {
+		for i, v := range c.packetsOf(typ) {
+			if i >= maxInstances {
+				break
+			}
+			out = append(append(out, byte(i), typ), encodePacket(v.Addr().Interface())...)
+		}
+	}
 	out = append(out, c.FindMyRaw...)
 	for _, p := range c.LengthPrefixed {
 		out = append(out, p.Bytes()...)
