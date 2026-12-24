@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -222,6 +223,49 @@ func (c *Config) addPacket(typ byte, b []byte) {
 	case PacketDataExtended:
 		c.DataExtended = new(decodeAs[DataExtended](b))
 	}
+}
+
+// newPacket adds a zero packet of type typ to c and gives it. It gives false
+// for a type that is not a fixed packet.
+func (c *Config) newPacket(typ byte) (reflect.Value, bool) {
+	fv := c.packetField(typ)
+	switch fv.Kind() {
+	case reflect.Pointer:
+		fv.Set(reflect.New(fv.Type().Elem()))
+		return fv.Elem(), true
+	case reflect.Slice:
+		fv.Set(reflect.Append(fv, reflect.Zero(fv.Type().Elem())))
+		return fv.Index(fv.Len() - 1), true
+	}
+	return reflect.Value{}, false
+}
+
+// packetsOf gives the packets of type typ in c, in order.
+func (c *Config) packetsOf(typ byte) []reflect.Value {
+	fv := c.packetField(typ)
+	switch fv.Kind() {
+	case reflect.Pointer:
+		if fv.IsNil() {
+			return nil
+		}
+		return []reflect.Value{fv.Elem()}
+	case reflect.Slice:
+		out := make([]reflect.Value, fv.Len())
+		for i := range out {
+			out[i] = fv.Index(i)
+		}
+		return out
+	}
+	return nil
+}
+
+// packetField gives the field of c that holds the packets of type typ, or
+// the zero Value for a type that is not a fixed packet.
+func (c *Config) packetField(typ byte) reflect.Value {
+	if int(typ) >= len(packetSpecs) || packetSpecs[typ].field == "" {
+		return reflect.Value{}
+	}
+	return reflect.ValueOf(c).Elem().FieldByName(packetSpecs[typ].field)
 }
 
 // Validate applies the checks that write_config does before a write.

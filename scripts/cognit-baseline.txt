@@ -1,5 +1,5 @@
 ble.notify 17
-config.ExportJSON 34
+config.ExportJSON 20
 config.pyFromHex 17
 config.reprJSON 22
 dither.LoadPalette 17
