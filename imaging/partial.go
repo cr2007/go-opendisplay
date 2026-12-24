@@ -23,22 +23,56 @@ const (
 // [x0, x1) x [y0, y1), relative to the frame origin. ok is false when the
 // frames are identical or differ in size.
 func BoundingRect(old, new *image.Paletted) (r image.Rectangle, ok bool) {
-	w, h := new.Rect.Dx(), new.Rect.Dy()
-	if old.Rect.Size() != new.Rect.Size() {
+	r = image.Rectangle{Min: image.Pt(new.Rect.Dx(), new.Rect.Dy())}
+	sameSize := changedRows(old, new, func(y int, o, n []uint8) {
+		x0, x1 := 0, len(n)
+		for o[x0] == n[x0] {
+			x0++
+		}
+		for o[x1-1] == n[x1-1] {
+			x1--
+		}
+		r.Min.X, r.Min.Y = min(r.Min.X, x0), min(r.Min.Y, y)
+		r.Max.X, r.Max.Y = max(r.Max.X, x1), y+1
+	})
+	if !sameSize {
 		return image.Rectangle{}, false
 	}
-	r = image.Rectangle{Min: image.Pt(w, h)}
-	for y := range h {
-		o := old.Pix[old.PixOffset(old.Rect.Min.X, old.Rect.Min.Y+y):][:w]
-		n := new.Pix[new.PixOffset(new.Rect.Min.X, new.Rect.Min.Y+y):][:w]
-		for x := range n {
-			if o[x] != n[x] {
-				r.Min.X, r.Min.Y = min(r.Min.X, x), min(r.Min.Y, y)
-				r.Max.X, r.Max.Y = max(r.Max.X, x+1), max(r.Max.Y, y+1)
+	return r, r.Min.X < r.Max.X
+}
+
+// ChangedShare gives the share of the pixels of new whose index differs in
+// old. It is 1 when old is nil or has another size; the origins can differ.
+func ChangedShare(old, new *image.Paletted) float64 {
+	n := 0
+	sameSize := old != nil && changedRows(old, new, func(_ int, o, b []uint8) {
+		for x := range b {
+			if o[x] != b[x] {
+				n++
 			}
 		}
+	})
+	if !sameSize {
+		return 1
 	}
-	return r, r.Min.X < r.Max.X
+	return float64(n) / (float64(new.Rect.Dx()) * float64(new.Rect.Dy()))
+}
+
+// changedRows calls f with the index and the two rows of each row that
+// differs in old and new. It returns false when the sizes differ.
+func changedRows(old, new *image.Paletted, f func(y int, o, n []uint8)) bool {
+	if old.Rect.Size() != new.Rect.Size() {
+		return false
+	}
+	w := new.Rect.Dx()
+	for y := range new.Rect.Dy() {
+		o := old.Pix[old.PixOffset(old.Rect.Min.X, old.Rect.Min.Y+y):][:w]
+		n := new.Pix[new.PixOffset(new.Rect.Min.X, new.Rect.Min.Y+y):][:w]
+		if !bytes.Equal(o, n) {
+			f(y, o, n)
+		}
+	}
+	return true
 }
 
 // AlignRect widens r horizontally to the packed-byte grid. ok is false when

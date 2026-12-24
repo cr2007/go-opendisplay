@@ -110,26 +110,8 @@ func (d *Device) partialAllowed(p *image.Paletted, state *imaging.PartialState, 
 		return false
 	}
 	underCount := o.FullAfter <= 0 || state.Partials < uint32(o.FullAfter)
-	smallChange := o.FullShare <= 0 || changedShare(state.Last(), p) <= o.FullShare
+	smallChange := o.FullShare <= 0 || imaging.ChangedShare(state.Last(), p) <= o.FullShare
 	return underCount && smallChange && d.room() >= partialStartRoom
-}
-
-// changedShare gives the share of the pixels of b whose index differs in a.
-// It is 1 when a is nil or has another size; the origins can differ.
-func changedShare(a, b *image.Paletted) float64 {
-	if a == nil || a.Rect.Size() != b.Rect.Size() {
-		return 1
-	}
-	n := 0
-	for y := range b.Rect.Dy() {
-		ra, rb := a.Pix[y*a.Stride:], b.Pix[y*b.Stride:]
-		for x := range b.Rect.Dx() {
-			if ra[x] != rb[x] {
-				n++
-			}
-		}
-	}
-	return float64(n) / (float64(b.Rect.Dx()) * float64(b.Rect.Dy()))
 }
 
 // sendPartial sends the rectangle r of p as a partial pipe refresh. ok is false
