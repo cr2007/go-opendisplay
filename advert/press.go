@@ -1,6 +1,7 @@
 package advert
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -41,7 +42,7 @@ const (
 	unknownCount = -1
 	recentKeys   = 8
 	adcLadder    = 3
-	lateCopyAge  = 30 * time.Second
+	lateCopyAge  = 45 * time.Second
 )
 
 // NewPressTracker returns a tracker for the given dynamic byte indices of GPIO
@@ -79,7 +80,7 @@ func (t *PressTracker) add(i int, shared bool) {
 
 // Feed reads one report and returns the presses since the last report, or nil.
 // It drops a stale report and changes nothing: not the last one, but equal to one
-// of the last 8 (with the reboot flag: to a flag report of the last 30 s); or 1 to
+// of the last 8 (with the reboot flag: to a flag report of the last 45 s); or 1 to
 // 4 loop steps behind the last, unless it is the first with the reboot flag.
 func (t *PressTracker) Feed(a Advertisement) []Press {
 	if !a.slots() {
@@ -127,7 +128,9 @@ func (t *PressTracker) accept(a Advertisement) (first, rebooted, ok bool) {
 		if t.booted == nil {
 			t.booted = map[string]time.Time{}
 		}
-		t.booted[k] = time.Now().Round(0)
+		now := time.Now().Round(0)
+		maps.DeleteFunc(t.booted, func(_ string, at time.Time) bool { return now.Sub(at) >= lateCopyAge })
+		t.booted[k] = now
 	}
 	return first, rebooted, true
 }
