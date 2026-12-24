@@ -338,3 +338,15 @@ func TestRenewOnUnclaimedDisplayFails(t *testing.T) {
 		t.Fatalf("renew on a display that is no longer claimed: %v, encrypted %v; want the error and the old session", err, d.Encrypted())
 	}
 }
+
+func TestCommandRenewsASessionAtNinetyPercent(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{4}, 16)
+	d := openFake(t, fw)
+	d.SetSessionTimeout(time.Minute)
+	old := d.sess
+	d.sess.(*session).started = time.Now().Add(-57 * time.Second)
+	if _, err := d.FirmwareVersion(); err != nil || d.sess == old {
+		t.Fatalf("a version read at 57 s of a 1 min session: %v, renewed %v; want a renew", err, d.sess != old)
+	}
+}

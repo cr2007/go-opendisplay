@@ -124,3 +124,14 @@ func TestPlaintextPipeACKDropped(t *testing.T) {
 		t.Fatalf("read returned % x, want the sealed ACK; the plaintext one must be dropped", got)
 	}
 }
+
+func TestSessionTakesAPlainConfigRefusal(t *testing.T) {
+	n := bytes.Repeat([]byte{5}, 16)
+	s, err := newSession(bytes.Repeat([]byte{7}, 16), n, n, []byte{1, 2, 3, 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.acceptPlain([]byte{0x00, 0x40, 0xFE}) || s.acceptPlain([]byte{0x00, 0x40, 0, 0}) {
+		t.Fatal("a plain 3-byte config refusal must pass and a plain config chunk must not")
+	}
+}
