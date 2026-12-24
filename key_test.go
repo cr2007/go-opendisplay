@@ -182,15 +182,18 @@ func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
 	for _, c := range []struct {
 		target, mac string
 		ok          bool
+		says        string
 	}{
-		{"panel", own, true},
-		{"", own, true},
-		{"", other, false},
-		{strings.ToLower(other), other, true},
-		{"panel", other, false},
+		{"panel", own, true, ""},
+		{"", own, true, ""},
+		{"", other, false, "the only display in range is " + other},
+		{strings.ToLower(other), other, true, ""},
+		{"panel", other, false, `"panel" found ` + other},
 	} {
-		if err := CheckNamed(c.target, c.mac); (err == nil) != c.ok {
-			t.Errorf("CheckNamed(%q, %s) = %v, want ok %v", c.target, c.mac, err, c.ok)
+		err := CheckNamed(c.target, c.mac)
+		wrongAnswer := (err == nil) != c.ok || err != nil && !strings.HasPrefix(err.Error(), c.says)
+		if wrongAnswer {
+			t.Errorf("CheckNamed(%q, %s) = %v, want ok %v and a text that starts with %q", c.target, c.mac, err, c.ok, c.says)
 		}
 	}
 }
