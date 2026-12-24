@@ -425,3 +425,20 @@ func TestConfirmAcceptsOnlyYes(t *testing.T) {
 		_, _ = w.WriteString("\n")
 	})
 }
+
+func TestRunAfterSIGTERMWaitsForTheStopLine(t *testing.T) {
+	stdout, stderr = io.Discard, io.Discard
+	waits := 0
+	waitStopping = func() { waits++ }
+	t.Cleanup(func() { stdout, stderr, waitStopping = os.Stdout, os.Stderr, func() {} })
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(errTerminated)
+	for _, args := range [][]string{{"help"}, nil} {
+		if code := run(ctx, args); code != 143 {
+			t.Errorf("run %q after SIGTERM: exit %d, want 143", args, code)
+		}
+	}
+	if waits != 2 {
+		t.Errorf("%d waits for the stop line, want 2", waits)
+	}
+}
