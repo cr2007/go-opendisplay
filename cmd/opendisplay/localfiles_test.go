@@ -61,3 +61,20 @@ func TestWithLocalFilesCopiesOwnPaths(t *testing.T) {
 		t.Errorf("two images: run got %q, %v; want the args as they are", got, err)
 	}
 }
+
+func TestWriteLimitedCopiesOneByteOverTheLimit(t *testing.T) {
+	if runtime.GOOS == "windows" || testing.Short() {
+		t.Skip("needs /dev/zero and a copy of 256 MiB")
+	}
+	to := filepath.Join(t.TempDir(), "image")
+	if err := writeLimited(to, "/dev/zero"); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Size() != maxImageBytes+1 {
+		t.Fatalf("copy of /dev/zero has %d bytes, want %d", fi.Size(), maxImageBytes+1)
+	}
+}
