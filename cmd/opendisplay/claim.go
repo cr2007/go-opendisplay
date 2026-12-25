@@ -28,11 +28,16 @@ var claimCmd = &command{
 			if err := d.checkNewKeyFile(); err != nil {
 				return err
 			}
-			l, path, err := d.openKeyed(ctx)
+			// Step 1: open a link that the end of ctx closes, until Confirm
+			life, closeLink := context.WithCancel(context.WithoutCancel(ctx))
+			defer closeLink()
+			keepLink := context.AfterFunc(ctx, closeLink)
+			l, path, err := d.openKeyed(ctx, life)
 			if err != nil {
 				return err
 			}
 			defer l.dev.Close()
+			// Step 2: begin the claim and read the code
 			st.stage("Claiming")
 			c, err := l.dev.BeginClaim()
 			if err != nil {
@@ -47,8 +52,10 @@ var claimCmd = &command{
 				return err
 			}
 			c.OnAcceptPending = func() { fmt.Fprintln(stdout, "Hold the button on the display for about 5 seconds.") }
-			if _, err := c.Confirm(typed, func(key []byte) error { return opendisplay.SaveKey(path, key) }); err != nil {
-				return err
+			// Step 3: confirm; the link stays open so that a Ctrl-C can send ABORT
+			keepLink()
+			if _, err := c.ConfirmContext(ctx, typed, func(key []byte) error { return opendisplay.SaveKey(path, key) }); err != nil {
+				return claimError(err, path)
 			}
 			st.stage("")
 			fmt.Fprintln(stdout, "Claimed. The new key is in the key file of the display.")
@@ -65,7 +72,7 @@ var rotateCmd = &command{
 	flags: func(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		d := deviceFlags(fs)
 		return func(ctx context.Context, _ []string, _ opener) error {
-			l, path, err := d.openKeyed(ctx)
+			l, path, err := d.openKeyed(ctx, ctx)
 			if err != nil {
 				return err
 			}
@@ -99,7 +106,7 @@ var unclaimCmd = &command{
 			if !*yes && !isTerminal(os.Stdin) {
 				return usagef("stdin is not a terminal, so unclaim cannot ask; pass -y")
 			}
-			l, path, err := d.openKeyed(ctx)
+			l, path, err := d.openKeyed(ctx, ctx)
 			if err != nil {
 				return err
 			}
@@ -115,7 +122,7 @@ var unclaimCmd = &command{
 			}
 			st.stage("Unclaiming")
 			if err := l.dev.Unclaim(); err != nil {
-				return err
+				return unclaimError(err, path)
 			}
 			note, err := d.forgetKey(path)
 			if err != nil {
@@ -131,8 +138,9 @@ var unclaimCmd = &command{
 func init() { commands = append(commands, claimCmd, rotateCmd, unclaimCmd) }
 
 // openKeyed finds and opens the display, also when it is not claimed, and
-// gives its key file. It fails while serve runs or when no key file is known.
-func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
+// gives its key file; the end of life closes the link. It fails while serve
+// runs or when no key file is known.
+func (d *devFlags) openKeyed(ctx, life context.Context) (*link, string, error) {
 	if serving() {
 		return nil, "", usagef("serve runs: stop it first")
 	}
@@ -145,7 +153,7 @@ func (d *devFlags) openKeyed(ctx context.Context) (*link, string, error) {
 		return nil, "", errors.New("no key file: the home directory is unknown; pass -key-file")
 	}
 	d.claiming = true
-	l, err := d.open(ctx, ctx, f)
+	l, err := d.open(ctx, life, f)
 	return l, path, err
 }
 
@@ -182,4 +190,22 @@ func removeKeyFile(path string) error {
 
 func stageKey(path string) func([]byte) error {
 	return func(key []byte) error { return opendisplay.SaveKey(path+".new", key) }
+}
+
+// unclaimError gives the error of a failed Unclaim. For [opendisplay.ErrUnclaimed]
+// it names the key file path, which stays.
+func unclaimError(err error, path string) error {
+	if !errors.Is(err, opendisplay.ErrUnclaimed) {
+		return err
+	}
+	return fmt.Errorf("the display already reports that it is unclaimed, so unclaim made no change. The key file %s stays, because a display that is not yours can also say this. Delete it to finish, but only when no display uses its key", path)
+}
+
+// claimError gives the error of a failed Confirm. For [opendisplay.ErrClaimUnknown]
+// it names the key file path that holds the saved key.
+func claimError(err error, path string) error {
+	if errors.Is(err, opendisplay.ErrClaimUnknown) {
+		return fmt.Errorf("%w. The key is saved in %s", err, path)
+	}
+	return err
 }

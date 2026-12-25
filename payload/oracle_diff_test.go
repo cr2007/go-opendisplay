@@ -102,7 +102,8 @@ func TestDiffNoteToIndex(t *testing.T) {
 			Error string
 		}
 		w.Call(t, map[string]any{"op": "note", "name": name}, &py)
-		if (err != nil) != (py.Error != "") || (err == nil && got != *py.Index) {
+		disagreesWithPython := (err != nil) != (py.Error != "") || (err == nil && got != *py.Index)
+		if disagreesWithPython {
 			t.Errorf("note %q: Go %d err %v, Python %v err %q", name, got, err, py.Index, py.Error)
 		}
 	}

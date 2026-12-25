@@ -23,6 +23,7 @@ func call(ctx context.Context, o dbus.BusObject, method string, args ...any) *db
 // watch closes c when BlueZ says that its device lost the link, or when the
 // signal channel closes. The function it gives stops the watch.
 func watch(c *Conn) func() {
+	// Step 1: match the property changes of the device.
 	bus, err := dbus.SystemBus()
 	if err != nil {
 		return func() {}
@@ -33,6 +34,7 @@ func watch(c *Conn) func() {
 	if bus.AddMatchSignal(match...) != nil {
 		return func() {}
 	}
+	// Step 2: close c at a drop, or end at stop.
 	ch := make(chan *dbus.Signal, 16)
 	bus.Signal(ch)
 	stop := make(chan struct{})
@@ -60,7 +62,8 @@ func watch(c *Conn) func() {
 // changed returns the changed properties of iface when s is a
 // PropertiesChanged signal that BlueZ (owner) sent for path.
 func changed(s *dbus.Signal, path dbus.ObjectPath, owner, iface string) (map[string]dbus.Variant, bool) {
-	if s == nil || s.Sender != owner || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2 {
+	notOurChange := s == nil || s.Sender != owner || s.Path != path || s.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(s.Body) < 2
+	if notOurChange {
 		return nil, false
 	}
 	if i, _ := s.Body[0].(string); i != iface {
@@ -70,11 +73,25 @@ func changed(s *dbus.Signal, path dbus.ObjectPath, owner, iface string) (map[str
 	return m, ok
 }
 
+// dropped reports whether s says that the device at path is not connected.
 func dropped(s *dbus.Signal, path dbus.ObjectPath, owner string) bool {
 	props, _ := changed(s, path, owner, "org.bluez.Device1")
 	v, ok := props["Connected"]
 	up, isBool := v.Value().(bool)
 	return ok && isBool && !up
+}
+
+// linkUp connects BlueZ to addr before tinygo does. tinygo then starts no signal
+// reader, which panics on a signal of another bus client. It has no time limit.
+func linkUp(addr bluetooth.Address) error {
+	bus, err := dbus.SystemBus()
+	if err != nil {
+		return err
+	}
+	if err := bus.Object("org.bluez", macPath(addr.MAC.String())).Call("org.bluez.Device1.Connect", 0).Err; err != nil {
+		return fmt.Errorf("bluetooth: failed to connect: %w", err)
+	}
+	return nil
 }
 
 // cancelConnect asks BlueZ to stop a connect to addr. It waits 5 s at most.
@@ -88,13 +105,14 @@ func cancelConnect(addr bluetooth.Address) {
 	_ = call(ctx, bus.Object("org.bluez", macPath(addr.MAC.String())), "org.bluez.Device1.Disconnect").Err
 }
 
-func connected(addr bluetooth.Address) bool {
+// connected reports whether BlueZ has a connection to addr. An error gives false.
+func connected(ctx context.Context, addr bluetooth.Address) bool {
 	bus, err := dbus.SystemBus()
 	if err != nil {
 		return false
 	}
 	var b bool
-	err = call(context.Background(), bus.Object("org.bluez", macPath(addr.MAC.String())),
+	err = call(ctx, bus.Object("org.bluez", macPath(addr.MAC.String())),
 		"org.freedesktop.DBus.Properties.Get", "org.bluez.Device1", "Connected").Store(&b)
 	return err == nil && b
 }
@@ -103,6 +121,7 @@ func connected(addr bluetooth.Address) bool {
 // calls cb with each value in order. The function it gives unsubscribes. It
 // fails when BlueZ does not start the notifications, or when ctx ends first.
 func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
+	// Step 1: Find the characteristic.
 	bus, err := dbus.SystemBus()
 	if err != nil {
 		return nil, err
@@ -111,6 +130,7 @@ func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	// Step 2: Subscribe on a buffered channel, then start the notifications.
 	owner := bluezOwner(bus)
 	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path),
 		dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")}
@@ -125,6 +145,7 @@ func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
 		_ = bus.RemoveMatchSignal(match...)
 		return nil, err
 	}
+	// Step 3: Give each value to cb, in order, until the stop.
 	done := make(chan struct{})
 	go func() {
 		for {
@@ -142,7 +163,10 @@ func notify(ctx context.Context, c *Conn, cb func([]byte)) (func(), error) {
 		}
 	}()
 	return sync.OnceFunc(func() {
-		_ = call(context.Background(), obj, "org.bluez.GattCharacteristic1.StopNotify").Err
+		// Step 4: Stop, with half of the grace, so a held stop leaves time for the Disconnect.
+		ctx, cancel := context.WithTimeout(context.Background(), disconnectGrace/2)
+		defer cancel()
+		_ = call(ctx, obj, "org.bluez.GattCharacteristic1.StopNotify").Err
 		bus.RemoveSignal(ch)
 		_ = bus.RemoveMatchSignal(match...)
 		close(done)
@@ -158,10 +182,13 @@ func bluezOwner(bus *dbus.Conn) string {
 
 func devicePath(c *Conn) dbus.ObjectPath { return macPath(c.dev.Address.MAC.String()) }
 
+// macPath gives the BlueZ object path of the device mac on hci0.
 func macPath(mac string) dbus.ObjectPath {
 	return dbus.ObjectPath("/org/bluez/hci0/dev_" + strings.ReplaceAll(mac, ":", "_"))
 }
 
+// charPath returns the object path of the characteristic uuid of the device
+// dev. It fails when BlueZ does not list it, or when ctx ends first.
 func charPath(ctx context.Context, bus *dbus.Conn, dev dbus.ObjectPath, uuid string) (dbus.ObjectPath, error) {
 	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 	if err := call(ctx, bus.Object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager.GetManagedObjects").Store(&objs); err != nil {
@@ -169,13 +196,16 @@ func charPath(ctx context.Context, bus *dbus.Conn, dev dbus.ObjectPath, uuid str
 	}
 	for p, ifaces := range objs {
 		props, ok := ifaces["org.bluez.GattCharacteristic1"]
-		if u, _ := props["UUID"].Value().(string); ok && strings.HasPrefix(string(p), string(dev)+"/") && strings.EqualFold(u, uuid) {
+		u, _ := props["UUID"].Value().(string)
+		isTargetChar := ok && strings.HasPrefix(string(p), string(dev)+"/") && strings.EqualFold(u, uuid)
+		if isTargetChar {
 			return p, nil
 		}
 	}
 	return "", fmt.Errorf("characteristic %s not found in BlueZ", uuid)
 }
 
+// notifyValue gives the bytes of a notification when s is one for path.
 func notifyValue(s *dbus.Signal, path dbus.ObjectPath, owner string) ([]byte, bool) {
 	props, _ := changed(s, path, owner, "org.bluez.GattCharacteristic1")
 	v, ok := props["Value"].Value().([]byte)

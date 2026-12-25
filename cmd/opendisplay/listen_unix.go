@@ -9,12 +9,14 @@ import (
 	"syscall"
 )
 
+// listenPrivate listens on a Unix socket at path that only its owner can use.
 func listenPrivate(path string) (net.Listener, error) {
 	old := syscall.Umask(0o177)
 	defer syscall.Umask(old)
 	return net.Listen("unix", path)
 }
 
+// ownSocket reports whether the current user owns the file at path. A symlink is not followed.
 func ownSocket(path string) bool {
 	fi, err := os.Lstat(path)
 	if err != nil {
@@ -31,7 +33,8 @@ func privateDir(d string) error {
 		return err
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() || fi.Mode().Perm()&0o077 != 0 {
+	notPrivate := !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() || fi.Mode().Perm()&0o077 != 0
+	if notPrivate {
 		return fmt.Errorf("%s is not a private folder of this user (mode 0700)", d)
 	}
 	return nil

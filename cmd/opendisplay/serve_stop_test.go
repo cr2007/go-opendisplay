@@ -71,7 +71,9 @@ func TestServeSkipsAClientThatLeftTheQueue(t *testing.T) {
 	if *sv.opens == n {
 		t.Fatalf("serve started the command of all %d clients that had left; each one drops the link", n)
 	}
-	if code, ok, _, _, err := sv.call(t, context.Background(), "buzz"); code != 0 || !ok || err != nil {
+	code, ok, _, _, err := sv.call(t, context.Background(), "buzz")
+	notServed := code != 0 || !ok || err != nil
+	if notServed {
 		t.Fatalf("the next client: code %d, ok %v, err %v", code, ok, err)
 	}
 }

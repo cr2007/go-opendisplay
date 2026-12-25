@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cr2007/go-opendisplay/internal/aesmode"
+	"github.com/cr2007/go-opendisplay/internal/sec2wire"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -20,24 +21,16 @@ type session struct {
 	key     []byte
 	id      []byte
 	counter uint64
+	client  bool
 	ccm     *aesmode.CCM
 	lastIn  uint64
 	gotIn   bool
 	started time.Time
 }
 
-func cmac(key []byte, parts ...[]byte) []byte {
-	var msg []byte
-	for _, p := range parts {
-		msg = append(msg, p...)
-	}
-	m, err := aesmode.CMAC(key, msg)
-	if err != nil {
-		panic(err)
-	}
-	return m
-}
+var cmac = sec2wire.CMAC
 
+// deriveSessionKey gives the 16-byte session key from the master key, both nonces and the device ID.
 func deriveSessionKey(master, clientNonce, serverNonce, deviceID []byte) []byte {
 	mid := cmac(master, []byte("OpenDisplay session"), []byte{0}, deviceID, clientNonce, serverNonce, []byte{0x00, 0x80})
 	in := binary.BigEndian.AppendUint64(nil, 1)
@@ -48,6 +41,7 @@ func deriveSessionKey(master, clientNonce, serverNonce, deviceID []byte) []byte 
 	return out
 }
 
+// newSession gives the session, with its key and ID, for the values of one handshake.
 func newSession(master, clientNonce, serverNonce, deviceID []byte) (*session, error) {
 	key := deriveSessionKey(master, clientNonce, serverNonce, deviceID)
 	ccm, err := aesmode.NewCCM(key, 13, protocol.EnvelopeOverhead-2-16-1)
@@ -62,6 +56,7 @@ func newSession(master, clientNonce, serverNonce, deviceID []byte) (*session, er
 	}, nil
 }
 
+// seal gives frame as opcode, nonce and ciphertext. It uses the next counter. It takes s.mu.
 func (s *session) seal(frame []byte) []byte {
 	cmd, payload := frame[:2], frame[2:]
 	s.mu.Lock()
@@ -73,13 +68,20 @@ func (s *session) seal(frame []byte) []byte {
 	return append(out, s.ccm.Seal(nonce[3:], pt, cmd)...)
 }
 
+// sealed reports whether raw is long enough to hold a sealed frame.
 func (s *session) sealed(raw []byte) bool { return len(raw) >= protocol.EnvelopeOverhead }
 
+// open gives the plain frame of raw. It fails for a wrong session ID, a replayed or
+// client counter or a bad tag.
 func (s *session) open(raw []byte) ([]byte, error) {
 	if !bytes.Equal(raw[2:10], s.id) {
 		return nil, fmt.Errorf("decrypt response 0x%04x: wrong session id", protocol.Code(raw))
 	}
 	n := binary.BigEndian.Uint64(raw[10:18])
+	reflected := s.client && n >= 1<<63
+	if reflected {
+		return nil, fmt.Errorf("decrypt response 0x%04x: the counter %d is from a client command", protocol.Code(raw), n)
+	}
 	if s.gotIn && n <= s.lastIn {
 		return nil, fmt.Errorf("decrypt response 0x%04x: replayed or stale counter %d (last %d)", protocol.Code(raw), n, s.lastIn)
 	}
@@ -91,7 +93,7 @@ func (s *session) open(raw []byte) ([]byte, error) {
 	if len(pt) == 0 || int(pt[0]) > len(pt)-1 {
 		return nil, errors.New("decrypt response: bad inner length")
 	}
-	return append(append([]byte(nil), raw[:2]...), pt[1:1+pt[0]]...), nil
+	return append(append([]byte(nil), raw[:2]...), pt[1:1+int(pt[0])]...), nil
 }
 
 type sealer interface {
@@ -104,6 +106,7 @@ type sealer interface {
 	lifetime() time.Duration
 }
 
+// wrap seals frame, except an authentication frame. It fails for more than 255 payload bytes.
 func (s *session) wrap(frame []byte) ([]byte, error) {
 	if protocol.Code(frame) == protocol.CmdAuthenticate {
 		return frame, nil
@@ -114,18 +117,27 @@ func (s *session) wrap(frame []byte) ([]byte, error) {
 	return s.seal(frame), nil
 }
 
+// isSealed reports whether raw is a sealed reply.
 func (s *session) isSealed(raw []byte) bool {
 	c := protocol.Code(raw)
 	return s.sealed(raw) && c != protocol.CmdFirmwareVersion && c != protocol.CmdAuthenticate
 }
 
-func (s *session) acceptPlain(raw []byte) bool { return protocol.ClassifyPipe(raw) != protocol.PipeACK }
+// acceptPlain reports whether the session takes the unsealed reply raw: all but
+// a pipe ACK and a config chunk.
+func (s *session) acceptPlain(raw []byte) bool {
+	configChunk := protocol.IsACK(raw, protocol.CmdConfigRead) && len(raw) > 3
+	return !configChunk && protocol.ClassifyPipe(raw) != protocol.PipeACK
+}
 
 func (s *session) overhead() int           { return protocol.EnvelopeOverhead }
 func (s *session) since() time.Time        { return s.started }
 func (s *session) lifetime() time.Duration { return 0 }
 
+// authenticate does the two-step handshake on rw and checks the proof of the display.
+// master must be 16 bytes.
 func authenticate(rw frameRW, master []byte) (*session, error) {
+	// Step 1: get the challenge of the display
 	if len(master) != 16 {
 		return nil, fmt.Errorf("encryption key must be 16 bytes, got %d", len(master))
 	}
@@ -137,7 +149,8 @@ func authenticate(rw frameRW, master []byte) (*session, error) {
 		}
 		serverNonce, deviceID, err = protocol.ParseAuthChallenge(resp)
 		var ae *protocol.AuthError
-		if errors.As(err, &ae) && ae.Status == protocol.AuthAlready && attempt == 0 {
+		retryAuth := errors.As(err, &ae) && ae.Status == protocol.AuthAlready && attempt == 0
+		if retryAuth {
 			continue
 		}
 		if err != nil {
@@ -145,6 +158,7 @@ func authenticate(rw frameRW, master []byte) (*session, error) {
 		}
 		break
 	}
+	// Step 2: send the client proof
 	clientNonce := make([]byte, 16)
 	if _, err := rand.Read(clientNonce); err != nil {
 		return nil, err
@@ -156,6 +170,7 @@ func authenticate(rw frameRW, master []byte) (*session, error) {
 	if err := rw.write(step2, true); err != nil {
 		return nil, err
 	}
+	// Step 3: read the answer and check its proof
 	var resp []byte
 	for range 5 {
 		if resp, err = rw.read(authTimeout); err != nil {
@@ -176,6 +191,6 @@ func authenticate(rw frameRW, master []byte) (*session, error) {
 	if subtle.ConstantTimeCompare(proof, cmac(s.key, serverNonce, clientNonce, deviceID)) != 1 {
 		return nil, errors.New("device failed mutual authentication (server proof mismatch)")
 	}
-	s.counter = 1 << 63
+	s.counter, s.client = 1<<63, true
 	return s, nil
 }

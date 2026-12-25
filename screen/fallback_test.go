@@ -177,7 +177,9 @@ func TestIgnorableRunesHaveNoWidthAndNoInk(t *testing.T) {
 		for _, r := range "\u200d\u200b\u200e\u200f\ufe0f\u00ad\uFEFF\u2060\u034f" {
 			s := "a" + string(r) + "b"
 			got := New(false)
-			if g := got.Text(5, 5, st, s); g != w || st.Width(s) != w || !bytes.Equal(got.Pix, want.Pix) {
+			g := got.Text(5, 5, st, s)
+			unchanged := g == w && st.Width(s) == w && bytes.Equal(got.Pix, want.Pix)
+			if !unchanged {
 				t.Fatalf("%d px %q: advance %d, want %d, or other pixels", st.Size, s, g, w)
 			}
 		}

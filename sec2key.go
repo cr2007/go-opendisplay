@@ -43,7 +43,8 @@ func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
 // in py-opendisplay. A failed save sends no ROTATE_CONFIRM, so the display
 // keeps the old key and the session. After ROTATE_CONFIRM the display drops
 // the session, and the device opens a new one with the new key. If that
-// fails, the staged key may be the one the display has: keep it.
+// fails, the staged key may be the one the display has: keep it. The device
+// then tries again before the next command, and sends nothing until then.
 func (d *Device) RotateKey(save func(key []byte) error) error {
 	// Step 1: Renew a session near its end, then hold renew off until the end.
 	if err := d.renew(); err != nil {
@@ -68,15 +69,11 @@ func (d *Device) RotateKey(save func(key []byte) error) error {
 	if _, err := d.secKey(keyRotateConfirm, tag...); err != nil {
 		return err
 	}
-	d.sess, d.key = nil, kNew
-	ns, err := d.authenticate()
-	if err == nil && ns == nil {
-		err = errors.New("the display is no longer claimed")
-	}
-	if err != nil {
+	// Step 2: Open the new session, and keep the old one until it opens.
+	d.key, d.lost, d.renewing = kNew, true, false
+	if err := d.renew(); err != nil {
 		return fmt.Errorf("session with the new key: %w", err)
 	}
-	d.sess = ns
 	return nil
 }
 

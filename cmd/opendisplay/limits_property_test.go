@@ -128,7 +128,8 @@ func FuzzServeHalfRequest(f *testing.F) {
 		case <-time.After(8 * time.Second):
 			t.Fatalf("a client that sent %q and stopped still holds serve after 8 s", half)
 		}
-		if len(b) < 6 || !bytes.Equal(b[len(b)-6:], []byte{frameExit, 0, 0, 0, 1, 0}) || fd.buzzes != 1 {
+		wrongNextClient := len(b) < 6 || !bytes.Equal(b[len(b)-6:], []byte{frameExit, 0, 0, 0, 1, 0}) || fd.buzzes != 1
+		if wrongNextClient {
 			t.Fatalf("the next client after %q: reply %q, %d buzzes, want exit 0 and 1 buzz", half, b, fd.buzzes)
 		}
 	})

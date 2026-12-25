@@ -18,7 +18,8 @@ func TestVersionFromLdflags(t *testing.T) {
 
 func TestVersionFromBuildInfo(t *testing.T) {
 	code, out, _ := runCLI(t, "version")
-	if code != 0 || !strings.HasPrefix(out, "opendisplay ") || strings.Fields(out)[1] == "" {
+	noVersion := code != 0 || !strings.HasPrefix(out, "opendisplay ") || strings.Fields(out)[1] == ""
+	if noVersion {
 		t.Fatalf("exit %d, output %q", code, out)
 	}
 }

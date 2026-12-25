@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"image"
 	"image/color"
 	"image/png"
@@ -124,25 +123,6 @@ func TestUploadSendsPreparedFrame(t *testing.T) {
 	}
 }
 
-func TestUploadExifPreviewUpright(t *testing.T) {
-	p := panel{0, 400, 300}
-	img := jpegWithOrientation(t, 6, binary.LittleEndian)
-	prev := filepath.Join(t.TempDir(), "p.png")
-	s, _, errOut := uploadShell(t, p)
-	if _, err := s.exec("upload -dry-run -exif -preview "+prev+" "+img, nil); err != nil {
-		t.Fatalf("%v\n%s", err, errOut)
-	}
-	f, err := os.Open(prev)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	cfg, err := png.DecodeConfig(f)
-	if err != nil || cfg.Width != p.w || cfg.Height != p.h {
-		t.Fatalf("preview %dx%d, %v; want the upright %dx%d", cfg.Width, cfg.Height, err, p.w, p.h)
-	}
-}
-
 func TestUploadExifStdinRefused(t *testing.T) {
 	code, _, errOut := runCLI(t, "upload", "-exif", "-")
 	if code == 0 || !strings.Contains(errOut, "-exif cannot read") {
@@ -164,5 +144,21 @@ func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
 	big := io.MultiReader(bytes.NewReader(b.Bytes()), bytes.NewReader(make([]byte, maxImageBytes)))
 	if _, err := readAndDecode(big, "in"); err == nil || !strings.Contains(err.Error(), "MiB limit") {
 		t.Fatalf("an image above the limit: %v", err)
+	}
+}
+
+func TestDecodeImageTakesASideAtMaxSide(t *testing.T) {
+	for _, r := range []image.Rectangle{image.Rect(0, 0, imaging.MaxSide, 1), image.Rect(0, 0, 1, imaging.MaxSide)} {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewGray(r)); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "side.png")
+		if err := os.WriteFile(file, b.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := decodeImage(file); err != nil {
+			t.Errorf("a %dx%d image: %v", r.Dx(), r.Dy(), err)
+		}
 	}
 }

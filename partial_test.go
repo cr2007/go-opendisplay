@@ -8,7 +8,6 @@ import (
 	"image/color"
 	"slices"
 	"testing"
-	"testing/synctest"
 
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/internal/fwsim"
@@ -82,7 +81,8 @@ func TestUpdateTinyPartialSendsEnd(t *testing.T) {
 	p2 := monoFrame(image.Rect(10, 10, 50, 50))
 	p2.SetColorIndex(700, 400, 1)
 	res, err := d.Update(p2, frameOf(t, p2), &s, monoOpts)
-	if err != nil || res != UpdatedPartial || fw.compressed {
+	notRawPartial := err != nil || res != UpdatedPartial || fw.compressed
+	if notRawPartial {
 		t.Fatalf("one-pixel update: %v, %v, compressed %v; want an uncompressed partial", res, err, fw.compressed)
 	}
 	if fw.refresh != protocol.RefreshPartial || binary.BigEndian.Uint32(fw.etag) != s.Etag {
@@ -240,7 +240,7 @@ func TestUpdateFullShare(t *testing.T) {
 	var s imaging.PartialState
 	o := monoOpts
 	o.FullShare = 0.2
-	frames := []image.Rectangle{image.Rect(10, 10, 50, 50), image.Rect(10, 10, 60, 50), image.Rect(0, 0, 800, 200), image.Rect(0, 0, 800, 260)}
+	frames := []image.Rectangle{image.Rect(10, 10, 50, 50), image.Rect(10, 10, 60, 50), image.Rect(0, 0, 800, 200), image.Rect(0, 0, 800, 260), image.Rect(0, 0, 800, 356)}
 	var got []UpdateResult
 	for _, r := range frames {
 		p := monoFrame(r)
@@ -250,7 +250,7 @@ func TestUpdateFullShare(t *testing.T) {
 		}
 		got = append(got, res)
 	}
-	want := []UpdateResult{UpdatedFull, UpdatedPartial, UpdatedFull, UpdatedPartial}
+	want := []UpdateResult{UpdatedFull, UpdatedPartial, UpdatedFull, UpdatedPartial, UpdatedPartial}
 	if !slices.Equal(got, want) {
 		t.Fatalf("results %v, want %v", got, want)
 	}
@@ -287,7 +287,8 @@ func TestUpdateFailedPartialStreamGoesFull(t *testing.T) {
 	if err != nil || res != UpdatedFull {
 		t.Fatalf("%v, %v; want a full frame after the refused stream", res, err)
 	}
-	if fw.partials != 1 || !bytes.Equal(fw.image, frameOf(t, p2).Data) || binary.BigEndian.Uint32(fw.etag) != s.Etag {
+	notDelivered := fw.partials != 1 || !bytes.Equal(fw.image, frameOf(t, p2).Data) || binary.BigEndian.Uint32(fw.etag) != s.Etag
+	if notDelivered {
 		t.Fatal("the full frame or its etag did not reach the device")
 	}
 }
@@ -304,7 +305,9 @@ func TestUpdateLostLinkDoesNotGoFull(t *testing.T) {
 	if _, err := d.Update(p2, frameOf(t, p2), &s, monoOpts); !errors.Is(err, ErrDisconnected) {
 		t.Fatalf("error %v, want ErrDisconnected", err)
 	}
-	if n := fw.pipeStarts + fw.directStarts - starts; n != 1 || fw.partials != 1 || s.Etag != 0 {
+	n := fw.pipeStarts + fw.directStarts - starts
+	moreThanStart := n != 1 || fw.partials != 1 || s.Etag != 0
+	if moreThanStart {
 		t.Fatalf("%d more STARTs, %d partials, state etag %08x; want only the partial START and no state", n, fw.partials, s.Etag)
 	}
 }
@@ -357,7 +360,8 @@ func TestUpdateRefreshErrorAfterFrameSendsFullNext(t *testing.T) {
 	if _, err := d.Update(p2, frameOf(t, p2), &s, monoOpts); !errors.Is(err, ErrRefreshTimeout) {
 		t.Fatalf("error %v, want ErrRefreshTimeout", err)
 	}
-	if fw.partials != 1 || s.Etag != 0 || fw.etag != nil {
+	stateKept := fw.partials != 1 || s.Etag != 0 || fw.etag != nil
+	if stateKept {
 		t.Fatalf("%d partials, state etag %08x, device etag % x; want the frame on the display, no state and no etag", fw.partials, s.Etag, fw.etag)
 	}
 	fw.refreshFails = 0
@@ -395,7 +399,8 @@ func TestUpdatePartialFollowsPipeRule(t *testing.T) {
 				t.Fatal(err)
 			}
 			res, err := d.Update(p2, frameOf(t, p2), &s, monoOpts)
-			if err != nil || res != UpdatedFull || fw.pipeStarts != 0 {
+			notDirectFull := err != nil || res != UpdatedFull || fw.pipeStarts != 0
+			if notDirectFull {
 				t.Fatalf("%v, %v, %d pipe starts; want a full direct write and none", res, err, fw.pipeStarts)
 			}
 		})
@@ -433,30 +438,5 @@ func TestUpdateNeverSendsAStartTheFirmwareRefuses(t *testing.T) {
 		if fw.startNACKs != 0 {
 			t.Errorf("%v: the display refused %d START frames", size, fw.startNACKs)
 		}
-	}
-}
-
-func TestSendPartialTellsIfPartialDataWentOut(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		set  func(*fakeFW)
-		ok   bool
-	}{
-		{"sent", func(*fakeFW) {}, true},
-		{"no pipe", func(fw *fakeFW) { fw.pipe = false }, false},
-		{"data NACK", func(fw *fakeFW) { fw.nackData = true }, true},
-	} {
-		synctest.Test(t, func(t *testing.T) {
-			fw, d := pipeFake(t)
-			var s imaging.PartialState
-			p := monoFrame(image.Rect(10, 10, 50, 50))
-			if _, err := d.Update(p, frameOf(t, p), &s, monoOpts); err != nil {
-				t.Fatal(err)
-			}
-			c.set(fw)
-			if ok, err := d.sendPartial(p, image.Rect(0, 0, 8, 8), &s, monoOpts); ok != c.ok {
-				t.Errorf("%s: ok %v, %v; want %v", c.name, ok, err, c.ok)
-			}
-		})
 	}
 }

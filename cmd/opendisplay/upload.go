@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"image"
+	"image/draw"
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
@@ -26,7 +27,7 @@ import (
 var uploadCmd = &command{
 	name: "upload", args: "[flags] IMAGE", nargs: 1,
 	summary: "Send an image to the display.",
-	details: "IMAGE is a PNG, JPEG or GIF file, or - for stdin.\nThe command converts an embedded ICC profile to sRGB when it can.\nCtrl-C closes the link and stops the upload.",
+	details: "IMAGE is a PNG, JPEG or GIF file, or - for stdin (not in the shell).\nThe command converts an embedded ICC profile to sRGB when it can.\nCtrl-C closes the link and stops the upload.",
 	examples: []string{
 		"opendisplay upload photo.jpg",
 		"opendisplay upload -d AA:BB:CC:DD:EE:FF -fit cover -dither floyd_steinberg photo.jpg",
@@ -332,14 +333,33 @@ func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) 
 	if int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
 		return nil, fmt.Errorf("image %s is %dx%d, above the %d pixel limit", name, cfg.Width, cfg.Height, maxImagePixels)
 	}
+	if cfg.Width > imaging.MaxSide || cfg.Height > imaging.MaxSide {
+		return nil, fmt.Errorf("image %s is %dx%d, a side above the %d px limit", name, cfg.Width, cfg.Height, imaging.MaxSide)
+	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	img, _, err := image.Decode(bufio.NewReader(r))
+	img, format, err := image.Decode(bufio.NewReader(r))
 	if err != nil {
 		return nil, fmt.Errorf("decode %s: %w", name, err)
 	}
+	if format == "gif" {
+		img = onScreen(img, cfg.Width, cfg.Height)
+	}
 	return applyProfile(img, head, name), nil
+}
+
+// onScreen gives the first frame of a GIF on a white image of its screen size, as Pillow keeps that
+// size. A frame that fills the screen comes back as it is.
+func onScreen(frame image.Image, w, h int) image.Image {
+	screen := image.Rect(0, 0, w, h)
+	if frame.Bounds() == screen {
+		return frame
+	}
+	out := image.NewRGBA(screen)
+	draw.Draw(out, screen, image.White, image.Point{}, draw.Src)
+	draw.Draw(out, frame.Bounds(), frame, frame.Bounds().Min, draw.Over)
+	return out
 }
 
 // applyProfile converts img to sRGB with the ICC profile in file. It gives img

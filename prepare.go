@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
-	"slices"
 
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/dither"
@@ -48,7 +47,9 @@ type PrepareOptions struct {
 // the uncompressed frame and the dithered palette indexes. It does not convert
 // colour profiles; package icc does that.
 func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Paletted, error) {
-	if int64(t.Width)*int64(t.Height) > MaxPanelPixels {
+	tooLarge := t.Width > MaxPanelPixels || t.Height > MaxPanelPixels ||
+		int64(t.Width)*int64(t.Height) > MaxPanelPixels
+	if tooLarge {
 		return nil, nil, fmt.Errorf("panel %dx%d is above the %d pixel limit", t.Width, t.Height, MaxPanelPixels)
 	}
 	src, err := fitted(img, t, o)
@@ -65,7 +66,13 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 	}
 	bwry := palettes.BWRYCodes(t.PanelIC)
 	if t.BWRYCodes != nil {
-		if s := slices.Sorted(slices.Values(t.BWRYCodes[:])); !slices.Equal(s, []int{0, 1, 2, 3}) {
+		seen := 0
+		for _, c := range t.BWRYCodes {
+			if uint(c) < 4 {
+				seen |= 1 << c
+			}
+		}
+		if seen != 0b1111 {
 			return nil, nil, fmt.Errorf("device code_map %v is not a permutation of 0..3", *t.BWRYCodes)
 		}
 		bwry = *t.BWRYCodes
@@ -79,12 +86,18 @@ func Prepare(img image.Image, t Target, o PrepareOptions) ([]byte, *image.Palett
 // paletted image at the panel size with no rotation comes back as it is.
 func fitted(img image.Image, t Target, o PrepareOptions) (image.Image, error) {
 	rot := ((t.Rotation+o.Rotate)%360 + 360) % 360
-	if p, ok := img.(*image.Paletted); ok && rot == 0 && p.Rect.Dx() == t.Width && p.Rect.Dy() == t.Height && p.Opaque() {
+	p, ok := img.(*image.Paletted)
+	asIs := ok && rot == 0 && p.Rect.Dx() == t.Width && p.Rect.Dy() == t.Height && p.Opaque()
+	if asIs {
 		return p, nil
 	}
 	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation(rot))
-	if err != nil || rgba.Bounds().Dx() == t.Width && rgba.Bounds().Dy() == t.Height {
+	if err != nil {
 		return rgba, err
+	}
+	sizeFits := rgba.Bounds().Dx() == t.Width && rgba.Bounds().Dy() == t.Height
+	if sizeFits {
+		return rgba, nil
 	}
 	return imaging.Fit(rgba, t.Width, t.Height, o.Fit)
 }

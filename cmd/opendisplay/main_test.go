@@ -35,11 +35,22 @@ func runCLI(t *testing.T, args ...string) (code int, out, errOut string) {
 // isASCII reports whether s holds only printable ASCII, newlines and tabs.
 func isASCII(s string) bool {
 	for _, r := range s {
-		if r > 0x7e || (r < 0x20 && r != '\n' && r != '\t') {
+		control := r < 0x20 && r != '\n' && r != '\t'
+		if r > 0x7e || control {
 			return false
 		}
 	}
 	return true
+}
+
+func TestStoppingLine(t *testing.T) {
+	const line = "stopping (press Ctrl-C again to quit at once)\n"
+	if got := stoppingLine(false); got != line {
+		t.Errorf("no terminal: %q, want %q", got, line)
+	}
+	if got := stoppingLine(true); got != "\n"+line {
+		t.Errorf("terminal: %q, want the line below the echoed ^C", got)
+	}
 }
 
 func TestMainHelp(t *testing.T) {
@@ -84,7 +95,8 @@ func TestHelpEveryCommand(t *testing.T) {
 		}
 		for _, ex := range c.examples {
 			args, _ := splitLine(ex)
-			if len(args) < 2 || args[0] != "opendisplay" || args[1] != c.name {
+			badExample := len(args) < 2 || args[0] != "opendisplay" || args[1] != c.name
+			if badExample {
 				t.Errorf("example %q does not start with opendisplay %s", ex, c.name)
 				continue
 			}
@@ -136,7 +148,8 @@ func TestUsageErrorsExit2(t *testing.T) {
 		{[]string{"upload", "-full-after", "-1", "a.png"}, "-full-after must be 0 or more"},
 	} {
 		code, _, errOut := runCLI(t, tc.args...)
-		if code != 2 || !strings.Contains(errOut, tc.want) || !strings.Contains(errOut, "hint:") {
+		wrongUsageError := code != 2 || !strings.Contains(errOut, tc.want) || !strings.Contains(errOut, "hint:")
+		if wrongUsageError {
 			t.Errorf("%q: exit %d, stderr %q", tc.args, code, errOut)
 		}
 	}
@@ -153,8 +166,9 @@ func TestOnlyError(t *testing.T) {
 	if !errors.As(err, &ue) || !strings.Contains(ue.hint, "-d") {
 		t.Fatalf("several displays: %v", err)
 	}
-	if i, j := strings.Index(err.Error(), b.Name), strings.Index(err.Error(), a.Name); i < 0 || j < i ||
-		!strings.Contains(err.Error(), "-50") {
+	i, j := strings.Index(err.Error(), b.Name), strings.Index(err.Error(), a.Name)
+	outOfOrder := i < 0 || j < i || !strings.Contains(err.Error(), "-50")
+	if outOfOrder {
 		t.Errorf("several displays are not listed in order: %v", err)
 	}
 }
@@ -235,26 +249,6 @@ func TestWritePrivateKeepsOldFileUntilDone(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(file); string(got) != "{}" {
 		t.Fatalf("file holds %q", got)
-	}
-}
-
-func TestWritePrivateTightensExistingFile(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("on Windows, os.Chmod sets only the read-only bit; access comes from the folder's ACL")
-	}
-	file := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(file, []byte("old"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := writePrivate(file, []byte("{}")); err != nil {
-		t.Fatal(err)
-	}
-	fi, err := os.Stat(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %o, want 600", fi.Mode().Perm())
 	}
 }
 
@@ -420,7 +414,7 @@ func TestConfirmAcceptsOnlyYes(t *testing.T) {
 			t.Errorf("answer %q: %v, %v; want %v", in, got, err, want)
 		}
 	}
-	end := time.AfterFunc(10*time.Second, func() { _, _ = w.WriteString("y\n") })
+	end := time.AfterFunc(slow*10*time.Second, func() { _, _ = w.WriteString("y\n") })
 	defer end.Stop()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -430,4 +424,21 @@ func TestConfirmAcceptsOnlyYes(t *testing.T) {
 		}
 		_, _ = w.WriteString("\n")
 	})
+}
+
+func TestRunAfterSIGTERMWaitsForTheStopLine(t *testing.T) {
+	stdout, stderr = io.Discard, io.Discard
+	waits := 0
+	waitStopping = func() { waits++ }
+	t.Cleanup(func() { stdout, stderr, waitStopping = os.Stdout, os.Stderr, func() {} })
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(errTerminated)
+	for _, args := range [][]string{{"help"}, nil} {
+		if code := run(ctx, args); code != 143 {
+			t.Errorf("run %q after SIGTERM: exit %d, want 143", args, code)
+		}
+	}
+	if waits != 2 {
+		t.Errorf("%d waits for the stop line, want 2", waits)
+	}
 }

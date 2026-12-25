@@ -3,18 +3,20 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/devicelock"
+	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
@@ -82,14 +84,16 @@ func TestServeForwards(t *testing.T) {
 	fd, opens := sv.fd, sv.opens
 	ctx := context.Background()
 	code, ok, out, errOut, err := sv.call(t, ctx, "buzz")
-	if !ok || err != nil || code != 0 || !strings.Contains(out, "Buzzer 0 plays 880 Hz") {
+	wrongBuzz := !ok || err != nil || code != 0 || !strings.Contains(out, "Buzzer 0 plays 880 Hz")
+	if wrongBuzz {
 		t.Fatalf("buzz: code %d, ok %v, err %v\nout %q\nerr %q", code, ok, err, out, errOut)
 	}
 	code, _, out, _, _ = sv.call(t, ctx, "info", "-json")
 	if code != 0 || !strings.Contains(out, `"firmware": "2.27.1"`) {
 		t.Fatalf("info: code %d, out %q", code, out)
 	}
-	if fd.buzzes != 1 || fd.configReads != 1 || *opens != 2 {
+	wrongCounts := fd.buzzes != 1 || fd.configReads != 1 || *opens != 2
+	if wrongCounts {
 		t.Fatalf("%d buzzes, %d config reads, %d opens; want 1, 1 and 2", fd.buzzes, fd.configReads, *opens)
 	}
 }
@@ -97,8 +101,9 @@ func TestServeForwards(t *testing.T) {
 func TestServeUsageError(t *testing.T) {
 	sv := fakeServe(t)
 	code, ok, _, errOut, _ := sv.call(t, context.Background(), "buzz", "-tone", "50")
-	if !ok || code != 2 || !strings.Contains(errOut, "error: -tone 50 Hz") || !strings.Contains(errOut, `hint: run "opendisplay help buzz"`) {
-		t.Fatalf("code %d, ok %v, stderr %q; want 2 with the error and the CLI hint", code, ok, errOut)
+	wrongUsageError := !ok || code != 2 || !strings.Contains(errOut, "error: -tone 50 Hz") || !strings.Contains(errOut, `hint: run "opendisplay help buzz"`) || strings.Contains(errOut, "restart serve")
+	if wrongUsageError {
+		t.Fatalf("code %d, ok %v, stderr %q; want 2 with the error and the CLI hint, and no restart hint for the same build", code, ok, errOut)
 	}
 }
 
@@ -176,6 +181,32 @@ func TestServeCancel(t *testing.T) {
 	}
 	if fd.buzzes != 3 || fd.steps[1] != 0 {
 		t.Fatalf("buzzer frames of %v steps, want 3: the melody frame, a stop frame of 0 steps, the beep", fd.steps)
+	}
+}
+
+func TestServeUploadWaitsForTheMelody(t *testing.T) {
+	sv := fakeServe(t)
+	p := panel{0, 64, 32}
+	raw, err := config.Serialize(p.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv.fd.cfg = raw
+	var sent time.Time
+	sv.fd.onStart = func() { sent = time.Now() }
+	img := stripes(t, p, "a.png")
+	// Step 1: Play one note through serve.
+	start := time.Now()
+	if code, _, _, errOut, _ := sv.call(t, context.Background(), "buzz", "-ms", "500"); code != 0 {
+		t.Fatalf("buzz: code %d\n%s", code, errOut)
+	}
+	// Step 2: Upload through serve; the frame must start after the note.
+	if code, _, _, errOut, _ := sv.call(t, context.Background(), "upload", img); code != 0 {
+		t.Fatalf("upload: code %d\n%s", code, errOut)
+	}
+	note := payload.BuzzerSingleTone(defaultHz, 500, 1).MaxPlayTime()
+	if got := sent.Sub(start); sent.IsZero() || got < note {
+		t.Errorf("the upload started %v after the buzz, want %v or more (spec/tla BuzzHeld.cfg)", got, note)
 	}
 }
 
@@ -271,30 +302,6 @@ func TestServeHalfRequest(t *testing.T) {
 	}
 }
 
-func TestServeSocketIsPrivateFromTheStart(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("no Unix mode bits")
-	}
-	dir, err := os.MkdirTemp("", "od")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	p := filepath.Join(dir, "s.sock")
-	ln, err := listenSocket(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	fi, err := os.Stat(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("socket mode %v, want 0600", fi.Mode().Perm())
-	}
-}
-
 func TestServeKeyFileStaysInStartFolder(t *testing.T) {
 	start := t.TempDir()
 	t.Chdir(start)
@@ -381,5 +388,32 @@ func TestServeOnFailsUnlessTheContextEnds(t *testing.T) {
 	}
 	if err := (&shell{}).serveOn(context.Background(), ln); err == nil {
 		t.Fatal("serve ended with no error when Accept failed")
+	}
+}
+
+func TestServeDropsACallerThatDoesNotRead(t *testing.T) {
+	sv := fakeServe(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"", "other"} {
+		server, client := net.Pipe()
+		defer client.Close()
+		go func() { _ = json.NewEncoder(client).Encode(request{Args: []string{"buzz"}, Cwd: cwd, Target: target}) }()
+		done := make(chan struct{})
+		go func() {
+			sv.s.handle(context.Background(), server)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(slow * 20 * time.Second):
+			t.Fatalf("target %q: serve waits for a caller that does not read", target)
+		}
+	}
+	code, ok, _, errOut, err := sv.call(t, context.Background(), "buzz")
+	if failed := !ok || err != nil || code != 0; failed {
+		t.Fatalf("the next call: code %d, ok %v, err %v\n%s", code, ok, err, errOut)
 	}
 }

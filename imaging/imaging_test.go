@@ -498,7 +498,9 @@ func TestZlibWindowBits(t *testing.T) {
 		{[]byte{0x78}, 0, false},
 		{[]byte{0x79, 0x9C}, 0, false},
 	} {
-		if bits, ok := ZlibWindowBits(c.in); ok != c.ok || (ok && bits != c.bits) {
+		bits, ok := ZlibWindowBits(c.in)
+		wrongAnswer := ok != c.ok || (ok && bits != c.bits)
+		if wrongAnswer {
 			t.Errorf("%x: got %d %v, want %d %v", c.in, bits, ok, c.bits, c.ok)
 		}
 	}
@@ -535,11 +537,15 @@ func TestPartialStateCountTrailer(t *testing.T) {
 		t.Fatal(err)
 	}
 	var r PartialState
-	if err := r.UnmarshalBinary(b); err != nil || r.Partials != 3 || r.Etag != 7 {
+	err = r.UnmarshalBinary(b)
+	restored := err == nil && r.Partials == 3 && r.Etag == 7
+	if !restored {
 		t.Fatalf("round trip: %v, %d partials, etag %d", err, r.Partials, r.Etag)
 	}
 	py := b[:len(b)-8]
-	if err := r.UnmarshalBinary(py); err != nil || r.Partials != 0 || r.Etag != 7 {
+	err = r.UnmarshalBinary(py)
+	readPython := err == nil && r.Partials == 0 && r.Etag == 7
+	if !readPython {
 		t.Fatalf("Python bytes: %v, %d partials, etag %d", err, r.Partials, r.Etag)
 	}
 }

@@ -60,7 +60,8 @@ func TestSetBuzzerVolumeRefuses(t *testing.T) {
 	if err := d.SetBuzzerVolume(&config.Config{}, 10); err == nil {
 		t.Fatal("a config with no buzzer accepted")
 	}
-	if c.Buzzers[0].DutyPercent != old || len(fw.cfgFrames) != 0 || fw.reboots != 0 {
+	changed := c.Buzzers[0].DutyPercent != old || len(fw.cfgFrames) != 0 || fw.reboots != 0
+	if changed {
 		t.Fatal("a refused call changed the config or the display")
 	}
 }

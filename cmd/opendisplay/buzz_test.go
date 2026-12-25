@@ -16,7 +16,8 @@ func TestBuzzConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := payload.BuzzerStep{FrequencyIndex: 144, DurationUnits: 40}
-	if len(c.Patterns) != 1 || len(c.Patterns[0].Steps) != 1 || c.Patterns[0].Steps[0] != want || c.OuterRepeats != 1 {
+	notDefaultBeep := len(c.Patterns) != 1 || len(c.Patterns[0].Steps) != 1 || c.Patterns[0].Steps[0] != want || c.OuterRepeats != 1
+	if notDefaultBeep {
 		t.Fatalf("default beep = %+v, want one step %+v", c, want)
 	}
 	for _, tc := range []struct {
@@ -106,9 +107,16 @@ func TestCheckBuzzer(t *testing.T) {
 	}
 }
 
-func TestFrameSteps(t *testing.T) {
-	if a, b := frameSteps(true), frameSteps(false); a != 104 || b != 119 {
-		t.Errorf("frameSteps = %d sealed, %d plain; want 104 and 119", a, b)
+func TestFramesRefuseASmallLink(t *testing.T) {
+	c, err := buzzConfig(defaultHz, defaultMS, 1, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := frames(c, 0); err == nil || !strings.Contains(err.Error(), "too small") {
+		t.Errorf("0 steps in a frame: %v", err)
+	}
+	if _, err := frames(c, 1); err != nil {
+		t.Errorf("1 step in a frame: %v", err)
 	}
 }
 
@@ -135,7 +143,7 @@ func TestFramesSplit(t *testing.T) {
 }
 
 func TestFramesSplitByTime(t *testing.T) {
-	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1275 ", 30), false)
+	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1250 ", 30), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,8 +153,8 @@ func TestFramesSplitByTime(t *testing.T) {
 	}
 	total := 0
 	for _, f := range fs {
-		if ms := playMS(f); ms > maxPlayMS {
-			t.Errorf("a frame plays %d ms, above %d", ms, maxPlayMS)
+		if ms := int(f.MaxPlayTime().Milliseconds()); ms > maxPlayMS {
+			t.Errorf("a frame needs %d ms with the slip, above the %d ms cap (spec/tla BuzzCap.cfg)", ms, maxPlayMS)
 		}
 		total += len(f.Patterns[0].Steps)
 	}
@@ -160,21 +168,5 @@ func TestLongMelodyErrorNumbersNote(t *testing.T) {
 	_, err := buzzConfig(defaultHz, defaultMS, 1, melody, false)
 	if err == nil || !strings.Contains(err.Error(), `token 123 "X5"`) {
 		t.Fatalf("got %v, want token 123", err)
-	}
-}
-
-func TestFramesLeaveTheSlipBeforeTheCap(t *testing.T) {
-	c, err := buzzConfig(defaultHz, defaultMS, 1, strings.Repeat("A5:1250 ", 24), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fs, err := frames(c, 104)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range fs {
-		if ms := int(f.MaxPlayTime().Milliseconds()); ms > maxPlayMS {
-			t.Errorf("a frame of %d notes needs %d ms with the slip, above the %d ms cap (spec/tla BuzzCap.cfg)", len(f.Patterns[0].Steps), ms, maxPlayMS)
-		}
 	}
 }

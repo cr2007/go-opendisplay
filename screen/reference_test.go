@@ -34,10 +34,8 @@ func loadReference(t *testing.T) [][]bool {
 	return ink
 }
 
-var omitted = image.Rect(405, 350, 500, 378)
-
 var kindNames = map[kind]string{0: "background", kindTile: "tile fills", kindBorder: "borders and dotted frames",
-	kindPixelText: "pixel-font text", kindInterText: "Inter text", 255: "omitted (progress dots)"}
+	kindPixelText: "pixel-font text", kindInterText: "Inter text"}
 
 func TestReferenceComposition(t *testing.T) {
 	ref := loadReference(t)
@@ -48,9 +46,6 @@ func TestReferenceComposition(t *testing.T) {
 
 	kindAt := func(x, y int) kind {
 		p := image.Pt(x, y)
-		if p.In(omitted) {
-			return 255
-		}
 		best := kind(0)
 		for _, m := range marks {
 			if p.In(m.r) && m.k > best {
@@ -78,12 +73,10 @@ func TestReferenceComposition(t *testing.T) {
 			} else {
 				diff.SetColorIndex(x, y, 3)
 			}
-			if k != 255 {
-				bad = append(bad, image.Pt(x, y))
-			}
+			bad = append(bad, image.Pt(x, y))
 		}
 	}
-	keys := []kind{kindTile, kindBorder, kindPixelText, kindInterText, 0, 255}
+	keys := []kind{kindTile, kindBorder, kindPixelText, kindInterText, 0}
 	for _, k := range keys {
 		t.Logf("%-26s %5d px differ", kindNames[k], counts[k])
 	}

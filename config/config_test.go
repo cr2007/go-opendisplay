@@ -145,8 +145,9 @@ func TestKeyRedacted(t *testing.T) {
 	for _, verb := range []string{"%v", "%+v", "%#v", "%x", "%X", "%s", "%d", "%q"} {
 		for _, v := range []any{key, *c.Security, c.Security, *c} {
 			out := fmt.Sprintf(verb, v)
-			if strings.Contains(strings.ToLower(out), keyHex) || strings.Contains(out, "0 1 2 3 4 5") ||
-				strings.Contains(out, "0x0, 0x1, 0x2") {
+			leaksKey := strings.Contains(strings.ToLower(out), keyHex) || strings.Contains(out, "0 1 2 3 4 5") ||
+				strings.Contains(out, "0x0, 0x1, 0x2")
+			if leaksKey {
 				t.Fatalf("%s prints the key: %s", verb, out)
 			}
 		}
@@ -166,8 +167,9 @@ func TestWifiPasswordRedacted(t *testing.T) {
 	for _, verb := range []string{"%v", "%+v", "%#v", "%x", "%X", "%s", "%d", "%q"} {
 		for _, v := range []any{c.Wifi.Password, *c.Wifi, c.Wifi, *c} {
 			out := fmt.Sprintf(verb, v)
-			if strings.Contains(out, pw) || strings.Contains(strings.ToLower(out), pwHex) ||
-				strings.Contains(out, "104 117 110") || strings.Contains(out, "0x68, 0x75, 0x6e") {
+			leaksPassword := strings.Contains(out, pw) || strings.Contains(strings.ToLower(out), pwHex) ||
+				strings.Contains(out, "104 117 110") || strings.Contains(out, "0x68, 0x75, 0x6e")
+			if leaksPassword {
 				t.Fatalf("%s prints the password: %s", verb, out)
 			}
 		}
@@ -183,8 +185,9 @@ func TestCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if caps.Width != 800 || caps.Height != 480 || caps.ColorScheme != ColorBWRY || caps.PanelICType != 0x1D ||
-		caps.Rotation != 0 || caps.BWRYCodes == nil || *caps.BWRYCodes != [4]uint8{0, 1, 3, 2} {
+	notBWRY800x480 := caps.Width != 800 || caps.Height != 480 || caps.ColorScheme != ColorBWRY || caps.PanelICType != 0x1D ||
+		caps.Rotation != 0 || caps.BWRYCodes == nil || *caps.BWRYCodes != [4]uint8{0, 1, 3, 2}
+	if notBWRY800x480 {
 		t.Fatalf("got %+v codes %v", caps, caps.BWRYCodes)
 	}
 
@@ -193,11 +196,13 @@ func TestCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	caps, err = c.Capabilities()
-	if err != nil || caps.Rotation != 90 || caps.BWRYCodes != nil || caps.ColorScheme.String() != "BWRY" {
+	notRotatedBWRY := err != nil || caps.Rotation != 90 || caps.BWRYCodes != nil || caps.ColorScheme.String() != "BWRY"
+	if notRotatedBWRY {
 		t.Fatalf("got %+v, %v", caps, err)
 	}
 	d := c.Displays[0]
-	if !d.SupportsStreamingDecompression() || !d.SupportsZip() || !d.SupportsPipeWrite() || d.PartialUpdateSupport != 1 {
+	missingFlag := !d.SupportsStreamingDecompression() || !d.SupportsZip() || !d.SupportsPipeWrite() || d.PartialUpdateSupport != 1
+	if missingFlag {
 		t.Fatalf("display flags: %+v", d)
 	}
 
@@ -298,7 +303,8 @@ func TestDisplayModeKeepsAtMost8Passes(t *testing.T) {
 	b := make([]byte, 37)
 	b[15] = 20
 	m, ok := parseDisplayMode(b)
-	if !ok || len(m.LUTSlots) != 8 || len(m.VSN1) != 8 {
+	notCappedAt8 := !ok || len(m.LUTSlots) != 8 || len(m.VSN1) != 8
+	if notCappedAt8 {
 		t.Fatalf("20 passes: %v, %d LUT slots, %d VSN1; want 8 and 8", ok, len(m.LUTSlots), len(m.VSN1))
 	}
 }

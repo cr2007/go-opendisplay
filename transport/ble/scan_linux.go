@@ -49,13 +49,17 @@ func (st *scanState) start(objs map[dbus.ObjectPath]map[string]map[string]dbus.V
 // device, or a change of ManufacturerData or RSSI. It fails when the scan stops
 // or BlueZ restarts.
 func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
-	if s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" &&
-		len(s.Body) > 0 && s.Body[0] == "org.bluez" {
+	// Step 1: fail when BlueZ restarts.
+	bluezRestarted := s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" &&
+		len(s.Body) > 0 && s.Body[0] == "org.bluez"
+	if bluezRestarted {
 		return Found{}, false, errors.New("BlueZ restarted")
 	}
+	// Step 2: ignore signals of other senders.
 	if s.Sender != st.owner || len(s.Body) < 2 {
 		return Found{}, false, nil
 	}
+	// Step 3: update the device list and report.
 	switch s.Name {
 	case "org.freedesktop.DBus.ObjectManager.InterfacesAdded":
 		p, _ := s.Body[0].(dbus.ObjectPath)
@@ -84,6 +88,8 @@ func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
 	return Found{}, false, nil
 }
 
+// deviceChanged merges changes into a known device.
+// It gives a report when the advert data or the RSSI changed.
 func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[string]dbus.Variant) (Found, bool, error) {
 	props, ok := st.devices[p]
 	if iface != "org.bluez.Device1" || !ok {
@@ -101,6 +107,7 @@ func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[
 	return f, ok, nil
 }
 
+// adapterStopped gives an error when the adapter is off or discovery stopped.
 func adapterStopped(changes map[string]dbus.Variant) error {
 	if on, ok := changes["Powered"].Value().(bool); ok && !on {
 		return errors.New("bluetooth adapter is powered off")
@@ -111,8 +118,8 @@ func adapterStopped(changes map[string]dbus.Variant) error {
 	return nil
 }
 
-// foundFrom makes a report from BlueZ device properties. It is false for a device
-// that is not an OpenDisplay.
+// foundFrom makes a report from BlueZ device properties, with a name that is
+// safe to print. It is false for a device that is not an OpenDisplay.
 func foundFrom(props map[string]dbus.Variant, cached bool) (Found, bool) {
 	addr, _ := props["Address"].Value().(string)
 	mac, err := bluetooth.ParseMAC(addr)
@@ -176,6 +183,7 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 	return scanBus(ctx, bus, fn)
 }
 
+// scanBus calls fn for each display report until ctx ends, then gives nil.
 func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	// Step 1: listen for BlueZ signals before the device list is read.
 	ch, stop, err := listen(bus)
@@ -203,6 +211,7 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	return st.report(ctx, ch, fn)
 }
 
+// report calls fn for each signal that gives a report. It gives nil when ctx ends.
 func (st *scanState) report(ctx context.Context, ch <-chan *dbus.Signal, fn func(Found)) error {
 	for {
 		select {

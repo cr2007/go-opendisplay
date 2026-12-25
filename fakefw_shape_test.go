@@ -41,7 +41,8 @@ func TestFakeDataNACKCodeIsOneFirmwareCode(t *testing.T) {
 	start, _ := protocol.PipeStart(false, 32, 8, 244, 48000, nil)
 	wire(fw, start)
 	got := wire(fw, protocol.PipeData(0, []byte{1}))
-	if len(got) != 1 || len(got[0]) != 8 || got[0][0] != 0xFF || got[0][1] != 0x81 || got[0][2] < 0x02 || got[0][2] > 0x04 {
+	notPipeNACK := len(got) != 1 || len(got[0]) != 8 || got[0][0] != 0xFF || got[0][1] != 0x81 || got[0][2] < 0x02 || got[0][2] > 0x04
+	if notPipeNACK {
 		t.Fatalf("reply % x, want an 8-byte FF 81 NACK with code 02, 03 or 04", got)
 	}
 }
@@ -124,7 +125,9 @@ func TestFakePipeStartACKFlags(t *testing.T) {
 	}{"full": {full, 0x01}, "partial": {part, 0x03}} {
 		fw := newFakeFW(t)
 		fw.pipe, fw.etag = true, []byte{1, 2, 3, 4}
-		if got := wire(fw, c.start); len(got) != 1 || len(got[0]) != 8 || got[0][7] != c.want {
+		got := wire(fw, c.start)
+		wrongACK := len(got) != 1 || len(got[0]) != 8 || got[0][7] != c.want
+		if wrongACK {
 			t.Errorf("%s START: reply % x, want an 8-byte ACK with flags %02x", name, got, c.want)
 		}
 	}

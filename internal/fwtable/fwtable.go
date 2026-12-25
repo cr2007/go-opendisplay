@@ -1,94 +1,47 @@
 // Package fwtable is a small table of firmware 2.27.1 facts, written from
-// docs/adr and docs/research.md and not from the fakes. Script turns fuzz bytes
-// into command frames and gives the replies and the etag that the table
-// expects. Run plays them on a fake display. Each fake must give the replies of
-// the table, so all fakes give the same replies.
+// docs/adr and docs/research.md and not from the fakes. Run turns fuzz bytes
+// into command frames, plays them on a fake display, and compares the replies
+// and the etag with the table. So all fakes give the same replies.
 package fwtable
 
 import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-// Row is one firmware fact of the table and the lines of the docs that give it.
-type Row struct {
-	ID, Fact, Source string
-}
-
-// The rows of the table.
-var (
-	RUnknown = Row{"R1", "An opcode that the firmware does not route gets no reply and changes nothing.",
-		"ADR 15 item 4b (docs/adr/0015-test-strategy.md:30, communication.cpp:923); the routed opcodes of 2.x and 3.x are docs/research.md:97-123"}
-	RConfigRead = Row{"R2", "A config read gives frames [00 40][chunk:2 LE][size:2 LE, chunk 0 only][data] of at most 100 bytes; the data joins to the config.",
-		"ADR 15 item 4b (0015-test-strategy.md:28, communication.cpp:504-540)"}
-	RConfigACK = Row{"R3", "Each config write and config chunk frame gets the 4-byte ACK [00 op 00 00].",
-		"ADR 15 item 4b (0015-test-strategy.md:27, communication.cpp:587)"}
-	RDirect = Row{"R4", "An uncompressed direct START gets [00 70] and each DATA frame before the last gets [00 71].",
-		"no ADR line gives these bytes; the handlers are docs/research.md:109-110 (display_service.cpp:2261, 2405)"}
-	RDirectAuto = Row{"R5", "The DATA frame that fills the panel ends an uncompressed direct write: [00 72], then the refresh reply; the frame has no etag.",
-		"ADR 15 item 4b (0015-test-strategy.md:31, display_service.cpp:2457); ADR 6 item 2 (0006-upload-direct-write-and-pipe.md:15)"}
-	RDirectEnd = Row{"R6", "END of a direct write gets [00 72], then [00 73], or [00 74] when the refresh times out; an uncompressed write has no byte count check.",
-		"docs/research.md:291 (display_service.cpp:2503-2504); ADR 6 item 13 (0006-upload-direct-write-and-pipe.md:29)"}
-	REndNone = Row{"R7", "An END 0x72 with no direct upload gets no reply and changes nothing.",
-		"ADR 15 item 4b (0015-test-strategy.md:30, display_service.cpp:2503)"}
-	REtag = Row{"R8", "After a refresh the display holds the etag of the END; an END with no etag clears it; a refresh that times out clears it when the END has one and keeps the old one when it has none.",
-		"ADR 7 items 2b and 3 (0007-partial-refresh-and-frame-state.md:14-15); ADR 15 item 4b (0015-test-strategy.md:26, display_service.cpp:2590-2603)"}
-	RNoPipe = Row{"R9", "A display without the pipe does not answer 0x80.",
-		"ADR 6 item 3 (0006-upload-direct-write-and-pipe.md:19)"}
-	RStartACK = Row{"R10", "A good 0x80 START gets [00 80][01][max window][max ACK every][max frame:2 LE][flags]: bit 0 (selective repeat) always, bit 1 for a partial START. The limits are the setup of the display (32, 8, 244), not a firmware fact.",
-		"ADR 15 item 4b (0015-test-strategy.md:25, display_service.cpp:2973)"}
-	RStartNACK = Row{"R11", "A refused 0x80 START gets [FF 80][code][00]: 03 for a wrong total size, 05 for a wrong etag, 07 for a rectangle that is empty, off the 8-pixel grid or out of the panel. A refused partial START clears the etag.",
-		"ADR 15 item 4b (0015-test-strategy.md:29, display_service.cpp:2849-2907); the form [FF][op][code][00] is ADR 11 item 14 (0011-device-commands.md:37)"}
-	RStartBroken = Row{"R12", "A partial START with a short header (01) or an unknown flag bit (02) is refused and keeps the etag.",
-		"no ADR line: fix 6601b6e (display_service.cpp:2837-2903). ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15) says that every NACK clears the etag"}
-	RPartial = Row{"R13", "A partial needs a mono panel and x and width on the 8-pixel grid; its stream is two planes of width/8 x height bytes.",
-		"ADR 7 items 1 and 2 (0007-partial-refresh-and-frame-state.md:12-13); 800 x 480 mono is 48000 bytes (docs/research-tinygo.md:143)"}
-	RCadence = Row{"R14", "Pipe DATA in order gets an ACK [00 81][highest][mask:4 LE] after each nEff chunks (nEff: the ACK interval of the START, at most the window); a duplicate gets an ACK at once; mask bit i is chunk highest-1-i.",
-		"ADR 6 item 6 (0006-upload-direct-write-and-pipe.md:22)"}
-	RDataNACK = Row{"R15", "Pipe DATA over 248 bytes gets NACK 03, a sequence number out of the window on both sides NACK 04: [FF 81][code][highest][mask:4 LE]. The NACK ends the upload, and a partial upload loses the etag.",
-		"ADR 15 item 4b (0015-test-strategy.md:27 and :29, display_service.cpp:2735, 3001-3090); ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15)"}
-	RPipeEnd = Row{"R16", "The last byte of an uncompressed full pipe frame ends it, and a partial pipe ends on its END: [00 82], then the refresh reply. A flush ACK can come before [00 82].",
-		"ADR 6 items 5 and 10 (0006-upload-direct-write-and-pipe.md:21, :26); ADR 7 item 9 (0007-partial-refresh-and-frame-state.md:26)"}
+const (
+	r1  = "R1: An opcode that the firmware does not route gets no reply and changes nothing. [ADR 15 item 4b (docs/adr/0015-test-strategy.md:30, communication.cpp:923); the routed opcodes of 2.x and 3.x are docs/research.md:97-123]"
+	r2  = "R2: A config read gives frames [00 40][chunk:2 LE][size:2 LE, chunk 0 only][data] of at most 100 bytes; the data joins to the config. [ADR 15 item 4b (0015-test-strategy.md:28, communication.cpp:504-540)]"
+	r3  = "R3: Each config write and config chunk frame gets the 4-byte ACK [00 op 00 00]. [ADR 15 item 4b (0015-test-strategy.md:27, communication.cpp:587)]"
+	r4  = "R4: An uncompressed direct START gets [00 70] and each DATA frame before the last gets [00 71]. [no ADR line gives these bytes; the handlers are docs/research.md:109-110 (display_service.cpp:2261, 2405)]"
+	r5  = "R5: The DATA frame that fills the panel ends an uncompressed direct write: [00 72], then the refresh reply; the frame has no etag. [ADR 15 item 4b (0015-test-strategy.md:31, display_service.cpp:2457); ADR 6 item 2 (0006-upload-direct-write-and-pipe.md:15)]"
+	r6  = "R6: END of a direct write gets [00 72], then [00 73], or [00 74] when the refresh times out; an uncompressed write has no byte count check. [docs/research.md:291 (display_service.cpp:2503-2504); ADR 6 item 13 (0006-upload-direct-write-and-pipe.md:29)]"
+	r7  = "R7: An END 0x72 with no direct upload gets no reply and changes nothing. [ADR 15 item 4b (0015-test-strategy.md:30, display_service.cpp:2503)]"
+	r8  = "R8: After a refresh the display holds the etag of the END; an END with no etag clears it; a refresh that times out clears it when the END has one and keeps the old one when it has none. [ADR 7 items 2b and 3 (0007-partial-refresh-and-frame-state.md:14-15); ADR 15 item 4b (0015-test-strategy.md:26, display_service.cpp:2590-2603)]"
+	r9  = "R9: A display without the pipe does not answer 0x80. [ADR 6 item 3 (0006-upload-direct-write-and-pipe.md:19)]"
+	r10 = "R10: A good 0x80 START gets [00 80][01][max window][max ACK every][max frame:2 LE][flags]: bit 0 (selective repeat) always, bit 1 for a partial START. The limits are the setup of the display (32, 8, 244), not a firmware fact. [ADR 15 item 4b (0015-test-strategy.md:25, display_service.cpp:2973)]"
+	r11 = "R11: A refused 0x80 START gets [FF 80][code][00]: 03 for a wrong total size, 05 for a wrong etag, 07 for a rectangle that is empty, off the 8-pixel grid or out of the panel. A refused partial START clears the etag. [ADR 15 item 4b (0015-test-strategy.md:29, display_service.cpp:2849-2907); the form [FF][op][code][00] is ADR 11 item 14 (0011-device-commands.md:37)]"
+	r12 = "R12: A partial START with a short header (01) or an unknown flag bit (02) is refused and keeps the etag. [no ADR line: fix 6601b6e (display_service.cpp:2837-2903). ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15) says that every NACK clears the etag]"
+	r13 = "R13: A partial needs a mono panel and x and width on the 8-pixel grid; its stream is two planes of width/8 x height bytes. [ADR 7 items 1 and 2 (0007-partial-refresh-and-frame-state.md:12-13); 800 x 480 mono is 48000 bytes (docs/research-tinygo.md:143)]"
+	r14 = "R14: Pipe DATA in order gets an ACK [00 81][highest][mask:4 LE] after each nEff chunks (nEff: the ACK interval of the START, at most the window); a duplicate gets an ACK at once; mask bit i is chunk highest-1-i. [ADR 6 item 6 (0006-upload-direct-write-and-pipe.md:22)]"
+	r15 = "R15: Pipe DATA over 248 bytes gets NACK 03, a sequence number out of the window on both sides NACK 04: [FF 81][code][highest][mask:4 LE]. The NACK ends the upload, and a partial upload loses the etag. [ADR 15 item 4b (0015-test-strategy.md:27 and :29, display_service.cpp:2735, 3001-3090); ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15)]"
+	r16 = "R16: The last byte of an uncompressed full pipe frame ends it, and a partial pipe ends on its END: [00 82], then the refresh reply. A flush ACK can come before [00 82]. [ADR 6 items 5 and 10 (0006-upload-direct-write-and-pipe.md:21, :26); ADR 7 item 9 (0007-partial-refresh-and-frame-state.md:26)]"
+	r17 = "R17: A manufacturer data read 0x0044 on a display without encryption gets [00 44] and the 16-byte record, and changes nothing. [ADR 15 item 4b (0015-test-strategy.md:32, communication.cpp:428-437); docs/research.md:102; ADR 11 item 11 (0011-device-commands.md:34)]"
 )
 
-// Display is the firmware setup that a fake stands for.
-type Display struct {
-	Config []byte // the bytes of a config read
-	W, H   int    // the size of the mono panel; 0 when the config has no display (ADR 15 item 4c)
-	Pipe   bool   // the display answers the pipe commands 0x80 to 0x82
-	Faults bool   // the fake can make a refresh time out
-}
-
-// Reply is one notification that the table expects. In a pipe DATA ACK or
-// NACK only the mask bits in Care count: no fact gives the bits of chunks
-// before chunk 0.
-type Reply struct {
-	B        []byte
-	Care     uint32
-	Optional bool // the display can leave it out
-}
-
-// Step is one command frame and what the table expects for it.
-type Step struct {
-	Frame      []byte
-	Unknown    bool // the opcode is not routed by the firmware
-	Fail       bool // the refresh of the upload in progress, or of the next one, times out
-	Want       []Reply
-	ReadConfig []byte // for a config read: the config that the replies give
-	Etag       []byte // the etag on the display after the frame
-	Rows       []Row
-}
-
 const (
-	maxSteps  = 3000
-	directMax = 230
-	pipeMax   = 248
-	maxFrame  = 244
+	panelW, panelH = 800, 480
+	panelBytes     = panelW / 8 * panelH
+	maxSteps       = 3000
+	directMax      = 230
+	pipeMax        = 248
+	maxFrame       = 244
 )
 
 // Config gives a valid config of about 4*data[0] bytes more than the minimum,
@@ -96,12 +49,29 @@ const (
 func Config(data []byte, display bool) *config.Config {
 	c := &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}}
 	if display {
-		c.Displays = []config.DisplayConfig{{PixelWidth: 800, PixelHeight: 480}}
+		c.Displays = []config.DisplayConfig{{PixelWidth: panelW, PixelHeight: panelH}}
 	}
 	if len(data) > 0 {
 		c.UnparsedTail = bytes.Repeat([]byte{0xEE}, 4*int(data[0]))
 	}
 	return c
+}
+
+// Step is one command frame and what the table expects for it: the replies
+// (the first can be absent for a flush ACK), the config of a config read, the
+// mask bits of a pipe DATA ACK or NACK that count, and the rules that say so.
+type Step struct {
+	Frame   []byte
+	Unknown bool   // the opcode is not routed by the firmware
+	Fail    bool   // the refresh of the upload in progress, or of the next one, times out
+	Etag    []byte // the etag on the display after the frame
+
+	want     [][]byte
+	flush    bool
+	care     uint32
+	config   []byte
+	msdReply bool
+	rules    []string
 }
 
 type upload struct {
@@ -110,7 +80,8 @@ type upload struct {
 }
 
 type gen struct {
-	d     Display
+	cfg   []byte
+	panel bool
 	in    []byte
 	steps []Step
 	etag  []byte
@@ -118,16 +89,17 @@ type gen struct {
 	up    *upload
 }
 
-// Script gives the steps of data for display d. data[0] sets the config (see
-// Config); each later group of bytes is one command, which the table answers.
-func Script(d Display, data []byte) []Step {
-	g := &gen{d: d}
+// script gives the steps of data. data[0] sets the config (see Config); each
+// later group of bytes is one command, which the table answers.
+func script(cfg []byte, panel bool, data []byte) []Step {
+	g := &gen{cfg: cfg, panel: panel}
 	if len(data) > 0 {
 		g.in = data[1:]
 	}
 	for len(g.in) > 0 && len(g.steps) < maxSteps {
 		g.op(g.b() % 10)
 	}
+	g.msd()
 	g.probe()
 	return g.steps
 }
@@ -142,19 +114,38 @@ func (g *gen) b() byte {
 	return c
 }
 
-// op adds the steps of command k.
+// op adds the steps of command k. A START during an upload sends more data of
+// it; a DATA or END that does not fit the upload becomes an END 0x72.
 func (g *gen) op(k byte) {
+	// Step 1: route data ops to the open upload.
+	direct := g.up != nil && !g.up.pipe
+	pipe := g.up != nil && g.up.pipe
+	switch {
+	case (k == 3 || k == 6) && direct:
+		g.directData(1 + int(g.b())%directMax)
+		return
+	case (k == 3 || k == 6) && pipe:
+		g.inOrder(1 + int(g.b())%pipeMax)
+		return
+	case (k == 7 || k == 8) && !pipe:
+		k = 5
+	}
+	// Step 2: add the steps of the op.
 	switch k {
 	case 0:
 		g.unknown()
 	case 1:
-		g.add(Step{Frame: frame(protocol.CmdConfigRead), ReadConfig: g.d.Config, Rows: []Row{RConfigRead}})
+		g.add(Step{Frame: protocol.Frame(protocol.CmdConfigRead), config: g.cfg, rules: []string{r2}})
 	case 2:
 		g.configWrite()
 	case 3:
 		g.directStart()
 	case 4:
-		g.directData(1 + int(g.b())%directMax)
+		if n := 1 + int(g.b())%directMax; direct {
+			g.directData(n)
+		} else {
+			g.directEnd()
+		}
 	case 5:
 		g.directEnd()
 	case 6:
@@ -177,6 +168,29 @@ func (g *gen) add(s Step) {
 	g.steps = append(g.steps, s)
 }
 
+// end adds the frame that ends the upload in progress with tag; the refresh
+// reply follows the replies of s. A refresh that works keeps tag (nil clears
+// the etag). One that times out clears the etag only when tag is set.
+func (g *gen) end(s Step, tag []byte) {
+	s.Fail = g.up.fail
+	reply := []byte{0x00, 0x73}
+	switch {
+	case s.Fail:
+		reply[1] = 0x74
+		if tag != nil {
+			g.etag = nil
+		}
+	default:
+		g.etag = tag
+	}
+	if tag != nil {
+		g.last = tag
+	}
+	g.up = nil
+	s.want = append(s.want, reply)
+	g.add(s)
+}
+
 // unknown adds an opcode that neither 2.x nor 3.x routes, with up to 7 bytes.
 func (g *gen) unknown() {
 	op := uint16(g.b())<<8 | uint16(g.b())
@@ -187,7 +201,7 @@ func (g *gen) unknown() {
 	for i := range p {
 		p[i] = g.b()
 	}
-	g.add(Step{Frame: frame(op, p), Unknown: true, Rows: []Row{RUnknown}})
+	g.add(Step{Frame: protocol.Frame(op, p), Unknown: true, rules: []string{r1}})
 }
 
 // routed reports whether firmware 2.x or 3.x routes op (docs/research.md:97-123).
@@ -198,74 +212,45 @@ func routed(op uint16) bool {
 
 // configWrite writes back the config that a config read gives, as the client does.
 func (g *gen) configWrite() {
-	first, rest := protocol.ConfigWrite(g.d.Config)
+	first, rest := protocol.ConfigWrite(g.cfg)
 	for _, f := range append([][]byte{first}, rest...) {
-		g.add(Step{Frame: f, Want: []Reply{{B: []byte{0x00, f[1], 0x00, 0x00}}}, Rows: []Row{RConfigACK}})
+		g.add(Step{Frame: f, want: [][]byte{{0x00, f[1], 0x00, 0x00}}, rules: []string{r3}})
 	}
-}
-
-// size gives the bytes of a full frame, or 0 when the panel is not known.
-func (g *gen) size() int { return (g.d.W + 7) / 8 * g.d.H }
-
-// more adds one more data frame to the upload in progress.
-func (g *gen) more() {
-	if g.up.pipe {
-		g.inOrder(1 + int(g.b())%pipeMax)
-		return
-	}
-	g.directData(1 + int(g.b())%directMax)
 }
 
 // directStart starts an uncompressed direct write.
 func (g *gen) directStart() {
-	if g.up != nil {
-		g.more()
-		return
+	g.up = &upload{fail: g.b()&1 == 1 && g.panel}
+	if g.panel {
+		g.up.total = panelBytes
 	}
-	g.up = &upload{fail: g.b()&1 == 1 && g.d.Faults, total: g.size()}
-	g.add(Step{Frame: frame(protocol.CmdDirectWriteStart), Want: want([]byte{0x00, 0x70}), Rows: []Row{RDirect}})
+	g.add(Step{Frame: protocol.Frame(protocol.CmdDirectWriteStart), want: [][]byte{{0x00, 0x70}}, rules: []string{r4}})
 }
 
 // directData sends n bytes of a direct write; the last bytes of a known panel end it.
 func (g *gen) directData(n int) {
 	u := g.up
-	if u == nil || u.pipe {
-		g.directEnd()
-		return
-	}
 	if u.total > 0 {
 		n = min(n, u.total-u.got)
 	}
 	u.got += n
-	f := frame(protocol.CmdDirectWriteData, make([]byte, n))
+	f := protocol.Frame(protocol.CmdDirectWriteData, make([]byte, n))
 	if u.total == 0 || u.got < u.total {
-		g.add(Step{Frame: f, Want: want([]byte{0x00, 0x71}), Rows: []Row{RDirect}})
+		g.add(Step{Frame: f, want: [][]byte{{0x00, 0x71}}, rules: []string{r4}})
 		return
 	}
-	g.etag, g.up = endEtag(g.etag, nil, !u.fail), nil
-	g.add(Step{Frame: f, Fail: u.fail, Want: want([]byte{0x00, 0x72}, refresh(u.fail)), Rows: []Row{RDirectAuto, REtag}})
+	g.end(Step{Frame: f, want: [][]byte{{0x00, 0x72}}, rules: []string{r5, r8}}, nil)
 }
 
 // directEnd sends END 0x72 with or without an etag.
 func (g *gen) directEnd() {
 	tag := g.tag()
-	f := frame(protocol.CmdDirectWriteEnd, []byte{0}, tag)
-	u := g.up
-	if u == nil || u.pipe {
-		g.add(Step{Frame: f, Rows: []Row{REndNone}})
+	f := protocol.Frame(protocol.CmdDirectWriteEnd, []byte{0}, tag)
+	if g.up == nil || g.up.pipe {
+		g.add(Step{Frame: f, rules: []string{r7}})
 		return
 	}
-	g.finish(tag)
-	g.add(Step{Frame: f, Fail: u.fail, Want: want([]byte{0x00, 0x72}, refresh(u.fail)), Rows: []Row{RDirectEnd, REtag}})
-}
-
-// finish ends the upload in progress with an END that carries tag.
-func (g *gen) finish(tag []byte) {
-	g.etag = endEtag(g.etag, tag, !g.up.fail)
-	if tag != nil {
-		g.last = tag
-	}
-	g.up = nil
+	g.end(Step{Frame: f, want: [][]byte{{0x00, 0x72}}, rules: []string{r6, r8}}, tag)
 }
 
 // tag gives an etag of four fuzz bytes, never 0, or nil when the low bit of a byte is 0.
@@ -280,17 +265,6 @@ func (g *gen) tag() []byte {
 	return t
 }
 
-// endEtag gives the etag after an END with tag and a refresh that works when ok.
-func endEtag(old, tag []byte, ok bool) []byte {
-	switch {
-	case tag != nil && ok:
-		return tag
-	case tag != nil || ok:
-		return nil
-	}
-	return old
-}
-
 type start struct {
 	flags, w, n byte
 	total       int
@@ -299,31 +273,48 @@ type start struct {
 	cut         int
 }
 
-// pipeStart sends a 0x80 START: full or partial, good or with one fault.
+// pipeStart sends a 0x80 START, full or partial, good or with one fault.
 func (g *gen) pipeStart() {
-	if g.up != nil {
-		g.more()
-		return
+	// Step 1: Take the choices.
+	v, fail := g.b()%8, g.b()&1 == 1 && g.panel
+	s := start{w: 1 + g.b()%32, n: 1 + g.b()%8}
+	if g.panel {
+		s.total = panelBytes
 	}
-	v, fail := g.b()%8, g.b()&1 == 1 && g.d.Faults
-	s := start{w: 1 + g.b()%32, n: 1 + g.b()%8, total: g.size()}
+	// Step 2: Send the full START or make a partial one.
 	switch {
-	case !g.d.Pipe:
-		g.add(Step{Frame: s.frame(), Rows: []Row{RNoPipe}})
+	case !g.panel:
+		g.add(Step{Frame: s.frame(), rules: []string{r9}})
 	case v == 0:
-		g.up = &upload{pipe: true, fail: fail, total: s.total, win: int(s.w), nEff: int(min(s.n, s.w))}
-		g.add(Step{Frame: s.frame(), Want: want(startACK(0x01)), Rows: []Row{RStartACK}})
+		g.accept(s, fail, r10)
 	case v == 1:
 		s.total += 1 + int(g.b())
-		g.add(Step{Frame: s.frame(), Want: want(startNACK(0x03)), Rows: []Row{RStartNACK}})
+		g.refuse(s, 0x03, r11)
 	default:
 		g.partialStart(s, v, fail)
 	}
 }
 
+// accept starts the pipe upload of s and adds the START with its ACK.
+func (g *gen) accept(s start, fail bool, rules ...string) {
+	partial, flags := false, byte(0x01)
+	if s.flags&protocol.PipeFlagPartial != 0 {
+		partial, flags = true, 0x03
+	}
+	ack := binary.LittleEndian.AppendUint16([]byte{0x00, 0x80, protocol.PipeVersion, 32, 8}, maxFrame)
+	g.up = &upload{pipe: true, partial: partial, fail: fail, total: s.total, win: int(s.w), nEff: int(min(s.n, s.w))}
+	g.add(Step{Frame: s.frame(), want: [][]byte{append(ack, flags)}, rules: rules})
+}
+
+// refuse adds the START of s with its NACK.
+func (g *gen) refuse(s start, code byte, rules ...string) {
+	g.add(Step{Frame: s.frame(), want: [][]byte{{0xFF, 0x80, code, 0x00}}, rules: rules})
+}
+
 // partialStart sends a partial START with fault v: 2 none, 3 etag, 4
 // rectangle, 5 size, 6 header, 7 flag. A display with no etag first gets one.
 func (g *gen) partialStart(s start, v byte, fail bool) {
+	// Step 1: Make a good partial START.
 	if g.etag == nil && v != 3 {
 		g.showFrame()
 	}
@@ -332,25 +323,25 @@ func (g *gen) partialStart(s start, v byte, fail bool) {
 	if g.etag != nil {
 		s.old = binary.BigEndian.Uint32(g.etag)
 	}
+	// Step 2: Put the fault in.
 	code := g.fault(&s, v)
-	if code != 0 {
-		if code != 0x01 && code != 0x02 {
-			g.etag = nil
-		}
-		g.add(Step{Frame: s.frame(), Want: want(startNACK(code)), Rows: []Row{RStartNACK, RStartBroken, RPartial}})
+	if code == 0 {
+		g.accept(s, fail, r10, r13)
 		return
 	}
-	g.up = &upload{pipe: true, partial: true, fail: fail, total: s.total, win: int(s.w), nEff: int(min(s.n, s.w))}
-	g.add(Step{Frame: s.frame(), Want: want(startACK(0x03)), Rows: []Row{RStartACK, RPartial}})
+	// Step 3: A bad header keeps the etag; each other refusal clears it.
+	if badHeader := code == 0x01 || code == 0x02; !badHeader {
+		g.etag = nil
+	}
+	g.refuse(s, code, r11, r12, r13)
 }
 
 // showFrame sends a direct START and an END with an etag, so that the display holds that etag.
 func (g *gen) showFrame() {
 	g.up = &upload{}
-	g.add(Step{Frame: frame(protocol.CmdDirectWriteStart), Want: want([]byte{0x00, 0x70}), Rows: []Row{RDirect}})
+	g.add(Step{Frame: protocol.Frame(protocol.CmdDirectWriteStart), want: [][]byte{{0x00, 0x70}}, rules: []string{r4}})
 	tag := []byte{g.b(), g.b(), g.b(), 1}
-	g.finish(tag)
-	g.add(Step{Frame: frame(protocol.CmdDirectWriteEnd, []byte{0}, tag), Want: want([]byte{0x00, 0x72}, refresh(false)), Rows: []Row{RDirectEnd, REtag}})
+	g.end(Step{Frame: protocol.Frame(protocol.CmdDirectWriteEnd, []byte{0}, tag), want: [][]byte{{0x00, 0x72}}, rules: []string{r6, r8}}, tag)
 }
 
 // fault puts fault v into s and gives the NACK code of the table, or 0.
@@ -378,8 +369,8 @@ func (g *gen) fault(s *start, v byte) byte {
 // rect gives a rectangle in the panel with x and width on the 8-pixel grid.
 func (g *gen) rect() [4]int {
 	wb, h := 1+int(g.b())%8, 1+int(g.b())%64
-	x := 8 * (int(g.b()) % (g.d.W/8 - wb + 1))
-	y := int(g.b()) % (g.d.H - h + 1)
+	x := 8 * (int(g.b()) % (panelW/8 - wb + 1))
+	y := int(g.b()) % (panelH - h + 1)
 	return [4]int{x, y, 8 * wb, h}
 }
 
@@ -394,9 +385,9 @@ func (g *gen) badRect(s *start) {
 	case 2:
 		r[3] = 0
 	case 3:
-		r[0] = g.d.W - r[2] + 8*(1+k%8)
+		r[0] = panelW - r[2] + 8*(1+k%8)
 	default:
-		r[1] = g.d.H - r[3] + 1 + k%8
+		r[1] = panelH - r[3] + 1 + k%8
 	}
 	s.total = 2 * (r[2] / 8) * r[3]
 }
@@ -414,28 +405,34 @@ func (s start) frame() []byte {
 	if s.cut > 0 {
 		p = p[:s.cut]
 	}
-	return frame(protocol.CmdPipeWriteStart, p)
+	return protocol.Frame(protocol.CmdPipeWriteStart, p)
 }
 
 // pipeData sends a pipe DATA frame: in order, a duplicate, too long or out of
 // the window. The two refusals come only in a partial pipe after its first chunk.
 func (g *gen) pipeData() {
 	u := g.up
-	if u == nil || !u.pipe {
-		g.directEnd()
-		return
-	}
-	switch v, k := g.b()%4, int(g.b()); {
-	case u.next == 0 || v == 0 || !u.partial && v > 1:
+	v, k := g.b()%4, int(g.b())
+	next := u.next == 0 || v == 0 || !u.partial && v > 1
+	switch {
+	case next:
 		g.inOrder(1 + k%pipeMax)
 	case v == 1:
 		u.since = 0
-		g.add(Step{Frame: frame(protocol.CmdPipeWriteData, []byte{byte(u.next - 1 - k%min(u.next, u.win)), 0}), Want: []Reply{dataACK(u.next)}, Rows: []Row{RCadence}})
+		dup := byte(u.next - 1 - k%min(u.next, u.win))
+		g.add(ackStep(protocol.Frame(protocol.CmdPipeWriteData, []byte{dup, 0}), u.next, r14))
 	case v == 2:
-		g.dataNACK(frame(protocol.CmdPipeWriteData, []byte{byte(u.next)}, make([]byte, pipeMax+1+k%8)), 0x03)
+		g.dataNACK(protocol.Frame(protocol.CmdPipeWriteData, []byte{byte(u.next)}, make([]byte, pipeMax+1+k%8)), 0x03)
 	default:
-		g.dataNACK(frame(protocol.CmdPipeWriteData, []byte{byte(u.next + u.win + k%(256-2*u.win)), 0}), 0x04)
+		g.dataNACK(protocol.Frame(protocol.CmdPipeWriteData, []byte{byte(u.next + u.win + k%(256-2*u.win)), 0}), 0x04)
 	}
+}
+
+// ackStep gives the step of f with the ACK after chunk next-1, when all chunks
+// before it are on the display. No fact gives the mask bits before chunk 0.
+func ackStep(f []byte, next int, rules ...string) Step {
+	ack := binary.LittleEndian.AppendUint32([]byte{0x00, 0x81, byte(next - 1)}, ^uint32(0))
+	return Step{Frame: f, want: [][]byte{ack}, care: uint32(1)<<(next-1) - 1, rules: rules}
 }
 
 // dataNACK sends f, which the display refuses with code: the partial pipe ends without an etag.
@@ -443,51 +440,51 @@ func (g *gen) dataNACK(f []byte, code byte) {
 	h := g.up.next - 1
 	g.etag, g.up = nil, nil
 	nack := binary.LittleEndian.AppendUint32([]byte{0xFF, 0x81, code, byte(h)}, ^uint32(0))
-	g.add(Step{Frame: f, Want: []Reply{{B: nack, Care: care(h)}}, Rows: []Row{RDataNACK}})
+	g.add(Step{Frame: f, want: [][]byte{nack}, care: uint32(1)<<h - 1, rules: []string{r15}})
 }
 
 // inOrder sends the next chunk with up to n bytes; a partial pipe with all its bytes gets END.
 func (g *gen) inOrder(n int) {
+	// Step 1: Send END when no bytes are left.
 	u := g.up
 	if u.got == u.total {
 		g.pipeEnd()
 		return
 	}
+	// Step 2: Take the chunk.
 	n = min(n, u.total-u.got)
-	f := frame(protocol.CmdPipeWriteData, []byte{byte(u.next)}, make([]byte, n))
+	f := protocol.Frame(protocol.CmdPipeWriteData, []byte{byte(u.next)}, make([]byte, n))
 	u.got, u.next, u.since = u.got+n, u.next+1, u.since+1
+	// Step 3: Answer: end a full frame, ACK an interval, or stay silent.
+	fullDone := !u.partial && u.got == u.total
 	switch {
-	case !u.partial && u.got == u.total:
-		g.etag, g.up = endEtag(g.etag, nil, !u.fail), nil
-		g.add(Step{Frame: f, Fail: u.fail, Want: g.endReplies(u), Rows: []Row{RPipeEnd, RCadence, REtag}})
+	case fullDone:
+		g.endPipe(f, nil, r16, r14, r8)
 	case u.since >= u.nEff:
 		u.since = 0
-		g.add(Step{Frame: f, Want: []Reply{dataACK(u.next)}, Rows: []Row{RCadence}})
+		g.add(ackStep(f, u.next, r14))
 	default:
-		g.add(Step{Frame: f, Rows: []Row{RCadence}})
+		g.add(Step{Frame: f, rules: []string{r14}})
 	}
 }
 
-// pipeEnd sends END 0x82 when a partial pipe has all its bytes, else more data or a direct END.
+// pipeEnd sends END 0x82 when a partial pipe has all its bytes, else more data.
 func (g *gen) pipeEnd() {
 	u := g.up
-	switch {
-	case u == nil || !u.pipe:
-		g.directEnd()
-	case !u.partial || u.got < u.total:
+	if moreData := !u.partial || u.got < u.total; moreData {
 		g.inOrder(1 + int(g.b())%pipeMax)
-	default:
-		tag := g.tag()
-		g.finish(tag)
-		g.add(Step{Frame: frame(protocol.CmdPipeWriteEnd, []byte{0}, tag), Fail: u.fail, Want: g.endReplies(u), Rows: []Row{RPipeEnd, REtag}})
+		return
 	}
+	tag := g.tag()
+	g.endPipe(protocol.Frame(protocol.CmdPipeWriteEnd, []byte{0}, tag), tag, r16, r8)
 }
 
-// endReplies gives the replies to the end of pipe u: a flush ACK that can come, [00 82] and the refresh reply.
-func (g *gen) endReplies(u *upload) []Reply {
-	ack := dataACK(u.next)
-	ack.Optional = true
-	return []Reply{ack, {B: []byte{0x00, 0x82}}, {B: refresh(u.fail)}}
+// endPipe ends the pipe upload with frame f: a flush ACK that can come,
+// [00 82] and the refresh reply.
+func (g *gen) endPipe(f, tag []byte, rules ...string) {
+	s := ackStep(f, g.up.next, rules...)
+	s.want, s.flush = append(s.want, []byte{0x00, 0x82}), true
+	g.end(s, tag)
 }
 
 // fill sends the rest of the upload in progress, or 256 frames, in chunks of the largest size.
@@ -504,116 +501,84 @@ func (g *gen) fill() {
 	}
 }
 
+// msd adds a manufacturer data read when no upload is open.
+func (g *gen) msd() {
+	if g.up == nil {
+		g.add(Step{Frame: protocol.Frame(protocol.CmdReadMSD), msdReply: true, rules: []string{r17}})
+	}
+}
+
 // probe ends the script with a partial START that shows the etag of the
 // display: it names the etag of the table, or else the last END etag.
 func (g *gen) probe() {
-	if !g.d.Pipe || g.up != nil {
+	if !g.panel || g.up != nil {
 		return
 	}
 	s := start{flags: protocol.PipeFlagPartial, w: 1, n: 1, total: 2, old: 1, rect: [4]int{0, 0, 8, 1}}
 	switch {
 	case g.etag != nil:
 		s.old = binary.BigEndian.Uint32(g.etag)
-		g.add(Step{Frame: s.frame(), Want: want(startACK(0x03)), Rows: []Row{RStartACK, REtag}})
+		g.accept(s, false, r10, r8)
 		return
 	case g.last != nil:
 		s.old = binary.BigEndian.Uint32(g.last)
 	}
-	g.add(Step{Frame: s.frame(), Want: want(startNACK(0x05)), Rows: []Row{RStartNACK, REtag}})
+	g.refuse(s, 0x05, r11, r8)
 }
 
-func frame(op uint16, p ...[]byte) []byte { return protocol.Frame(op, p...) }
-
-// want gives the replies bs, all required and compared byte for byte.
-func want(bs ...[]byte) []Reply {
-	r := make([]Reply, len(bs))
-	for i, b := range bs {
-		r[i] = Reply{B: b}
+// same reports whether the reply got is the reply want. In a pipe DATA ACK or
+// NACK only the mask bits in s.care count.
+func (s Step) same(got, want []byte) bool {
+	masked := len(got) == len(want) && len(got) >= 7 && got[1] == 0x81
+	if !masked {
+		return bytes.Equal(got, want)
 	}
-	return r
+	k := len(got) - 4
+	diff := binary.LittleEndian.Uint32(got[k:]) ^ binary.LittleEndian.Uint32(want[k:])
+	return bytes.Equal(got[:k], want[:k]) && diff&s.care == 0
 }
 
-// refresh gives the refresh reply: [00 74] when it times out, else [00 73].
-func refresh(fail bool) []byte {
-	if fail {
-		return []byte{0x00, 0x74}
+// check gives an error when the replies got differ from the replies of s.
+func (s Step) check(got [][]byte) error {
+	if s.config != nil {
+		return checkConfig(s.config, got)
 	}
-	return []byte{0x00, 0x73}
-}
-
-// startACK gives the START ACK of the display with flags.
-func startACK(flags byte) []byte {
-	return append(binary.LittleEndian.AppendUint16([]byte{0x00, 0x80, protocol.PipeVersion, 32, 8}, maxFrame), flags)
-}
-
-// startNACK gives the START NACK with code.
-func startNACK(code byte) []byte { return []byte{0xFF, 0x80, code, 0x00} }
-
-// dataACK gives the ACK after chunk next-1, when all chunks before it are on the display.
-func dataACK(next int) Reply {
-	return Reply{B: binary.LittleEndian.AppendUint32([]byte{0x00, 0x81, byte(next - 1)}, ^uint32(0)), Care: care(next - 1)}
-}
-
-// care gives the mask bits of the chunks 0 to h-1 below chunk h.
-func care(h int) uint32 {
-	if h >= 32 {
-		return ^uint32(0)
+	if s.msdReply {
+		return checkMSD(got)
 	}
-	return 1<<h - 1
-}
-
-// match reports whether g is the reply r.
-func (r Reply) match(g []byte) bool {
-	if len(g) != len(r.B) || len(g) < 7 || g[1] != 0x81 {
-		return bytes.Equal(g, r.B)
+	want := s.want
+	flushAbsent := s.flush && (len(got) == 0 || !s.same(got[0], want[0]))
+	if flushAbsent {
+		want = want[1:]
 	}
-	k := len(g) - 4
-	diff := binary.LittleEndian.Uint32(g[k:]) ^ binary.LittleEndian.Uint32(r.B[k:])
-	return bytes.Equal(g[:k], r.B[:k]) && diff&r.Care == 0
-}
-
-// Check gives an error when the replies got differ from the replies of s.
-func Check(s Step, got [][]byte) error {
-	if s.ReadConfig != nil {
-		return checkConfig(s.ReadConfig, got)
-	}
-	j := 0
-	for _, r := range s.Want {
-		switch {
-		case j < len(got) && r.match(got[j]):
-			j++
-		case !r.Optional:
-			return fmt.Errorf("replies % x, want %s", got, wantText(s.Want))
-		}
-	}
-	if j != len(got) {
-		return fmt.Errorf("replies % x, want %s", got, wantText(s.Want))
+	if !slices.EqualFunc(got, want, s.same) {
+		return fmt.Errorf("replies % x, want % x (flush ACK can be absent: %t)", got, s.want, s.flush)
 	}
 	return nil
 }
 
-// wantText gives the replies of a step as text; a reply that can be left out is in brackets.
-func wantText(rs []Reply) string {
-	var b strings.Builder
-	for _, r := range rs {
-		if r.Optional {
-			fmt.Fprintf(&b, "[% x] ", r.B)
-			continue
-		}
-		fmt.Fprintf(&b, "{% x} ", r.B)
+// checkMSD checks that got is one [00 44] reply with a 16-byte record.
+func checkMSD(got [][]byte) error {
+	oneRecord := len(got) == 1 && len(got[0]) == 18 && bytes.HasPrefix(got[0], []byte{0x00, 0x44})
+	if !oneRecord {
+		return fmt.Errorf("replies % x, want one [00 44] reply with a 16-byte record", got)
 	}
-	return b.String()
+	return nil
 }
 
 // checkConfig checks the frames of a config read of cfg.
 func checkConfig(cfg []byte, got [][]byte) error {
 	var data []byte
 	for i, f := range got {
-		head := configHead(f, i, len(cfg))
-		if head == 0 || len(f) > 100 {
+		head := binary.LittleEndian.AppendUint16([]byte{0x00, 0x40}, uint16(i))
+		if i == 0 {
+			head = binary.LittleEndian.AppendUint16(head, uint16(len(cfg)))
+		}
+		chunk, ok := bytes.CutPrefix(f, head)
+		if !ok || len(f) > 100 {
 			return fmt.Errorf("config read frame %d of %d: % x", i, len(got), f)
 		}
-		data = append(data, f[head:]...)
+		data = append(data, chunk...)
 	}
 	if !bytes.Equal(data, cfg) {
 		return fmt.Errorf("config read gives %d bytes in %d frames, want the %d config bytes", len(data), len(got), len(cfg))
@@ -621,34 +586,33 @@ func checkConfig(cfg []byte, got [][]byte) error {
 	return nil
 }
 
-// configHead gives the header size of config read frame i of a config of n
-// bytes, or 0 when the header is wrong.
-func configHead(f []byte, i, n int) int {
-	head := 4
-	if i == 0 {
-		head = 6
-	}
-	switch {
-	case len(f) < head || f[0] != 0x00 || f[1] != 0x40 || int(binary.LittleEndian.Uint16(f[2:])) != i:
-		return 0
-	case i == 0 && int(binary.LittleEndian.Uint16(f[4:])) != n:
-		return 0
-	}
-	return head
+// Fake is a fake display: it queues the replies of a frame during Write.
+type Fake interface {
+	Write(frame []byte, withResponse bool) error
+	Notifications() <-chan []byte
 }
 
-// Run plays the steps of data on a fake. send writes the frame of a step and
-// gives the replies, or false for a step that the fake cannot take. etag, when
-// not nil, gives the etag that the fake holds. Run gives the first difference.
-func Run(d Display, data []byte, send func(Step) ([][]byte, bool), etag func() []byte) error {
-	steps := Script(d, data)
+// Run plays the steps of data on f and gives the first difference. panel says
+// that f has an 800 x 480 mono panel and the pipe. before sets the fault of a
+// step, or gives false to skip it. etag, when not nil, gives the etag of f.
+func Run(cfg []byte, panel bool, data []byte, f Fake, before func(Step) bool, etag func() []byte) error {
+	steps := script(cfg, panel, data)
 	for i, s := range steps {
-		got, ok := send(s)
-		if !ok {
+		if !before(s) {
 			continue
 		}
-		err := Check(s, got)
-		if err == nil && etag != nil && !bytes.Equal(etag(), s.Etag) {
+		// Step 1: Send the frame and take the replies.
+		if err := f.Write(s.Frame, true); err != nil {
+			return err
+		}
+		var got [][]byte
+		for len(f.Notifications()) > 0 {
+			got = append(got, <-f.Notifications())
+		}
+		// Step 2: Compare the replies and the etag with the table.
+		err := s.check(got)
+		wrongEtag := err == nil && etag != nil && !bytes.Equal(etag(), s.Etag)
+		if wrongEtag {
 			err = fmt.Errorf("etag % x, want % x", etag(), s.Etag)
 		}
 		if err != nil {
@@ -658,39 +622,32 @@ func Run(d Display, data []byte, send func(Step) ([][]byte, bool), etag func() [
 	return nil
 }
 
-// trace gives the last frames up to the failed step and the rows of that step.
+// trace gives the last frames up to the failed step and the rules of that step.
 func trace(steps []Step) string {
 	var b strings.Builder
 	for _, s := range steps[max(0, len(steps)-8):] {
 		fmt.Fprintf(&b, "  sent % x (%d bytes)\n", s.Frame[:min(len(s.Frame), 24)], len(s.Frame))
 	}
-	for _, r := range steps[len(steps)-1].Rows {
-		fmt.Fprintf(&b, "  %s: %s [%s]\n", r.ID, r.Fact, r.Source)
+	for _, r := range steps[len(steps)-1].rules {
+		fmt.Fprintf(&b, "  %s\n", r)
 	}
 	return b.String()
 }
 
-// Seeds gives one input for each fixed fake bug of the class, in the order of
-// the fixes, so that seed#N stays the same input, then two inputs that reach
-// the partial pipe rows.
+// Seeds gives one input for each fixed fake bug of the class (926f0a9, e7fde8b,
+// c975a65, 0a9cd35, a2578f7, 6601b6e, in this order, so seed#N stays the same
+// input), then two inputs that reach the partial pipe rules.
 func Seeds() [][]byte {
 	tag := []byte{1, 0x11, 0x22, 0x33, 0x44}
 	setEtag := append([]byte{0, 3, 0, 5}, tag...)
-	var out [][]byte
-	for _, s := range []struct {
-		fix  string
-		data []byte
-	}{
-		{"926f0a9 partial START ACK flags", append(bytes.Clone(setEtag), 6, 2, 0, 31, 7, 1, 9, 3, 4)},
-		{"e7fde8b failed refresh with an etag", append([]byte{0, 3, 1, 5}, tag...)},
-		{"c975a65 config ACK shape", []byte{64, 2}},
-		{"0a9cd35 unknown opcode", []byte{0, 0, 0x12, 0x34, 2, 0xAA, 0xBB}},
-		{"a2578f7 config read over 100 bytes", []byte{64, 1}},
-		{"6601b6e header NACK keeps the etag", append(bytes.Clone(setEtag), 6, 6, 0, 31, 7, 1, 9, 3, 4, 11)},
-		{"partial DATA NACK", []byte{0, 6, 2, 0, 31, 0, 5, 6, 7, 1, 9, 3, 4, 7, 0, 9, 7, 2, 0}},
-		{"partial END after a timeout", []byte{0, 6, 2, 1, 31, 1, 5, 6, 7, 1, 9, 3, 4, 7, 0, 9, 7, 1, 0, 9, 8, 1, 0xA1, 0xB2, 0xC3, 0xD4}},
-	} {
-		out = append(out, s.data)
+	return [][]byte{
+		append(bytes.Clone(setEtag), 6, 2, 0, 31, 7, 1, 9, 3, 4),
+		append([]byte{0, 3, 1, 5}, tag...),
+		{64, 2},
+		{0, 0, 0x12, 0x34, 2, 0xAA, 0xBB},
+		{64, 1},
+		append(bytes.Clone(setEtag), 6, 6, 0, 31, 7, 1, 9, 3, 4, 11),
+		{0, 6, 2, 0, 31, 0, 5, 6, 7, 1, 9, 3, 4, 7, 0, 9, 7, 2, 0},
+		{0, 6, 2, 1, 31, 1, 5, 6, 7, 1, 9, 3, 4, 7, 0, 9, 7, 1, 0, 9, 8, 1, 0xA1, 0xB2, 0xC3, 0xD4},
 	}
-	return out
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"image"
@@ -50,6 +51,7 @@ the image shows as shade glyphs.`,
 
 func init() { commands = append(commands, previewCmd) }
 
+// checkPreviewStart gives a usage error when preview cannot start.
 func checkPreviewStart(mode, file string) error {
 	switch {
 	case !slices.Contains([]string{"auto", "kitty", "blocks"}, mode):
@@ -71,6 +73,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 	mode := fs.String("image", "auto", "draw images with `MODE`: auto, kitty or blocks")
 	still := fs.Bool("no-motion", false, "show every change at once, with no animation")
 	return func(ctx context.Context, args []string, _ opener) error {
+		// Step 1: check and load the image
 		if err := checkPreviewStart(*mode, args[0]); err != nil {
 			return err
 		}
@@ -78,6 +81,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		if err != nil {
 			return err
 		}
+		// Step 2: set up the model and connect
 		useKitty := *mode == "kitty" || *mode == "auto" && kittyTerminal()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -86,15 +90,28 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		var started atomic.Bool
 		connect := sync.OnceValue(func() linkMsg { started.Store(true); return connectPreview(ctx, d) })
 		m.connect = func() tea.Msg { return connect() }
+		// Step 3: run the UI with no stderr output
 		oldErr, oldTTY := stderr, st.tty
 		stderr, st.tty = io.Discard, false
 		defer func() { stderr, st.tty = oldErr, oldTTY }()
 		p := tea.NewProgram(m, tea.WithContext(ctx))
 		m.post = p.Send
+		ownCtrlC.Store(true)
 		_, err = p.Run()
+		ownCtrlC.Store(false)
+		// Step 4: free images, say how a stopped send ends, then close the links under a status line
 		fmt.Fprint(os.Stdout, m.freeAll())
+		fmt.Fprint(oldErr, m.stopNote())
 		cancel()
+		const closing = "closing the link to the display"
+		showClosing := oldTTY && started.Load()
+		if showClosing {
+			fmt.Fprint(oldErr, statusLine(closing, 0))
+		}
 		closePreviewLinks(m.sh, started.Load(), connect)
+		if showClosing {
+			fmt.Fprint(oldErr, statusLine("", len(closing)))
+		}
 		if err == nil {
 			err = m.linkErr
 		}
@@ -115,6 +132,7 @@ func closePreviewLinks(sh *shell, started bool, connect func() linkMsg) {
 	}
 }
 
+// visible gives s with each control character replaced by a question mark.
 func visible(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -131,6 +149,8 @@ func kittyTerminal() bool {
 
 var previewShell = connectShell
 
+// connectPreview opens the link of preview and reads the values it needs. The error is in linkMsg.err.
+// The volume is -1 with no buzzer.
 func connectPreview(ctx context.Context, d *devFlags) linkMsg {
 	sh, err := previewShell(ctx, d)
 	if err != nil {
@@ -182,6 +202,7 @@ type (
 	}
 	frameMsg time.Time
 	clearMsg struct{ shown int }
+	pollMsg  struct{}
 )
 
 type frame struct {
@@ -207,6 +228,7 @@ type control struct {
 	bar                spring
 }
 
+// value gives the text of the current setting: the option, a percent or a number.
 func (c *control) value() string {
 	if c.opts != nil {
 		return c.opts[c.i]
@@ -228,6 +250,7 @@ func (c *control) changed() bool { return c.i != 0 || c.v != c.def }
 // pending reports whether c is a volume that the display does not have yet.
 func (c *control) pending() bool { return c.name == "volume" && c.changed() }
 
+// reset sets the default value and reports whether the value changed.
 func (c *control) reset() bool {
 	was := c.changed()
 	c.i, c.v = 0, c.def
@@ -309,6 +332,7 @@ type previewModel struct {
 	state   imaging.PartialState
 
 	sending  bool
+	stage    string
 	sendBar  spring
 	sendFrac float64
 	acting   bool
@@ -323,10 +347,11 @@ type previewModel struct {
 	nextID    int
 	sentIDs   [255]bool
 	animating bool
-	spin      int
+	spin      int64
 	lastFrame time.Time
 }
 
+// newPreview gives the model of preview with each setting at its default.
 func newPreview(ctx context.Context, file string, src image.Image, kitty, motion bool) *previewModel {
 	m := &previewModel{ctx: ctx, file: file, src: src, kitty: kitty, motion: motion, aspect: 2, profile: colorprofile.TrueColor,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd { return tea.Tick(d, func(time.Time) tea.Msg { return msg }) }}
@@ -411,6 +436,7 @@ func (m *previewModel) ditherCmd() tea.Cmd {
 	}
 }
 
+// prepareFrame runs [opendisplay.Prepare] and [opendisplay.Preview] and gives both results as a frame.
 func prepareFrame(src image.Image, t opendisplay.Target, o opendisplay.PrepareOptions) (*frame, error) {
 	data, idx, err := opendisplay.Prepare(src, t, o)
 	if err != nil {
@@ -423,6 +449,7 @@ func prepareFrame(src image.Image, t opendisplay.Target, o opendisplay.PrepareOp
 	return &frame{opts: o, data: data, idx: idx, view: view, label: o.Dither.Mode.String()}, nil
 }
 
+// compareModes gives cur and up to three other dither modes to compare with it.
 func compareModes(cur string) []string {
 	out := []string{cur}
 	for _, m := range []string{"burkes", "floyd_steinberg", "atkinson", "ordered", "sierra"} {
@@ -433,7 +460,10 @@ func compareModes(cur string) []string {
 	return out
 }
 
+// Update applies msg to the model, then returns the commands for the images,
+// the animation and the work that msg started.
 func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Step 1: Apply the message.
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -457,7 +487,9 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ctrls = append(m.ctrls, &control{name: "volume", key: "v", section: "♪ display", v: float64(msg.volume), def: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
 			m.ctrls[len(m.ctrls)-1].bar.x = m.ctrls[len(m.ctrls)-1].frac()
 		}
-		cmds = append(cmds, m.redither())
+		cmds = append(cmds, m.redither(), m.poll())
+	case pollMsg:
+		cmds = append(cmds, m.poll())
 	case settleMsg:
 		if msg.gen == m.gen {
 			cmds = append(cmds, m.ditherCmd())
@@ -475,11 +507,11 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cur, m.cmp = msg.f, msg.cmp
 		m.clampPan()
 	case progMsg:
-		m.sendFrac = float64(msg.n) / float64(max(msg.total, 1))
+		m.progress(msg.n, msg.total)
 	case sentMsg:
 		m.sending = false
 		if msg.err != nil {
-			m.say("send failed: "+msg.err.Error(), true)
+			m.say(m.failText(msg.err), true)
 			break
 		}
 		m.sendFrac = 1
@@ -504,6 +536,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		cmds = append(cmds, m.key(msg))
 	}
+	// Step 2: Update the images and the animation.
 	cmds = append(cmds, m.images()...)
 	if c := m.animate(); c != nil {
 		cmds = append(cmds, c)
@@ -511,13 +544,17 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-// say shows text in the status line, until a key for a bad one.
+// poll gives the next tick of the link check. Each tick draws the header
+// again, so that it shows a link that dropped with no send.
+func (m *previewModel) poll() tea.Cmd { return m.after(time.Second, pollMsg{}) }
+
+// say shows text in the status line. A bad text stays until the next key.
 func (m *previewModel) say(text string, bad bool) {
 	m.status, m.bad = text, bad
 	m.shown++
 }
 
-// done runs ok, if set, and shows text for 5 s.
+// done runs ok, if set, and shows text for 5 s. A later text is not cleared early.
 func (m *previewModel) done(text string, ok func()) tea.Cmd {
 	if ok != nil {
 		ok()
@@ -526,18 +563,25 @@ func (m *previewModel) done(text string, ok func()) tea.Cmd {
 	return m.after(5*time.Second, clearMsg{m.shown})
 }
 
+// key handles a key press and gives the command that follows, or nil.
 func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
+	// Step 1: clear an old error status
 	if m.bad && !key.Matches(k, keys.quit) {
 		m.status, m.bad = "", false
 	}
+	// Step 2: handle a setting letter
 	if i := slices.IndexFunc(m.ctrls, func(c *control) bool { return c.key == k.String() }); i >= 0 {
 		return m.letter(i)
 	}
+	// Step 3: find the direction
 	c := m.ctrls[m.focus]
 	dir := 1
-	if s := k.String(); s == "up" || s == "k" || s == "left" || s == "h" {
+	s := k.String()
+	backward := s == "up" || s == "k" || s == "left" || s == "h"
+	if backward {
 		dir = -1
 	}
+	// Step 4: run the action of the key
 	switch {
 	case key.Matches(k, keys.quit):
 		return tea.Quit
@@ -587,6 +631,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// resetAll resets each setting and gives the command for a new preview, or nil.
 func (m *previewModel) resetAll() (cmd tea.Cmd) {
 	for _, c := range m.ctrls {
 		if next := m.changed(c.reset(), c); next != nil {
@@ -607,6 +652,7 @@ func (m *previewModel) letter(i int) tea.Cmd {
 	return nil
 }
 
+// changed gives the command for a new preview when did is true and c changes the image.
 func (m *previewModel) changed(did bool, c *control) tea.Cmd {
 	if !did || c.name == "volume" {
 		return nil
@@ -626,7 +672,8 @@ func (m *previewModel) writeVolume(c *control) tea.Cmd {
 // ok, if set, runs after a success. It does nothing with no link, or while an
 // action or a send runs.
 func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok func()) tea.Cmd {
-	if m.sh == nil || m.acting || m.sending {
+	noFreeLink := m.sh == nil || m.acting || m.sending
+	if noFreeLink {
 		return nil
 	}
 	m.acting = true
@@ -646,6 +693,7 @@ func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok
 // send sends the current frame in the background. It shows why it cannot
 // when there is no link or no frame yet.
 func (m *previewModel) send() tea.Cmd {
+	// Step 1: refuse when not ready
 	switch {
 	case m.sh == nil:
 		m.say("The display is not connected yet.", false)
@@ -656,7 +704,11 @@ func (m *previewModel) send() tea.Cmd {
 	case m.sending || m.acting:
 		return nil
 	}
-	m.sending, m.sendFrac, m.sendBar = true, 0, spring{}
+	// Step 2: build the frame
+	m.sending, m.sendFrac, m.sendBar, m.stage = true, 0, spring{}, "sending"
+	if m.sh.stale() {
+		m.stage = "reconnecting"
+	}
 	m.say("", false)
 	sh, ctx, f, uo, post, state := m.sh, m.ctx, m.cur, m.uo, m.post, &m.state
 	fr := opendisplay.Frame{Data: f.data}
@@ -664,6 +716,7 @@ func (m *previewModel) send() tea.Cmd {
 		fr.Compressed = imaging.Compress(f.data)
 	}
 	uo.Progress = func(n, total int) { post(progMsg{n, total}) }
+	// Step 3: send in the background
 	return func() tea.Msg {
 		start := time.Now()
 		l, err := sh.open(ctx)
@@ -678,6 +731,37 @@ func (m *previewModel) send() tea.Cmd {
 		}
 		return sentMsg{res: res, d: time.Since(start), err: err}
 	}
+}
+
+const resultUnknown = "Result not known: the display may show the new image."
+
+// progress records n of total bytes sent. The refresh stage starts when all are out.
+func (m *previewModel) progress(n, total int) {
+	m.sendFrac, m.stage = float64(n)/float64(max(total, 1)), "sending"
+	if n >= total {
+		m.stage = "refreshing"
+	}
+}
+
+// failText gives the status of a failed send. A lost link after all data went
+// out gives a result that is not known.
+func (m *previewModel) failText(err error) string {
+	lost := errors.Is(err, opendisplay.ErrDisconnected) || errors.Is(err, opendisplay.ErrTimeout) || errors.Is(err, opendisplay.ErrSessionLost)
+	if lost && m.stage == "refreshing" {
+		return resultUnknown
+	}
+	return "send failed: " + err.Error()
+}
+
+// stopNote gives the line for a send that the quit stopped, or "" with no send.
+func (m *previewModel) stopNote() string {
+	switch {
+	case !m.sending:
+		return ""
+	case m.stage == "refreshing":
+		return resultUnknown + "\n"
+	}
+	return "The send was stopped. The display keeps its old image.\n"
 }
 
 // animate moves the bars and the spinner one step and gives the next frame
@@ -701,8 +785,8 @@ func (m *previewModel) animate() tea.Cmd {
 	} else if m.sendBar.step(m.sendFrac, 18, dt) {
 		moving = true
 	}
-	if m.spinning() {
-		m.spin = int(time.Since(m.busy) / (80 * time.Millisecond))
+	if m.spinning() || m.waiting() {
+		m.spin = now.UnixMilli() / 80
 		moving = moving || m.motion
 	}
 	if !moving || m.animating {
@@ -722,6 +806,9 @@ func (m *previewModel) clampPan() {
 	m.pan.X = min(max(m.pan.X, 0), b.Dx()-min(aw, b.Dx()))
 	m.pan.Y = min(max(m.pan.Y, 0), b.Dy()-2*min(ah, b.Dy()/2))
 }
+
+// waiting reports whether a send waits for the link or the refresh, with no percent to show.
+func (m *previewModel) waiting() bool { return m.sending && m.stage != "sending" }
 
 // spinning reports whether a dither runs for more than 150 ms.
 func (m *previewModel) spinning() bool {

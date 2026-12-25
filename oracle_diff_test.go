@@ -124,7 +124,8 @@ func TestDiffPrepare(t *testing.T) {
 		if err != nil {
 			errs++
 		}
-		if (err != nil) != (py.Error != "") || !bytes.Equal(data, py.Data) || !bytes.Equal(idx, py.Idx) {
+		mismatch := (err != nil) != (py.Error != "") || !bytes.Equal(data, py.Data) || !bytes.Equal(idx, py.Idx)
+		if mismatch {
 			c.Pixels = nil
 			js, _ := json.Marshal(c)
 			t.Errorf("case %d %s: Go err %v, Python err %q, data equal %v, idx equal %v",

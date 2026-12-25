@@ -37,12 +37,14 @@ func TestScanStateReportsOnlyAdverts(t *testing.T) {
 		t.Fatalf("Connected change: report %v %+v, err %v; want none", ok, f, err)
 	}
 	f, ok, _ = st.handle(propsChanged(testDev, "org.bluez.Device1", map[string]dbus.Variant{"RSSI": dbus.MakeVariant(int16(-50))}))
-	if !ok || f.Cached || f.RSSI != -50 || !bytes.Equal(f.MSD, []byte{1}) {
+	notMergedLive := !ok || f.Cached || f.RSSI != -50 || !bytes.Equal(f.MSD, []byte{1})
+	if notMergedLive {
 		t.Fatalf("RSSI change: %v %+v; want a live report with the merged MSD", ok, f)
 	}
 	f, ok, _ = st.handle(propsChanged(testDev, "org.bluez.Device1", map[string]dbus.Variant{
 		"ManufacturerData": dbus.MakeVariant(map[uint16]dbus.Variant{0x2446: dbus.MakeVariant([]byte{2})})}))
-	if !ok || !bytes.Equal(f.MSD, []byte{2}) || f.Address != "AA:BB:CC:DD:EE:01" || f.Name != "OD000001" {
+	notMergedMSD := !ok || !bytes.Equal(f.MSD, []byte{2}) || f.Address != "AA:BB:CC:DD:EE:01" || f.Name != "OD000001"
+	if notMergedMSD {
 		t.Fatalf("MSD change: %v %+v", ok, f)
 	}
 }
@@ -62,7 +64,8 @@ func TestScanStateNewDevice(t *testing.T) {
 	s := &dbus.Signal{Sender: testBlueZ, Path: "/", Name: "org.freedesktop.DBus.ObjectManager.InterfacesAdded",
 		Body: []any{testDev, map[string]map[string]dbus.Variant{"org.bluez.Device1": testProps([]byte{3}, false)}}}
 	f, ok, err := st.handle(s)
-	if !ok || err != nil || f.Cached || !bytes.Equal(f.MSD, []byte{3}) {
+	notNewLiveDevice := !ok || err != nil || f.Cached || !bytes.Equal(f.MSD, []byte{3})
+	if notNewLiveDevice {
 		t.Fatalf("new device: %v %+v %v", ok, f, err)
 	}
 	other := &dbus.Signal{Sender: testBlueZ, Path: "/", Name: "org.freedesktop.DBus.ObjectManager.InterfacesAdded",
@@ -80,7 +83,8 @@ func TestScanStateConnectedAtStart(t *testing.T) {
 		"/org/bluez/hci0/dev_AA_BB_CC_DD_EE_03": {"org.bluez.Device1": testProps([]byte{5}, false)},
 		"/org/bluez/hci1/dev_AA_BB_CC_DD_EE_04": {"org.bluez.Device1": testProps([]byte{6}, true)},
 	})
-	if len(got) != 1 || !got[0].Cached || !bytes.Equal(got[0].MSD, []byte{4}) {
+	notOneCached := len(got) != 1 || !got[0].Cached || !bytes.Equal(got[0].MSD, []byte{4})
+	if notOneCached {
 		t.Fatalf("start: %+v; want one cached report of the connected display", got)
 	}
 	if len(st.devices) != 2 {

@@ -238,7 +238,8 @@ func TestFirmwareVersionIsPlaintextInSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Major != 2 || v.Minor != 27 || v.Patch != 1 {
+	wrongVersion := v.Major != 2 || v.Minor != 27 || v.Patch != 1
+	if wrongVersion {
 		t.Fatalf("version %+v", v)
 	}
 }
@@ -452,6 +453,7 @@ func newScriptLink(t *testing.T, on func([]byte) [][]byte) (*scriptLink, *Device
 	return l, d
 }
 
+// Write counts the frame and queues the replies that l.on gives for it.
 func (l *scriptLink) Write(frame []byte, _ bool) error {
 	l.writes++
 	if l.on != nil {
@@ -482,7 +484,9 @@ func TestRoundTripSkipsTwoStrayChallenges(t *testing.T) {
 
 func TestRawWithNoWaitDoesNotRead(t *testing.T) {
 	l, d := newScriptLink(t, func([]byte) [][]byte { return [][]byte{{0x00, 0x44}} })
-	if got, err := d.Raw([]byte{0x00, 0x44}, 0); got != nil || err != nil || len(l.notes) != 1 {
+	got, err := d.Raw([]byte{0x00, 0x44}, 0)
+	notSkipped := got != nil || err != nil || len(l.notes) != 1
+	if notSkipped {
 		t.Fatalf("reply % x, %v, %d replies left; want no reply and 1 left", got, err, len(l.notes))
 	}
 }

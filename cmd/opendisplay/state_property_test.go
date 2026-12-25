@@ -46,7 +46,9 @@ func (w *watchedDisplay) Write(frame []byte, withResponse bool) error {
 	if protocol.Code(frame) != protocol.CmdDirectWriteEnd {
 		return w.fakeDisplay.Write(frame, withResponse)
 	}
-	if named, ok := stateImage(w.file); ok && (!bytes.Equal(named, w.shown) || !bytes.Equal(named, w.image)) {
+	named, ok := stateImage(w.file)
+	namesUnshown := ok && (!bytes.Equal(named, w.shown) || !bytes.Equal(named, w.image))
+	if namesUnshown {
 		w.t.Error("a stop at the refresh leaves a state file that names a frame the panel may not show")
 	}
 	err := w.fakeDisplay.Write(frame, withResponse)
@@ -58,7 +60,8 @@ func (w *watchedDisplay) Write(frame []byte, withResponse bool) error {
 func stateImage(file string) ([]byte, bool) {
 	b, err := os.ReadFile(file)
 	var s imaging.PartialState
-	if err != nil || s.UnmarshalBinary(b) != nil || s.Etag == 0 || s.Last() == nil {
+	noFrame := err != nil || s.UnmarshalBinary(b) != nil || s.Etag == 0 || s.Last() == nil
+	if noFrame {
 		return nil, false
 	}
 	enc, err := imaging.EncodeImage(s.Last(), imaging.SchemeMono)

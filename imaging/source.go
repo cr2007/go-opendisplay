@@ -40,7 +40,9 @@ const (
 // it is one, else a copy with transparency on white, as Pillow alpha_composite
 // does. It does not apply an embedded ICC profile; package icc does that.
 func Normalize(src image.Image) *image.RGBA {
-	if r, ok := src.(*image.RGBA); ok && r.Rect.Min == (image.Point{}) && r.Opaque() {
+	r, ok := src.(*image.RGBA)
+	alreadyNormal := ok && r.Rect.Min == (image.Point{}) && r.Opaque()
+	if alreadyNormal {
 		return r
 	}
 	b := src.Bounds()
@@ -107,6 +109,10 @@ func Rotate(img *image.RGBA, r Rotation) (*image.RGBA, error) {
 	return out, nil
 }
 
+// MaxSide is the longest source side, in pixels, that Fit takes. The resize
+// table grows with each pixel of a side (ADR 9 item 22).
+const MaxSide = 65535
+
 // Fit fits img to w x h, as py-opendisplay fit_image does.
 func Fit(img *image.RGBA, w, h int, mode FitMode) (*image.RGBA, error) {
 	if w < 1 || h < 1 {
@@ -115,6 +121,9 @@ func Fit(img *image.RGBA, w, h int, mode FitMode) (*image.RGBA, error) {
 	sw, sh := img.Rect.Dx(), img.Rect.Dy()
 	if sw < 1 || sh < 1 {
 		return nil, fmt.Errorf("imaging: empty source image %dx%d", sw, sh)
+	}
+	if sw > MaxSide || sh > MaxSide {
+		return nil, fmt.Errorf("imaging: source image %dx%d has a side above the %d px limit", sw, sh, MaxSide)
 	}
 	switch mode {
 	case FitStretch:
@@ -195,8 +204,9 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 		draw.Draw(in, in.Rect, img, img.Rect.Min, draw.Src)
 	}
 	inW, inH := in.Rect.Dx(), in.Rect.Dy()
-	if box[0] == float32(int(box[0])) && box[2]-box[0] == float32(w) &&
-		box[1] == float32(int(box[1])) && box[3]-box[1] == float32(h) {
+	wholePixelCrop := box[0] == float32(int(box[0])) && box[2]-box[0] == float32(w) &&
+		box[1] == float32(int(box[1])) && box[3]-box[1] == float32(h)
+	if wholePixelCrop {
 		out := image.NewRGBA(image.Rect(0, 0, w, h))
 		draw.Draw(out, out.Rect, in, image.Pt(int(box[0]), int(box[1])), draw.Src)
 		return out
@@ -209,7 +219,8 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 	var bv, bh []int
 	var kv, kh []int32
 	var ksv, ksh int
-	if (needH && hFirst) || needV {
+	needsVerticalCoeffs := (needH && hFirst) || needV
+	if needsVerticalCoeffs {
 		ksv, bv, kv = coeffs(inH, box[1], box[3], h)
 	}
 	yFirst, yLast := 0, inH
@@ -240,6 +251,7 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 
 const precBits = 32 - 8 - 2
 
+// lanczos gives the Lanczos kernel with 3 lobes at x. It is 0 outside [-3, 3).
 func lanczos(x float64) float64 {
 	if -3.0 <= x && x < 3.0 {
 		return sinc(x) * sinc(x/3)
@@ -247,6 +259,7 @@ func lanczos(x float64) float64 {
 	return 0
 }
 
+// sinc gives sin(pi x)/(pi x), and 1 at x = 0.
 func sinc(x float64) float64 {
 	if x == 0 {
 		return 1
@@ -259,6 +272,7 @@ func sinc(x float64) float64 {
 // each output pixel, and the fixed-point weights, for a resample of the input
 // span in0..in1 to outSize pixels.
 func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
+	// Step 1: compute the filter width.
 	scale := float64(in1-in0) / float64(outSize)
 	filterscale := max(scale, 1.0)
 	support := float64(3.0 * filterscale)
@@ -267,6 +281,7 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	kk := make([]int32, outSize*ksize)
 	k := make([]float64, ksize)
 	inv := 1.0 / filterscale
+	// Step 2: make the weights of each output pixel.
 	for xx := range outSize {
 		center := float64(in0) + float64((float64(xx)+0.5)*scale)
 		ww := 0.0
@@ -277,6 +292,7 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 			k[x] = wt
 			ww += wt
 		}
+		// Step 2.1: normalise to fixed point.
 		for x := range xmax {
 			if ww != 0 {
 				k[x] /= ww
@@ -293,6 +309,7 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	return ksize, bounds, kk
 }
 
+// clip8 gives the fixed-point sum ss as a byte, clamped to 0..255.
 func clip8(ss int32) uint8 {
 	v := ss >> precBits
 	if v < 0 {
@@ -304,6 +321,7 @@ func clip8(ss int32) uint8 {
 	return uint8(v)
 }
 
+// hRow filters the RGBA row line into w pixels of dst, with alpha 255.
 func hRow(dst, line []byte, w, ksize int, bounds []int, kk []int32) {
 	dst = dst[:4*w]
 	for xx := range w {
@@ -322,6 +340,8 @@ func hRow(dst, line []byte, w, ksize int, bounds []int, kk []int32) {
 	}
 }
 
+// vRow filters the source rows that row gives into w pixels of dst, with alpha 255.
+// acc is scratch space of 3*w values.
 func vRow(dst []byte, acc []int32, w int, kk []int32, row func(y int) []byte) {
 	for i := range acc {
 		acc[i] = 1 << (precBits - 1)
@@ -342,6 +362,7 @@ func vRow(dst []byte, acc []int32, w int, kk []int32, row func(y int) []byte) {
 	}
 }
 
+// passH filters h rows of in to w pixels each, from the source row offset.
 func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	par.For(h, func(y0, y1 int) {
@@ -352,6 +373,7 @@ func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *i
 	return out
 }
 
+// passV filters the columns of in to h pixels each. The width w does not change.
 func passV(in *image.RGBA, w, h, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	par.For(h, func(y0, y1 int) {
@@ -372,6 +394,7 @@ type filter struct {
 	kk     []int32
 }
 
+// passesHFirst runs the needed passes, horizontal before vertical.
 func passesHFirst(in *image.RGBA, w, h, yFirst, yLast int, needH, needV bool, fh, fv filter) *image.RGBA {
 	switch {
 	case needH && needV:

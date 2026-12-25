@@ -23,6 +23,7 @@ func exifRotation(file string) (degrees int, mirrored bool) {
 	return map[uint16]int{3: 180, 4: 180, 5: 270, 6: 90, 7: 90, 8: 270}[o], o == 2 || o == 4 || o == 5 || o == 7
 }
 
+// mirror gives a copy of src flipped from left to right.
 func mirror(src image.Image) *image.RGBA {
 	b := src.Bounds()
 	dst := image.NewRGBA(b)
@@ -40,12 +41,14 @@ func mirror(src image.Image) *image.RGBA {
 // orientation gives the EXIF orientation tag of the JPEG data b, or 0 when b
 // has none or is cut.
 func orientation(b []byte) uint16 {
-	if len(b) < 4 || b[0] != 0xFF || b[1] != 0xD8 {
+	notJPEG := len(b) < 4 || b[0] != 0xFF || b[1] != 0xD8
+	if notJPEG {
 		return 0
 	}
 	for i := 2; i+4 <= len(b) && b[i] == 0xFF; {
 		m, n := b[i+1], int(binary.BigEndian.Uint16(b[i+2:]))
-		if m == 0xDA || n < 2 || i+2+n > len(b) {
+		noMoreSegments := m == 0xDA || n < 2 || i+2+n > len(b)
+		if noMoreSegments {
 			return 0
 		}
 		if seg := b[i+4 : i+2+n]; m == 0xE1 && bytes.HasPrefix(seg, []byte("Exif\x00\x00")) {

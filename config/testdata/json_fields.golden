@@ -1,0 +1,325 @@
+1 export 0 67bfc29f2a43
+1 export 1 16b833411496
+1 export 2 0f3292630127
+1 export 3 fbb557d682af
+1 communication_modes 5d9bedab88d1
+1 device_flags a9ccba9fc4bc
+1 ic_type 688c44dc8541
+1 pwr_pin 6d352fb774e2
+1 pwr_pin_2 6073e835f165
+1 pwr_pin_3 f17daf008504
+1 reserved dd0117e54c41
+1 (none) s:3ceb46f130e7
+1 (all "zz") e:field ic_type: strconv.ParseInt: parsing "zz": invalid syntax
+1 (all "0x1ff") e:field communication_modes: value 511 out of range 0..255
+1 (all 65536) e:field ic_type: value 65536 out of range 0..65535
+1 (all -1) e:field ic_type: value -1 out of range 0..65535
+1 (twice) s:3475b4fb06d5
+2 export 0 278ffcdf4b85
+2 export 1 fec12621a05e
+2 export 2 ca5ab541b8a2
+2 export 3 0953b023ecf1
+2 board_revision f270c499d5d9
+2 board_type 6cc8ec72e217
+2 manufacturer_id 2b79bf63a845
+2 reserved dd0117e54c41
+2 simple_config_configured_at 6f49e939878b
+2 simple_config_display_index 72fcd25f6fc6
+2 simple_config_driver_index 67ede1fac30b
+2 simple_config_power_index 3ae6ff48640a
+2 (none) s:3ceb46f130e7
+2 (all "zz") e:field manufacturer_id: strconv.ParseInt: parsing "zz": invalid syntax
+2 (all "0x1ff") e:field board_type: value 511 out of range 0..255
+2 (all 65536) e:field manufacturer_id: value 65536 out of range 0..65535
+2 (all -1) e:field manufacturer_id: value -1 out of range 0..65535
+2 (twice) s:a78c5e58b4c8
+4 export 0 f44f94b1c4c3
+4 export 1 9a5a9825fc39
+4 export 2 6ced079cc23a
+4 export 3 b3e869b690c6
+4 battery_capacity_mah d1f2fc9b2980
+4 battery_sense_enable_pin bbfd24859b80
+4 battery_sense_flags d94991093bc6
+4 battery_sense_pin 2ed8c9758145
+4 capacity_estimator 1401f04d39aa
+4 charge_enable_pin 2879b2f1d833
+4 charge_state_pin 860854d5b47c
+4 charger_flags cf8ba16b4c4c
+4 deep_sleep_current_ua b5bab3184a25
+4 deep_sleep_time_seconds e7f401845ac6
+4 min_wake_time_seconds 5c7e9de06bd1
+4 power_mode 3728c04bfd3c
+4 reserved d6421f86095f
+4 screen_timeout_seconds b7fc0da83a61
+4 sleep_flags 7bd0366091e0
+4 sleep_timeout_ms 8e34184dc423
+4 tx_power 74eefe386811
+4 voltage_scaling_factor 4b87b8de8cec
+4 (none) s:3ceb46f130e7
+4 (all "zz") e:field power_mode: strconv.ParseInt: parsing "zz": invalid syntax
+4 (all "0x1ff") e:field power_mode: value 511 out of range 0..255
+4 (all 65536) e:field power_mode: value 65536 out of range 0..255
+4 (all -1) e:field power_mode: value -1 out of range 0..255
+4 (twice) s:cd7c93af049b
+32 export 0 d041cc118544
+32 export 1 27e00a4de0ef
+32 export 2 5be7a8ca2305
+32 export 3 aa91bd2484d2
+32 active_height_mm 80431ae08a4a
+32 active_width_mm 092ece023a70
+32 busy_pin 68728d76b852
+32 clk_pin eec4f33e1a8e
+32 color_scheme cf0aff05dfff
+32 cs_pin 1d6f43bb55c5
+32 data_pin cfd886be0fad
+32 dc_pin d835a7695f06
+32 display_technology d6b813ccfa0a
+32 full_update_mC 1bbf1077b0b7
+32 instance_number 428dc25bc199
+32 legacy_tagtype 094bedd5346f
+32 panel_ic_type fbe5ebe01ee4
+32 partial_update_support d788848b2687
+32 pixel_height d67af88e550c
+32 pixel_width 9be7b52b9c0d
+32 reserved d421ce9412a6
+32 reserved_pin_2 1764758a367c
+32 reserved_pin_3 f2dd8d6e7ed4
+32 reserved_pin_4 58ad5357e64d
+32 reserved_pin_5 702404641796
+32 reserved_pin_6 0b7cdf99e1e9
+32 reserved_pin_7 d9b8b44b7452
+32 reserved_pin_8 947d3f1caedb
+32 reset_pin 4d732f6f0c61
+32 rotation f20390167bf3
+32 transmission_modes 8da095a7e977
+32 (none) s:a7f74a59d69e
+32 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+32 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+32 (all 65536) e:field instance_number: value 65536 out of range 0..255
+32 (all -1) e:field instance_number: value -1 out of range 0..255
+32 (twice) s:84609bb34d34
+33 export 0 56cc140b854b
+33 export 1 8225e3d3e19b
+33 export 2 3e8747005536
+33 export 3 cd69cba6c409
+33 instance_number d8d408e2f61c
+33 led_1_r 3ac0ead948fc
+33 led_2_g f38b3933f4ac
+33 led_3_b bc35a59db177
+33 led_4 55a4098654a0
+33 led_flags 7111b465d65f
+33 led_type e31384bf7636
+33 reserved e87e932ba92e
+33 (none) s:594d0fc7cc27
+33 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+33 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+33 (all 65536) e:field instance_number: value 65536 out of range 0..255
+33 (all -1) e:field instance_number: value -1 out of range 0..255
+33 (twice) s:0f761749ec8a
+35 export 0 8e747e997ca1
+35 export 1 680121301378
+35 export 2 051a460acd8e
+35 export 3 c7d1daf21513
+35 bus_id 332561a3449f
+35 i2c_addr_7bit 9687956df7f2
+35 instance_number 01cab6dc268d
+35 msd_data_start_byte c4720771e76b
+35 reserved 04255c4a26b0
+35 sensor_type 6c1cc1ea5796
+35 (none) s:548bab7afce4
+35 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+35 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+35 (all 65536) e:field instance_number: value 65536 out of range 0..255
+35 (all -1) e:field instance_number: value -1 out of range 0..255
+35 (twice) s:84cb71a96aa7
+36 export 0 ba180a2b1023
+36 export 1 bdf16eb85eba
+36 export 2 29536db0d977
+36 export 3 c47b3e807399
+36 bus_flags 1e9813bcc64a
+36 bus_speed_hz 5ae832dac713
+36 bus_type bc83d78c14dd
+36 instance_number b5092a992d54
+36 pin_1 9229a34352de
+36 pin_2 d6e2ee567408
+36 pin_3 06951895743d
+36 pin_4 d1c59bfaf9a5
+36 pin_5 6594abe0bba0
+36 pin_6 603717ddbfdc
+36 pin_7 93210c748024
+36 pulldowns 354e46b54ccd
+36 pullups 691c7c87bc31
+36 reserved 34331ed2d900
+36 (none) s:dd3787bc2b50
+36 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+36 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+36 (all 65536) e:field instance_number: value 65536 out of range 0..255
+36 (all -1) e:field instance_number: value -1 out of range 0..255
+36 (twice) s:843c27dfdd04
+37 export 0 2625bc8edf1b
+37 export 1 4e98fb4aad2a
+37 export 2 6e13b50133b4
+37 export 3 8ffb0238ac13
+37 button_data_byte_index afeb5b41942c
+37 display_as 8b0fdf9e9ba1
+37 input_flags 849b4132bffd
+37 input_type c6b48a6db302
+37 instance_number 6bc4f7cfcd57
+37 invert 9c79e962033d
+37 power_off_flags a69fbfd7028b
+37 power_off_hold_sec e845fc9ce2c2
+37 pulldowns 6211e63cc80c
+37 pullups e10ad8fc597b
+37 reserved 5fa258ce065a
+37 reserved_pin_1 e35f8fb2a7b5
+37 reserved_pin_2 4e31ccd2b500
+37 reserved_pin_3 0a3f744da4d4
+37 reserved_pin_4 dd3ce5dce0a7
+37 reserved_pin_5 e817c63da563
+37 reserved_pin_6 19c480d00046
+37 reserved_pin_7 328bc1397107
+37 reserved_pin_8 5e83157926b0
+37 (none) s:82b49b78bb2e
+37 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+37 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+37 (all 65536) e:field instance_number: value 65536 out of range 0..255
+37 (all -1) e:field instance_number: value -1 out of range 0..255
+37 (twice) s:87b2463fac83
+38 export 0 d56392f9f8ab
+38 export 1 3bd88df67b0a
+38 export 2 09ae761fef53
+38 export 3 06f17c39ef1b
+38 encryption_type ced1becd4867
+38 password c59b45c3ab05
+38 reserved 4e004eddfd24
+38 server_port a5cd8a62ff04
+38 server_url 387b72b0275e
+38 ssid fb891087612c
+38 (none) s:b9d9cc7e855a
+38 (all "zz") e:field encryption_type: strconv.ParseInt: parsing "zz": invalid syntax
+38 (all "0x1ff") s:beb011ae046e
+38 (all 65536) e:field server_port: value 65536 out of range 0..65535
+38 (all -1) e:field server_port: value -1 out of range 0..65535
+38 (twice) s:ffa3b78966c4
+39 export 0 b57520b5af97
+39 export 1 55305a46e00b
+39 export 2 a795648c4475
+39 export 3 0230f39d6cb4
+39 encryption_enabled 25d958a7eab7
+39 encryption_key b01cc271fc63
+39 flags c6adedd1fd5a
+39 reserved 684ac2f6d578
+39 reset_pin 6358985eaa68
+39 session_timeout_seconds 841ae16d8c89
+39 (none) s:d5e96a908d15
+39 (all "zz") e:field encryption_key: non-hexadecimal number found in fromhex() arg at position 0
+39 (all "0x1ff") e:field encryption_key: non-hexadecimal number found in fromhex() arg at position 1
+39 (all 65536) e:field encryption_key: value is not a hex string
+39 (all -1) e:field encryption_key: value is not a hex string
+39 (twice) s:abbfb9aa3e5a
+40 export 0 8154079c38d1
+40 export 1 9d73b46e13a6
+40 export 2 ffabf6e95e7a
+40 export 3 bec388ae1e07
+40 bus_id edd5ca87326f
+40 display_instance 84a9d468e3fa
+40 flags e7280da68029
+40 i2c_addr_7bit 3012fb816abf
+40 instance_number a08ff16ffff5
+40 int_pin 5aa7feb9fd18
+40 poll_interval_ms cca7ee4b10f5
+40 reserved 1a9b717b1937
+40 rst_pin 52918826c538
+40 touch_data_start_byte cb5d79afcabc
+40 touch_ic_type 2e0fbcae6cd8
+40 (none) s:7c01fe3e37cd
+40 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+40 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+40 (all 65536) e:field instance_number: value 65536 out of range 0..255
+40 (all -1) e:field instance_number: value -1 out of range 0..255
+40 (twice) s:880035133ac6
+41 export 0 3abe7bc595fa
+41 export 1 32a3788be43a
+41 export 2 c20e429b98d2
+41 export 3 4ac1b116d075
+41 drive_pin 20ad9b7d9da7
+41 duty_percent 778b0fb941eb
+41 enable_pin ab91d97cb882
+41 flags 5e3bbb6530bf
+41 instance_number 4273663625c1
+41 reserved 58a42255b13f
+41 (none) s:55b519c01480
+41 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+41 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+41 (all 65536) e:field instance_number: value 65536 out of range 0..255
+41 (all -1) e:field instance_number: value -1 out of range 0..255
+41 (twice) s:d4617561d063
+42 export 0 7b6ca86aac87
+42 export 1 5fdce90d40fc
+42 export 2 60ad8fa884ac
+42 export 3 dfff2eaf0942
+42 adv_button_button_id bdf97596b4ba
+42 adv_button_byte_index 0c0b7ec4a514
+42 bus_instance c4176dd35eca
+42 field_detect_active 104bd5478854
+42 field_detect_debounce_ms 4903c555dd9c
+42 field_detect_mode 6f16a269c0e3
+42 field_detect_pin 898013ce03e6
+42 flags 5f79d4b04cbc
+42 instance_number 714bb3f87403
+42 nfc_ic_type f035345d046f
+42 power_active d8635bc94d79
+42 power_off_delay_ms e493623e7d92
+42 power_on_delay_ms d7ad2bcb2601
+42 power_pin 08bff99f9113
+42 reserved cb8e07eb42eb
+42 reserved_pin_1 b130ca626867
+42 reserved_pin_2 c3f0edfa216d
+42 (none) s:40f51c50389b
+42 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+42 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+42 (all 65536) e:field instance_number: value 65536 out of range 0..255
+42 (all -1) e:field instance_number: value -1 out of range 0..255
+42 (twice) s:02abfd9b9e32
+43 export 0 4a9d48fd5603
+43 export 1 38e3f7ab9a45
+43 export 2 5bc7a32b580e
+43 export 3 f81173f08e98
+43 bus_instance ea764d68ca1d
+43 cs_pin 5b74df56c893
+43 flags 79c52f34c690
+43 flash_ic_type 413b34b360ea
+43 instance_number b5bd55a130b6
+43 mode 7a32b34d72db
+43 mosi_pin 440a4bdf2d11
+43 power_active 11fa6d1d9d22
+43 power_off_delay_ms 52e5d749ea69
+43 power_on_delay_ms 3969a2bb2b1a
+43 power_pin 0e133d6709fa
+43 reserved 287ce4ca7149
+43 sck_pin 5070240c7dc3
+43 (none) s:ef404381da80
+43 (all "zz") e:field instance_number: strconv.ParseInt: parsing "zz": invalid syntax
+43 (all "0x1ff") e:field instance_number: value 511 out of range 0..255
+43 (all 65536) e:field instance_number: value 65536 out of range 0..255
+43 (all -1) e:field instance_number: value -1 out of range 0..255
+43 (twice) s:df8b81d71bb9
+44 export 0 d24f82a9aac2
+44 export 1 432c9204b522
+44 export 2 17df25d9b73b
+44 export 3 2ad19783d7c1
+44 custom_string_1 7443e03cc42e
+44 custom_string_2 a8a52de53e0e
+44 custom_string_3 30097d3b9ed4
+44 device_id d8cd3fd1358a
+44 device_location 924da086bb8f
+44 friendly_name 7fbe99368d96
+44 manufacturer_name 0333952d8836
+44 model_name 4312e566f5d0
+44 serial_number d2a6aaf7d27d
+44 (none) s:5f7917dd6600
+44 (all "zz") s:5791f667c8cd
+44 (all "0x1ff") s:059902aa1bdb
+44 (all 65536) s:89078f22a9ad
+44 (all -1) s:f05857e3d786
+44 (twice) s:3d32077f380f

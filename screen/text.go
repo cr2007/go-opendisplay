@@ -17,12 +17,16 @@ var fontFiles embed.FS
 
 // Font is a typeface: an embedded one, or one from [NewFont] or [NewFonts].
 type Font struct {
-	file string
-	load func() *opentype.Font
+	file   string
+	load   func() *opentype.Font
+	caller bool
 }
 
+const maxEm = 16
+
+// newFont gives the embedded font file. It parses it at first use and panics on a bad file.
 func newFont(file string) *Font {
-	return &Font{file, sync.OnceValue(func() *opentype.Font {
+	return &Font{file: file, load: sync.OnceValue(func() *opentype.Font {
 		b, err := fontFiles.ReadFile("fonts/" + file)
 		if err != nil {
 			panic(err)
@@ -45,6 +49,7 @@ var (
 	TRMNL21     = newFont("TRMNL21-Regular.ttf")
 	TRMNL21Bold = newFont("TRMNL21-Bold.ttf")
 	Inter       = newFont("Inter.ttf")
+	InterBold   = newFont("Inter-Bold.ttf")
 )
 
 // Style is a font at a size in px with a CSS line-height in px.
@@ -75,17 +80,34 @@ var (
 	TitleSmall   = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 16} // .title--small
 	TitleBase    = Style{Font: TRMNL21, Size: 21, LineHeight: 21}     // .title
 	LabelBase    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .label
-	LabelSmall   = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .label--small
+	LabelSmall   = Style{Font: TRMNL12, Size: 12, LineHeight: 14}     // .label--small
 	Description  = Style{Font: TRMNL12, Size: 12, LineHeight: 12}     // .description
 	DescLarge    = Style{Font: TRMNL16Bold, Size: 16, LineHeight: 20} // .description--large
 )
 
+// face gives a new face of the font at st.Size. The caller can use it from one goroutine.
 func (st Style) face() font.Face {
 	f, err := opentype.NewFace(st.Font.load(), &opentype.FaceOptions{Size: float64(st.Size), DPI: 72, Hinting: font.HintingNone})
 	if err != nil {
 		panic(err)
 	}
+	if st.Font.caller {
+		return boundedFace{f, st}
+	}
 	return f
+}
+
+type boundedFace struct {
+	font.Face
+	st Style
+}
+
+// Glyph is Face.Glyph, with false for a glyph above maxEm.
+func (b boundedFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, image.Image, image.Point, fixed.Int26_6, bool) {
+	if !b.st.fits(r) {
+		return image.Rectangle{}, nil, image.Point{}, 0, false
+	}
+	return b.Face.Glyph(dot, r)
 }
 
 // Width is the advance width of s in px.
@@ -98,9 +120,11 @@ func (st Style) Width(s string) int {
 // the style that draws each rune (glyphStyles). It kerns a glyph only after a
 // glyph of the same style; an ignorable rune has no width.
 func (st Style) layout(s string) ([]fixed.Int26_6, []uint8) {
+	// Step 1: select a style for each rune.
 	var buf sfnt.Buffer
 	rs := []rune(s)
 	styles := st.glyphStyles(&buf, rs)
+	// Step 2: move the pen with kerning and advance.
 	pos := make([]fixed.Int26_6, len(rs)+1)
 	var pen fixed.Int26_6
 	var last *Style
@@ -112,20 +136,38 @@ func (st Style) layout(s string) ([]fixed.Int26_6, []uint8) {
 		}
 		s := st.pick(styles[i])
 		f, ppem := s.Font.load(), fixed.I(s.Size)
+		lim := maxEm * ppem
 		g, _ := f.GlyphIndex(&buf, r)
-		if last != nil && last.Font == s.Font && last.Size == s.Size {
+		sameFace := last != nil && last.Font == s.Font && last.Size == s.Size
+		if sameFace {
 			if k, err := f.Kern(&buf, prev, g, ppem, font.HintingNone); err == nil {
-				pen += k
+				pen += min(max(k, -lim), lim)
 				pos[i] = pen
 			}
 		}
 		if a, err := f.GlyphAdvance(&buf, g, ppem, font.HintingNone); err == nil {
-			pen += a
+			pen += min(max(a, 0), lim)
 		}
 		last, prev = s, g
 	}
 	pos[len(rs)] = pen
 	return pos, styles
+}
+
+// fits reports whether the glyph of r is at most maxEm times the size of st in each direction.
+func (st Style) fits(r rune) bool {
+	var buf sfnt.Buffer
+	f, ppem := st.Font.load(), fixed.I(st.Size)
+	g, err := f.GlyphIndex(&buf, r)
+	if err != nil {
+		return false
+	}
+	segs, err := f.LoadGlyph(&buf, g, ppem, nil)
+	if err != nil {
+		return false
+	}
+	b, lim := segs.Bounds(), int64(maxEm*ppem)
+	return int64(b.Max.X)-int64(b.Min.X) <= lim && int64(b.Max.Y)-int64(b.Min.Y) <= lim
 }
 
 // Baseline is the baseline offset from the top of the line box. Like Blink,
@@ -175,6 +217,7 @@ var ringOffsets = []image.Point{
 	{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1},
 }
 
+// paintMask sets the ink at each pixel of m that is not zero.
 func (c *Canvas) paintMask(m *image.Alpha, ink bool) {
 	for y := m.Rect.Min.Y; y < m.Rect.Max.Y; y++ {
 		for x := m.Rect.Min.X; x < m.Rect.Max.X; x++ {
@@ -185,6 +228,7 @@ func (c *Canvas) paintMask(m *image.Alpha, ink bool) {
 	}
 }
 
+// mask gives s as a mask of 0 and 0xff, cut to its ink, and its advance width.
 func (st Style) mask(x, top int, s string) (*image.Alpha, int) {
 	m, w := st.raster(x, top, s)
 	bounds := image.Rectangle{}
@@ -204,15 +248,20 @@ func (st Style) mask(x, top int, s string) (*image.Alpha, int) {
 	return out, w
 }
 
+// raster draws s with anti-aliasing at x, with the line top at top.
+// It gives the mask and the advance width in px.
 func (st Style) raster(x, top int, s string) (*image.Alpha, int) {
+	// Step 1: lay out the text.
 	base := top + st.Baseline()
 	pos, styles := st.layout(s)
 	w := pos[len(pos)-1].Ceil()
+	// Step 2: make the mask with a margin.
 	pad := st.Size
 	for _, i := range styles {
 		pad = max(pad, st.pick(i).Size)
 	}
 	m := image.NewAlpha(image.Rect(x-pad, base-2*pad, x+w+pad, base+pad))
+	// Step 3: draw each glyph.
 	type key struct {
 		f    *Font
 		size int

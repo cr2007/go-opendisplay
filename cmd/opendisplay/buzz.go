@@ -13,7 +13,6 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/payload"
-	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 const (
@@ -51,6 +50,7 @@ Example: -melody "` + melodyExample + `"`,
 	flags: buzzFlags,
 }
 
+// buzzFlags adds the flags of buzz to fs and gives the body of the command.
 func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	hz := fs.Int("tone", defaultHz, "tone frequency in `HZ`, 400 to 12000")
 	ms := fs.Int("ms", defaultMS, "tone length in `MS`, 5 to 1275, in 5 ms steps; with -melody, the default note length")
@@ -58,6 +58,7 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	melody := fs.String("melody", "", "play `NOTES` (see the notation above)")
 	inst := fs.Int("instance", 0, "use buzzer `N`, 0 to 3")
 	return func(ctx context.Context, _ []string, open opener) error {
+		// Step 1: check the flag values
 		toneSet := false
 		fs.Visit(func(f *flag.Flag) { toneSet = toneSet || f.Name == "tone" })
 		cfg, err := buzzConfig(*hz, *ms, *repeat, *melody, toneSet)
@@ -67,6 +68,7 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		if *inst < 0 || *inst >= maxBuzzers {
 			return usagef("-instance must be 0 to %d", maxBuzzers-1)
 		}
+		// Step 2: connect and check the buzzer
 		l, err := open(ctx)
 		if err != nil {
 			return err
@@ -79,7 +81,8 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		if err := checkBuzzer(c, *inst); err != nil {
 			return err
 		}
-		fs, err := frames(cfg, frameSteps(dev.Encrypted()))
+		// Step 3: split into frames and play them
+		fs, err := frames(cfg, dev.BuzzerSteps())
 		if err != nil {
 			return err
 		}
@@ -93,6 +96,8 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	}
 }
 
+// buzzConfig gives the buzzer pattern for the flag values. A melody replaces the tone.
+// A value out of range gives a usage error.
 func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.BuzzerActivateConfig, error) {
 	var c payload.BuzzerActivateConfig
 	var err error
@@ -113,13 +118,17 @@ func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.Buzzer
 		c = payload.BuzzerSingleTone(hz, ms, repeat)
 	}
 	for i, s := range c.Patterns[0].Steps {
-		if f := s.FrequencyIndex; f != 0 && (f < minIndex || f > maxIndex) {
+		f := s.FrequencyIndex
+		outOfRange := f != 0 && (f < minIndex || f > maxIndex)
+		if outOfRange {
 			return c, usagef("-melody: note %d is %.0f Hz, outside 400 to 12000 Hz, the range of the buzzer", i+1, indexHz(f))
 		}
 	}
 	return c, nil
 }
 
+// melodyConfig gives one pattern for a melody of any length.
+// Its usage error names the note that does not parse.
 func melodyConfig(melody string, ms, repeat int) (payload.BuzzerActivateConfig, error) {
 	o := payload.DefaultMelodyOptions()
 	o.Repeats, o.DefaultMS = repeat, ms
@@ -150,38 +159,43 @@ func melodyError(toks []string, start int, o payload.MelodyOptions, err error) e
 	return usagef("-melody: %s", strings.ReplaceAll(err.Error(), "payload: ", ""))
 }
 
+// frames splits the pattern of c into frames of at most n notes. A frame with
+// no outer repeat also gets fewer notes to fit 30 s. It fails with a usage
+// error when the repeats cannot split or one frame stays above 30 s.
 func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConfig, error) {
+	const limit = maxPlayMS * time.Millisecond
 	steps := c.Patterns[0].Steps
-	if len(steps) > n && c.OuterRepeats > 1 {
+	single := c.OuterRepeats <= 1
+	if n < 1 {
+		return nil, errors.New("the link frame is too small for a buzzer melody: the ATT MTU is too small")
+	}
+	if len(steps) > n && !single {
 		return nil, usagef("-repeat cannot go with a melody of more than %d notes on this display", n)
 	}
 	var out []payload.BuzzerActivateConfig
 	for len(steps) > 0 {
+		// Step 1: Take at most n notes.
 		k := min(n, len(steps))
 		f := c
 		f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
-		for c.OuterRepeats <= 1 && k > 1 && int(f.MaxPlayTime().Milliseconds()) > maxPlayMS {
+		// Step 2: Drop notes until the frame fits the time limit.
+		for single && k > 1 && f.MaxPlayTime() > limit {
 			k--
 			f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
 		}
-		if ms := int(f.MaxPlayTime().Milliseconds()); ms > maxPlayMS {
-			return nil, usagef("one frame would play for %.1f s with the firmware delay of each note, but the firmware stops after 30 s", float64(ms)/1000)
+		if d := f.MaxPlayTime(); d > limit {
+			return nil, usagef("one frame would play for %.1f s with the firmware delay of each note, but the firmware stops after 30 s", d.Seconds())
 		}
 		out, steps = append(out, f), steps[k:]
 	}
 	return out, nil
 }
 
-func frameSteps(encrypted bool) int {
-	over := 0
-	if encrypted {
-		over = protocol.EnvelopeOverhead - 2
-	}
-	return (protocol.DefaultMaxFrame - over - 6) / 2
-}
-
 var wait = sleepCtx
 
+// play sends the frames fs to buzzer inst, each when the one before ends. It
+// does not wait for the last one. When ctx ends or a wait fails, it stops the
+// buzzer and returns that error.
 func play(ctx context.Context, dev *opendisplay.Device, inst byte, fs []payload.BuzzerActivateConfig) error {
 	for i, f := range fs {
 		sent := time.Now()
@@ -211,8 +225,10 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// indexHz gives the tone frequency in Hz of the buzzer frequency index i.
 func indexHz(i uint8) float64 { return 13.75 * math.Pow(2, float64(i)/24) }
 
+// checkBuzzer fails when c cannot use buzzer inst: none, out of range (usage error) or no drive pin.
 func checkBuzzer(c *config.Config, inst int) error {
 	switch n := len(c.Buzzers); {
 	case n == 0:
@@ -225,6 +241,7 @@ func checkBuzzer(c *config.Config, inst int) error {
 	return nil
 }
 
+// playMS gives the play time of one pass of c in milliseconds, without the outer repeats.
 func playMS(c payload.BuzzerActivateConfig) int {
 	ms := 0
 	for _, s := range c.Patterns[0].Steps {
@@ -233,6 +250,7 @@ func playMS(c payload.BuzzerActivateConfig) int {
 	return ms
 }
 
+// describe gives the text for the result line: the tone and its length, or the note count.
 func describe(c payload.BuzzerActivateConfig, melody bool) string {
 	steps := c.Patterns[0].Steps
 	s := fmt.Sprintf("%.0f Hz for %d ms", indexHz(steps[0].FrequencyIndex), int(steps[0].DurationUnits)*5)

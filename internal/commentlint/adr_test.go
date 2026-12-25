@@ -24,6 +24,7 @@ var outsideNames = []string{
 	"BuzzerConfig.duty_percent",
 	"shaLen",
 	"docs/SECURITY_V2.md",
+	"docs/SECURITY_V3.md",
 	"gap_linux.go",
 	"gap_darwin.go",
 	"gap_windows.go",
@@ -78,7 +79,9 @@ func TestADRNamesExist(t *testing.T) {
 		}
 		for i, line := range strings.Split(string(raw), "\n") {
 			for _, m := range backticked.FindAllStringSubmatch(line, -1) {
-				if name := lineSuffix.ReplaceAllString(m[1], ""); !slices.Contains(outsideNames, name) && !nameExists(name, files, idents) {
+				name := lineSuffix.ReplaceAllString(m[1], "")
+				known := slices.Contains(outsideNames, name) || nameExists(name, files, idents)
+				if !known {
 					t.Errorf("%s:%d: `%s` is not in the repo", filepath.Base(adr), i+1, name)
 				}
 			}
@@ -95,12 +98,15 @@ func repoNames(t *testing.T) (files []string, idents map[string]bool) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == "worktrees") {
+		name := d.Name()
+		notRepoFiles := name == ".git" || name == "worktrees" || name == "bench-results"
+		if d.IsDir() && notRepoFiles {
 			return filepath.SkipDir
 		}
 		rel, _ := filepath.Rel("../..", p)
-		files = append(files, filepath.ToSlash(rel), d.Name())
-		if d.IsDir() || !strings.HasSuffix(p, ".go") {
+		files = append(files, filepath.ToSlash(rel), name)
+		goFile := !d.IsDir() && strings.HasSuffix(p, ".go")
+		if !goFile {
 			return nil
 		}
 		f, err := parser.ParseFile(fset, p, nil, 0)
@@ -132,7 +138,8 @@ func nameExists(name string, files []string, idents map[string]bool) bool {
 		})
 	}
 	id := strings.TrimSuffix(name, "()")
-	if !identPath.MatchString(id) || !mixedCase.MatchString(id) {
+	mixedCaseIdent := identPath.MatchString(id) && mixedCase.MatchString(id)
+	if !mixedCaseIdent {
 		return true
 	}
 	for part := range strings.SplitSeq(id, ".") {
@@ -149,8 +156,9 @@ func isRepoPath(p string) bool {
 	if strings.ContainsAny(p, " \\(") {
 		return false
 	}
-	top, _, ok := strings.Cut(p, "/")
-	if ok && top != "" {
+	top, _, nested := strings.Cut(p, "/")
+	startsWithFolder := nested && top != ""
+	if startsWithFolder {
 		if fi, err := os.Stat("../../" + top); err == nil && fi.IsDir() {
 			return true
 		}

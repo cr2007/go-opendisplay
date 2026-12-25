@@ -33,6 +33,9 @@ func NewFonts(data []byte) ([]*Font, error) {
 	if bytes.HasPrefix(data, []byte("wOF")) {
 		return nil, errors.New("screen: a WOFF or WOFF2 file: decompress it to TTF or OTF")
 	}
+	if bytes.HasPrefix(data, []byte{0, 0, 1, 0}) {
+		return nil, errors.New("screen: a dfont file: convert it to TTF or OTF")
+	}
 	c, err := opentype.ParseCollection(data)
 	if err != nil {
 		return nil, fmt.Errorf("screen: %w", err)
@@ -43,14 +46,33 @@ func NewFonts(data []byte) ([]*Font, error) {
 		if err != nil {
 			return nil, fmt.Errorf("screen: font %d: %w", i, err)
 		}
-		if !hasOutline(f) {
-			return nil, fmt.Errorf("screen: font %d has no glyph outlines (a bitmap font)", i)
+		if err := checkOutlines(data, i, f); err != nil {
+			return nil, fmt.Errorf("screen: font %d: %w", i, err)
 		}
-		fs[i] = &Font{load: func() *opentype.Font { return f }}
+		fs[i] = &Font{load: func() *opentype.Font { return f }, caller: true}
 	}
 	return fs, nil
 }
 
+// checkOutlines fails for font i of data when it has no glyph outlines, or a TrueType glyph that
+// expands above the limits. It does not load the TrueType glyphs.
+func checkOutlines(data []byte, i int, f *opentype.Font) error {
+	var outline bool
+	if w, ok := trueType(data, i); ok {
+		var err error
+		if outline, err = w.check(); err != nil {
+			return err
+		}
+	} else {
+		outline = hasOutline(f)
+	}
+	if !outline {
+		return errors.New("no glyph outlines (a bitmap font)")
+	}
+	return nil
+}
+
+// hasOutline reports whether a glyph of f has outline segments.
 func hasOutline(f *opentype.Font) bool {
 	var buf sfnt.Buffer
 	for g := range f.NumGlyphs() {
@@ -91,10 +113,14 @@ func (st Style) fontFor(buf *sfnt.Buffer, c []rune) (uint8, bool) {
 	return 1, false
 }
 
+// covers reports whether the font of st has a glyph for each rune of c.
+// Ignorable runes do not count.
 func (st Style) covers(buf *sfnt.Buffer, c []rune) bool {
 	f := st.Font.load()
 	for _, r := range c {
-		if g, err := f.GlyphIndex(buf, r); !ignorable(r) && (err != nil || g == 0) {
+		g, err := f.GlyphIndex(buf, r)
+		missingGlyph := !ignorable(r) && (err != nil || g == 0)
+		if missingGlyph {
 			return false
 		}
 	}

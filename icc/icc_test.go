@@ -323,7 +323,8 @@ func TestReadTagsChecksEachTagAndKeepsTheUsedOnes(t *testing.T) {
 	s.extra = []tag{{"zzzz", []byte("data")}}
 	b := s.build()
 	tags, err := readTags(b)
-	if err != nil || tags["rXYZ"] == nil || tags["zzzz"] != nil {
+	wrongTags := err != nil || tags["rXYZ"] == nil || tags["zzzz"] != nil
+	if wrongTags {
 		t.Fatalf("tags %v, %v; want rXYZ and no zzzz", tags, err)
 	}
 	binary.BigEndian.PutUint32(b[bytes.Index(b, []byte("zzzz"))+4:], 1<<30)

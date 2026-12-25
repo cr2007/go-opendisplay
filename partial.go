@@ -43,15 +43,18 @@ func (r UpdateResult) String() string {
 // An error can come after the display got the frame, for example a lost refresh
 // reply. Update then clears state, so the next Update sends a full frame.
 func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState, o UploadOptions) (UpdateResult, error) {
+	// Step 1: Wait for the buzzer.
 	if err := d.waitBuzzer(); err != nil {
 		return 0, err
 	}
+	// Step 2: Find the changed rectangle.
 	support := o.Partial
 	n := state.Partials
 	if !d.partialAllowed(p, state, o) {
 		support = imaging.PartialNone
 	}
 	r, res := imaging.ComputePartialRegion(p, state, support, o.Scheme)
+	// Step 3: Send nothing, or the changed or checked rectangle as a partial.
 	done, count := UpdatedPartial, n+1
 	if res == imaging.PartialNoChange && !o.Rebooted {
 		if !o.Verify {
@@ -68,6 +71,7 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 			return done, err
 		}
 	}
+	// Step 4: Send the full frame with a new etag, and record it.
 	etag := imaging.GenerateEtag()
 	f.Etag = &etag
 	auto, err := d.send(f, o)
@@ -99,34 +103,21 @@ func checkRect(p *image.Paletted, support imaging.PartialUpdateSupport) image.Re
 }
 
 // partialAllowed reports whether Update may send p as a partial refresh: the
-// pipe is allowed, FullAfter is not reached, and at most FullShare changed.
+// pipe is allowed, the display has the etag, FullAfter is not reached, and at
+// most FullShare changed.
 func (d *Device) partialAllowed(p *image.Paletted, state *imaging.PartialState, o UploadOptions) bool {
+	if !d.pipeAllowed(o) || d.etagLost {
+		return false
+	}
 	underCount := o.FullAfter <= 0 || state.Partials < uint32(o.FullAfter)
-	smallChange := o.FullShare <= 0 || changedShare(state.Last(), p) <= o.FullShare
-	return d.pipeAllowed(o) && !d.etagLost && underCount && smallChange
-}
-
-// changedShare gives the share of the pixels of b whose index differs in a.
-// It is 1 when a is nil or has another size; the origins can differ.
-func changedShare(a, b *image.Paletted) float64 {
-	if a == nil || a.Rect.Size() != b.Rect.Size() {
-		return 1
-	}
-	n := 0
-	for y := range b.Rect.Dy() {
-		ra, rb := a.Pix[y*a.Stride:], b.Pix[y*b.Stride:]
-		for x := range b.Rect.Dx() {
-			if ra[x] != rb[x] {
-				n++
-			}
-		}
-	}
-	return float64(n) / (float64(b.Rect.Dx()) * float64(b.Rect.Dy()))
+	smallChange := o.FullShare <= 0 || imaging.ChangedShare(state.Last(), p) <= o.FullShare
+	return underCount && smallChange && d.room() >= partialStartRoom
 }
 
 // sendPartial sends the rectangle r of p as a partial pipe refresh. ok is false
 // when no partial data went out.
 func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imaging.PartialState, o UploadOptions) (ok bool, err error) {
+	// Step 1: encode the old and new rectangle
 	o = withDefaults(o)
 	oldSeg, err := imaging.EncodeSegmentWire(state.Last(), r, o.Scheme)
 	if err != nil {
@@ -139,12 +130,14 @@ func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imagin
 	stream := append(oldSeg, newSeg...)
 	compressed := imaging.Compress(stream)
 	useCompr := len(compressed) < len(stream)
+	// Step 2: start the partial pipe
 	geo := &protocol.PipePartial{OldEtag: state.Etag, X: uint16(r.Min.X), Y: uint16(r.Min.Y), W: uint16(r.Dx()), H: uint16(r.Dy())}
 	params, useCompr, err := d.negotiatePipe(useCompr, len(stream), o, geo)
 	if err != nil || params == nil {
 		state.Invalidate()
 		return false, err
 	}
+	// Step 3: send the data and keep the state
 	data := stream
 	if useCompr {
 		data = compressed

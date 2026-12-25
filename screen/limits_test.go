@@ -1,0 +1,276 @@
+package screen
+
+import (
+	"encoding/binary"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+
+	"golang.org/x/image/font/sfnt"
+)
+
+// sfntTables reads the table directory of a single sfnt font.
+func sfntTables(d []byte) map[string][]byte {
+	be := binary.BigEndian
+	m := map[string][]byte{}
+	for i := range int(be.Uint16(d[4:])) {
+		e := d[12+16*i:]
+		off, n := be.Uint32(e[8:]), be.Uint32(e[12:])
+		m[string(e[:4])] = append([]byte(nil), d[off:off+n]...)
+	}
+	return m
+}
+
+// sfntBuild writes d again with the tables m.
+func sfntBuild(d []byte, m map[string][]byte) []byte {
+	be := binary.BigEndian
+	n := int(be.Uint16(d[4:]))
+	out := append([]byte(nil), d[:12+16*n]...)
+	for i := range n {
+		tag := string(out[12+16*i:][:4])
+		for len(out)%4 != 0 {
+			out = append(out, 0)
+		}
+		be.PutUint32(out[12+16*i+8:], uint32(len(out)))
+		be.PutUint32(out[12+16*i+12:], uint32(len(m[tag])))
+		out = append(out, m[tag]...)
+	}
+	return out
+}
+
+// compoundFont gives a font in which each glyph below depth holds fan copies of the next one. The
+// last glyph has points on-curve points, or no data for 0.
+func compoundFont(t *testing.T, fan, depth, points int) []byte {
+	be := binary.BigEndian
+	d := loadFixture(t, "fixture.ttf")
+	m := sfntTables(d)
+	var glyf, loca, hmtx []byte
+	mark := func() { loca = be.AppendUint32(loca, uint32(len(glyf))) }
+	mark()
+	for k := range depth {
+		glyf = append(glyf, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0)
+		for i := range fan {
+			flags := uint16(0x0002)
+			if i < fan-1 {
+				flags |= 0x0020
+			}
+			glyf = be.AppendUint16(be.AppendUint16(glyf, flags), uint16(k+1))
+			glyf = append(glyf, 0, 0)
+		}
+		mark()
+	}
+	if points > 0 {
+		glyf = append(glyf, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0)
+		glyf = be.AppendUint16(be.AppendUint16(glyf, uint16(points-1)), 0)
+		for left := points; left > 0; left -= 256 {
+			glyf = append(glyf, 0x39, byte(min(left, 256)-1))
+		}
+		glyf = append(glyf, make([]byte, len(glyf)%2)...)
+	}
+	mark()
+	for range depth + 1 {
+		hmtx = be.AppendUint32(hmtx, 600<<16)
+	}
+	m["glyf"], m["loca"], m["hmtx"] = glyf, loca, hmtx
+	be.PutUint16(m["head"][50:], 1)
+	be.PutUint16(m["maxp"][4:], uint16(depth+1))
+	be.PutUint16(m["hhea"][34:], uint16(depth+1))
+	m["post"] = append([]byte{0, 3, 0, 0}, make([]byte, 28)...)
+	return sfntBuild(d, m)
+}
+
+// allocated gives the bytes that f allocates.
+func allocated(f func()) uint64 {
+	var a, b runtime.MemStats
+	runtime.ReadMemStats(&a)
+	f()
+	runtime.ReadMemStats(&b)
+	return b.TotalAlloc - a.TotalAlloc
+}
+
+// TestNewFontsBoundsCompoundGlyphs checks small fonts whose glyphs expand far above their size.
+func TestNewFontsBoundsCompoundGlyphs(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		fan, depth, points int
+		want               string
+	}{
+		{"many points", 4, 1, 65535, "expands"},
+		{"many loads", 9, 7, 0, "expands"},
+		{"deep", 1, 20, 3, "nests"},
+	} {
+		data := compoundFont(t, c.fan, c.depth, c.points)
+		var err error
+		n := allocated(func() { _, err = NewFonts(data) })
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %d byte font: error %v, want %q", c.name, len(data), err, c.want)
+		}
+		if n > 4<<20 {
+			t.Errorf("%s: %d bytes allocated", c.name, n)
+		}
+	}
+	if _, err := NewFonts(compoundFont(t, 4, 3, 100)); err != nil {
+		t.Errorf("a small compound font: %v", err)
+	}
+}
+
+// TestTextBoundsGlyphSize checks a font with 1 unit per em, so each glyph is thousands of em.
+func TestTextBoundsGlyphSize(t *testing.T) {
+	d := loadFixture(t, "fixture.ttf")
+	m := sfntTables(d)
+	binary.BigEndian.PutUint16(m["head"][18:], 1)
+	f, err := NewFont(sfntBuild(d, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := Style{Font: f, Size: 10, LineHeight: 10}
+	c := New(false)
+	var w int
+	n := allocated(func() { w = c.Text(0, 0, st, "中") })
+	if w > 16*st.Size || n > 1<<20 {
+		t.Errorf("one rune: width %d, %d bytes allocated", w, n)
+	}
+}
+
+// FuzzNewFonts checks that the glyf walk of a parsed font does not panic.
+func FuzzNewFonts(f *testing.F) {
+	for _, name := range []string{"fixture.ttf", "fixture.otf", "fixture.ttc", "blank.ttf"} {
+		if b, err := os.ReadFile("testdata/fonts/" + name); err == nil {
+			f.Add(b)
+		}
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		NewFonts(data)
+	})
+}
+
+// glyphFont gives the fixture font with the glyphs gs and a long loca table.
+func glyphFont(t *testing.T, gs ...[]byte) []byte {
+	be := binary.BigEndian
+	d := loadFixture(t, "fixture.ttf")
+	m := sfntTables(d)
+	var glyf, loca, hmtx []byte
+	for _, g := range gs {
+		loca = be.AppendUint32(loca, uint32(len(glyf)))
+		glyf, hmtx = append(glyf, g...), be.AppendUint32(hmtx, 600<<16)
+	}
+	m["glyf"], m["loca"], m["hmtx"] = glyf, be.AppendUint32(loca, uint32(len(glyf))), hmtx
+	be.PutUint16(m["head"][50:], 1)
+	be.PutUint16(m["maxp"][4:], uint16(len(gs)))
+	be.PutUint16(m["hhea"][34:], uint16(len(gs)))
+	m["post"] = append([]byte{0, 3, 0, 0}, make([]byte, 28)...)
+	return sfntBuild(d, m)
+}
+
+// TestNewFontsGlyphEdges checks fonts at the glyph limits and odd glyph records.
+func TestNewFontsGlyphEdges(t *testing.T) {
+	simple := func(contours int16, tail ...byte) []byte {
+		return append(binary.BigEndian.AppendUint16(nil, uint16(contours)), append(make([]byte, 8), tail...)...)
+	}
+	leaf := simple(1, 0, 2, 0, 0, 0x39, 2)
+	part := func(g byte) []byte { return append(simple(-1), 0, 2, 0, g, 0, 0) }
+	scaled := func(flag byte, n int) []byte {
+		g := append(append(simple(-1), 0, 0x20|flag, 0, 1, 0, 0), make([]byte, n)...)
+		return append(g, 0, 0, 0, 2, 0, 0)
+	}
+	withLoca := func(d []byte, offs ...uint32) []byte {
+		m := sfntTables(d)
+		m["loca"] = nil
+		for _, o := range offs {
+			m["loca"] = binary.BigEndian.AppendUint32(m["loca"], o)
+		}
+		return sfntBuild(d, m)
+	}
+	one, glyfAt := glyphFont(t, leaf), uint32(0)
+	for i := range int(binary.BigEndian.Uint16(one[4:])) {
+		if e := one[12+16*i:]; string(e[:4]) == "glyf" {
+			glyfAt = binary.BigEndian.Uint32(e[8:])
+		}
+	}
+	for _, c := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"depth at the limit", compoundFont(t, 1, maxGlyphDepth, 3), ""},
+		{"depth above the limit", compoundFont(t, 1, maxGlyphDepth+1, 3), "nests"},
+		{"cost at the limit", compoundFont(t, 2, 1, maxGlyphCost/2-1), ""},
+		{"cost above the limit", compoundFont(t, 2, 1, maxGlyphCost/2), "expands"},
+		{"a part past the last glyph", glyphFont(t, part(2), leaf), ""},
+		{"only an empty glyph", glyphFont(t, simple(0, 0, 0)), "no glyph outlines"},
+		{"an empty glyph with instructions", glyphFont(t, simple(0, append([]byte{0, 32}, make([]byte, 32)...)...), leaf), ""},
+		{"a cut glyph of 65536 points", glyphFont(t, part(1), simple(1, 0xFF, 0xFF), leaf), "expands"},
+		{"a cut part of 4 bytes", glyphFont(t, append(simple(-1), 0, 0, 0, 2), leaf, simple(1, 0xFF, 0xFF)), "expands"},
+		{"a cut header", glyphFont(t, simple(1), leaf), ""},
+		{"two contours, cut", glyphFont(t, simple(2, 0, 0), leaf), ""},
+		{"a scaled part", glyphFont(t, scaled(0x08, 2), leaf, simple(1, 0xFF, 0xFF)), "expands"},
+		{"a part scaled in x and y", glyphFont(t, scaled(0x40, 4), leaf, simple(1, 0xFF, 0xFF)), "expands"},
+		{"a part with a 2x2 transform", glyphFont(t, scaled(0x80, 8), leaf, simple(1, 0xFF, 0xFF)), "expands"},
+		{"a glyph that ends before it starts", withLoca(glyphFont(t, leaf, leaf), 0, 16, 8), ""},
+		{"a glyph that ends at the end of the file", withLoca(one, 0, uint32(len(one))-glyfAt), ""},
+	} {
+		_, err := NewFonts(c.data)
+		wrongResult := (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want)
+		if wrongResult {
+			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestKindTextOfEachFont(t *testing.T) {
+	for _, c := range []struct {
+		f    *Font
+		want kind
+	}{{Inter, kindInterText}, {InterBold, kindInterText}, {TRMNL16Bold, kindPixelText}} {
+		if got := kindText(Style{Font: c.f}); got != c.want {
+			t.Errorf("kindText of %p = %d, want %d", c.f, got, c.want)
+		}
+	}
+}
+
+// TestFitsAtTheGlyphSizeLimit checks one glyph at and above maxEm times the size in each direction.
+func TestFitsAtTheGlyphSizeLimit(t *testing.T) {
+	be := binary.BigEndian
+	fixture, err := NewFont(loadFixture(t, "fixture.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf sfnt.Buffer
+	gid, err := fixture.load().GlyphIndex(&buf, 'A')
+	if err != nil {
+		t.Fatal(err)
+	}
+	const em = 64
+	line := func(x0, y0, x1, y1 int16) []byte {
+		g := append(be.AppendUint16(nil, 1), make([]byte, 8)...)
+		g = append(g, 0, 1, 0, 0, 1, 1)
+		for _, v := range []int16{x0, x1 - x0, y0, y1 - y0} {
+			g = be.AppendUint16(g, uint16(v))
+		}
+		return g
+	}
+	for _, c := range []struct {
+		name string
+		g    []byte
+		fits bool
+	}{
+		{"16 em wide", line(0, 0, 16*em, 0), true},
+		{"17 em wide", line(0, 0, 17*em, 0), false},
+		{"10 em wide at 10 em", line(10*em, 0, 20*em, 0), true},
+		{"16 em high", line(0, 0, 0, 16*em), true},
+		{"10 em high at 10 em down", line(0, -20*em, 0, -10*em), true},
+	} {
+		gs := make([][]byte, gid+1)
+		gs[gid] = c.g
+		m := sfntTables(glyphFont(t, gs...))
+		be.PutUint16(m["head"][18:], em)
+		f, err := NewFont(sfntBuild(loadFixture(t, "fixture.ttf"), m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (Style{Font: f, Size: 10}).fits('A'); got != c.fits {
+			t.Errorf("%s: fits %v, want %v", c.name, got, c.fits)
+		}
+	}
+}

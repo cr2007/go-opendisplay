@@ -52,17 +52,21 @@ func MsToUnits(ms int) int {
 // R and REST give 0. Examples: A4 is 120, C#5 is 128, A4+ is 121.
 // Only ASCII digits are accepted.
 func NoteToIndex(name string) (int, error) {
+	// Step 1: give 0 for a rest.
 	text := strings.ToUpper(strings.TrimSpace(name))
 	if text == "R" || text == "REST" {
 		return 0, nil
 	}
+	// Step 2: match the note name.
 	m := noteRE.FindStringSubmatch(text)
 	if m == nil {
-		if text != "" && unicode.IsLetter(rune(text[0])) && !strings.ContainsRune("ABCDEFG", rune(text[0])) {
+		unknownLetter := text != "" && unicode.IsLetter(rune(text[0])) && !strings.ContainsRune("ABCDEFG", rune(text[0]))
+		if unknownLetter {
 			return 0, fmt.Errorf("payload: unknown note letter %q", text[:1])
 		}
 		return 0, fmt.Errorf("payload: invalid note name %q", name)
 	}
+	// Step 3: compute the semitone and the octave.
 	semi := noteSemitones[m[1][0]]
 	switch m[2] {
 	case "#", "S":
@@ -71,9 +75,11 @@ func NoteToIndex(name string) (int, error) {
 		semi--
 	}
 	octave, err := strconv.Atoi(m[3])
-	if err != nil || octave < -1 || octave > 10 {
+	octaveOutOfRange := err != nil || octave < -1 || octave > 10
+	if octaveOutOfRange {
 		return 0, fmt.Errorf("payload: octave %s out of range (-1..10)", m[3])
 	}
+	// Step 4: compute and check the index.
 	idx := c0Index + stepsPerOctave*octave + 2*semi
 	if m[4] != "" {
 		idx++
@@ -194,15 +200,19 @@ func BuzzerMelody(notes string, o MelodyOptions) (BuzzerActivateConfig, error) {
 	return BuzzerActivateConfig{Patterns: []BuzzerPattern{{Steps: steps}}, OuterRepeats: o.Repeats}, nil
 }
 
+// isDigits reports whether s is not empty and has only ASCII digits.
 func isDigits(s string) bool {
 	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
+// parseToken gives the step of one melody token: a note, rest or raw index, then a duration.
 func parseToken(tok string, o MelodyOptions) (BuzzerStep, error) {
+	// Step 1: split the note from the duration.
 	item, marker := tok, ""
 	if i := strings.IndexAny(tok, ":/"); i >= 0 {
 		item, marker = tok[:i], tok[i:]
 	}
+	// Step 2: find the frequency index.
 	var index int
 	switch u := strings.ToUpper(item); {
 	case item == "":
@@ -224,6 +234,7 @@ func parseToken(tok string, o MelodyOptions) (BuzzerStep, error) {
 		}
 		index = n
 	}
+	// Step 3: find the duration.
 	ms, err := durationMS(marker, o)
 	if err != nil {
 		return BuzzerStep{}, err
@@ -231,6 +242,7 @@ func parseToken(tok string, o MelodyOptions) (BuzzerStep, error) {
 	return BuzzerStep{uint8(index), uint8(MsToUnits(int(math.RoundToEven(ms))))}, nil
 }
 
+// fractionMS gives the milliseconds of a 1/frac note at tempo quarter notes per minute.
 func fractionMS(frac int, dotted, triplet bool, tempo int) float64 {
 	ms := (4 * 60000 / float64(tempo)) / float64(frac)
 	if dotted {
@@ -242,7 +254,10 @@ func fractionMS(frac int, dotted, triplet bool, tempo int) float64 {
 	return ms
 }
 
+// durationMS gives the milliseconds of a ":ms" or "/frac" marker.
+// An empty marker gives the default of o.
 func durationMS(marker string, o MelodyOptions) (float64, error) {
+	// Step 1: use the default or a ms value.
 	var ms float64
 	switch {
 	case marker == "" && o.DefaultLength != 0:
@@ -261,6 +276,7 @@ func durationMS(marker string, o MelodyOptions) (float64, error) {
 			return 0, fmt.Errorf("duration %q must be at least 1 ms", marker)
 		}
 		ms = float64(n)
+	// Step 2: parse a note fraction.
 	default:
 		m := relFracRE.FindStringSubmatch(marker)
 		if m == nil {
@@ -279,6 +295,7 @@ func durationMS(marker string, o MelodyOptions) (float64, error) {
 		}
 		ms = fractionMS(frac, dotted, triplet, o.Tempo)
 	}
+	// Step 3: check the upper limit.
 	if ms > maxNoteDurationMS {
 		return 0, fmt.Errorf("duration %.0f ms exceeds %d ms", ms, maxNoteDurationMS)
 	}

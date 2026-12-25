@@ -14,7 +14,8 @@ func FuzzJSONExportStable(f *testing.F) {
 			return
 		}
 		first, err := ExportJSON(c)
-		if err != nil || bytes.ContainsRune(first, utf8.RuneError) || bytes.Contains(first, []byte(`\ufffd`)) {
+		cannotRoundTrip := err != nil || bytes.ContainsRune(first, utf8.RuneError) || bytes.Contains(first, []byte(`\ufffd`))
+		if cannotRoundTrip {
 			return
 		}
 		back, err := ImportJSON(first)

@@ -90,7 +90,8 @@ func (f *fakeFW) reply(frame []byte) {
 		return
 	}
 	code := protocol.Code(frame)
-	if f.sess != nil && code != protocol.CmdFirmwareVersion && code != protocol.CmdAuthenticate {
+	sealed := f.sess != nil && code != protocol.CmdFirmwareVersion && code != protocol.CmdAuthenticate
+	if sealed {
 		frame = f.sess.seal(frame)
 	} else if f.legacyACK && frame[0] == 0x00 {
 		frame = append([]byte{0x80}, frame[1:]...)
@@ -114,23 +115,25 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.notes <- append(append([]byte{0x00, 0x50, protocol.AuthOK}, bytes.Repeat([]byte{0x5B}, 16)...), 0, 0, 0, 1)
 	}
 	op := protocol.Code(frame)
+	clearOp := op == protocol.CmdAuthenticate || op == protocol.CmdFirmwareVersion
 	if f.sec2 != nil {
 		if frame = f.sec2.write(f.t, f.notes, frame); frame == nil {
 			return nil
 		}
-	} else if f.sess != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
+	} else if f.sess != nil && !clearOp {
 		pt, err := f.sess.open(frame)
 		if err != nil {
 			f.notes <- []byte{0x00, byte(op), 0xFF}
 			return nil
 		}
 		frame = pt
-	} else if f.key != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
+	} else if f.key != nil && !clearOp {
 		f.plain++
 		f.notes <- []byte{0x00, byte(op), protocol.StatusAuthRequired}
 		return nil
 	}
-	if f.gate != 0 && op != protocol.CmdFirmwareVersion && op != protocol.CmdAuthenticate && op != protocol.CmdReboot {
+	gated := f.gate != 0 && !clearOp && op != protocol.CmdReboot
+	if gated {
 		f.reply([]byte{0xFF, byte(op), f.gate})
 		return nil
 	}
@@ -170,7 +173,9 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.reply([]byte{0x00, 0x70})
 	case protocol.CmdDirectWriteData:
 		f.raw = append(f.raw, p...)
-		if size := f.panel.Bytes(); f.autoEnd && size > 0 && !f.compressed && len(f.raw) >= size {
+		size := f.panel.Bytes()
+		complete := f.autoEnd && size > 0 && !f.compressed && len(f.raw) >= size
+		if complete {
 			f.raw = f.raw[:size]
 			f.finish(nil, 0x72)
 			return nil
@@ -375,7 +380,8 @@ func (f *fakeFW) pipeData(p []byte) {
 	if len(f.got) == 0 {
 		f.gapOpen = false
 	}
-	if !f.compressed && !f.partial && len(f.raw) >= f.total {
+	rawComplete := !f.compressed && !f.partial && len(f.raw) >= f.total
+	if rawComplete {
 		f.ack()
 		f.image, f.refresh = f.raw, -1
 		f.etag = fwsim.EndEtag(f.etag, nil, f.refreshFails == 0)
@@ -412,7 +418,8 @@ func (f *fakeFW) nack(code byte) {
 func (f *fakeFW) position() (highest byte, mask uint32) {
 	for i := range 32 {
 		j := f.highest - 1 - i
-		if j >= 0 && (j < f.nextIdx || f.got[j] != nil) {
+		received := j >= 0 && (j < f.nextIdx || f.got[j] != nil)
+		if received {
 			mask |= 1 << i
 		}
 	}

@@ -55,7 +55,8 @@ func TestCompletionDrift(t *testing.T) {
 				} else if !has(want) {
 					t.Errorf("%s: no flag %s of %s", sh, want, c.name)
 				}
-				if f.kind != "bool" && sh != "fish" && !strings.Contains(s, `"`+c.name+" -"+f.name+`"`) {
+				noValueCase := f.kind != "bool" && sh != "fish" && !strings.Contains(s, `"`+c.name+" -"+f.name+`"`)
+				if noValueCase {
 					t.Errorf("%s: no value case for %s -%s", sh, c.name, f.name)
 				}
 			}

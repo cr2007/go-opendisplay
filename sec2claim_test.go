@@ -2,6 +2,7 @@ package opendisplay
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdh"
 	"encoding/hex"
 	"errors"
@@ -106,7 +107,7 @@ func TestSec2ClaimVectors(t *testing.T) {
 			saved = bytes.Equal(k, unhex(t, c.Inputs.KNew))
 			return nil
 		}
-		s, err := cl.confirm(c.Display, save)
+		s, err := cl.confirm(t.Context(), c.Display, save)
 		if !saved && err == nil {
 			t.Fatalf("frag_max %d: the new key was not saved", c.FragMax)
 		}
@@ -174,7 +175,7 @@ func TestSec2ClaimWrongCode(t *testing.T) {
 			t.Fatal(err)
 		}
 		noSave := func([]byte) error { t.Fatal("a wrong code reached save"); return nil }
-		if _, err := cl.confirm(typed, noSave); !errors.Is(err, ErrClaimCode) || rw.n != len(rw.writes) {
+		if _, err := cl.confirm(t.Context(), typed, noSave); !errors.Is(err, ErrClaimCode) || rw.n != len(rw.writes) {
 			t.Errorf("code %q: %v, %d of %d frames", typed, err, rw.n, len(rw.writes))
 		}
 	}
@@ -194,7 +195,7 @@ func TestSec2ClaimSaveFailsAborts(t *testing.T) {
 		t.Fatal(err)
 	}
 	disk := errors.New("disk full")
-	if _, err := cl.confirm(c.Display, func([]byte) error { return disk }); !errors.Is(err, disk) || rw.n != len(rw.writes) {
+	if _, err := cl.confirm(t.Context(), c.Display, func([]byte) error { return disk }); !errors.Is(err, disk) || rw.n != len(rw.writes) {
 		t.Fatalf("%v, %d of %d frames (want BEGIN, NONCE, ABORT)", err, rw.n, len(rw.writes))
 	}
 }
@@ -226,7 +227,8 @@ func TestBeginClaimRefuses2x(t *testing.T) {
 	d := openFake(t, fw)
 	start := time.Now()
 	_, err := d.BeginClaim()
-	if err == nil || !strings.Contains(err.Error(), "firmware 3.x") || time.Since(start) > time.Second {
+	notFastRefusal := err == nil || !strings.Contains(err.Error(), "firmware 3.x") || time.Since(start) > time.Second
+	if notFastRefusal {
 		t.Fatalf("got %v after %v", err, time.Since(start))
 	}
 }
@@ -286,8 +288,9 @@ func TestSec2ClaimAcceptPending(t *testing.T) {
 	fastAccept(t, acceptWindow)
 	saves, holds := 0, 0
 	cl.OnAcceptPending = func() { holds++ }
-	s, err := cl.confirm(code, func([]byte) error { saves++; return nil })
-	if err != nil || s == nil || saves != 1 || holds != 1 || rw.n != len(rw.writes) {
+	s, err := cl.confirm(t.Context(), code, func([]byte) error { saves++; return nil })
+	notClaimed := err != nil || s == nil || saves != 1 || holds != 1 || rw.n != len(rw.writes)
+	if notClaimed {
 		t.Fatalf("session %v, error %v, %d saves, %d prompts, %d of %d frames; want a session, one save, one prompt, three CONFIRM", s != nil, err, saves, holds, rw.n, len(rw.writes))
 	}
 }
@@ -295,9 +298,10 @@ func TestSec2ClaimAcceptPending(t *testing.T) {
 func TestSec2ClaimAcceptWindowCloses(t *testing.T) {
 	cl, rw, code := pendingClaim(t, []string{"ff550310"}, []string{"ff550302"})
 	fastAccept(t, acceptWindow)
-	_, err := cl.confirm(code, func([]byte) error { return nil })
+	_, err := cl.confirm(t.Context(), code, func([]byte) error { return nil })
 	var se *Sec2Error
-	if !errors.As(err, &se) || se.Code != 0x02 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes) {
+	wrongTimeout := !errors.As(err, &se) || se.Code != 0x02 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes)
+	if wrongTimeout {
 		t.Fatalf("got %v, %d of %d frames; want BAD_STATE and ErrAcceptTimeout", err, rw.n, len(rw.writes))
 	}
 }
@@ -305,9 +309,19 @@ func TestSec2ClaimAcceptWindowCloses(t *testing.T) {
 func TestSec2ClaimAcceptDropIsNotTimeout(t *testing.T) {
 	cl, _, code := pendingClaim(t, []string{"ff550310"}, nil)
 	fastAccept(t, acceptWindow)
-	_, err := cl.confirm(code, func([]byte) error { return nil })
-	if !errors.Is(err, ErrTimeout) || errors.Is(err, ErrAcceptTimeout) {
-		t.Fatalf("got %v; want ErrTimeout and not ErrAcceptTimeout: the hold may have claimed the display", err)
+	_, err := cl.confirm(t.Context(), code, func([]byte) error { return nil })
+	notUnknown := !errors.Is(err, ErrTimeout) || errors.Is(err, ErrAcceptTimeout) || !errors.Is(err, ErrClaimUnknown)
+	if notUnknown {
+		t.Fatalf("got %v; want ErrTimeout and ErrClaimUnknown, not ErrAcceptTimeout: the hold may have claimed the display", err)
+	}
+}
+
+func TestSec2ClaimLostConfirmReplyIsUnknown(t *testing.T) {
+	cl, _, code := pendingClaim(t, nil)
+	_, err := cl.confirm(t.Context(), code, func([]byte) error { return nil })
+	notUnknown := !errors.Is(err, ErrClaimUnknown) || !errors.Is(err, ErrTimeout) || errors.Is(err, ErrAcceptTimeout)
+	if notUnknown {
+		t.Fatalf("got %v; want ErrClaimUnknown and ErrTimeout: the display may have taken CONFIRM", err)
 	}
 }
 
@@ -316,9 +330,10 @@ func TestSec2ClaimAcceptGivesUp(t *testing.T) {
 		cl, rw, code := pendingClaim(t, []string{"ff550310"})
 		rw.step(abortStep, abortStep)
 		fastAccept(t, 0)
-		_, err := cl.confirm(code, func([]byte) error { return nil })
+		_, err := cl.confirm(t.Context(), code, func([]byte) error { return nil })
 		var se *Sec2Error
-		if !errors.As(err, &se) || se.Code != 0x10 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes) {
+		wrongAbort := !errors.As(err, &se) || se.Code != 0x10 || !errors.Is(err, ErrAcceptTimeout) || rw.n != len(rw.writes)
+		if wrongAbort {
 			t.Fatalf("got %v, %d of %d frames; want the pending error, ErrAcceptTimeout and ABORT", err, rw.n, len(rw.writes))
 		}
 	})
@@ -330,4 +345,73 @@ func TestSec2ErrorTexts(t *testing.T) {
 			t.Errorf("code 0x%02x has no text: %s", code, s)
 		}
 	}
+}
+
+func TestSec2ClaimCancelInWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cl, rw, code := pendingClaim(t, []string{"ff550310"})
+		rw.step(abortStep, abortStep)
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(100*time.Millisecond, cancel)
+		saves, start := 0, time.Now()
+		_, err := cl.ConfirmContext(ctx, code, func([]byte) error { saves++; return nil })
+		took := time.Since(start)
+		wrongCancel := !errors.Is(err, context.Canceled) || errors.Is(err, ErrAcceptTimeout) || took >= acceptPoll
+		notAborted := saves != 1 || rw.n != len(rw.writes)
+		if wrongCancel || notAborted {
+			t.Fatalf("got %v after %v, %d saves, %d of %d frames; want context.Canceled in under %v, one save, ABORT last", err, took, saves, rw.n, len(rw.writes), acceptPoll)
+		}
+	})
+}
+
+func TestSec2ClaimCancelBeforeConfirm(t *testing.T) {
+	cl, rw, code := pendingClaim(t)
+	rw.step(abortStep, abortStep)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	noSave := func([]byte) error { t.Fatal("a cancelled claim reached save"); return nil }
+	if _, err := cl.ConfirmContext(ctx, code, noSave); !errors.Is(err, context.Canceled) || rw.n != len(rw.writes) {
+		t.Fatalf("got %v, %d of %d frames; want context.Canceled and ABORT", err, rw.n, len(rw.writes))
+	}
+}
+
+// TestSec2ClaimCancelAbortRefused is a hold just before the cancel: the display
+// is then claimed and refuses ABORT.
+func TestSec2ClaimCancelAbortRefused(t *testing.T) {
+	cl, rw, code := pendingClaim(t, []string{"ff550310"})
+	rw.step(abortStep, []string{"ff55040b"})
+	ctx, cancel := context.WithCancel(t.Context())
+	cl.OnAcceptPending = cancel
+	_, err := cl.ConfirmContext(ctx, code, func([]byte) error { return nil })
+	se, refused := errors.AsType[*Sec2Error](err)
+	wrongError := !errors.Is(err, context.Canceled) || !refused || se.Sub != claimAbort
+	noNote := wrongError || !strings.Contains(err.Error(), "may be claimed")
+	if noNote || rw.n != len(rw.writes) {
+		t.Fatalf("got %v, %d of %d frames; want context.Canceled, the ABORT refusal and the saved key note", err, rw.n, len(rw.writes))
+	}
+}
+
+func TestSec2ClaimCancelAfterSuccessReply(t *testing.T) {
+	c := loadClaimVectors(t).Claim[0]
+	cl, rw, code := pendingClaim(t, c.Messages["CONFIRM"].D2H)
+	cl.d = &Device{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cl.rw = cancelOnWrite{rw, cancel}
+	key, err := cl.ConfirmContext(ctx, code, func([]byte) error { return nil })
+	notClaimed := err != nil || key == nil || !cl.d.Encrypted()
+	notRun := ctx.Err() == nil || rw.n != len(rw.writes)
+	if notClaimed || notRun {
+		t.Fatalf("got %v; want the claim to succeed", err)
+	}
+}
+
+type cancelOnWrite struct {
+	*scriptRW
+	cancel func()
+}
+
+func (c cancelOnWrite) write(frame []byte, withResponse bool) error {
+	c.cancel()
+	return c.scriptRW.write(frame, withResponse)
 }

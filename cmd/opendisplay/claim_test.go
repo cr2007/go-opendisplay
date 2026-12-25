@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,7 +61,20 @@ func TestPromoteFailKeepsKeyFile(t *testing.T) {
 func TestOpenKeyedFailsWhileServeRuns(t *testing.T) {
 	fakeServe(t)
 	var ue *usageError
-	if _, _, err := (&devFlags{}).openKeyed(t.Context()); !errors.As(err, &ue) || !strings.Contains(err.Error(), "serve runs") {
+	if _, _, err := (&devFlags{}).openKeyed(t.Context(), t.Context()); !errors.As(err, &ue) || !strings.Contains(err.Error(), "serve runs") {
 		t.Fatalf("got %v, want the usage error \"serve runs\"", err)
+	}
+}
+
+func TestClaimLostConfirmNamesTheKeyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
+	var e bytes.Buffer
+	stderr = &e
+	t.Cleanup(func() { stderr = os.Stderr })
+	code := report(claimError(fmt.Errorf("%w: %w", opendisplay.ErrClaimUnknown, opendisplay.ErrTimeout), path))
+	out := e.String()
+	noNextStep := code != 1 || !strings.Contains(out, "not known") || !strings.Contains(out, path) || !strings.Contains(out, "opendisplay info") || strings.Contains(out, "move closer")
+	if noNextStep {
+		t.Fatalf("exit %d, stderr %q; want 1, an unknown result, the key file and opendisplay info", code, out)
 	}
 }

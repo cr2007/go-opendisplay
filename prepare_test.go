@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"math/bits"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/dither"
@@ -102,7 +104,9 @@ func TestPrepareGolden(t *testing.T) {
 
 func TestPrepareRejectsBadPanel(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 1, 1))
-	for _, tg := range []Target{{Width: 65535, Height: 65535}, {Width: 0, Height: 0}, {Width: 800, Height: 0}, {Width: 0, Height: 480}} {
+	half := 1 << (bits.UintSize / 2)
+	quarter := 1 << (bits.UintSize - 2)
+	for _, tg := range []Target{{Width: half, Height: half}, {Width: quarter, Height: 4}, {Width: 65535, Height: 65535}, {Width: 0, Height: 0}, {Width: 800, Height: 0}, {Width: 0, Height: 480}} {
 		if _, _, err := Prepare(src, tg, PrepareOptions{}); err == nil {
 			t.Errorf("%dx%d panel accepted", tg.Width, tg.Height)
 		}
@@ -195,6 +199,38 @@ func TestPrepareTakesPanelICMinusOneAsUnknown(t *testing.T) {
 		}
 		if !bytes.Equal(got[0], got[1]) {
 			t.Errorf("scheme %d: panel IC -1 differs from a panel IC with no table", scheme)
+		}
+	}
+}
+
+func TestPrepareChecksTheCodeMap(t *testing.T) {
+	img := checkerPaletted(8, 4, color.Palette{color.White, color.Black})
+	for _, c := range []struct {
+		codes [4]int
+		ok    bool
+	}{{[4]int{3, 2, 1, 0}, true}, {[4]int{0, 1, 2, 2}, false}, {[4]int{0, 1, 2, 4}, false}, {[4]int{-1, 1, 2, 3}, false}, {[4]int{0, 1, 2, 67}, false}} {
+		_, _, err := Prepare(img, Target{Width: 8, Height: 4, ColorScheme: palettes.BWRY, BWRYCodes: &c.codes}, PrepareOptions{Dither: dither.DefaultOptions()})
+		if (err == nil) != c.ok {
+			t.Errorf("code map %v: error %v, want ok %v", c.codes, err, c.ok)
+		}
+	}
+}
+
+func TestPreparePixelLimitEdge(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	for _, c := range []struct {
+		tg      Target
+		limited bool
+	}{
+		{Target{Width: MaxPanelPixels, Height: 1}, false},
+		{Target{Width: 1, Height: MaxPanelPixels}, false},
+		{Target{Width: 4096, Height: 4096}, false},
+		{Target{Width: 4097, Height: 4096}, true},
+	} {
+		c.tg.Rotation = 45
+		_, _, err := Prepare(src, c.tg, PrepareOptions{})
+		if err == nil || strings.Contains(err.Error(), "pixel limit") != c.limited {
+			t.Errorf("%dx%d panel turned by 45 degrees: %v; want the pixel limit error: %v, else the rotation error", c.tg.Width, c.tg.Height, err, c.limited)
 		}
 	}
 }

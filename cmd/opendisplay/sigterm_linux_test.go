@@ -1,0 +1,209 @@
+package main
+
+import (
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"github.com/cr2007/go-opendisplay/internal/bluezsim"
+)
+
+type stopRun struct {
+	cmd          *exec.Cmd
+	out          *lockedBuffer
+	in           io.WriteCloser
+	writing      chan struct{}
+	disconnected chan struct{}
+	release      chan struct{}
+	hold         atomic.Bool
+}
+
+// startStopRun starts the CLI with args. BlueZ holds each method in held
+// until release closes. A held write also ends at a Disconnect, as in BlueZ.
+func startStopRun(t *testing.T, held string, args ...string) *stopRun {
+	t.Helper()
+	s := bluezsim.Start(t, mono.config())
+	r := &stopRun{out: &lockedBuffer{}, writing: make(chan struct{}, 64),
+		disconnected: make(chan struct{}, 8), release: make(chan struct{})}
+	ready := "WriteValue"
+	if strings.Contains(held, "StartNotify") {
+		ready = "StartNotify"
+	}
+	gone := make(chan struct{})
+	var once sync.Once
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		switch method {
+		case ready:
+			r.writing <- struct{}{}
+		case "Disconnect":
+			r.disconnected <- struct{}{}
+			once.Do(func() { close(gone) })
+		}
+		if r.hold.Load() && strings.Contains(held, method) {
+			if method == "WriteValue" {
+				select {
+				case <-r.release:
+				case <-gone:
+				}
+			} else {
+				<-r.release
+			}
+		}
+		return nil
+	})
+	r.hold.Store(true)
+	r.cmd = cliOn(t, s)(append(args, "-d", bluezsim.Address)...)
+	r.cmd.Stdout, r.cmd.Stderr = r.out, r.out
+	var err error
+	if r.in, err = r.cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kill := time.AfterFunc(slow*30*time.Second, func() { _ = r.cmd.Process.Signal(syscall.SIGQUIT) })
+	t.Cleanup(func() { kill.Stop() })
+	return r
+}
+
+// killedBy reports whether cmd ended by sig.
+func killedBy(cmd *exec.Cmd, sig syscall.Signal) bool {
+	ws, _ := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	return ws.Signaled() && ws.Signal() == sig
+}
+
+// await waits for c, or for text in the output when c is nil.
+func (r *stopRun) await(t *testing.T, c chan struct{}, text string) {
+	t.Helper()
+	deadline := time.After(slow * 10 * time.Second)
+	for c != nil || !strings.Contains(r.out.String(), text) {
+		select {
+		case <-c:
+			return
+		case <-deadline:
+			t.Fatalf("no %q\n%s", text, r.out.String())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func TestSIGTERMClosesTheLink(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, command, held, input, ready, then string
+		ctrlCFirst                              bool
+	}{
+		{name: "one-shot", command: "buzz", held: "WriteValue"},
+		{name: "serve", command: "serve", ready: "Serving"},
+		{name: "serve while it connects", command: "serve", held: "StartNotify"},
+		{name: "idle shell", command: "shell", input: "help\n", ready: "Commands:"},
+		{name: "idle shell after Ctrl-C", command: "shell", input: "help\n", ready: "Commands:", ctrlCFirst: true},
+		{name: "shell command", command: "shell", held: "WriteValue", input: "help\n", ready: "Commands:", then: "buzz\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := startStopRun(t, c.held, c.command)
+			defer close(r.release)
+			r.hold.Store(c.then == "")
+			_, _ = io.WriteString(r.in, c.input)
+			if c.ready == "" {
+				r.await(t, r.writing, "write")
+			} else {
+				r.await(t, nil, c.ready)
+			}
+			if c.then != "" {
+				for len(r.writing) > 0 {
+					<-r.writing
+				}
+				r.hold.Store(true)
+				_, _ = io.WriteString(r.in, c.then)
+				r.await(t, r.writing, "write")
+			}
+			if c.ctrlCFirst {
+				_ = r.cmd.Process.Signal(os.Interrupt)
+				time.Sleep(200 * time.Millisecond)
+			}
+			start := time.Now()
+			_ = r.cmd.Process.Signal(syscall.SIGTERM)
+			_ = r.cmd.Wait()
+			took, got := time.Since(start), r.out.String()
+			want, asWanted := "the end by SIGTERM", killedBy(r.cmd, syscall.SIGTERM)
+			if c.command == "serve" {
+				want, asWanted = "exit 0", r.cmd.ProcessState.ExitCode() == 0
+			}
+			wrongEnd := !asWanted || took > slow*15*time.Second
+			if wrongEnd {
+				t.Errorf("%v after %v, want %s\n%s", r.cmd.ProcessState, took, want, got)
+			}
+			if len(r.disconnected) == 0 {
+				t.Errorf("BlueZ got no Disconnect\n%s", got)
+			}
+			if strings.Contains(got, "Ctrl-C again") {
+				t.Errorf("SIGTERM printed the Ctrl-C stop line\n%s", got)
+			}
+		})
+	}
+}
+
+func TestSIGTERMSaysStopping(t *testing.T) {
+	t.Parallel()
+	const line = "stopping (send SIGTERM again to quit at once)\n"
+	r := startStopRun(t, "StartNotify Disconnect", "buzz")
+	defer close(r.release)
+	r.await(t, r.writing, "StartNotify")
+	_ = r.cmd.Process.Signal(syscall.SIGTERM)
+	r.await(t, nil, line)
+	_ = r.cmd.Wait()
+	got := r.out.String()
+	inOrder := strings.Count(got, line) == 1 && strings.Index(got, line) < strings.Index(got, "terminated\n")
+	if !inOrder || !killedBy(r.cmd, syscall.SIGTERM) {
+		t.Errorf("%v\n%s\nwant %q once, then \"terminated\" and the end by SIGTERM", r.cmd.ProcessState, got, line)
+	}
+}
+
+func TestSecondSignalAfterSIGTERMQuitsAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"buzz", "serve", "shell"} {
+		for _, second := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
+			t.Run(command+" "+second.String(), func(t *testing.T) {
+				t.Parallel()
+				held, input := "Disconnect", ""
+				switch command {
+				case "buzz":
+					held = "StartNotify Disconnect"
+				case "shell":
+					input = "help\n"
+				}
+				r := startStopRun(t, held, command)
+				defer close(r.release)
+				_, _ = io.WriteString(r.in, input)
+				switch command {
+				case "buzz":
+					r.await(t, r.writing, "StartNotify")
+				case "serve":
+					r.await(t, nil, "Serving")
+				default:
+					r.await(t, nil, "Commands:")
+				}
+				_ = r.cmd.Process.Signal(syscall.SIGTERM)
+				r.await(t, r.disconnected, "Disconnect")
+				start := time.Now()
+				_ = r.cmd.Process.Signal(second)
+				_ = r.cmd.Wait()
+				took := time.Since(start)
+				killedAtOnce := killedBy(r.cmd, second) && took < slow*time.Second
+				if !killedAtOnce {
+					t.Errorf("%v after %v, want the end by %v at once\n%s", r.cmd.ProcessState, took, second, r.out.String())
+				}
+			})
+		}
+	}
+}

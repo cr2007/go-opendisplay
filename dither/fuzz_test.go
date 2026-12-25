@@ -30,7 +30,9 @@ func FuzzLoadPalette(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if n := len(p.Preview()); n != p.Len() || n < 2 || n > 256 {
+		n := len(p.Preview())
+		badSize := n != p.Len() || n < 2 || n > 256
+		if badSize {
 			t.Fatalf("palette of %d entries, preview of %d", p.Len(), n)
 		}
 		o := DefaultOptions()

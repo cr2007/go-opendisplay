@@ -72,6 +72,8 @@ type scanner struct {
 	fn, typ string
 }
 
+// mark records the kind of cg, or [APIDoc] for an exported name in a library.
+// A nil cg does nothing.
 func (s *scanner) mark(cg *ast.CommentGroup, k Kind, exported bool, name string) {
 	if cg == nil {
 		return
@@ -82,7 +84,9 @@ func (s *scanner) mark(cg *ast.CommentGroup, k Kind, exported bool, name string)
 	s.kind[cg] = Comment{cg, k, name}
 }
 
+// visit marks the doc and line comments of n and collects function bodies.
 func (s *scanner) visit(n ast.Node) bool {
+	// Step 1: record functions and their bodies.
 	switch n := n.(type) {
 	case *ast.FuncDecl:
 		var exported bool
@@ -97,6 +101,7 @@ func (s *scanner) visit(n ast.Node) bool {
 		}
 	case *ast.FuncLit:
 		s.bodies = append(s.bodies, span{n.Body, s.fn})
+	// Step 2: record declarations, specs and fields.
 	case *ast.GenDecl:
 		name, exported := genDeclName(n)
 		s.mark(n.Doc, Doc, exported, name)
@@ -122,6 +127,7 @@ func (s *scanner) visit(n ast.Node) bool {
 	return true
 }
 
+// classify gives the final kind of cg: its position in a body overrides its mark.
 func (s *scanner) classify(cg, pkgDoc *ast.CommentGroup) Comment {
 	c, ok := s.kind[cg]
 	if !ok {
@@ -132,7 +138,8 @@ func (s *scanner) classify(cg, pkgDoc *ast.CommentGroup) Comment {
 			c.Kind, c.Decl = Body, b.name
 		}
 	}
-	if c.Kind == Body && len(cg.List) == 1 && stepLine.MatchString(cg.List[0].Text) {
+	isStepLabel := c.Kind == Body && len(cg.List) == 1 && stepLine.MatchString(cg.List[0].Text)
+	if isStepLabel {
 		c.Kind = Step
 	}
 	switch {
@@ -144,6 +151,7 @@ func (s *scanner) classify(cg, pkgDoc *ast.CommentGroup) Comment {
 	return c
 }
 
+// funcName gives "Recv.Name" or "Name", and whether the function is exported.
 func funcName(n *ast.FuncDecl) (string, bool) {
 	name := n.Name.Name
 	if n.Recv == nil || len(n.Recv.List) == 0 {
@@ -153,10 +161,12 @@ func funcName(n *ast.FuncDecl) (string, bool) {
 	return recv + "." + name, ast.IsExported(name) && ast.IsExported(recv)
 }
 
+// genDeclName gives the first exported name of n, else its first name.
 func genDeclName(n *ast.GenDecl) (name string, exported bool) {
 	for _, s := range n.Specs {
 		for _, id := range specNames(s) {
-			if name == "" || ast.IsExported(id) && !exported {
+			betterName := name == "" || ast.IsExported(id) && !exported
+			if betterName {
 				name, exported = id, ast.IsExported(id)
 			}
 		}
@@ -164,6 +174,7 @@ func genDeclName(n *ast.GenDecl) (name string, exported bool) {
 	return name, exported
 }
 
+// isFuncDoc reports whether cg starts with name and has 3 lines at most.
 func isFuncDoc(cg *ast.CommentGroup, name string) bool {
 	return cg != nil && len(cg.List) <= funcDocLines && strings.HasPrefix(cg.List[0].Text, "// "+name+" ")
 }
@@ -180,6 +191,7 @@ func allDirectives(cg *ast.CommentGroup) bool {
 	return true
 }
 
+// recvName gives the type name of a receiver with no pointer or type parameters.
 func recvName(e ast.Expr) string {
 	switch t := e.(type) {
 	case *ast.StarExpr:
@@ -194,6 +206,7 @@ func recvName(e ast.Expr) string {
 	return ""
 }
 
+// specNames gives the names of a type or value spec, and nil for other specs.
 func specNames(s ast.Spec) []string {
 	switch s := s.(type) {
 	case *ast.TypeSpec:

@@ -2,10 +2,12 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -13,270 +15,54 @@ import (
 	"unicode/utf8"
 )
 
-type field struct{ key, val string }
+const (
+	asHex = iota
+	asDec
+	asHex2
+	asBytes
+	asText
+	asKey
+)
 
-type jsonPacket struct {
-	id, name string
-	fields   []field
+const lowByte, fitBits = 8, 16
+
+type jsonSpec struct {
+	key, field string
+	kind       int
+	def        string
 }
 
-func dec[T uint8 | uint16 | uint32 | uint64](v T) string { return strconv.FormatUint(uint64(v), 10) }
-func hx[T uint8 | uint16 | uint32 | uint64](v T) string  { return fmt.Sprintf("0x%x", v) }
-func hx2(v uint8) string                                 { return fmt.Sprintf("0x%02x", v) }
-func hexBytes(b []byte) string                           { return "0x" + hex.EncodeToString(b) }
+type packetSpec struct {
+	name, field string
+	fields      []jsonSpec
+}
+
+func hexBytes(b []byte) string { return "0x" + hex.EncodeToString(b) }
 
 // ExportJSON encodes c in the Config Builder JSON format, byte for byte as
 // py-opendisplay config_to_json with json.dumps(indent=2). The output holds the
 // encryption key of packet 0x27 in plain hex, as the Python format does.
 func ExportJSON(c *Config) ([]byte, error) {
-	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
+	missingRequired := c.System == nil || c.Manufacturer == nil || c.Power == nil
+	if missingRequired {
 		return nil, errors.New("config is missing required packets")
 	}
-	var pk []jsonPacket
-	add := func(id, name string, f ...field) { pk = append(pk, jsonPacket{id, name, f}) }
-
-	s := c.System
-	add("1", "system_config",
-		field{"ic_type", dec(s.ICType)},
-		field{"communication_modes", hx(s.CommunicationModes)},
-		field{"device_flags", hx(s.DeviceFlags)},
-		field{"pwr_pin", hx2(s.PwrPin)},
-		field{"pwr_pin_2", hx2(s.PwrPin2)},
-		field{"pwr_pin_3", hx2(s.PwrPin3)},
-		field{"reserved", "0x0"})
-
-	m := c.Manufacturer
-	add("2", "manufacturer_data",
-		field{"manufacturer_id", dec(m.ManufacturerID)},
-		field{"board_type", dec(m.BoardType)},
-		field{"board_revision", hx(m.BoardRevision)},
-		field{"simple_config_driver_index", dec(m.SimpleConfigDriverIndex)},
-		field{"simple_config_display_index", dec(m.SimpleConfigDisplayIndex)},
-		field{"simple_config_power_index", dec(m.SimpleConfigPowerIndex)},
-		field{"simple_config_configured_at", dec(m.SimpleConfigConfiguredAt)},
-		field{"reserved", "0x0"})
-
-	p := c.Power
-	add("4", "power_option",
-		field{"power_mode", dec(p.PowerMode)},
-		field{"battery_capacity_mah", hx(p.BatteryMAh())},
-		field{"sleep_timeout_ms", hx(p.SleepTimeoutMs)},
-		field{"tx_power", hx(p.TxPower)},
-		field{"sleep_flags", hx(p.SleepFlags)},
-		field{"battery_sense_pin", hx(p.BatterySensePin)},
-		field{"battery_sense_enable_pin", hx(p.BatterySenseEnablePin)},
-		field{"battery_sense_flags", hx(p.BatterySenseFlags)},
-		field{"capacity_estimator", dec(p.CapacityEstimator)},
-		field{"voltage_scaling_factor", hx(p.VoltageScalingFactor)},
-		field{"deep_sleep_current_ua", hx(p.DeepSleepCurrentUA)},
-		field{"deep_sleep_time_seconds", hx(p.DeepSleepTimeSeconds)},
-		field{"charge_enable_pin", hx(p.ChargeEnablePin)},
-		field{"charge_state_pin", hx(p.ChargeStatePin)},
-		field{"charger_flags", hx(p.ChargerFlags)},
-		field{"min_wake_time_seconds", hx(p.MinWakeTimeSeconds)},
-		field{"screen_timeout_seconds", hx(p.ScreenTimeoutSeconds)},
-		field{"reserved", hexBytes(p.Reserved[:])})
-
-	for _, d := range c.Displays {
-		f := []field{
-			{"instance_number", hx(d.InstanceNumber)},
-			{"display_technology", dec(d.DisplayTechnology)},
-			{"panel_ic_type", dec(d.PanelICType)},
-			{"pixel_width", hx(d.PixelWidth)},
-			{"pixel_height", hx(d.PixelHeight)},
-			{"active_width_mm", hx(d.ActiveWidthMm)},
-			{"active_height_mm", hx(d.ActiveHeightMm)},
-			{"legacy_tagtype", hx(d.TagType)},
-			{"rotation", dec(d.Rotation)},
-			{"reset_pin", hx(d.ResetPin)},
-			{"busy_pin", hx(d.BusyPin)},
-			{"dc_pin", hx(d.DCPin)},
-			{"cs_pin", hx2(d.CSPin)},
-			{"data_pin", hx(d.DataPin)},
-			{"partial_update_support", dec(d.PartialUpdateSupport)},
-			{"color_scheme", dec(d.ColorScheme)},
-			{"transmission_modes", hx(d.TransmissionModes)},
-			{"clk_pin", hx(d.ClkPin)},
-		}
-		for i, pin := range d.ReservedPins {
-			f = append(f, field{fmt.Sprintf("reserved_pin_%d", i+2), hx(pin)})
-		}
-		f = append(f, field{"full_update_mC", hx(d.FullUpdateMC)}, field{"reserved", hexBytes(d.Reserved[:])})
-		add("32", "display", f...)
-	}
-
-	for _, l := range c.LEDs {
-		add("33", "led",
-			field{"instance_number", hx(l.InstanceNumber)},
-			field{"led_type", dec(l.LedType)},
-			field{"led_1_r", hx(l.Led1R)},
-			field{"led_2_g", hx(l.Led2G)},
-			field{"led_3_b", hx(l.Led3B)},
-			field{"led_4", hx(l.Led4)},
-			field{"led_flags", hx(l.LedFlags)},
-			field{"reserved", "0x0"})
-	}
-
-	for _, s := range c.Sensors {
-		add("35", "sensor",
-			field{"instance_number", hx(s.InstanceNumber)},
-			field{"sensor_type", dec(s.SensorType)},
-			field{"bus_id", hx(s.BusID)},
-			field{"i2c_addr_7bit", hx2(s.I2CAddr7Bit)},
-			field{"msd_data_start_byte", hx(s.MSDDataStartByte)},
-			field{"reserved", "0x0"})
-	}
-
-	for _, b := range c.DataBuses {
-		add("36", "databus",
-			field{"instance_number", hx(b.InstanceNumber)},
-			field{"bus_type", dec(b.BusType)},
-			field{"pin_1", hx(b.Pin1)},
-			field{"pin_2", hx(b.Pin2)},
-			field{"pin_3", hx(b.Pin3)},
-			field{"pin_4", hx(b.Pin4)},
-			field{"pin_5", hx(b.Pin5)},
-			field{"pin_6", hx(b.Pin6)},
-			field{"pin_7", hx(b.Pin7)},
-			field{"bus_speed_hz", hx(b.BusSpeedHz)},
-			field{"bus_flags", hx(b.BusFlags)},
-			field{"pullups", hx(b.Pullups)},
-			field{"pulldowns", hx(b.Pulldowns)},
-			field{"reserved", "0x0"})
-	}
-
-	for _, b := range c.BinaryInputs {
-		f := []field{
-			{"instance_number", hx(b.InstanceNumber)},
-			{"input_type", dec(b.InputType)},
-			{"display_as", dec(b.DisplayAs)},
-		}
-		for i, pin := range b.ReservedPins {
-			f = append(f, field{fmt.Sprintf("reserved_pin_%d", i+1), hx(pin)})
-		}
-		f = append(f,
-			field{"input_flags", hx(b.InputFlags)},
-			field{"invert", hx(b.Invert)},
-			field{"pullups", hx(b.Pullups)},
-			field{"pulldowns", hx(b.Pulldowns)},
-			field{"button_data_byte_index", hx(b.ButtonDataByteIndex)},
-			field{"power_off_flags", hx(b.PowerOffFlags)},
-			field{"power_off_hold_sec", hx(b.PowerOffHoldSec)},
-			field{"reserved", hexBytes(b.Reserved[:])})
-		add("37", "binary_input", f...)
-	}
-
-	if w := c.Wifi; w != nil {
-		add("38", "wifi_config",
-			field{"ssid", cString(w.SSID[:])},
-			field{"password", cString(w.Password[:])},
-			field{"encryption_type", dec(w.EncryptionType)},
-			field{"server_url", cString(w.ServerURL[:])},
-			field{"server_port", hx(w.ServerPort)},
-			field{"reserved", "0x0"})
-	}
-
-	if s := c.Security; s != nil {
-		add("39", "security_config",
-			field{"encryption_enabled", dec(s.EncryptionEnabled)},
-			field{"encryption_key", hex.EncodeToString(s.EncryptionKey[:])},
-			field{"session_timeout_seconds", dec(s.SessionTimeoutSeconds)},
-			field{"flags", hx2(s.Flags)},
-			field{"reset_pin", hx2(s.ResetPin)},
-			field{"reserved", "0x0"})
-	}
-
-	for _, t := range c.TouchControllers {
-		add("40", "touch_controller",
-			field{"instance_number", hx(t.InstanceNumber)},
-			field{"touch_ic_type", dec(t.TouchICType)},
-			field{"bus_id", hx2(t.BusID)},
-			field{"i2c_addr_7bit", hx2(t.I2CAddr7Bit)},
-			field{"int_pin", hx2(t.IntPin)},
-			field{"rst_pin", hx2(t.RstPin)},
-			field{"display_instance", hx(t.DisplayInstance)},
-			field{"flags", hx2(t.Flags)},
-			field{"poll_interval_ms", dec(t.PollIntervalMs)},
-			field{"touch_data_start_byte", dec(t.TouchDataStartByte)},
-			field{"reserved", "0x0"})
-	}
-
-	for _, b := range c.Buzzers {
-		add("41", "passive_buzzer",
-			field{"instance_number", hx(b.InstanceNumber)},
-			field{"drive_pin", hx(b.DrivePin)},
-			field{"enable_pin", hx2(b.EnablePin)},
-			field{"flags", hx2(b.Flags)},
-			field{"duty_percent", dec(b.DutyPercent)},
-			field{"reserved", "0x0"})
-	}
-
-	for _, n := range c.NFC {
-		add("42", "nfc_config",
-			field{"instance_number", hx(n.InstanceNumber)},
-			field{"nfc_ic_type", dec(n.NfcICType)},
-			field{"bus_instance", hx(n.BusInstance)},
-			field{"flags", hx(n.Flags)},
-			field{"field_detect_pin", hx2(n.FieldDetectPin)},
-			field{"field_detect_mode", dec(n.FieldDetectMode)},
-			field{"field_detect_active", dec(n.FieldDetectActive)},
-			field{"field_detect_debounce_ms", hx(n.FieldDetectDebounceMs)},
-			field{"power_pin", hx2(n.PowerPin)},
-			field{"power_active", dec(n.PowerActive)},
-			field{"power_on_delay_ms", hx(n.PowerOnDelayMs)},
-			field{"power_off_delay_ms", hx(n.PowerOffDelayMs)},
-			field{"adv_button_byte_index", dec(n.AdvButtonByteIndex)},
-			field{"adv_button_button_id", hx(n.AdvButtonButtonID)},
-			field{"reserved_pin_1", hx(n.ReservedPin1)},
-			field{"reserved_pin_2", hx(n.ReservedPin2)},
-			field{"reserved", "0x0"})
-	}
-
-	for _, f := range c.Flash {
-		add("43", "flash_config",
-			field{"instance_number", hx(f.InstanceNumber)},
-			field{"flash_ic_type", dec(f.FlashICType)},
-			field{"bus_instance", hx(f.BusInstance)},
-			field{"flags", hx(f.Flags)},
-			field{"mosi_pin", hx2(f.MOSIPin)},
-			field{"sck_pin", hx2(f.SCKPin)},
-			field{"cs_pin", hx2(f.CSPin)},
-			field{"power_pin", hx2(f.PowerPin)},
-			field{"power_active", dec(f.PowerActive)},
-			field{"power_on_delay_ms", hx(f.PowerOnDelayMs)},
-			field{"power_off_delay_ms", hx(f.PowerOffDelayMs)},
-			field{"mode", hx(f.Mode)},
-			field{"reserved", "0x0"})
-	}
-
-	if e := c.DataExtended; e != nil {
-		add("44", "data_extended",
-			field{"manufacturer_name", cString(e.ManufacturerName[:])},
-			field{"model_name", cString(e.ModelName[:])},
-			field{"serial_number", cString(e.SerialNumber[:])},
-			field{"friendly_name", cString(e.FriendlyName[:])},
-			field{"device_location", cString(e.DeviceLocation[:])},
-			field{"device_id", cString(e.DeviceID[:])},
-			field{"custom_string_1", cString(e.CustomString1[:])},
-			field{"custom_string_2", cString(e.CustomString2[:])},
-			field{"custom_string_3", cString(e.CustomString3[:])})
-	}
-
 	// Step 1: Write the JSON text in the key order of Python.
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "{\n  \"version\": %d,\n  \"minor_version\": 1,\n  \"packets\": [", c.Version)
-	for i, p := range pk {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		fmt.Fprintf(&b, "\n    {\n      \"id\": %s,\n      \"name\": %s,\n      \"fields\": {", pyQuote(p.id), pyQuote(p.name))
-		for j, f := range p.fields {
-			if j > 0 {
-				b.WriteByte(',')
+	sep := ""
+	for typ, spec := range &packetSpecs {
+		for _, v := range c.packetsOf(byte(typ)) {
+			fmt.Fprintf(&b, "%s\n    {\n      \"id\": \"%d\",\n      \"name\": %s,\n      \"fields\": {", sep, typ, pyQuote(spec.name))
+			sep = ","
+			for j, f := range spec.fields {
+				if j > 0 {
+					b.WriteByte(',')
+				}
+				fmt.Fprintf(&b, "\n        %s: %s", pyQuote(f.key), pyQuote(f.text(v)))
 			}
-			fmt.Fprintf(&b, "\n        %s: %s", pyQuote(f.key), pyQuote(f.val))
+			b.WriteString("\n      }\n    }")
 		}
-		b.WriteString("\n      }\n    }")
 	}
 	at := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	fmt.Fprintf(&b, "\n  ],\n  \"exported_at\": %s,\n  \"exported_by\": \"py-opendisplay\"", pyQuote(at))
@@ -301,8 +87,260 @@ func ExportJSON(c *Config) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+var packetSpecs = [PacketFindMy]packetSpec{
+	PacketSystem: {"system_config", "System", []jsonSpec{
+		{"ic_type", "ICType", asDec, "0"},
+		{"communication_modes", "CommunicationModes", asHex, "0"},
+		{"device_flags", "DeviceFlags", asHex, "0"},
+		{"pwr_pin", "PwrPin", asHex2, "0xff"},
+		{"pwr_pin_2", "PwrPin2", asHex2 | lowByte, "0xff"},
+		{"pwr_pin_3", "PwrPin3", asHex2 | lowByte, "0xff"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketManufacturer: {"manufacturer_data", "Manufacturer", []jsonSpec{
+		{"manufacturer_id", "ManufacturerID", asDec, "0"},
+		{"board_type", "BoardType", asDec, "0"},
+		{"board_revision", "BoardRevision", asHex, "0"},
+		{"simple_config_driver_index", "SimpleConfigDriverIndex", asDec, "0"},
+		{"simple_config_display_index", "SimpleConfigDisplayIndex", asDec, "0"},
+		{"simple_config_power_index", "SimpleConfigPowerIndex", asDec, "0"},
+		{"simple_config_configured_at", "SimpleConfigConfiguredAt", asDec | fitBits, "0"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketPower: {"power_option", "Power", []jsonSpec{
+		{"power_mode", "PowerMode", asDec, "0"},
+		{"battery_capacity_mah", "BatteryCapacityMAh", asHex | fitBits, "0"},
+		{"sleep_timeout_ms", "SleepTimeoutMs", asHex, "0"},
+		{"tx_power", "TxPower", asHex, "0"},
+		{"sleep_flags", "SleepFlags", asHex, "0"},
+		{"battery_sense_pin", "BatterySensePin", asHex, "0xff"},
+		{"battery_sense_enable_pin", "BatterySenseEnablePin", asHex, "0xff"},
+		{"battery_sense_flags", "BatterySenseFlags", asHex, "0"},
+		{"capacity_estimator", "CapacityEstimator", asDec, "0"},
+		{"voltage_scaling_factor", "VoltageScalingFactor", asHex, "0"},
+		{"deep_sleep_current_ua", "DeepSleepCurrentUA", asHex, "0"},
+		{"deep_sleep_time_seconds", "DeepSleepTimeSeconds", asHex, "0"},
+		{"charge_enable_pin", "ChargeEnablePin", asHex, "0xff"},
+		{"charge_state_pin", "ChargeStatePin", asHex, "0xff"},
+		{"charger_flags", "ChargerFlags", asHex, "0"},
+		{"min_wake_time_seconds", "MinWakeTimeSeconds", asHex, "0"},
+		{"screen_timeout_seconds", "ScreenTimeoutSeconds", asHex, "0"},
+		{"reserved", "Reserved", asBytes, ""},
+	}},
+	PacketDisplay: {"display", "Displays", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"display_technology", "DisplayTechnology", asDec, "0"},
+		{"panel_ic_type", "PanelICType", asDec, "0"},
+		{"pixel_width", "PixelWidth", asHex, "0"},
+		{"pixel_height", "PixelHeight", asHex, "0"},
+		{"active_width_mm", "ActiveWidthMm", asHex, "0"},
+		{"active_height_mm", "ActiveHeightMm", asHex, "0"},
+		{"legacy_tagtype", "TagType", asHex, "0"},
+		{"rotation", "Rotation", asDec, "0"},
+		{"reset_pin", "ResetPin", asHex, "0xff"},
+		{"busy_pin", "BusyPin", asHex, "0xff"},
+		{"dc_pin", "DCPin", asHex, "0xff"},
+		{"cs_pin", "CSPin", asHex2, "0xff"},
+		{"data_pin", "DataPin", asHex, "0xff"},
+		{"partial_update_support", "PartialUpdateSupport", asDec, "0"},
+		{"color_scheme", "ColorScheme", asDec, "0"},
+		{"transmission_modes", "TransmissionModes", asHex, "0"},
+		{"clk_pin", "ClkPin", asHex, "0xff"},
+		{"reserved_pin_2", "ReservedPins.0", asHex | lowByte, "0"},
+		{"reserved_pin_3", "ReservedPins.1", asHex | lowByte, "0"},
+		{"reserved_pin_4", "ReservedPins.2", asHex | lowByte, "0"},
+		{"reserved_pin_5", "ReservedPins.3", asHex | lowByte, "0"},
+		{"reserved_pin_6", "ReservedPins.4", asHex | lowByte, "0"},
+		{"reserved_pin_7", "ReservedPins.5", asHex | lowByte, "0"},
+		{"reserved_pin_8", "ReservedPins.6", asHex | lowByte, "0"},
+		{"full_update_mC", "FullUpdateMC", asHex, "0"},
+		{"reserved", "Reserved", asBytes, ""},
+	}},
+	PacketLED: {"led", "LEDs", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"led_type", "LedType", asDec, "0"},
+		{"led_1_r", "Led1R", asHex, "0"},
+		{"led_2_g", "Led2G", asHex, "0"},
+		{"led_3_b", "Led3B", asHex, "0"},
+		{"led_4", "Led4", asHex, "0"},
+		{"led_flags", "LedFlags", asHex, "0"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketSensor: {"sensor", "Sensors", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"sensor_type", "SensorType", asDec, "0"},
+		{"bus_id", "BusID", asHex, "0"},
+		{"i2c_addr_7bit", "I2CAddr7Bit", asHex2 | lowByte, "0"},
+		{"msd_data_start_byte", "MSDDataStartByte", asHex | lowByte, "0"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketDataBus: {"databus", "DataBuses", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"bus_type", "BusType", asDec, "0"},
+		{"pin_1", "Pin1", asHex, "0xff"},
+		{"pin_2", "Pin2", asHex, "0xff"},
+		{"pin_3", "Pin3", asHex, "0xff"},
+		{"pin_4", "Pin4", asHex, "0xff"},
+		{"pin_5", "Pin5", asHex, "0xff"},
+		{"pin_6", "Pin6", asHex, "0xff"},
+		{"pin_7", "Pin7", asHex, "0xff"},
+		{"bus_speed_hz", "BusSpeedHz", asHex, "0"},
+		{"bus_flags", "BusFlags", asHex, "0"},
+		{"pullups", "Pullups", asHex, "0"},
+		{"pulldowns", "Pulldowns", asHex, "0"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketBinaryInput: {"binary_input", "BinaryInputs", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"input_type", "InputType", asDec, "0"},
+		{"display_as", "DisplayAs", asDec, "0"},
+		{"reserved_pin_1", "ReservedPins.0", asHex | lowByte, "0"},
+		{"reserved_pin_2", "ReservedPins.1", asHex | lowByte, "0"},
+		{"reserved_pin_3", "ReservedPins.2", asHex | lowByte, "0"},
+		{"reserved_pin_4", "ReservedPins.3", asHex | lowByte, "0"},
+		{"reserved_pin_5", "ReservedPins.4", asHex | lowByte, "0"},
+		{"reserved_pin_6", "ReservedPins.5", asHex | lowByte, "0"},
+		{"reserved_pin_7", "ReservedPins.6", asHex | lowByte, "0"},
+		{"reserved_pin_8", "ReservedPins.7", asHex | lowByte, "0"},
+		{"input_flags", "InputFlags", asHex, "0"},
+		{"invert", "Invert", asHex, "0"},
+		{"pullups", "Pullups", asHex, "0"},
+		{"pulldowns", "Pulldowns", asHex, "0"},
+		{"button_data_byte_index", "ButtonDataByteIndex", asHex | lowByte, "0"},
+		{"power_off_flags", "PowerOffFlags", asHex | lowByte, "0"},
+		{"power_off_hold_sec", "PowerOffHoldSec", asHex | lowByte, "0"},
+		{"reserved", "Reserved", asBytes, ""},
+	}},
+	PacketWifi: {"wifi_config", "Wifi", []jsonSpec{
+		{"ssid", "SSID", asText, ""},
+		{"password", "Password", asText, ""},
+		{"encryption_type", "EncryptionType", asDec | lowByte, "0"},
+		{"server_url", "ServerURL", asText, ""},
+		{"server_port", "ServerPort", asHex, "2446"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketSecurity: {"security_config", "Security", []jsonSpec{
+		{"encryption_enabled", "EncryptionEnabled", asDec | lowByte, "0"},
+		{"encryption_key", "EncryptionKey", asKey, ""},
+		{"session_timeout_seconds", "SessionTimeoutSeconds", asDec | fitBits, "0"},
+		{"flags", "Flags", asHex2 | lowByte, "0"},
+		{"reset_pin", "ResetPin", asHex2 | lowByte, "0xff"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketTouch: {"touch_controller", "TouchControllers", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"touch_ic_type", "TouchICType", asDec, "0"},
+		{"bus_id", "BusID", asHex2, "0xff"},
+		{"i2c_addr_7bit", "I2CAddr7Bit", asHex2, "0"},
+		{"int_pin", "IntPin", asHex2, "0xff"},
+		{"rst_pin", "RstPin", asHex2, "0xff"},
+		{"display_instance", "DisplayInstance", asHex, "0"},
+		{"flags", "Flags", asHex2, "0"},
+		{"poll_interval_ms", "PollIntervalMs", asDec, "0"},
+		{"touch_data_start_byte", "TouchDataStartByte", asDec | lowByte, "0"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketPassiveBuzzer: {"passive_buzzer", "Buzzers", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"drive_pin", "DrivePin", asHex, "0"},
+		{"enable_pin", "EnablePin", asHex2, "0xff"},
+		{"flags", "Flags", asHex2, "0"},
+		{"duty_percent", "DutyPercent", asDec, "0"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketNFC: {"nfc_config", "NFC", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"nfc_ic_type", "NfcICType", asDec, "0"},
+		{"bus_instance", "BusInstance", asHex, "0"},
+		{"flags", "Flags", asHex, "0"},
+		{"field_detect_pin", "FieldDetectPin", asHex2, "0xff"},
+		{"field_detect_mode", "FieldDetectMode", asDec, "0"},
+		{"field_detect_active", "FieldDetectActive", asDec, "0"},
+		{"field_detect_debounce_ms", "FieldDetectDebounceMs", asHex, "0"},
+		{"power_pin", "PowerPin", asHex2, "0xff"},
+		{"power_active", "PowerActive", asDec, "0"},
+		{"power_on_delay_ms", "PowerOnDelayMs", asHex, "0"},
+		{"power_off_delay_ms", "PowerOffDelayMs", asHex, "0"},
+		{"adv_button_byte_index", "AdvButtonByteIndex", asDec, "0"},
+		{"adv_button_button_id", "AdvButtonButtonID", asHex, "0"},
+		{"reserved_pin_1", "ReservedPin1", asHex, "0"},
+		{"reserved_pin_2", "ReservedPin2", asHex, "0"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketFlash: {"flash_config", "Flash", []jsonSpec{
+		{"instance_number", "InstanceNumber", asHex, "0"},
+		{"flash_ic_type", "FlashICType", asDec, "0"},
+		{"bus_instance", "BusInstance", asHex, "0"},
+		{"flags", "Flags", asHex, "0"},
+		{"mosi_pin", "MOSIPin", asHex2, "0xff"},
+		{"sck_pin", "SCKPin", asHex2, "0xff"},
+		{"cs_pin", "CSPin", asHex2, "0xff"},
+		{"power_pin", "PowerPin", asHex2, "0xff"},
+		{"power_active", "PowerActive", asDec, "0"},
+		{"power_on_delay_ms", "PowerOnDelayMs", asHex, "0"},
+		{"power_off_delay_ms", "PowerOffDelayMs", asHex, "0"},
+		{"mode", "Mode", asHex, "0"},
+		{"reserved", "", asHex, "0x0"},
+	}},
+	PacketDataExtended: {"data_extended", "DataExtended", []jsonSpec{
+		{"manufacturer_name", "ManufacturerName", asText, ""},
+		{"model_name", "ModelName", asText, ""},
+		{"serial_number", "SerialNumber", asText, ""},
+		{"friendly_name", "FriendlyName", asText, ""},
+		{"device_location", "DeviceLocation", asText, ""},
+		{"device_id", "DeviceID", asText, ""},
+		{"custom_string_1", "CustomString1", asText, ""},
+		{"custom_string_2", "CustomString2", asText, ""},
+		{"custom_string_3", "CustomString3", asText, ""},
+	}},
+}
+
+// text gives the JSON string of field f of the packet v. A field with no Go
+// field gives its default.
+func (f jsonSpec) text(v reflect.Value) string {
+	if f.field == "" {
+		return f.def
+	}
+	fv := f.value(v)
+	switch f.kind &^ (lowByte | fitBits) {
+	case asBytes:
+		return hexBytes(fv.Bytes())
+	case asText:
+		return cString(fv.Bytes())
+	case asKey:
+		return hex.EncodeToString(fv.Bytes())
+	case asDec:
+		return strconv.FormatUint(uintOf(fv), 10)
+	case asHex2:
+		return fmt.Sprintf("0x%02x", uintOf(fv))
+	}
+	return fmt.Sprintf("0x%x", uintOf(fv))
+}
+
+// value gives the field of the packet v that f names. A name "F.N" gives
+// element N of the array F.
+func (f jsonSpec) value(v reflect.Value) reflect.Value {
+	name, elem, isElem := strings.Cut(f.field, ".")
+	fv := v.FieldByName(name)
+	if isElem {
+		i, _ := strconv.Atoi(elem)
+		fv = fv.Index(i)
+	}
+	return fv
+}
+
+// uintOf gives the value of fv: an unsigned integer or a 3-byte little-endian array.
+func uintOf(fv reflect.Value) uint64 {
+	if fv.Kind() == reflect.Array {
+		b := fv.Bytes()
+		return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16
+	}
+	return fv.Uint()
+}
+
 // pyQuote gives s as a JSON string with ASCII escapes, as Python json.dumps does.
 func pyQuote(s string) string {
+	// Step 1: write each rune, escaped as Python does.
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {
@@ -321,6 +359,7 @@ func pyQuote(s string) string {
 			b.WriteString(`\b`)
 		case r == '\f':
 			b.WriteString(`\f`)
+		// Step 1.1: keep ASCII, write other runes as \u.
 		case r >= 0x20 && r <= 0x7e:
 			b.WriteRune(r)
 		case r < 0x10000:
@@ -346,7 +385,8 @@ func ImportJSON(data []byte) (*Config, error) {
 	c := &Config{Version: 1}
 	if raw, ok := top["version"]; ok {
 		v, err := pyInt(decodeAny(raw))
-		if err != nil || v < 0 || v > 0xFF {
+		notUint8 := err != nil || v < 0 || v > 0xFF
+		if notUint8 {
 			return nil, fmt.Errorf("version must be an integer 0..255")
 		}
 		c.Version = uint8(v)
@@ -382,6 +422,7 @@ func (c *Config) importPackets(top map[string]json.RawMessage) error {
 	return nil
 }
 
+// importItem adds one entry of the JSON "packets" list to c.
 func (c *Config) importItem(item any) error {
 	pkt, ok := item.(map[string]any)
 	if !ok {
@@ -421,6 +462,7 @@ func (c *Config) importRaw(top map[string]json.RawMessage) (err error) {
 	return err
 }
 
+// parseTail gives the bytes of the "unparsed_tail" hex string. A 0x prefix is optional.
 func parseTail(raw json.RawMessage) ([]byte, error) {
 	text, err := pyStr(decodeAny(raw))
 	if err != nil {
@@ -437,212 +479,13 @@ func parseTail(raw json.RawMessage) ([]byte, error) {
 // importPacket decodes the fields of packet id into c. It ignores an unknown id.
 // r keeps the first field error.
 func (c *Config) importPacket(id int64, r *fieldReader) {
-	switch id {
-	case PacketSystem:
-		c.System = &SystemConfig{
-			ICType:             num[uint16](r, "ic_type", "0"),
-			CommunicationModes: num[uint8](r, "communication_modes", "0"),
-			DeviceFlags:        num[uint8](r, "device_flags", "0"),
-			PwrPin:             num[uint8](r, "pwr_pin", "0xff"),
-			PwrPin2:            r.mask8("pwr_pin_2", "0xff"),
-			PwrPin3:            r.mask8("pwr_pin_3", "0xff"),
+	if id != int64(byte(id)) {
+		return
+	}
+	if v, ok := c.newPacket(byte(id)); ok {
+		for _, f := range packetSpecs[id].fields {
+			r.read(v, f)
 		}
-	case PacketManufacturer:
-		c.Manufacturer = &ManufacturerData{
-			ManufacturerID:           num[uint16](r, "manufacturer_id", "0"),
-			BoardType:                num[uint8](r, "board_type", "0"),
-			BoardRevision:            num[uint8](r, "board_revision", "0"),
-			SimpleConfigDriverIndex:  num[uint16](r, "simple_config_driver_index", "0"),
-			SimpleConfigDisplayIndex: num[uint16](r, "simple_config_display_index", "0"),
-			SimpleConfigPowerIndex:   num[uint16](r, "simple_config_power_index", "0"),
-			SimpleConfigConfiguredAt: r.bits("simple_config_configured_at", "0", 48),
-		}
-	case PacketPower:
-		p := &PowerOption{PowerMode: num[uint8](r, "power_mode", "0")}
-		mah := r.bits("battery_capacity_mah", "0", 24)
-		p.BatteryCapacityMAh = [3]byte{byte(mah), byte(mah >> 8), byte(mah >> 16)}
-		p.SleepTimeoutMs = num[uint16](r, "sleep_timeout_ms", "0")
-		p.TxPower = num[uint8](r, "tx_power", "0")
-		p.SleepFlags = num[uint8](r, "sleep_flags", "0")
-		p.BatterySensePin = num[uint8](r, "battery_sense_pin", "0xff")
-		p.BatterySenseEnablePin = num[uint8](r, "battery_sense_enable_pin", "0xff")
-		p.BatterySenseFlags = num[uint8](r, "battery_sense_flags", "0")
-		p.CapacityEstimator = num[uint8](r, "capacity_estimator", "0")
-		p.VoltageScalingFactor = num[uint16](r, "voltage_scaling_factor", "0")
-		p.DeepSleepCurrentUA = num[uint32](r, "deep_sleep_current_ua", "0")
-		p.DeepSleepTimeSeconds = num[uint16](r, "deep_sleep_time_seconds", "0")
-		p.ChargeEnablePin = num[uint8](r, "charge_enable_pin", "0xff")
-		p.ChargeStatePin = num[uint8](r, "charge_state_pin", "0xff")
-		p.ChargerFlags = num[uint8](r, "charger_flags", "0")
-		p.MinWakeTimeSeconds = num[uint16](r, "min_wake_time_seconds", "0")
-		p.ScreenTimeoutSeconds = num[uint8](r, "screen_timeout_seconds", "0")
-		r.hexInto(p.Reserved[:], "reserved")
-		c.Power = p
-	case PacketDisplay:
-		d := DisplayConfig{
-			InstanceNumber:       num[uint8](r, "instance_number", "0"),
-			DisplayTechnology:    num[uint8](r, "display_technology", "0"),
-			PanelICType:          num[uint16](r, "panel_ic_type", "0"),
-			PixelWidth:           num[uint16](r, "pixel_width", "0"),
-			PixelHeight:          num[uint16](r, "pixel_height", "0"),
-			ActiveWidthMm:        num[uint16](r, "active_width_mm", "0"),
-			ActiveHeightMm:       num[uint16](r, "active_height_mm", "0"),
-			TagType:              num[uint16](r, "legacy_tagtype", "0"),
-			Rotation:             num[uint8](r, "rotation", "0"),
-			ResetPin:             num[uint8](r, "reset_pin", "0xff"),
-			BusyPin:              num[uint8](r, "busy_pin", "0xff"),
-			DCPin:                num[uint8](r, "dc_pin", "0xff"),
-			CSPin:                num[uint8](r, "cs_pin", "0xff"),
-			DataPin:              num[uint8](r, "data_pin", "0xff"),
-			PartialUpdateSupport: num[uint8](r, "partial_update_support", "0"),
-			ColorScheme:          num[uint8](r, "color_scheme", "0"),
-			TransmissionModes:    num[uint8](r, "transmission_modes", "0"),
-			ClkPin:               num[uint8](r, "clk_pin", "0xff"),
-		}
-		for i := range d.ReservedPins {
-			d.ReservedPins[i] = r.mask8(fmt.Sprintf("reserved_pin_%d", i+2), "0")
-		}
-		d.FullUpdateMC = num[uint16](r, "full_update_mC", "0")
-		r.hexInto(d.Reserved[:], "reserved")
-		c.Displays = append(c.Displays, d)
-	case PacketLED:
-		c.LEDs = append(c.LEDs, LedConfig{
-			InstanceNumber: num[uint8](r, "instance_number", "0"),
-			LedType:        num[uint8](r, "led_type", "0"),
-			Led1R:          num[uint8](r, "led_1_r", "0"),
-			Led2G:          num[uint8](r, "led_2_g", "0"),
-			Led3B:          num[uint8](r, "led_3_b", "0"),
-			Led4:           num[uint8](r, "led_4", "0"),
-			LedFlags:       num[uint8](r, "led_flags", "0"),
-		})
-	case PacketSensor:
-		c.Sensors = append(c.Sensors, SensorData{
-			InstanceNumber:   num[uint8](r, "instance_number", "0"),
-			SensorType:       num[uint16](r, "sensor_type", "0"),
-			BusID:            num[uint8](r, "bus_id", "0"),
-			I2CAddr7Bit:      r.mask8("i2c_addr_7bit", "0"),
-			MSDDataStartByte: r.mask8("msd_data_start_byte", "0"),
-		})
-	case PacketDataBus:
-		c.DataBuses = append(c.DataBuses, DataBus{
-			InstanceNumber: num[uint8](r, "instance_number", "0"),
-			BusType:        num[uint8](r, "bus_type", "0"),
-			Pin1:           num[uint8](r, "pin_1", "0xff"),
-			Pin2:           num[uint8](r, "pin_2", "0xff"),
-			Pin3:           num[uint8](r, "pin_3", "0xff"),
-			Pin4:           num[uint8](r, "pin_4", "0xff"),
-			Pin5:           num[uint8](r, "pin_5", "0xff"),
-			Pin6:           num[uint8](r, "pin_6", "0xff"),
-			Pin7:           num[uint8](r, "pin_7", "0xff"),
-			BusSpeedHz:     num[uint32](r, "bus_speed_hz", "0"),
-			BusFlags:       num[uint8](r, "bus_flags", "0"),
-			Pullups:        num[uint8](r, "pullups", "0"),
-			Pulldowns:      num[uint8](r, "pulldowns", "0"),
-		})
-	case PacketBinaryInput:
-		b := BinaryInputs{
-			InstanceNumber: num[uint8](r, "instance_number", "0"),
-			InputType:      num[uint8](r, "input_type", "0"),
-			DisplayAs:      num[uint8](r, "display_as", "0"),
-		}
-		for i := range b.ReservedPins {
-			b.ReservedPins[i] = r.mask8(fmt.Sprintf("reserved_pin_%d", i+1), "0")
-		}
-		b.InputFlags = num[uint8](r, "input_flags", "0")
-		b.Invert = num[uint8](r, "invert", "0")
-		b.Pullups = num[uint8](r, "pullups", "0")
-		b.Pulldowns = num[uint8](r, "pulldowns", "0")
-		b.ButtonDataByteIndex = r.mask8("button_data_byte_index", "0")
-		b.PowerOffFlags = r.mask8("power_off_flags", "0")
-		b.PowerOffHoldSec = r.mask8("power_off_hold_sec", "0")
-		r.hexInto(b.Reserved[:], "reserved")
-		c.BinaryInputs = append(c.BinaryInputs, b)
-	case PacketWifi:
-		w := &WifiConfig{}
-		putCString(w.SSID[:], r.str("ssid"))
-		putCString(w.Password[:], r.str("password"))
-		w.EncryptionType = r.mask8("encryption_type", "0")
-		putCString(w.ServerURL[:], r.str("server_url"))
-		w.ServerPort = num[uint16](r, "server_port", "2446")
-		c.Wifi = w
-	case PacketSecurity:
-		s := &SecurityConfig{}
-		copy(s.EncryptionKey[:], r.key())
-		s.EncryptionEnabled = r.mask8("encryption_enabled", "0")
-		s.SessionTimeoutSeconds = uint16(r.bits("session_timeout_seconds", "0", 16))
-		s.Flags = r.mask8("flags", "0")
-		s.ResetPin = r.mask8("reset_pin", "0xff")
-		c.Security = s
-	case PacketTouch:
-		c.TouchControllers = append(c.TouchControllers, TouchController{
-			InstanceNumber:     num[uint8](r, "instance_number", "0"),
-			TouchICType:        num[uint16](r, "touch_ic_type", "0"),
-			BusID:              num[uint8](r, "bus_id", "0xff"),
-			I2CAddr7Bit:        num[uint8](r, "i2c_addr_7bit", "0"),
-			IntPin:             num[uint8](r, "int_pin", "0xff"),
-			RstPin:             num[uint8](r, "rst_pin", "0xff"),
-			DisplayInstance:    num[uint8](r, "display_instance", "0"),
-			Flags:              num[uint8](r, "flags", "0"),
-			PollIntervalMs:     num[uint8](r, "poll_interval_ms", "0"),
-			TouchDataStartByte: r.mask8("touch_data_start_byte", "0"),
-		})
-	case PacketPassiveBuzzer:
-		c.Buzzers = append(c.Buzzers, PassiveBuzzer{
-			InstanceNumber: num[uint8](r, "instance_number", "0"),
-			DrivePin:       num[uint8](r, "drive_pin", "0"),
-			EnablePin:      num[uint8](r, "enable_pin", "0xff"),
-			Flags:          num[uint8](r, "flags", "0"),
-			DutyPercent:    num[uint8](r, "duty_percent", "0"),
-		})
-	case PacketNFC:
-		c.NFC = append(c.NFC, NfcConfig{
-			InstanceNumber:        num[uint8](r, "instance_number", "0"),
-			NfcICType:             num[uint8](r, "nfc_ic_type", "0"),
-			BusInstance:           num[uint8](r, "bus_instance", "0"),
-			Flags:                 num[uint8](r, "flags", "0"),
-			FieldDetectPin:        num[uint8](r, "field_detect_pin", "0xff"),
-			FieldDetectMode:       num[uint8](r, "field_detect_mode", "0"),
-			FieldDetectActive:     num[uint8](r, "field_detect_active", "0"),
-			FieldDetectDebounceMs: num[uint8](r, "field_detect_debounce_ms", "0"),
-			PowerPin:              num[uint8](r, "power_pin", "0xff"),
-			PowerActive:           num[uint8](r, "power_active", "0"),
-			PowerOnDelayMs:        num[uint8](r, "power_on_delay_ms", "0"),
-			PowerOffDelayMs:       num[uint8](r, "power_off_delay_ms", "0"),
-			AdvButtonByteIndex:    num[uint8](r, "adv_button_byte_index", "0"),
-			AdvButtonButtonID:     num[uint8](r, "adv_button_button_id", "0"),
-			ReservedPin1:          num[uint8](r, "reserved_pin_1", "0"),
-			ReservedPin2:          num[uint8](r, "reserved_pin_2", "0"),
-		})
-	case PacketFlash:
-		c.Flash = append(c.Flash, FlashConfig{
-			InstanceNumber:  num[uint8](r, "instance_number", "0"),
-			FlashICType:     num[uint8](r, "flash_ic_type", "0"),
-			BusInstance:     num[uint8](r, "bus_instance", "0"),
-			Flags:           num[uint8](r, "flags", "0"),
-			MOSIPin:         num[uint8](r, "mosi_pin", "0xff"),
-			SCKPin:          num[uint8](r, "sck_pin", "0xff"),
-			CSPin:           num[uint8](r, "cs_pin", "0xff"),
-			PowerPin:        num[uint8](r, "power_pin", "0xff"),
-			PowerActive:     num[uint8](r, "power_active", "0"),
-			PowerOnDelayMs:  num[uint8](r, "power_on_delay_ms", "0"),
-			PowerOffDelayMs: num[uint8](r, "power_off_delay_ms", "0"),
-			Mode:            num[uint8](r, "mode", "0"),
-		})
-	case PacketDataExtended:
-		e := &DataExtended{}
-		for _, f := range []struct {
-			dst []byte
-			key string
-		}{
-			{e.ManufacturerName[:], "manufacturer_name"}, {e.ModelName[:], "model_name"},
-			{e.SerialNumber[:], "serial_number"}, {e.FriendlyName[:], "friendly_name"},
-			{e.DeviceLocation[:], "device_location"}, {e.DeviceID[:], "device_id"},
-			{e.CustomString1[:], "custom_string_1"}, {e.CustomString2[:], "custom_string_2"},
-			{e.CustomString3[:], "custom_string_3"},
-		} {
-			putCString(f.dst, r.str(f.key))
-		}
-		c.DataExtended = e
 	}
 }
 
@@ -651,6 +494,7 @@ type fieldReader struct {
 	err error
 }
 
+// get gives the field key, or the string def when it is absent.
 func (r *fieldReader) get(key, def string) any {
 	if v, ok := r.f[key]; ok {
 		return v
@@ -658,10 +502,21 @@ func (r *fieldReader) get(key, def string) any {
 	return def
 }
 
+// fail records the error of the field key. Only the first error stays.
 func (r *fieldReader) fail(key string, err error) {
 	if r.err == nil {
 		r.err = fmt.Errorf("field %s: %w", key, err)
 	}
+}
+
+// cString copies the string field key into dst, NUL-padded. It fails when the string is longer than dst.
+func (r *fieldReader) cString(dst []byte, key string) {
+	s := r.str(key)
+	if len(s) > len(dst) {
+		r.fail(key, fmt.Errorf("%d bytes, at most %d", len(s), len(dst)))
+	}
+	clear(dst)
+	copy(dst, s)
 }
 
 // int gives the field key as Python int() does, or def when it is absent.
@@ -683,20 +538,59 @@ func (r *fieldReader) bits(key, def string, n uint) uint64 {
 	return uint64(v)
 }
 
-// num gives the field key as a T, or 0 and an error when it is out of range.
-func num[T uint8 | uint16 | uint32](r *fieldReader, key, def string) T {
-	var max T
-	max--
+// num gives the field key, or 0 and an error when it is out of the range of n bits.
+func (r *fieldReader) num(key, def string, n uint) uint64 {
+	max := uint64(1)<<n - 1
 	v := r.int(key, def)
-	if v < 0 || uint64(v) > uint64(max) {
+	if v < 0 || uint64(v) > max {
 		r.fail(key, fmt.Errorf("value %d out of range 0..%d", v, max))
 		return 0
 	}
-	return T(v)
+	return uint64(v)
 }
 
 // mask8 gives the low 8 bits of the field key, with no range check.
 func (r *fieldReader) mask8(key, def string) uint8 { return uint8(r.int(key, def)) }
+
+// read sets field f of the packet v from the JSON field f.key, as the kind of
+// f says. An error of the encryption key replaces an earlier error.
+func (r *fieldReader) read(v reflect.Value, f jsonSpec) {
+	if f.field == "" {
+		return
+	}
+	fv := f.value(v)
+	switch f.kind &^ (lowByte | fitBits) {
+	case asBytes:
+		r.hexInto(fv.Bytes(), f.key)
+		return
+	case asText:
+		r.cString(fv.Bytes(), f.key)
+		return
+	case asKey:
+		err := r.err
+		r.err = nil
+		copy(fv.Bytes(), r.key())
+		r.err = cmp.Or(r.err, err)
+		return
+	}
+	// Step 1: read the integer in the mode of f, in the bits of the field.
+	n := min(uint(fv.Type().Size())*8, 48)
+	var x uint64
+	switch {
+	case f.kind&lowByte != 0:
+		x = uint64(r.mask8(f.key, f.def))
+	case f.kind&fitBits != 0:
+		x = r.bits(f.key, f.def, n)
+	default:
+		x = r.num(f.key, f.def, n)
+	}
+	// Step 2: store it, little-endian in an array.
+	if fv.Kind() == reflect.Array {
+		fv.Set(reflect.ValueOf([3]byte{byte(x), byte(x >> 8), byte(x >> 16)}))
+		return
+	}
+	fv.SetUint(x)
+}
 
 // str gives the field key as Python str() does, or "" when it is absent.
 func (r *fieldReader) str(key string) string {
@@ -846,6 +740,7 @@ func cutHexPrefix(s string) string {
 // pyFromHex decodes s as Python bytes.fromhex does. The error gives the position
 // of the first bad rune.
 func pyFromHex(s string) ([]byte, error) {
+	// Step 1: reject any rune that is not ASCII.
 	rs := []rune(s)
 	bad := func(i int) error {
 		return fmt.Errorf("non-hexadecimal number found in fromhex() arg at position %d", i)
@@ -855,6 +750,7 @@ func pyFromHex(s string) ([]byte, error) {
 			return nil, bad(i)
 		}
 	}
+	// Step 2: define the hex digit reader.
 	nib := func(i int) (byte, bool) {
 		if i >= len(rs) {
 			return 0, false
@@ -870,6 +766,7 @@ func pyFromHex(s string) ([]byte, error) {
 		}
 		return 0, false
 	}
+	// Step 3: join digit pairs and skip white space.
 	var out []byte
 	for i := 0; i < len(rs); {
 		if strings.ContainsRune(" \t\n\r\v\f", rs[i]) {
@@ -925,7 +822,8 @@ func parseLengthPrefixed(raw json.RawMessage) ([]LengthPrefixedPacket, error) {
 		if err != nil {
 			return nil, fmt.Errorf("length_prefixed_packets entry is malformed: %s", reprJSON(e))
 		}
-		if typ < LengthPrefixedMinType || typ > 0xFF || number < 0 || number > 0xFF {
+		outOfRange := typ < LengthPrefixedMinType || typ > 0xFF || number < 0 || number > 0xFF
+		if outOfRange {
 			return nil, fmt.Errorf("length_prefixed_packets entry is out of range: id %d, number %d", typ, number)
 		}
 		out = append(out, LengthPrefixedPacket{uint8(number), uint8(typ), body})
@@ -933,6 +831,7 @@ func parseLengthPrefixed(raw json.RawMessage) ([]LengthPrefixedPacket, error) {
 	return out, nil
 }
 
+// lpEntry gives the type, number and body of one "length_prefixed_packets" entry.
 func lpEntry(v any) (typ, number int64, body []byte, err error) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -941,7 +840,8 @@ func lpEntry(v any) (typ, number int64, body []byte, err error) {
 	idV, ok1 := m["id"]
 	numV, ok2 := m["number"]
 	bodyV, ok3 := m["body"]
-	if !ok1 || !ok2 || !ok3 {
+	missingKey := !ok1 || !ok2 || !ok3
+	if missingKey {
 		return 0, 0, nil, errors.New("missing key")
 	}
 	if typ, err = pyInt(idV); err != nil {
@@ -965,10 +865,12 @@ func firstRunes(s string, n int) string {
 
 // pyRepr gives s as Python repr() does.
 func pyRepr(s string) string {
+	// Step 1: select the quote as Python does.
 	q := '\''
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
 		q = '"'
 	}
+	// Step 2: write each rune, escaped as needed.
 	var b strings.Builder
 	b.WriteRune(q)
 	for _, r := range s {
@@ -1006,9 +908,11 @@ func pyReprValue(v any) string {
 // reprJSON gives the JSON value raw like Python repr() of the decoded value,
 // but a number keeps its JSON text.
 func reprJSON(raw []byte) string {
+	// Step 1: read the JSON tokens in order.
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	var b strings.Builder
+	// Step 2: write one value, with its children.
 	var walk func() bool
 	walk = func() bool {
 		t, err := d.Token()
@@ -1047,6 +951,7 @@ func reprJSON(raw []byte) string {
 		}
 		return true
 	}
+	// Step 3: write the top value.
 	walk()
 	return b.String()
 }

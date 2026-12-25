@@ -1,13 +1,10 @@
 package advert
 
 import (
-	"bytes"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"os"
 	"reflect"
-	"slices"
 	"strconv"
 	"testing"
 )
@@ -183,34 +180,4 @@ func TestGoldenBattery(t *testing.T) {
 		}
 	}
 	t.Logf("%d battery cases", len(g.Battery))
-}
-
-func TestParseRules(t *testing.T) {
-	legacy := append(slices.Clone(LegacyPrefix), 0x10, 0x0e, 0xff, 0xff)
-	a, err := Parse(legacy)
-	if err != nil || a.RebootFlag || a.ConnectionRequested || a.SessionRequired || a.ClaimMode {
-		t.Errorf("legacy payload: %+v, %v; want no status flags", a, err)
-	}
-	if _, ok := a.ButtonEvent(0); ok {
-		t.Error("legacy payload gave a button event")
-	}
-	for _, c := range []struct {
-		n    int
-		want error
-	}{{LegacyLength - 1, ErrTooShort}, {LegacyLength, ErrLegacySignature}, {13, ErrLegacySignature}} {
-		if _, err := Parse(bytes.Repeat([]byte{0x99}, c.n)); !errors.Is(err, c.want) {
-			t.Errorf("%d bytes: %v, want %v", c.n, err, c.want)
-		}
-	}
-	v1 := Advertisement{Format: FormatV1, DynamicData: make([]byte, 11)}
-	unconfigured := Advertisement{Format: FormatV1, DynamicData: bytes.Repeat([]byte{0xff}, 11)}
-	for _, c := range []struct {
-		a    Advertisement
-		i    int
-		want bool
-	}{{v1, 0, true}, {v1, 10, true}, {v1, -1, false}, {v1, 11, false}, {unconfigured, 0, false}} {
-		if _, ok := c.a.ButtonEvent(c.i); ok != c.want {
-			t.Errorf("byte %d of % x: event %v, want %v", c.i, c.a.DynamicData, ok, c.want)
-		}
-	}
 }

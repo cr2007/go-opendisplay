@@ -23,22 +23,56 @@ const (
 // [x0, x1) x [y0, y1), relative to the frame origin. ok is false when the
 // frames are identical or differ in size.
 func BoundingRect(old, new *image.Paletted) (r image.Rectangle, ok bool) {
-	w, h := new.Rect.Dx(), new.Rect.Dy()
-	if old.Rect.Size() != new.Rect.Size() {
+	r = image.Rectangle{Min: image.Pt(new.Rect.Dx(), new.Rect.Dy())}
+	sameSize := changedRows(old, new, func(y int, o, n []uint8) {
+		x0, x1 := 0, len(n)
+		for o[x0] == n[x0] {
+			x0++
+		}
+		for o[x1-1] == n[x1-1] {
+			x1--
+		}
+		r.Min.X, r.Min.Y = min(r.Min.X, x0), min(r.Min.Y, y)
+		r.Max.X, r.Max.Y = max(r.Max.X, x1), y+1
+	})
+	if !sameSize {
 		return image.Rectangle{}, false
 	}
-	r = image.Rectangle{Min: image.Pt(w, h)}
-	for y := range h {
-		o := old.Pix[old.PixOffset(old.Rect.Min.X, old.Rect.Min.Y+y):][:w]
-		n := new.Pix[new.PixOffset(new.Rect.Min.X, new.Rect.Min.Y+y):][:w]
-		for x := range n {
-			if o[x] != n[x] {
-				r.Min.X, r.Min.Y = min(r.Min.X, x), min(r.Min.Y, y)
-				r.Max.X, r.Max.Y = max(r.Max.X, x+1), max(r.Max.Y, y+1)
+	return r, r.Min.X < r.Max.X
+}
+
+// ChangedShare gives the share of the pixels of new whose index differs in
+// old. It is 1 when old is nil or has another size; the origins can differ.
+func ChangedShare(old, new *image.Paletted) float64 {
+	n := 0
+	sameSize := old != nil && changedRows(old, new, func(_ int, o, b []uint8) {
+		for x := range b {
+			if o[x] != b[x] {
+				n++
 			}
 		}
+	})
+	if !sameSize {
+		return 1
 	}
-	return r, r.Min.X < r.Max.X
+	return float64(n) / (float64(new.Rect.Dx()) * float64(new.Rect.Dy()))
+}
+
+// changedRows calls f with the index and the two rows of each row that
+// differs in old and new. It returns false when the sizes differ.
+func changedRows(old, new *image.Paletted, f func(y int, o, n []uint8)) bool {
+	if old.Rect.Size() != new.Rect.Size() {
+		return false
+	}
+	w := new.Rect.Dx()
+	for y := range new.Rect.Dy() {
+		o := old.Pix[old.PixOffset(old.Rect.Min.X, old.Rect.Min.Y+y):][:w]
+		n := new.Pix[new.PixOffset(new.Rect.Min.X, new.Rect.Min.Y+y):][:w]
+		if !bytes.Equal(o, n) {
+			f(y, o, n)
+		}
+	}
+	return true
 }
 
 // AlignRect widens r horizontally to the packed-byte grid. ok is false when
@@ -70,8 +104,9 @@ func ComputePartialRegion(p *image.Paletted, state *PartialState,
 	if support == PartialNone || scheme != SchemeMono {
 		return image.Rectangle{}, PartialFallbackFull
 	}
-	if state.Etag == 0 || state.lastImage == nil || int(state.width) != width || int(state.height) != height ||
-		len(state.lastImage) != width*height {
+	noMatchingLastImage := state.Etag == 0 || state.lastImage == nil ||
+		int(state.width) != width || int(state.height) != height || len(state.lastImage) != width*height
+	if noMatchingLastImage {
 		return image.Rectangle{}, PartialFallbackFull
 	}
 	last := &image.Paletted{Pix: state.lastImage, Stride: width, Rect: image.Rect(0, 0, width, height)}
@@ -102,27 +137,39 @@ func EncodeSegmentWire(p *image.Paletted, r image.Rectangle, scheme ColorScheme)
 	if sub.Rect != abs {
 		return nil, fmt.Errorf("imaging: segment %v is outside the image", r)
 	}
-	// Step 1: Pack the pixels of the segment.
-	var flat []byte
-	rows(sub, func(row []uint8) { flat = append(flat, row...) })
-	var ppb int
+	// Step 1: Map each palette index to its code.
+	var bpp uint
 	var val func(v uint8) uint8
 	switch scheme {
 	case SchemeMono:
-		ppb, val = 8, func(v uint8) uint8 { return uint8(btoi(v > 0)) }
+		bpp, val = 1, func(v uint8) uint8 { return uint8(btoi(v > 0)) }
 	case SchemeBWRY, SchemeGray4:
-		ppb, val = 4, func(v uint8) uint8 { return v & 3 }
+		bpp, val = 2, func(v uint8) uint8 { return v & 3 }
 	case SchemeBWGBRY:
-		ppb, val = 2, func(v uint8) uint8 { return bwgbryLUT[v&0x0F] }
+		bpp, val = 4, func(v uint8) uint8 { return bwgbryLUT[v&0x0F] }
 	case SchemeGray16:
-		ppb, val = 2, func(v uint8) uint8 { return v & 0x0F }
+		bpp, val = 4, func(v uint8) uint8 { return v & 0x0F }
 	default:
 		return EncodeImage(sub, scheme)
 	}
-	bits := 8 / ppb
-	out := make([]byte, (len(flat)+ppb-1)/ppb)
-	for i, v := range flat {
-		out[i/ppb] |= val(v) << (8 - bits*(i%ppb+1))
+	var code [256]uint8
+	for v := range code {
+		code[v] = val(uint8(v))
+	}
+	// Step 2: Pack the codes flat across rows, MSB first.
+	ppb := 8 / bpp
+	out := make([]byte, 0, (int64(r.Dx())*int64(r.Dy())+int64(ppb)-1)/int64(ppb))
+	var acc, n uint
+	for y := sub.Rect.Min.Y; y < sub.Rect.Max.Y; y++ {
+		for _, v := range sub.Pix[sub.PixOffset(sub.Rect.Min.X, y):][:sub.Rect.Dx()] {
+			acc, n = acc<<(bpp&7)|uint(code[v]), n+1
+			if n == ppb {
+				out, acc, n = append(out, byte(acc)), 0, 0
+			}
+		}
+	}
+	if n > 0 {
+		out = append(out, byte(acc<<((bpp*(ppb-n))&7)))
 	}
 	return out, nil
 }
@@ -161,15 +208,19 @@ const (
 )
 
 // Commit records p as the frame the device now shows under etag. It
-// stores a copy of the pixels.
+// copies the pixels into the buffer of the last frame when it fits.
 func (s *PartialState) Commit(etag uint32, p *image.Paletted) {
 	w, h := p.Rect.Dx(), p.Rect.Dy()
-	pix := make([]byte, 0, w*h)
+	pix := s.lastImage[:0]
+	if cap(pix) < w*h {
+		pix = make([]byte, 0, w*h)
+	}
 	rows(p, func(row []uint8) { pix = append(pix, row...) })
 	*s = PartialState{Etag: etag, lastImage: pix, width: uint32(w), height: uint32(h), bytesPerPixel: 1}
 }
 
 // Last returns the frame in s as palette indices, or nil when s has none.
+// The frame shares the memory of s: the next Commit overwrites it.
 func (s *PartialState) Last() *image.Paletted {
 	hasFrame := s.lastImage != nil && s.width > 0 && s.height > 0
 	sizeMatches := uint64(s.width)*uint64(s.height) == uint64(len(s.lastImage))

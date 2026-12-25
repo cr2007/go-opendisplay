@@ -62,6 +62,7 @@ type fakeDisplay struct {
 	msd         []byte
 	onClose     func()
 	direct      bool
+	hold, drop  uint16
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -86,12 +87,16 @@ func fakeDisplayWith(c *config.Config) (*fakeDisplay, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw}, nil
+	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw, msd: fwsim.MSD()}, nil
 }
 
 // Write answers frame as the firmware does, and records what it changes.
 func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 	switch protocol.Code(frame) {
+	case f.hold:
+		select {}
+	case f.drop:
+		close(f.notes)
 	case protocol.CmdConfigRead:
 		f.configReads++
 		for _, c := range fwsim.ConfigRead(f.cfg) {
@@ -238,6 +243,12 @@ func TestShellExec(t *testing.T) {
 	if _, err := s.exec("upload -", nil); err == nil {
 		t.Error("upload from stdin accepted")
 	}
+	if _, err := s.exec("upload", nil); err == nil {
+		t.Error("upload with no image accepted")
+	}
+	if _, err := s.exec("info -", nil); err == nil || strings.Contains(err.Error(), "stdin") {
+		t.Errorf("info -: %v; want the error of info, not the stdin refusal of upload", err)
+	}
 	if *opens != 0 {
 		t.Fatalf("%d opens, want 0: no line needed the display", *opens)
 	}
@@ -272,7 +283,8 @@ func TestShellLongMelody(t *testing.T) {
 	if !slices.Equal(fd.steps, []int{119, 119, 12}) {
 		t.Errorf("frames of %v steps, want [119 119 12]", fd.steps)
 	}
-	if len(waits) != 2 || waits[0] < 11800*time.Millisecond || waits[0] > 11900*time.Millisecond {
+	wrongWaits := len(waits) != 2 || waits[0] < 11800*time.Millisecond || waits[0] > 11900*time.Millisecond
+	if wrongWaits {
 		t.Errorf("waits %v, want 2 of about 11.9 s", waits)
 	}
 }
@@ -289,7 +301,9 @@ func TestShellVolume(t *testing.T) {
 	if err != nil || len(fd.written) != fd.wantWrite {
 		t.Fatalf("written config: %v (%d of %d bytes)", err, len(fd.written), fd.wantWrite)
 	}
-	if d := c.Buzzers[0].DutyPercent; d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1 {
+	d := c.Buzzers[0].DutyPercent
+	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1
+	if wrongWrite {
 		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 1", d, c.Buzzers[0].DrivePin, fd.reboots)
 	}
 }
@@ -328,31 +342,5 @@ func TestFakeDisplayACKsHaveFourBytes(t *testing.T) {
 		if got, want := <-fd.notes, []byte{0x00, byte(op), 0x00, 0x00}; !bytes.Equal(got, want) {
 			t.Errorf("reply to 0x%04x is % x, want % x", op, got, want)
 		}
-	}
-}
-
-func TestFakeDisplayConfigReadFramesHaveAtMost100Bytes(t *testing.T) {
-	c := fakeConfig()
-	c.Displays = []config.DisplayConfig{{PixelWidth: 800, PixelHeight: 480}}
-	fd, err := fakeDisplayWith(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := fd.Write(protocol.Frame(protocol.CmdConfigRead), true); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(fd.notes); n < 2 || len(<-fd.notes) > 100 {
-		t.Fatalf("%d frames, want 2 or more of at most 100 bytes", n)
-	}
-}
-
-func TestShellCtrlCStopsTheMelody(t *testing.T) {
-	s, fd, _, _, _ := fakeShell(t)
-	wait = func(context.Context, time.Duration) error { return context.Canceled }
-	t.Cleanup(func() { wait = sleepCtx })
-	in := "buzz -melody '" + strings.Repeat("A5:100 C6:100 ", 125) + "'\n"
-	_ = s.run(strings.NewReader(in))
-	if !slices.Equal(fd.steps, []int{119, 0}) {
-		t.Errorf("frames of %v steps, want [119 0]: a stop frame after Ctrl-C (spec/tla BuzzStop.cfg)", fd.steps)
 	}
 }

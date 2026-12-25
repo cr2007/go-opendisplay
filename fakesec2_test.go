@@ -2,150 +2,44 @@ package opendisplay
 
 import (
 	"bytes"
-	"crypto/ecdh"
-	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 type fakeSec2 struct {
-	kDev, uid []byte
-	kNew      []byte
-	state     byte
-
-	fragMax         int
-	body            []byte
-	priv            *ecdh.PrivateKey
-	ta, prk         []byte
-	sess            *sec2Session
-	devSend, devRec uint32
-	refused         int
+	kDev, uid, body  []byte
+	state            byte
+	fragMax, refused int
+	sess             *fwsim.SEC2Session
+	core             fwsim.SEC2
 }
 
-// split gives the SEC_AUTH (0x56) fragments of body for sub.
-func (s *fakeSec2) split(sub byte, body []byte) [][]byte {
-	return sec2Fragments(byte(cmdSecAuth), sub, body, s.fragMax)
+// run calls f on the shared fake with the fields of s, then takes them back.
+func (s *fakeSec2) run(f func(c *fwsim.SEC2)) {
+	c := &s.core
+	c.Key, c.UID, c.Body, c.State, c.FragMax, c.Refused, c.Session = s.kDev, s.uid, s.body, s.state, s.fragMax, s.refused, s.sess
+	f(c)
+	s.kDev, s.uid, s.body, s.state, s.fragMax, s.refused, s.sess = c.Key, c.UID, c.Body, c.State, c.FragMax, c.Refused, c.Session
 }
 
 // write runs one frame on the fake SEC2 layer. It gives the plaintext frame for
 // the command layer, or nil when it answered the frame or holds a fragment.
-func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) []byte {
-	switch op := protocol.Code(frame); op {
-	case protocol.CmdAuthenticate:
-		st := byte(protocol.AuthNotConfig)
-		if s.state == secClaimed {
-			st = protocol.AuthV2Required
-		}
-		notes <- []byte{0x00, 0x50, st}
-	case cmdSecStatus:
-		st := append([]byte{0x00, 0x54, 2, s.state, 0, 0, 0}, s.uid...)
-		notes <- append(st, 0x10, 0x0E, 0x01, 0)
-	case cmdSecAuth:
-		s.body = append(s.body, frame[4:]...)
-		if frame[3]&sec2FragLast == 0 {
-			return nil
-		}
-		body := s.body
-		s.body = nil
-		if frame[2] == 0x01 {
-			s.hello(t, notes, body)
-		} else {
-			s.finish(t, notes, body)
-		}
-	default:
-		if frame[0] == 0x00 && sec2PlainSet(frame[1]) {
-			return frame
-		}
-		if s.sess == nil {
-			s.refused++
-			notes <- []byte{0x00, frame[1], protocol.StatusAuthRequired}
-			return nil
-		}
-		ctr := binary.LittleEndian.Uint32(frame[2:6])
-		pt, err := s.sess.h2d.Open(sec2Nonce('H', ctr), frame[6:], []byte{sec2Version, frame[0], frame[1]})
-		if err != nil || ctr <= s.devRec {
-			notes <- s.seal([]byte{0xFF, frame[1], 0xF3})
-			return nil
-		}
-		s.devRec = ctr
-		if frame[1] == 0x57 {
-			s.secKey(notes, pt)
-			return nil
-		}
-		return append(append([]byte(nil), frame[:2]...), pt...)
-	}
-	return nil
-}
-
-// hello answers HELLO with a new display key and a fixed display nonce.
-func (s *fakeSec2) hello(t *testing.T, notes chan []byte, body []byte) {
-	s.fragMax = int(body[1])
-	qc, nc := body[2:66], body[66:82]
+func (s *fakeSec2) write(t *testing.T, notes chan []byte, frame []byte) (plain []byte) {
 	var err error
-	if s.priv, err = ecdh.P256().GenerateKey(rand.Reader); err != nil {
-		t.Fatal(err)
-	}
-	peer, err := ecdh.P256().NewPublicKey(append([]byte{0x04}, qc...))
+	s.run(func(c *fwsim.SEC2) { plain, err = c.Write(notes, frame) })
 	if err != nil {
 		t.Fatal(err)
 	}
-	z, _ := s.priv.ECDH(peer)
-	qd, nd := s.priv.PublicKey().Bytes()[1:], bytes.Repeat([]byte{0xD7}, 16)
-	s.ta = append([]byte("OD2/auth"), sec2Version, 0x01)
-	for _, p := range [][]byte{s.uid, qc, qd, nc, nd} {
-		s.ta = append(s.ta, p...)
-	}
-	s.prk = cmac(sec2KDF(s.kDev, "OD2/k-ext", s.uid), z)
-	for _, f := range s.split(0x01, append(append([]byte{0x01}, qd...), nd...)) {
-		notes <- f
-	}
+	return plain
 }
 
-func (s *fakeSec2) finish(t *testing.T, notes chan []byte, tag []byte) {
-	if !bytes.Equal(tag, sec2KDF(s.prk, "OD2/auth-c", s.ta)) {
-		notes <- []byte{0xFF, 0x56, 0x02, 0x07}
-		return
-	}
-	var err error
-	if s.sess, err = sec2NewSession(s.prk, s.ta, s.uid, []byte{0, 0}); err != nil {
-		t.Fatal(err)
-	}
-	s.devSend, s.devRec = 0, 0
-	for _, f := range s.split(0x02, append(sec2KDF(s.prk, "OD2/auth-d", s.ta), 0x10, 0x0E)) {
-		notes <- f
-	}
-}
-
-// secKey answers a sealed SEC_KEY (0x57) command: rotate, rotate confirm or
-// unclaim.
-func (s *fakeSec2) secKey(notes chan []byte, pt []byte) {
-	sub, body := pt[0], pt[1:]
-	switch {
-	case sub == 0x01:
-		s.kNew = bytes.Repeat([]byte{0xE1}, 16)
-		notes <- s.seal(append([]byte{0x00, 0x57, sub}, s.kNew...))
-	case sub == 0x02 && s.kNew != nil && bytes.Equal(body, sec2KDF(sec2KDF(s.kNew, "OD2/k-conf", s.uid), "OD2/rotate-c", append(append([]byte(nil), s.uid...), s.sess.sid...))):
-		notes <- s.seal([]byte{0x00, 0x57, sub})
-		s.kDev, s.kNew, s.sess = s.kNew, nil, nil
-	case sub == 0x03 && bytes.Equal(body, []byte{0xA5, 0x5A}):
-		notes <- s.seal([]byte{0x00, 0x57, sub})
-		s.state, s.sess = 0, nil
-	default:
-		notes <- s.seal([]byte{0xFF, 0x57, sub, 0x07})
-	}
-}
-
-func (s *fakeSec2) seal(frame []byte) []byte {
-	if s.sess == nil || frame[0] == 0x00 && sec2PlainSet(frame[1]) {
-		return frame
-	}
-	s.devSend++
-	out := binary.LittleEndian.AppendUint32([]byte{sec2SealedD2H}, s.devSend)
-	return append(out, s.sess.d2h.Seal(sec2Nonce('D', s.devSend), frame, []byte{sec2Version, sec2SealedD2H})...)
+func (s *fakeSec2) seal(frame []byte) (out []byte) {
+	s.run(func(c *fwsim.SEC2) { out = c.Seal(frame) })
+	return out
 }
 
 func sec2Fake(t *testing.T, key []byte, state byte) *fakeFW {
@@ -254,7 +148,9 @@ func TestUnclaimedFirmwareWithoutSHA(t *testing.T) {
 	if !errors.Is(err, ErrUnclaimed) || d == nil {
 		t.Fatalf("open: %v; want ErrUnclaimed and the device", err)
 	}
-	if v, err := d.FirmwareVersion(); err != nil || v.Major != 3 || v.SHA != "" {
+	v, err := d.FirmwareVersion()
+	wrongVersion := err != nil || v.Major != 3 || v.SHA != ""
+	if wrongVersion {
 		t.Fatalf("version %+v, %v; want 3.x with no SHA", v, err)
 	}
 }

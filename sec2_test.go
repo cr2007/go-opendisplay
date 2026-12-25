@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -160,7 +161,8 @@ func TestSec2HandshakeVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("frag_max %d: %v", a.FragMax, err)
 		}
-		if hex.EncodeToString(s.kH2D) != a.KH2D || hex.EncodeToString(s.kD2H) != a.KD2H || hex.EncodeToString(s.sid) != a.SID {
+		keysDiffer := hex.EncodeToString(s.kH2D) != a.KH2D || hex.EncodeToString(s.kD2H) != a.KD2H || hex.EncodeToString(s.sid) != a.SID
+		if keysDiffer {
 			t.Fatalf("frag_max %d: record keys differ", a.FragMax)
 		}
 		if s.lifetime() != time.Duration(a.Inputs.Timeout)*time.Second {
@@ -253,7 +255,8 @@ func TestSec2PlaintextSet(t *testing.T) {
 	if s.send != 0 {
 		t.Fatalf("counter %d after plaintext commands", s.send)
 	}
-	if s.acceptPlain([]byte{0x00, 0x40, 0x01}) || !s.acceptPlain([]byte{0x00, 0x43, 2, 0}) || !s.acceptPlain([]byte{0x00, 0x40, 0xFE}) {
+	wrongAccept := s.acceptPlain([]byte{0x00, 0x40, 0x01}) || !s.acceptPlain([]byte{0x00, 0x43, 2, 0}) || !s.acceptPlain([]byte{0x00, 0x40, 0xFE})
+	if wrongAccept {
 		t.Fatal("wrong plaintext acceptance")
 	}
 }
@@ -269,7 +272,8 @@ func TestSec2ThreeBadTagsEndSession(t *testing.T) {
 		if i < 2 && !errors.Is(err, errDiscard) {
 			t.Fatalf("bad tag %d: %v, want a discard", i+1, err)
 		}
-		if i == 2 && (err == nil || errors.Is(err, errDiscard)) {
+		notEnded := i == 2 && (err == nil || errors.Is(err, errDiscard))
+		if notEnded {
 			t.Fatalf("third bad tag: %v, want the session to end", err)
 		}
 	}
@@ -325,5 +329,15 @@ func TestSec2UsedUpSendCounterEndsSession(t *testing.T) {
 	}
 	if _, err := s.wrap([]byte{0x00, 0x71}); !errors.Is(err, ErrSessionLost) {
 		t.Fatalf("after the last counter: %v, want ErrSessionLost", err)
+	}
+}
+
+func TestSec2UnknownStateIsAnError(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	d := &Device{t: sec2Fake(t, key, 4), key: key, sec2: true}
+	s, err := d.authenticate()
+	noClearError := s != nil || err == nil || errors.Is(err, ErrUnclaimed) || !strings.Contains(err.Error(), "state 4")
+	if noClearError {
+		t.Fatalf("session %v, error %v; want an error that names state 4", s != nil, err)
 	}
 }

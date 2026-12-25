@@ -1,0 +1,80 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"testing"
+)
+
+func TestOwnPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev or /proc paths on Windows")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "photo.png")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for path, own := range map[string]bool{"-": true, "/dev/null": true, "/proc/opendisplay-test": true, file: false, dir: false} {
+		if got := ownPath(path); got != own {
+			t.Errorf("ownPath(%q) = %v, want %v", path, got, own)
+		}
+	}
+}
+
+func TestWithLocalFilesKeepsPlainPaths(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "photo.png")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-preview", filepath.Join(dir, "out.png"), file}
+	var got []string
+	err := withLocalFiles(t.Context(), args, func(a []string) error { got = a; return nil })
+	if err != nil || !slices.Equal(got, args) {
+		t.Fatalf("run got %q, %v; want the same args %q", got, err, args)
+	}
+}
+
+func TestWithLocalFilesCopiesOwnPaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/null on Windows")
+	}
+	run := t.TempDir()
+	if err := os.Chmod(run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	for _, args := range [][]string{{"/dev/null"}, {"--", "/dev/null"}} {
+		var got []string
+		err := withLocalFiles(t.Context(), args, func(a []string) error { got = a; return nil })
+		copied := err == nil && len(got) == 2 && got[0] == "--" && got[1] != "/dev/null"
+		if !copied {
+			t.Errorf("args %q: run got %q, %v; want -- and a copy of the image", args, got, err)
+		}
+	}
+	args := []string{"/dev/null", "/dev/null"}
+	var got []string
+	if err := withLocalFiles(t.Context(), args, func(a []string) error { got = a; return nil }); err != nil || !slices.Equal(got, args) {
+		t.Errorf("two images: run got %q, %v; want the args as they are", got, err)
+	}
+}
+
+func TestWriteLimitedCopiesOneByteOverTheLimit(t *testing.T) {
+	if runtime.GOOS == "windows" || testing.Short() {
+		t.Skip("needs /dev/zero and a copy of 256 MiB")
+	}
+	to := filepath.Join(t.TempDir(), "image")
+	if err := writeLimited(to, "/dev/zero"); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Size() != maxImageBytes+1 {
+		t.Fatalf("copy of /dev/zero has %d bytes, want %d", fi.Size(), maxImageBytes+1)
+	}
+}

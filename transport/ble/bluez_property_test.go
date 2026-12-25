@@ -6,10 +6,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -75,7 +78,8 @@ func (fl *faults) start(plan []byte, cancel context.CancelFunc) {
 	holds := 0
 	for i := 0; i+1 < len(plan) && i < 24; i += 2 {
 		m, a := faultMethods[int(plan[i])%len(faultMethods)], int(plan[i+1])%actCount
-		if a >= actHang && (m == "Disconnect" || m == "WriteValue" || holds == 2) {
+		cannotHold := m == "WriteValue" || holds == 2
+		if a >= actHang && cannotHold {
 			a = actDelay
 		}
 		if a >= actHang {
@@ -89,7 +93,9 @@ func (fl *faults) start(plan []byte, cancel context.CancelFunc) {
 func (fl *faults) hook(_ uint32, method string) *dbus.Error {
 	fl.mu.Lock()
 	act := actOK
-	if q := fl.plan[method]; !fl.own && !fl.done && len(q) > 0 {
+	q := fl.plan[method]
+	useNextFault := !fl.own && !fl.done && len(q) > 0
+	if useNextFault {
 		act, fl.plan[method] = q[0], q[1:]
 	}
 	fl.log = append(fl.log, bzCall{method, act, time.Now()})
@@ -100,7 +106,8 @@ func (fl *faults) hook(_ uint32, method string) *dbus.Error {
 		fl.mu.Lock()
 		defer fl.mu.Unlock()
 		fl.held--
-		if method == "Connect" && (act == actOK || act == actDelay || act >= actHang) {
+		refused := act == actBusy || act == actAbort || act == actRefuse
+		if method == "Connect" && !refused {
 			fl.passed++
 		}
 	}()
@@ -146,13 +153,15 @@ func (fl *faults) ownCall(fn func()) {
 // cost gives the longest time that the action of c can add to the operation
 // that made c. A cancel at a strict method adds none: it ends the operation.
 func cost(c bzCall) time.Duration {
+	strict := c.act == actCancel && slices.Contains(strictCancel, c.method)
+	endsWithScan := c.act == actHang && c.method == "StartDiscovery"
 	switch {
-	case c.act == actOK:
-		return 0
-	case c.act == actCancel && slices.Contains(strictCancel, c.method), c.act == actHang && c.method == "StartDiscovery":
+	case c.act == actOK, strict, endsWithScan:
 		return 0
 	case c.act >= actHang && c.method == "Connect":
 		return connectTimeout
+	case c.act >= actHang && c.method == "Disconnect":
+		return disconnectGrace
 	case c.act >= actHang:
 		return busTimeout
 	}
@@ -212,6 +221,7 @@ func allCalls(calls []bzCall, ok func(bzCall) bool) bool {
 	return !slices.ContainsFunc(calls, func(c bzCall) bool { return !ok(c) })
 }
 
+// String gives the method and the action of c.
 func (c bzCall) String() string {
 	return c.method + ":" + []string{"ok", "delay", "busy", "abort", "refuse", "hang", "cancel"}[c.act]
 }
@@ -235,37 +245,28 @@ func replies(t testing.TB, cfg *config.Config) map[uint16][][]byte {
 	return m
 }
 
-// readNotes gives the first n notifications of c, fewer when c closes or 1 s passes.
-func readNotes(c *Conn, n int) [][]byte {
-	var got [][]byte
+// readNotes gives the first n notifications of c, and reports whether the
+// channel closed. It stops after 1 s.
+func readNotes(c *Conn, n int) (got [][]byte, closed bool) {
 	timeout := time.After(time.Second)
 	for len(got) < n {
 		select {
 		case b, ok := <-c.Notifications():
 			if !ok {
-				return got
+				return got, true
 			}
 			got = append(got, b)
 		case <-timeout:
-			return got
+			return got, false
 		}
 	}
-	return got
+	return got, false
 }
 
 // notesClose reports whether the notifications of c close within 1 s.
 func notesClose(c *Conn) bool {
-	timeout := time.After(time.Second)
-	for {
-		select {
-		case _, ok := <-c.Notifications():
-			if !ok {
-				return true
-			}
-		case <-timeout:
-			return false
-		}
-	}
+	_, closed := readNotes(c, math.MaxInt)
+	return closed
 }
 
 // closeOnExec marks each open file above stderr close-on-exec, so that a
@@ -298,9 +299,11 @@ func FuzzBlueZFaults(f *testing.F) {
 		f.Fatal("a scan with no bus gave no error")
 	}
 	f.Setenv("DBUS_SYSTEM_BUS_ADDRESS", s.Bus)
-	old := []time.Duration{busTimeout, scanPause, connectTimeout, connectBackoff}
-	busTimeout, scanPause, connectTimeout, connectBackoff = 400*time.Millisecond, 5*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond
-	f.Cleanup(func() { busTimeout, scanPause, connectTimeout, connectBackoff = old[0], old[1], old[2], old[3] })
+	old := []time.Duration{busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace}
+	busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace = 400*time.Millisecond, 5*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond, 300*time.Millisecond
+	f.Cleanup(func() {
+		busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace = old[0], old[1], old[2], old[3], old[4]
+	})
 	want := replies(f, cfg)
 	other, err := dbus.Connect(s.Bus)
 	if err != nil {
@@ -317,7 +320,7 @@ func FuzzBlueZFaults(f *testing.F) {
 			fl.mu.Unlock()
 		}
 	})
-	// Step 2: Add the fixed cases: busy scans and aborts, holds, cancels, forged signals and a bus that closes.
+	// Step 2: Add the fixed cases: busy scans and aborts, holds, cancels, forged signals, a bus that closes and Disconnect faults.
 	f.Add([]byte(nil), []byte{0, 1, 2}, byte(0))
 	f.Add([]byte{1, actBusy, 1, actBusy, 0, actBusy, 3, actAbort, 3, actAbort, 3, actAbort}, []byte{1}, byte(0))
 	f.Add([]byte{1, actHang}, []byte(nil), byte(0))
@@ -327,6 +330,11 @@ func FuzzBlueZFaults(f *testing.F) {
 	f.Add([]byte{3, actCancel}, []byte(nil), byte(0))
 	f.Add([]byte{6, actHang}, []byte{1, 0, 1}, byte(1|2))
 	f.Add([]byte(nil), []byte(nil), byte(4|5<<3))
+	f.Add([]byte{4, actHang}, []byte{0}, byte(0))
+	f.Add([]byte{4, actHang}, []byte(nil), byte(2))
+	f.Add([]byte{5, actRefuse, 4, actHang}, []byte(nil), byte(0))
+	f.Add([]byte{4, actCancel}, []byte(nil), byte(0))
+	f.Add([]byte{4, actRefuse}, []byte{1}, byte(0))
 	f.Fuzz(func(t *testing.T, plan, writes []byte, flags byte) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -357,12 +365,14 @@ func FuzzBlueZFaults(f *testing.F) {
 		transient := allCalls(calls, func(c bzCall) bool {
 			return c.method == "StopDiscovery" || c.act <= actBusy
 		})
+		noRefusal := allCalls(calls, func(c bzCall) bool { return c.act < actBusy || c.act >= actHang })
+		contextErr := errors.Is(ferr, context.Canceled) || errors.Is(ferr, context.DeadlineExceeded)
 		switch {
-		case errors.Is(ferr, context.Canceled) || errors.Is(ferr, context.DeadlineExceeded):
+		case contextErr:
 			t.Fatalf("Find gave the context error %q, want ErrNotFound; BlueZ calls: %v", ferr, calls)
 		case ferr != nil && transient && ctx.Err() == nil:
 			t.Fatalf("Find after transient faults only gave %q, want the display; BlueZ calls: %v", ferr, calls)
-		case ferr != nil && !errors.Is(ferr, ErrNotFound) && allCalls(calls, func(c bzCall) bool { return c.act < actBusy || c.act >= actHang }):
+		case ferr != nil && !errors.Is(ferr, ErrNotFound) && noRefusal:
 			t.Fatalf("Find with no refusal gave %q, want ErrNotFound; BlueZ calls: %v", ferr, calls)
 		}
 		// Step 5: Connect.
@@ -378,7 +388,8 @@ func FuzzBlueZFaults(f *testing.F) {
 				}
 				return c.act <= actDelay
 			})
-			if cerr != nil && clean && aborts < connectAttempts && ctx.Err() == nil {
+			missedLink := cerr != nil && clean && aborts < connectAttempts && ctx.Err() == nil
+			if missedLink {
 				t.Fatalf("connect after %d aborts gave %q, want a link; BlueZ calls: %v", aborts, cerr, calls)
 			}
 		}
@@ -402,7 +413,7 @@ func FuzzBlueZFaults(f *testing.F) {
 				}
 				exp = append(exp, want[op]...)
 			}
-			if got := readNotes(c, len(exp)); !slices.EqualFunc(got, exp, bytes.Equal) || c.Closed() {
+			if got, _ := readNotes(c, len(exp)); !slices.EqualFunc(got, exp, bytes.Equal) || c.Closed() {
 				t.Fatalf("notifications %x, closed %v; want %x on an open link", got, c.Closed(), exp)
 			}
 			// Step 7: Drop the link on the BlueZ side, or close it.
@@ -412,15 +423,42 @@ func FuzzBlueZFaults(f *testing.F) {
 					t.Fatal("a drop on the BlueZ side did not close the notifications in 1 s")
 				}
 			}
-			fl.run(t, "Close", 0, func() { _ = c.Close() })
+			errs := make([]error, 3)
+			calls = fl.run(t, "Close", 0, func() {
+				var wg sync.WaitGroup
+				for i := range errs {
+					wg.Go(func() { errs[i] = c.Close() })
+				}
+				wg.Wait()
+			})
 			if !notesClose(c) {
 				t.Fatal("Close did not close the notifications")
 			}
+			// Step 8: Three Close calls send one Disconnect and give one result, as its fault says.
+			disconnects, act := 0, actOK
+			for _, call := range calls {
+				if call.method == "Disconnect" {
+					disconnects, act = disconnects+1, call.act
+				}
+			}
+			dropped, held, refusedClose := flags&2 != 0, act >= actHang, act >= actBusy && act < actHang
+			wantErr := !dropped && (held || refusedClose)
+			first := fmt.Sprint(errs[0])
+			sameErr := first == fmt.Sprint(errs[1]) && first == fmt.Sprint(errs[2])
+			heldWithoutTimeout := held && !dropped && !strings.Contains(first, "no answer to Disconnect")
+			switch {
+			case disconnects != 1:
+				t.Fatalf("%d Disconnect calls for 3 Close calls, want 1; BlueZ calls: %v", disconnects, calls)
+			case !sameErr:
+				t.Fatalf("Close errors %v, want one error 3 times", errs)
+			case (errs[0] != nil) != wantErr, heldWithoutTimeout:
+				t.Fatalf("Close gave %v with a Disconnect fault %d, dropped %v; BlueZ calls: %v", errs[0], act, dropped, calls)
+			}
 		}
-		// Step 8: Answer the held calls. A link that comes late must close, unless BlueZ refused a disconnect.
+		// Step 9: Answer the held calls. A link that comes late must close, unless BlueZ refused a disconnect.
 		fl.end()
 		refused := slices.ContainsFunc(fl.since(time.Time{}, time.Now()), func(c bzCall) bool {
-			return c.method == "Disconnect" && c.act >= actBusy
+			return c.method == "Disconnect" && c.act >= actBusy && c.act < actHang
 		})
 		var up bool
 		for deadline := time.Now().Add(settle); ; time.Sleep(5 * time.Millisecond) {
@@ -428,7 +466,8 @@ func FuzzBlueZFaults(f *testing.F) {
 			quiet := fl.held == 0 && fl.passed == fl.links
 			fl.mu.Unlock()
 			up = dev.Call("org.freedesktop.DBus.Properties.Get", 0, "org.bluez.Device1", "Connected").Store(&up) == nil && up
-			if quiet && (!up || refused) || time.Now().After(deadline) {
+			settled := quiet && (!up || refused)
+			if settled || time.Now().After(deadline) {
 				break
 			}
 		}

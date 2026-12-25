@@ -32,7 +32,8 @@ func (p *tap) Close() error                 { return nil }
 
 func (p *tap) sealed(frame []byte) (string, bool) {
 	s := p.fw.sess
-	if s == nil || len(frame) < protocol.EnvelopeOverhead || !bytes.Equal(frame[2:10], s.id) {
+	notSealed := s == nil || len(frame) < protocol.EnvelopeOverhead || !bytes.Equal(frame[2:10], s.id)
+	if notSealed {
 		return "", false
 	}
 	return string(frame[2:18]), true
@@ -41,7 +42,8 @@ func (p *tap) sealed(frame []byte) (string, bool) {
 func (p *tap) Write(frame []byte, withResponse bool) error {
 	op := protocol.Code(frame)
 	p.trace = append(p.trace, fmt.Sprintf("%04x/%d", op, len(frame)))
-	if p.fw.sess != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion {
+	mustBeSealed := p.fw.sess != nil && op != protocol.CmdAuthenticate && op != protocol.CmdFirmwareVersion
+	if mustBeSealed {
 		k, ok := p.sealed(frame)
 		if !ok {
 			p.leaks = append(p.leaks, fmt.Sprintf("% x", frame[:min(len(frame), 8)]))
@@ -50,7 +52,8 @@ func (p *tap) Write(frame []byte, withResponse bool) error {
 		}
 		p.out[k] = true
 	}
-	if op == protocol.CmdAuthenticate && p.fw.sess != nil && len(frame) == 3 && p.failAuth > 0 {
+	rateLimit := op == protocol.CmdAuthenticate && p.fw.sess != nil && len(frame) == 3 && p.failAuth > 0
+	if rateLimit {
 		p.failAuth--
 		p.notes <- []byte{0x00, 0x50, protocol.AuthRateLimited}
 		return nil
@@ -75,7 +78,8 @@ func (p *tap) Write(frame []byte, withResponse bool) error {
 			}
 			p.notes <- raw
 		default:
-			if p.inject && op == protocol.CmdPipeWriteData && p.data == 4 {
+			injectACK := p.inject && op == protocol.CmdPipeWriteData && p.data == 4
+			if injectACK {
 				p.notes <- binary.LittleEndian.AppendUint32([]byte{0x00, 0x81, byte(p.data)}, 0xFFFFFFFF)
 			}
 			return err

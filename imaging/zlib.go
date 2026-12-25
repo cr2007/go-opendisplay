@@ -53,7 +53,8 @@ func ZlibWindowBits(data []byte) (bits int, ok bool) {
 		return 0, false
 	}
 	cmf, flg := int(data[0]), int(data[1])
-	if cmf&0x0F != 8 || (cmf<<8+flg)%31 != 0 || flg&0x20 != 0 {
+	unknownHeader := cmf&0x0F != 8 || (cmf<<8+flg)%31 != 0 || flg&0x20 != 0
+	if unknownHeader {
 		return 0, false
 	}
 	bits = cmf>>4 + 8
@@ -62,6 +63,7 @@ func ZlibWindowBits(data []byte) (bits int, ok bool) {
 
 type token struct{ length, dist uint16 }
 
+// size gives the number of input bytes that the token covers.
 func (t token) size() int {
 	if t.length == 0 {
 		return 1
@@ -83,11 +85,13 @@ func newMatcher(data []byte) *matcher {
 	return m
 }
 
+// hash gives the chain index of the 3 bytes at i.
 func (m *matcher) hash(i int) int {
 	d := m.data
 	return int((uint32(d[i])<<16 | uint32(d[i+1])<<8 | uint32(d[i+2])) * 2654435761 >> (32 - hashBits))
 }
 
+// insertTo adds each position before end to the hash chains.
 func (m *matcher) insertTo(end int) {
 	for ; m.inserted < end && m.inserted+minMatch <= len(m.data); m.inserted++ {
 		h := m.hash(m.inserted)
@@ -95,17 +99,22 @@ func (m *matcher) insertTo(end int) {
 	}
 }
 
+// find gives the length and distance of the longest match at i, or 0, 0.
+// A prevLen of at least goodMatch shortens the search.
 func (m *matcher) find(i, prevLen int) (int, int) {
+	// Step 1: add earlier positions to the chains.
 	data, n := m.data, len(m.data)
 	if i+minMatch > n {
 		return 0, 0
 	}
 	m.insertTo(i)
+	// Step 2: set the search limits.
 	limit := min(maxMatch, n-i)
 	chain := maxChain
 	if prevLen >= goodMatch {
 		chain >>= 2
 	}
+	// Step 3: walk the chain for the longest match.
 	best, bestDist := 0, 0
 	for c := m.head[m.hash(i)]; c >= 0 && i-int(c) <= window && chain > 0; c, chain = m.prev[c], chain-1 {
 		j := int(c)
@@ -129,6 +138,8 @@ func (m *matcher) find(i, prevLen int) (int, int) {
 	return best, bestDist
 }
 
+// lz77 gives the tokens of data, with lazy matching.
+// A token with length 0 is a literal, and its dist field holds the byte.
 func lz77(data []byte) []token {
 	m := newMatcher(data)
 	n := len(data)
@@ -161,6 +172,7 @@ type bitWriter struct {
 	nbits uint
 }
 
+// write appends the low n bits of v, least significant bit first.
 func (w *bitWriter) write(v uint32, n uint) {
 	w.bits |= uint64(v) << w.nbits
 	w.nbits += n
@@ -171,6 +183,7 @@ func (w *bitWriter) write(v uint32, n uint) {
 	}
 }
 
+// flush pads the output to a full byte.
 func (w *bitWriter) flush() {
 	if w.nbits > 0 {
 		w.out = append(w.out, byte(w.bits))
@@ -187,15 +200,19 @@ var (
 	clExtra   = [19]uint8{16: 2, 17: 3, 18: 7}
 )
 
+// lenCode gives the index in lenBase for the match length l.
 func lenCode(l uint16) int {
 	c := sort.Search(29, func(i int) bool { return lenBase[i] > l }) - 1
 	return c
 }
 
+// distCode gives the index in distBase for the distance d.
 func distCode(d uint16) int {
 	return sort.Search(18, func(i int) bool { return distBase[i] > d }) - 1
 }
 
+// huffLengths gives a Huffman code length of at most limit bits for each symbol.
+// At least two symbols get a code.
 func huffLengths(freq []int, limit int) []uint8 {
 	f := append([]int(nil), freq...)
 	used := 0
@@ -227,7 +244,9 @@ func huffLengths(freq []int, limit int) []uint8 {
 	}
 }
 
+// huffBuild gives the Huffman code length of each symbol, or 0 for a frequency of 0.
 func huffBuild(f []int) []uint8 {
+	// Step 1: make a leaf for each used symbol.
 	type node struct{ freq, parent int }
 	var nodes []node
 	var leaves []int
@@ -237,6 +256,7 @@ func huffBuild(f []int) []uint8 {
 			leaves = append(leaves, s)
 		}
 	}
+	// Step 2: merge the two rarest nodes until one stays.
 	order := make([]int, len(nodes))
 	for i := range order {
 		order[i] = i
@@ -244,7 +264,8 @@ func huffBuild(f []int) []uint8 {
 	sort.SliceStable(order, func(a, b int) bool { return nodes[order[a]].freq < nodes[order[b]].freq })
 	q1, q2 := order, []int{}
 	pop := func() int {
-		if len(q2) == 0 || (len(q1) > 0 && nodes[q1[0]].freq <= nodes[q2[0]].freq) {
+		takeLeaf := len(q2) == 0 || (len(q1) > 0 && nodes[q1[0]].freq <= nodes[q2[0]].freq)
+		if takeLeaf {
 			x := q1[0]
 			q1 = q1[1:]
 			return x
@@ -259,6 +280,7 @@ func huffBuild(f []int) []uint8 {
 		nodes[a].parent, nodes[b].parent = len(nodes)-1, len(nodes)-1
 		q2 = append(q2, len(nodes)-1)
 	}
+	// Step 3: the depth of a leaf is its length.
 	out := make([]uint8, len(f))
 	for i, s := range leaves {
 		d := 0
@@ -270,6 +292,7 @@ func huffBuild(f []int) []uint8 {
 	return out
 }
 
+// canonical gives the canonical code of each length, bit-reversed for the bitWriter.
 func canonical(lengths []uint8) []uint32 {
 	var count [16]int
 	for _, l := range lengths {
@@ -319,7 +342,9 @@ var fixedLit, fixedDist = func() ([]uint8, []uint8) {
 	return l, d
 }()
 
+// clTokens gives lengths as run-length symbols (0 to 18) and their extra-bit values.
 func clTokens(lengths []uint8) (syms []uint8, extra []uint8) {
+	// Step 1: find each run of equal lengths.
 	for i := 0; i < len(lengths); {
 		v := lengths[i]
 		run := 1
@@ -327,6 +352,7 @@ func clTokens(lengths []uint8) (syms []uint8, extra []uint8) {
 			run++
 		}
 		i += run
+		// Step 2: code a run of zeros.
 		if v == 0 {
 			for run >= 11 {
 				r := min(run, 138)
@@ -338,6 +364,7 @@ func clTokens(lengths []uint8) (syms []uint8, extra []uint8) {
 				run = 0
 			}
 		} else {
+			// Step 3: code a run of one length.
 			syms, extra = append(syms, v), append(extra, 0)
 			run--
 			for run >= 3 {
@@ -346,6 +373,7 @@ func clTokens(lengths []uint8) (syms []uint8, extra []uint8) {
 				run -= r
 			}
 		}
+		// Step 4: write the rest as single symbols.
 		for ; run > 0; run-- {
 			syms, extra = append(syms, v), append(extra, 0)
 		}
@@ -353,6 +381,7 @@ func clTokens(lengths []uint8) (syms []uint8, extra []uint8) {
 	return syms, extra
 }
 
+// bitsCost gives the bit count of the symbols, with their extra bits, under lit and dist.
 func bitsCost(lit, dist []uint8, litF, distF []int) int {
 	n := 0
 	for s, f := range litF {
@@ -367,7 +396,10 @@ func bitsCost(lit, dist []uint8, litF, distF []int) int {
 	return n
 }
 
+// writeBlock writes one DEFLATE block: stored, fixed or dynamic, as the sizes select.
+// final marks the last block.
 func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
+	// Step 1: count the symbols.
 	litF, distF := make([]int, 286), make([]int, len(distBase))
 	for _, t := range toks {
 		if t.length == 0 {
@@ -378,6 +410,7 @@ func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
 		}
 	}
 	litF[256] = 1
+	// Step 2: make the dynamic Huffman codes.
 	lit, dist := huffLengths(litF, 15), huffLengths(distF, 15)
 	hlit, hdist := 286, len(distBase)
 	for hlit > 257 && lit[hlit-1] == 0 {
@@ -386,6 +419,7 @@ func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
 	for hdist > 1 && dist[hdist-1] == 0 {
 		hdist--
 	}
+	// Step 3: code the code lengths.
 	syms, extra := clTokens(append(append([]uint8(nil), lit[:hlit]...), dist[:hdist]...))
 	clF := make([]int, 19)
 	for _, s := range syms {
@@ -396,6 +430,7 @@ func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
 	for hclen > 4 && cl[clOrder[hclen-1]] == 0 {
 		hclen--
 	}
+	// Step 4: compare the block sizes.
 	dynCost := 14 + 3*hclen + bitsCost(lit, dist, litF, distF)
 	for _, s := range syms {
 		dynCost += int(cl[s]) + int(clExtra[s])
@@ -403,6 +438,7 @@ func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
 	fixedCost := bitsCost(fixedLit, fixedDist, litF, distF)
 	storedCost := (len(raw)/65535+1)*40 + len(raw)*8
 
+	// Step 5: write the selected block type.
 	finalBit := uint32(btoi(final))
 	switch {
 	case storedCost < fixedCost && storedCost < dynCost+3:
@@ -441,6 +477,7 @@ func btoi(b bool) int {
 	return 0
 }
 
+// writeTokens writes each token and then the end-of-block symbol.
 func writeTokens(w *bitWriter, toks []token, lit, dist []uint8) {
 	litC, distC := canonical(lit), canonical(dist)
 	for _, t := range toks {

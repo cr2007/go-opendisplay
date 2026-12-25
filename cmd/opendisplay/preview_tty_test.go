@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/palettes"
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 func TestMain(m *testing.M) {
@@ -27,17 +29,21 @@ func TestMain(m *testing.M) {
 		main()
 	}
 	if spec := os.Getenv("OD_TUI_FAKE"); spec != "" {
-		os.Exit(previewChild(spec))
+		exit(previewChild(spec))
 	}
 	os.Exit(m.Run())
 }
 
 // previewChild runs the CLI with a fake display that spec names: "fail:MSG",
-// "slow:FILE", or a panel as "SCHEME WxH".
+// "slow:FILE", "hold:start" or "hold:end", or a panel as "SCHEME WxH".
 func previewChild(spec string) int {
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
 		if msg, ok := strings.CutPrefix(spec, "fail:"); ok {
 			return nil, errors.New(msg)
+		}
+		if at, ok := strings.CutPrefix(spec, "hold:"); ok {
+			previewHold = map[string]uint16{"start": protocol.CmdDirectWriteStart, "end": protocol.CmdDirectWriteEnd}[at]
+			return fakePreviewShell(ctx, mono, "")
 		}
 		if file, ok := strings.CutPrefix(spec, "slow:"); ok {
 			time.Sleep(time.Second)
@@ -50,7 +56,7 @@ func previewChild(spec string) int {
 		}
 		return fakePreviewShell(ctx, p, os.Getenv("OD_TUI_SENT"))
 	}
-	return run(context.Background(), os.Args[1:])
+	return run(stopContext(), os.Args[1:])
 }
 
 // startPreview starts preview of img with text blocks on the fake display fake.
@@ -206,6 +212,26 @@ func TestPreviewSendsThePreparedFrame(t *testing.T) {
 	quit(t, term)
 }
 
+func TestPreviewQuitDuringASendSaysTheResult(t *testing.T) {
+	for _, c := range []struct{ hold, stage, line string }{
+		{"start", "sending", "The send was stopped. The display keeps its old image."},
+		{"end", "refreshing", "Result not known: the display may show the new image."},
+	} {
+		t.Run(c.hold, func(t *testing.T) {
+			t.Parallel()
+			term := startPreview(t, "hold:"+c.hold, 120, 36, stripes(t, mono, "s.png"))
+			ready(t, term)
+			if err := term.SendKeys("s"); err != nil {
+				t.Fatal(err)
+			}
+			if err := term.WaitForText(c.stage, slow*10*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			quitWith(t, term, 0, c.line)
+		})
+	}
+}
+
 func TestPreviewVolumeOnTerminal(t *testing.T) {
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
 	ready(t, term)
@@ -242,6 +268,42 @@ func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
 	quit(t, term)
 	if _, err := os.Stat(closed); err != nil {
 		t.Errorf("the link opened during the quit was not closed: %v", err)
+	}
+}
+
+func TestPreviewCtrlCShowsTheLinkClose(t *testing.T) {
+	// Step 1: Quit a preview on a link with Ctrl-C.
+	var out lockedBuffer
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"), tuitest.WithOutputMirror(&out))
+	ready(t, term)
+	if err := term.SendKeys(tuitest.Ctrl('c')); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := term.WaitExit(10 * time.Second); err != nil || code != 0 {
+		t.Fatalf("exit %d, %v; want 0\n%s", code, err, term.Snapshot())
+	}
+	// Step 2: After the alt screen ends, a status line names the link close.
+	raw := out.String()
+	left := strings.LastIndex(raw, "\x1b[?1049l")
+	if shown := strings.LastIndex(raw, "closing the link to the display"); shown < left {
+		t.Errorf("no status line about the link close after the alt screen ends:\n%q", raw[max(0, left):])
+	}
+}
+
+func TestPreviewSIGTERMRestoresTheTerminal(t *testing.T) {
+	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
+	ready(t, term)
+	if err := syscall.Kill(term.Pid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := term.WaitExit(10 * time.Second); err != nil {
+		t.Fatalf("%v\n%s", err, term.Snapshot())
+	}
+	if end, _ := term.ExitStatus(); !end.Signaled || end.Signal != syscall.SIGTERM {
+		t.Fatalf("%v, want the end by SIGTERM\n%s", end, term.Snapshot())
+	}
+	if st := term.TermState(); st.Dirty() {
+		t.Fatalf("the terminal is not restored: %s", st.Describe())
 	}
 }
 

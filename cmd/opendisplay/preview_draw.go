@@ -16,6 +16,8 @@ import (
 
 type spring struct{ x, v float64 }
 
+// step moves the spring toward target by dt seconds, critically damped.
+// It reports false when the spring is at rest on target.
 func (s *spring) step(target, omega, dt float64) bool {
 	d := s.x - target
 	if math.Abs(d) < 1e-3 && math.Abs(s.v) < 1e-2 {
@@ -29,8 +31,11 @@ func (s *spring) step(target, omega, dt float64) bool {
 	return true
 }
 
+// fitCells gives the largest cell area in maxCols x maxRows that keeps the shape w x h.
+// aspect is cell height divided by cell width. With no room it gives 0, 0.
 func fitCells(w, h, maxCols, maxRows int, aspect float64) (cols, rows int) {
-	if w <= 0 || h <= 0 || maxCols <= 0 || maxRows <= 0 {
+	noRoom := w <= 0 || h <= 0 || maxCols <= 0 || maxRows <= 0
+	if noRoom {
 		return 0, 0
 	}
 	cols = maxCols
@@ -42,6 +47,8 @@ func fitCells(w, h, maxCols, maxRows int, aspect float64) (cols, rows int) {
 	return cols, rows
 }
 
+// cellPixels gives crop of f at cols x 2*rows pixels, two pixels for each cell.
+// It dithers again unless crop already has that size.
 func cellPixels(f *frame, t opendisplay.Target, crop image.Rectangle, cols, rows int) (*image.RGBA, error) {
 	img := f.view.SubImage(crop).(*image.RGBA)
 	if crop.Dx() == cols && crop.Dy() == 2*rows {
@@ -57,6 +64,7 @@ func cellPixels(f *frame, t opendisplay.Target, crop image.Rectangle, cols, rows
 	return opendisplay.Preview(idx, t, 0)
 }
 
+// halfBlocks gives one text line for each two pixel rows, as half blocks in 24-bit color.
 func halfBlocks(img *image.RGBA) []string {
 	b := img.Bounds()
 	lines := make([]string, b.Dy()/2)
@@ -73,6 +81,8 @@ func halfBlocks(img *image.RGBA) []string {
 	return lines
 }
 
+// shades gives one line for each two pixel rows, as shade characters. Brighter is denser.
+// light inverts this for a light background.
 func shades(img *image.RGBA, light bool) []string {
 	ramp := []rune(" ░▒▓█")
 	b := img.Bounds()
@@ -92,4 +102,5 @@ func shades(img *image.RGBA, light bool) []string {
 	return lines
 }
 
+// luma gives the Rec. 709 luma of c, 0 to 255.
 func luma(c color.RGBA) int { return (2126*int(c.R) + 7152*int(c.G) + 722*int(c.B)) / 10000 }

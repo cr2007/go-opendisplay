@@ -32,7 +32,8 @@ func FuzzConfigReader(f *testing.F) {
 			if len(r.chunks) > maxConfigChunks {
 				t.Fatalf("%d chunks held, limit %d", len(r.chunks), maxConfigChunks)
 			}
-			if done && (err != nil || len(r.Bytes()) != r.Total) {
+			doneButIncomplete := done && (err != nil || len(r.Bytes()) != r.Total)
+			if doneButIncomplete {
 				t.Fatalf("done with %d bytes, total %d, err %v", len(r.Bytes()), r.Total, err)
 			}
 			if done || err != nil {
@@ -49,7 +50,8 @@ func FuzzParseAuth(f *testing.F) {
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, frame []byte) {
 		nonce, id, err := ParseAuthChallenge(frame)
-		if err == nil && (len(nonce) != 16 || len(id) == 0) {
+		wrongChallengeSize := err == nil && (len(nonce) != 16 || len(id) == 0)
+		if wrongChallengeSize {
 			t.Fatalf("challenge: nonce %d bytes, device id %d bytes", len(nonce), len(id))
 		}
 		proof, err := ParseAuthSuccess(frame)

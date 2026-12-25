@@ -41,6 +41,11 @@ const (
 	pipeTailFlush    = 500 * time.Millisecond
 
 	uploadSessionMargin = 2 * time.Minute
+
+	uploadSendMargin = time.Minute
+	defaultByteTime  = time.Millisecond
+	rateMinBytes     = 4096
+	configReadFrame  = 100
 )
 
 // Errors a caller may want to tell apart.
@@ -79,6 +84,7 @@ type Device struct {
 	sec2           bool
 	renewing, lost bool
 	sent           uint64
+	byteTime       time.Duration
 }
 
 // Open wraps a connected transport. With a key it authenticates first: the
@@ -152,7 +158,8 @@ func (d *Device) Unclaimed() bool { return d.key != nil && d.sec2 && d.sess == n
 
 // SetSessionTimeout sets the session lifetime (the security config's
 // session_timeout_seconds). The device re-authenticates at 90% of it, earlier
-// before an upload START, and at once after a lost session.
+// before an upload START (also when the estimated send does not fit in the time
+// left), and at once after a lost session.
 func (d *Device) SetSessionTimeout(t time.Duration) { d.timeout = t }
 
 // drain drops the replies that wait. closed is true when the link is closed.
@@ -250,7 +257,8 @@ var gateErrs = map[byte]error{
 
 // gateErr returns the error for a gate refusal [FF][cmd][FD, FC or FB], or nil.
 func gateErr(raw []byte) error {
-	if len(raw) != 3 || raw[0] != protocol.StatusNACK || gateErrs[raw[2]] == nil {
+	notGateRefusal := len(raw) != 3 || raw[0] != protocol.StatusNACK || gateErrs[raw[2]] == nil
+	if notGateRefusal {
 		return nil
 	}
 	return fmt.Errorf("command 0x%04x: %w", raw[1], gateErrs[raw[2]])
@@ -259,7 +267,7 @@ func gateErr(raw []byte) error {
 // roundTrip sends frame and gives its reply. It renews an old session first,
 // and it skips up to two stray auth challenges.
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
-	if err := d.renewFor(uploadMargin(frame)); err != nil {
+	if err := d.renewFor(uploadMargin(frame), 0); err != nil {
 		return nil, err
 	}
 	if d.drain() {
@@ -270,7 +278,8 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 	}
 	resp, err := d.read(timeout)
 	for range 2 {
-		if err != nil || protocol.Code(frame) == protocol.CmdAuthenticate || !protocol.IsAuthChallenge(resp) {
+		finalReply := err != nil || protocol.Code(frame) == protocol.CmdAuthenticate || !protocol.IsAuthChallenge(resp)
+		if finalReply {
 			break
 		}
 		resp, err = d.read(timeout)
@@ -287,8 +296,10 @@ func (d *Device) dropped(err error) error {
 	return err
 }
 
-func (d *Device) renew() error { return d.renewFor(0) }
+// renew authenticates again when the session is lost or near the end of its lifetime.
+func (d *Device) renew() error { return d.renewFor(0, 0) }
 
+// uploadMargin gives the session time that frame needs left: not 0 only for an upload start.
 func uploadMargin(frame []byte) time.Duration {
 	switch protocol.Code(frame) {
 	case protocol.CmdDirectWriteStart, protocol.CmdPipeWriteStart:
@@ -297,13 +308,16 @@ func uploadMargin(frame []byte) time.Duration {
 	return 0
 }
 
-func (d *Device) renewFor(margin time.Duration) error {
+// renewFor authenticates again when the session is lost, or has less time left than
+// margin (at most half the life) or send (at most 90% of it). With no session it does nothing.
+func (d *Device) renewFor(margin, send time.Duration) error {
 	if d.sess == nil || d.renewing {
 		return nil
 	}
 	life := cmp.Or(d.timeout, d.sess.lifetime())
-	keep := min(life*9/10, life-min(margin, life/2))
-	if !d.lost && (life == 0 || time.Since(d.sess.since()) < keep) {
+	keep := min(life*9/10, life-max(min(margin, life/2), min(send, life*9/10)))
+	sessionFresh := !d.lost && (life == 0 || time.Since(d.sess.since()) < keep)
+	if sessionFresh {
 		return nil
 	}
 	d.renewing = true
@@ -346,7 +360,15 @@ func (d *Device) FirmwareVersion() (payload.FirmwareVersion, error) {
 
 // ReadConfig reads the raw TLV config (0x0040), reassembled. When the config
 // has a security block, it also sets the session timeout from it ([Device.SetSessionTimeout]).
+// It fails when [Transport.MaxFrame] is below the reply frame of 100 bytes, more in a session.
 func (d *Device) ReadConfig() ([]byte, error) {
+	need := configReadFrame
+	if d.sess != nil {
+		need += d.sess.overhead() - 1
+	}
+	if limit := d.t.MaxFrame(); limit < need {
+		return nil, fmt.Errorf("a config read needs a link frame of %d bytes and this link carries %d: the ATT MTU is too small", need, limit)
+	}
 	resp, err := d.roundTrip(protocol.Frame(protocol.CmdConfigRead), ackTimeout)
 	var r protocol.ConfigReader
 	for err == nil {
@@ -375,8 +397,12 @@ func (d *Device) Config() (*config.Config, error) {
 }
 
 // WriteConfig writes a raw TLV config (0x0041, then 0x0042 chunks).
+// The chunks are 200 bytes: it fails when [Transport.MaxFrame] cannot carry the first frame.
 func (d *Device) WriteConfig(data []byte) error {
 	first, rest := protocol.ConfigWrite(data)
+	if n := len(first) - 2; n > d.room() {
+		return fmt.Errorf("a config write of %d bytes needs %d bytes in a frame and this link carries %d: the ATT MTU is too small", len(data), n, d.room())
+	}
 	if err := d.expectConfigACK(first, protocol.CmdConfigWrite); err != nil {
 		return err
 	}
@@ -388,6 +414,7 @@ func (d *Device) WriteConfig(data []byte) error {
 	return nil
 }
 
+// expectConfigACK sends a config frame and fails unless the reply is the ACK of op.
 func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 	resp, err := d.roundTrip(frame, ackTimeout)
 	if err != nil {
@@ -526,19 +553,31 @@ func (d *Device) LEDStop(instance byte) error {
 	return d.expectACKReasons(protocol.Frame(protocol.CmdLEDStop, []byte{instance}), protocol.CmdLEDStop, ackTimeout, ledStopReasons)
 }
 
-// Buzzer plays a buzzer pattern (0x0077). A later [Device.Send] or
-// [Device.Update] waits until it ends, at most 30 s; [Device.StopBuzzer] ends it.
+// BuzzerSteps gives the most steps of one pattern that a [Device.Buzzer] frame carries on this link.
+// A session frame carries fewer. It is 0 when the link frame is too small for a step.
+func (d *Device) BuzzerSteps() int {
+	over := 0
+	if d.sess != nil {
+		over = protocol.EnvelopeOverhead - 2
+	}
+	return max(0, (min(d.t.MaxFrame(), protocol.DefaultMaxFrame)-over-6)/2)
+}
+
+// Buzzer plays a pattern (0x0077); it fails on a bad cfg or a display refusal.
+// A later [Device.Send] or [Device.Update] waits until it ends, at most 30 s.
+// [Device.StopBuzzer] ends it.
 func (d *Device) Buzzer(instance byte, cfg payload.BuzzerActivateConfig) error {
 	b, err := cfg.Bytes()
 	if err != nil {
 		return err
 	}
+	const limit = 30 * time.Second
 	start := time.Now()
-	err = d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, b), protocol.CmdBuzzer, 30*time.Second, buzzerReasons)
-	if err == nil {
-		d.buzzUntil = start.Add(min(cfg.MaxPlayTime(), 30*time.Second))
+	if err := d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, b), protocol.CmdBuzzer, limit, buzzerReasons); err != nil {
+		return err
 	}
-	return err
+	d.buzzUntil = start.Add(min(cfg.MaxPlayTime(), limit))
+	return nil
 }
 
 // StopBuzzer stops the melody of buzzer instance at once with a frame of one

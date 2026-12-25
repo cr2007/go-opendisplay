@@ -10,7 +10,8 @@ func FuzzSecretsRedacted(f *testing.F) {
 	f.Add("hunter22secret", []byte("0123456789abcdef"))
 	f.Add("Zq8!xT3#pL0@wE7$", []byte{0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
 	f.Fuzz(func(t *testing.T, pw string, key []byte) {
-		if len(pw) < 10 || len(pw) > 32 || strings.ContainsFunc(pw, func(r rune) bool { return r < '!' || r > '~' }) || len(key) != 16 {
+		outOfDomain := len(pw) < 10 || len(pw) > 32 || strings.ContainsFunc(pw, func(r rune) bool { return r < '!' || r > '~' }) || len(key) != 16
+		if outOfDomain {
 			return
 		}
 		c, err := Parse(readGolden(t, "full.input.bin"), true)

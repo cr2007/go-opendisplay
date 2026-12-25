@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -50,6 +51,7 @@ type Config struct {
 // ErrParse is the base error for malformed config bytes.
 var ErrParse = errors.New("config parse error")
 
+// parseErr gives an error that wraps [ErrParse], with the formatted text.
 func parseErr(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrParse, fmt.Sprintf(format, a...))
 }
@@ -93,10 +95,12 @@ func ParseTLV(data []byte, version uint8, requireDisplay bool) (*Config, error) 
 // the last body of each key. It keeps the other packets and an unknown tail in
 // c, and fails on a cut fixed packet.
 func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error) {
+	// Step 1: walk the packets of data.
 	var order []packetKey
 	bodies := map[packetKey][]byte{}
 	for off := 0; off < len(data)-1; {
 		num, typ := data[off], data[off+1]
+		// Step 1.1: take a length-prefixed or unknown packet.
 		if typ >= LengthPrefixedMinType {
 			off = c.readLengthPrefixed(data, off)
 			continue
@@ -106,6 +110,7 @@ func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error
 			c.UnparsedTail = clone(data[off:])
 			break
 		}
+		// Step 1.2: cut the fixed-size body.
 		body, err := fixedBody(data[off+2:], typ, size)
 		if err != nil {
 			return nil, nil, err
@@ -115,6 +120,7 @@ func (c *Config) splitTLV(data []byte) ([]packetKey, map[packetKey][]byte, error
 			c.FindMyRaw = append(append(c.FindMyRaw, num, typ), body...)
 			continue
 		}
+		// Step 1.3: keep the last body of each key.
 		k := packetKey{typ, num}
 		if _, seen := bodies[k]; !seen {
 			order = append(order, k)
@@ -168,54 +174,62 @@ func (c *Config) missing(display bool) []string {
 	return m
 }
 
-func decodeAs[T any](b []byte) T {
-	var v T
-	decodePacket(b, &v)
-	return v
-}
-
 // addPacket decodes the body b of a fixed packet of type typ into c. It ignores
 // an unknown type.
 func (c *Config) addPacket(typ byte, b []byte) {
-	switch typ {
-	case PacketSystem:
-		c.System = new(decodeAs[SystemConfig](b))
-	case PacketManufacturer:
-		c.Manufacturer = new(decodeAs[ManufacturerData](b))
-	case PacketPower:
-		c.Power = new(decodeAs[PowerOption](b))
-	case PacketDisplay:
-		c.Displays = append(c.Displays, decodeAs[DisplayConfig](b))
-	case PacketLED:
-		c.LEDs = append(c.LEDs, decodeAs[LedConfig](b))
-	case PacketSensor:
-		c.Sensors = append(c.Sensors, decodeAs[SensorData](b))
-	case PacketDataBus:
-		c.DataBuses = append(c.DataBuses, decodeAs[DataBus](b))
-	case PacketBinaryInput:
-		c.BinaryInputs = append(c.BinaryInputs, decodeAs[BinaryInputs](b))
-	case PacketWifi:
-		if len(b) == wifiLegacySize {
-			w := WifiConfig{EncryptionType: b[64], ServerPort: 2446}
-			copy(w.SSID[:], b[0:32])
-			copy(w.Password[:], b[32:64])
-			c.Wifi = &w
-		} else {
-			c.Wifi = new(decodeAs[WifiConfig](b))
-		}
-	case PacketSecurity:
-		c.Security = new(decodeAs[SecurityConfig](b))
-	case PacketTouch:
-		c.TouchControllers = append(c.TouchControllers, decodeAs[TouchController](b))
-	case PacketPassiveBuzzer:
-		c.Buzzers = append(c.Buzzers, decodeAs[PassiveBuzzer](b))
-	case PacketNFC:
-		c.NFC = append(c.NFC, decodeAs[NfcConfig](b))
-	case PacketFlash:
-		c.Flash = append(c.Flash, decodeAs[FlashConfig](b))
-	case PacketDataExtended:
-		c.DataExtended = new(decodeAs[DataExtended](b))
+	if typ == PacketWifi && len(b) == wifiLegacySize {
+		w := WifiConfig{EncryptionType: b[64], ServerPort: 2446}
+		copy(w.SSID[:], b[0:32])
+		copy(w.Password[:], b[32:64])
+		c.Wifi = &w
+		return
 	}
+	if v, ok := c.newPacket(typ); ok {
+		decodePacket(b, v.Addr().Interface())
+	}
+}
+
+// newPacket adds a zero packet of type typ to c and gives it. It gives false
+// for a type that is not a fixed packet.
+func (c *Config) newPacket(typ byte) (reflect.Value, bool) {
+	fv := c.packetField(typ)
+	switch fv.Kind() {
+	case reflect.Pointer:
+		fv.Set(reflect.New(fv.Type().Elem()))
+		return fv.Elem(), true
+	case reflect.Slice:
+		fv.Set(reflect.Append(fv, reflect.Zero(fv.Type().Elem())))
+		return fv.Index(fv.Len() - 1), true
+	}
+	return reflect.Value{}, false
+}
+
+// packetsOf gives the packets of type typ in c, in order.
+func (c *Config) packetsOf(typ byte) []reflect.Value {
+	fv := c.packetField(typ)
+	switch fv.Kind() {
+	case reflect.Pointer:
+		if fv.IsNil() {
+			return nil
+		}
+		return []reflect.Value{fv.Elem()}
+	case reflect.Slice:
+		out := make([]reflect.Value, fv.Len())
+		for i := range out {
+			out[i] = fv.Index(i)
+		}
+		return out
+	}
+	return nil
+}
+
+// packetField gives the field of c that holds the packets of type typ, or
+// the zero Value for a type that is not a fixed packet.
+func (c *Config) packetField(typ byte) reflect.Value {
+	if int(typ) >= len(packetSpecs) || packetSpecs[typ].field == "" {
+		return reflect.Value{}
+	}
+	return reflect.ValueOf(c).Elem().FieldByName(packetSpecs[typ].field)
 }
 
 // Validate applies the checks that write_config does before a write.
@@ -229,25 +243,10 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// appendRepeated appends the first maxInstances items to out as packets of type
-// typ, numbered from 0.
-func appendRepeated[T any](out []byte, typ byte, items []T) []byte {
-	for i := range items {
-		if i >= maxInstances {
-			break
-		}
-		out = append(out, byte(i), typ)
-		out = append(out, encodePacket(&items[i])...)
-	}
-	return out
-}
-
-// appendSingle appends v to out as packet 0 of type typ, or nothing for a nil v.
-func appendSingle[T any](out []byte, typ byte, v *T) []byte {
-	if v == nil {
-		return out
-	}
-	return append(append(out, 0, typ), encodePacket(v)...)
+var serialOrder = []byte{
+	PacketSystem, PacketManufacturer, PacketPower, PacketDisplay, PacketLED, PacketSensor, PacketDataBus,
+	PacketBinaryInput, PacketWifi, PacketSecurity, PacketTouch, PacketPassiveBuzzer, PacketFlash,
+	PacketDataExtended, PacketNFC,
 }
 
 // Serialize encodes c for WRITE_CONFIG: [0x0000][version][packets][crc:2 LE].
@@ -255,26 +254,20 @@ func appendSingle[T any](out []byte, typ byte, v *T) []byte {
 // NFC goes after the other fixed packets, except FindMy, because firmware stops
 // at 0x2A.
 func Serialize(c *Config) ([]byte, error) {
-	if c.System == nil || c.Manufacturer == nil || c.Power == nil {
+	missingRequired := c.System == nil || c.Manufacturer == nil || c.Power == nil
+	if missingRequired {
 		return nil, errors.New("config is missing required packets")
 	}
 	// Step 1: Append the packets in the firmware order.
 	out := []byte{0, 0, c.Version}
-	out = appendSingle(out, PacketSystem, c.System)
-	out = appendSingle(out, PacketManufacturer, c.Manufacturer)
-	out = appendSingle(out, PacketPower, c.Power)
-	out = appendRepeated(out, PacketDisplay, c.Displays)
-	out = appendRepeated(out, PacketLED, c.LEDs)
-	out = appendRepeated(out, PacketSensor, c.Sensors)
-	out = appendRepeated(out, PacketDataBus, c.DataBuses)
-	out = appendRepeated(out, PacketBinaryInput, c.BinaryInputs)
-	out = appendSingle(out, PacketWifi, c.Wifi)
-	out = appendSingle(out, PacketSecurity, c.Security)
-	out = appendRepeated(out, PacketTouch, c.TouchControllers)
-	out = appendRepeated(out, PacketPassiveBuzzer, c.Buzzers)
-	out = appendRepeated(out, PacketFlash, c.Flash)
-	out = appendSingle(out, PacketDataExtended, c.DataExtended)
-	out = appendRepeated(out, PacketNFC, c.NFC)
+	for _, typ := range serialOrder {
+		for i, v := range c.packetsOf(typ) {
+			if i >= maxInstances {
+				break
+			}
+			out = append(append(out, byte(i), typ), encodePacket(v.Addr().Interface())...)
+		}
+	}
 	out = append(out, c.FindMyRaw...)
 	for _, p := range c.LengthPrefixed {
 		out = append(out, p.Bytes()...)
@@ -299,6 +292,7 @@ func CRC16(data []byte) uint16 {
 	return crc
 }
 
+// crcByte gives the CRC-16 (polynomial 0x1021) of crc after the byte b.
 func crcByte(crc uint16, b byte) uint16 {
 	crc ^= uint16(b) << 8
 	for range 8 {
@@ -311,4 +305,5 @@ func crcByte(crc uint16, b byte) uint16 {
 	return crc
 }
 
+// clone gives a copy of b. It gives nil when b is empty.
 func clone(b []byte) []byte { return append([]byte(nil), b...) }

@@ -100,7 +100,10 @@ func (m *previewModel) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
 	v.WindowTitle = "opendisplay preview: " + m.file
-	if m.sending {
+	switch {
+	case m.waiting():
+		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarIndeterminate, 0)
+	case m.sending:
 		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarDefault, int(m.sendFrac*100))
 	}
 	return v
@@ -174,6 +177,8 @@ func (m *previewModel) header() (left, right string) {
 	switch {
 	case m.linkErr != nil:
 		right = m.ink("not connected: " + visible(strings.ReplaceAll(m.linkErr.Error(), "opendisplay: ", "")))
+	case m.linkDropped():
+		right = m.ink("link dropped: the next send connects again")
 	case m.sh == nil && m.t.Width == 0:
 		right = faint.Render("connecting " + m.spinner())
 	case m.spinning():
@@ -195,6 +200,13 @@ func (m *previewModel) header() (left, right string) {
 	return faint.Render(middle(m.file, fw)) + rest, right
 }
 
+// linkDropped reports whether the next send connects again. It reads the link
+// only when no send or action uses it.
+func (m *previewModel) linkDropped() bool {
+	freeLink := m.sh != nil && !m.sending && !m.acting
+	return freeLink && m.sh.stale()
+}
+
 func middle(s string, w int) string {
 	if ansi.StringWidth(s) <= w {
 		return s
@@ -208,7 +220,7 @@ func (m *previewModel) spinner() string {
 		return "..."
 	}
 	frames := spinner.MiniDot.Frames
-	return frames[m.spin%len(frames)]
+	return frames[m.spin%int64(len(frames))]
 }
 
 func bar(frac float64, w int, fill lipgloss.Style) string {
@@ -291,8 +303,11 @@ func (m *previewModel) controlLine(c *control, focus bool) string {
 func (m *previewModel) statusLine() string {
 	switch {
 	case m.sending:
-		w := min(30, m.w-20)
-		return faint.Render("sending  ") + bar(m.sendBar.x, w, m.inkStyle()) + fmt.Sprintf("  %3.0f%%", m.sendBar.x*100)
+		tail := fmt.Sprintf("%3.0f%%", m.sendBar.x*100)
+		if m.waiting() {
+			tail = m.spinner()
+		}
+		return faint.Render(fmt.Sprintf("%-14s", m.stage)) + bar(m.sendBar.x, min(30, m.w-20), m.inkStyle()) + "  " + tail
 	case m.bad:
 		return m.ink(m.status) + faint.Render("  (any key)")
 	case m.status != "":

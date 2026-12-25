@@ -28,7 +28,7 @@ func demo(c *Canvas) {
 			c.Fill(r, s.bg, 10)
 		}
 		c.Text(r.Min.X+12, r.Min.Y+12, ValueLarge, s.value)
-		c.Text(r.Min.X+12, r.Max.Y-12-1-LabelSmall.LineHeight, LabelSmall, s.label)
+		c.Text(r.Min.X+12, r.Max.Y-12-LabelSmall.LineHeight, LabelSmall, s.label)
 	}
 
 	c.Divider(lay.Min.X, 214, lay.Dx())
@@ -42,4 +42,76 @@ func demo(c *Canvas) {
 	y = cols[1].Min.Y
 	y += c.ProgressBar(x, y, w, "Launch checklist", "75%", 75, 2) + GapLarge
 	c.Text(x, y, LabelBase, "Release stages")
+	c.progressDots(x, y+LabelBase.LineHeight+5)
 }
+
+// progressDots paints the four 16x16 dots of the framework demo at (x, y):
+// two filled, the current one and one empty, 7 px apart.
+func (c *Canvas) progressDots(x, y int) {
+	for i, art := range []*[16]string{&dotFilled, &dotFilled, &dotCurrent, &dotEmpty} {
+		for v, row := range art {
+			for u := range len(row) {
+				if row[u] == '#' {
+					c.set(x+i*23+u, y+v, true)
+				}
+			}
+		}
+	}
+}
+
+var (
+	dotFilled = [16]string{
+		".....######.....",
+		"....########....",
+		"...##########...",
+		"..############..",
+		".##############.",
+		"################",
+		"################",
+		"################",
+		"################",
+		"################",
+		"################",
+		".##############.",
+		"..############..",
+		"...##########...",
+		"....########....",
+		".....######.....",
+	}
+	dotCurrent = [16]string{
+		".....######.....",
+		"....##.#.#.#....",
+		"...##.#.#.#.#...",
+		"..##.#.#.#.#.#..",
+		".##.###.###.###.",
+		"##.#.#.#.#.#.#..",
+		"#.#.#.#.#.#.#.##",
+		"##.#.#.#.#.#.#.#",
+		"###.###.###.####",
+		"##.#.#.#.#.#.#.#",
+		"#.#.#.#.#.#.#.#.",
+		".#.#.#.#.#.#.##.",
+		"..#.###.###.##..",
+		"...#.#.#.#.##...",
+		"....#.#.#.##....",
+		"......####......",
+	}
+	dotEmpty = [16]string{
+		".....######.....",
+		"....#.#.#.##....",
+		"...#........#...",
+		"..#.#.#.#.#.##..",
+		".#............#.",
+		"#.#.#.#.#.#.#.#.",
+		"#..............#",
+		"#.#.#.#.#.#.#.##",
+		"#..............#",
+		"#.#.#.#.#.#.#.##",
+		"#...............",
+		".##.#.#.#.#.#.#.",
+		"..#..........#..",
+		"...##.#.#.#.#...",
+		"....#......#....",
+		"......####......",
+	}
+)

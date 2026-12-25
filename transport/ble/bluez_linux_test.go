@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -93,19 +94,18 @@ func TestConnOnBlueZ(t *testing.T) {
 		connChild(t)
 		return
 	}
+	// Step 1: Fail the first Disconnect and watch the writes on the bus.
 	s := bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
-	var disconnects, unnotifies atomic.Int32
+	var disconnects, stops atomic.Int32
 	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "StopNotify" {
+			stops.Add(1)
+		}
 		if method != "Disconnect" || disconnects.Add(1) == 2 {
 			return nil
 		}
 		time.Sleep(500 * time.Millisecond)
 		return dbus.NewError("org.bluez.Error.Failed", []any{"boom"})
-	})
-	s.Log(func(_ uint32, what string) {
-		if what == "unnotify" {
-			unnotifies.Add(1)
-		}
 	})
 	monitor := busConn(t, s.Bus)
 	if err := monitor.BusObject().Call("org.freedesktop.DBus.Monitoring.BecomeMonitor", 0, []string{"member='WriteValue'"}, uint32(0)).Err; err != nil {
@@ -113,6 +113,7 @@ func TestConnOnBlueZ(t *testing.T) {
 	}
 	messages := make(chan *dbus.Message, 16)
 	monitor.Eavesdrop(messages)
+	// Step 2: Run the links in a child, then check the write types and the stops.
 	inChild(t, s.Bus)
 	var kinds []any
 	for len(kinds) < 2 {
@@ -129,7 +130,7 @@ func TestConnOnBlueZ(t *testing.T) {
 	if !slices.Equal(kinds, []any{"request", "command"}) {
 		t.Errorf("write types %v, want request with a response and command without", kinds)
 	}
-	if n := unnotifies.Load(); n != 2 {
+	if n := stops.Load(); n != 2 {
 		t.Errorf("%d stops of the notifications, want 2: one Close and one Close after a drop", n)
 	}
 }
@@ -219,6 +220,7 @@ func (o charObjects) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[str
 
 func TestNotifyKeepsTheOrder(t *testing.T) {
 	const path = dbus.ObjectPath("/org/bluez/hci0/dev_00_00_00_00_00_00/service0001/char0001")
+	// Step 1: In the parent, export a characteristic that sends at StartNotify.
 	if os.Getenv("OD_BLE_CHILD") == "" {
 		addr := privateBus(t)
 		bluez := busConn(t, addr)
@@ -232,6 +234,7 @@ func TestNotifyKeepsTheOrder(t *testing.T) {
 		inChild(t, addr)
 		return
 	}
+	// Step 2: In the child, subscribe with a slow callback and check the order.
 	got := make(chan uint32, 4000)
 	stop, err := notify(t.Context(), &Conn{}, func(b []byte) {
 		i := binary.LittleEndian.Uint32(b)
@@ -253,5 +256,240 @@ func TestNotifyKeepsTheOrder(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%d of 2000 values", want)
 		}
+	}
+}
+
+func TestMaxFrameOnBlueZ(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		f, err := Find(ctx, bluezsim.Address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := Connect(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+		if n, p := c.MaxFrame(), c.NotifyPayload(); n != 20 || p != 20 {
+			t.Errorf("MTU 23: MaxFrame %d, NotifyPayload %d; want 20 and 20", n, p)
+		}
+		return
+	}
+	s := bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
+	s.SetMTU(23)
+	inChild(t, s.Bus)
+}
+
+// startSim starts a fake BlueZ with a mono display.
+func startSim(t *testing.T) *bluezsim.Sim {
+	return bluezsim.Start(t, &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
+}
+
+// findSim scans for the fake display.
+func findSim(t *testing.T) Found {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	f, err := Find(ctx, bluezsim.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestCloseOnAStuckBlueZ(t *testing.T) {
+	for name, held := range map[string]string{"both": "StopNotify Disconnect", "StopNotify": "StopNotify"} {
+		t.Run(name, func(t *testing.T) {
+			if os.Getenv("OD_BLE_CHILD") != "" {
+				disconnectGrace = time.Second
+				c, err := Connect(findSim(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				start := time.Now()
+				err = c.Close()
+				if d := time.Since(start); d > 5*time.Second {
+					t.Errorf("Close took %v with a grace of 1 s", d)
+				}
+				if (err != nil) != (os.Getenv("OD_HELD") != "StopNotify") {
+					t.Errorf("Close gave %v", err)
+				}
+				return
+			}
+			s := startSim(t)
+			release, asked := make(chan struct{}), make(chan struct{}, 8)
+			t.Cleanup(func() { close(release) })
+			s.Hook(func(_ uint32, method string) *dbus.Error {
+				if method == "Disconnect" {
+					asked <- struct{}{}
+				}
+				if strings.Contains(held, method) {
+					<-release
+				}
+				return nil
+			})
+			t.Setenv("OD_HELD", held)
+			inChild(t, s.Bus)
+			if len(asked) == 0 {
+				t.Error("BlueZ got no Disconnect")
+			}
+		})
+	}
+}
+
+type heldProps struct{ release chan struct{} }
+
+// Get gives no answer until release closes.
+func (p heldProps) Get(string, string) (dbus.Variant, *dbus.Error) {
+	<-p.release
+	return dbus.MakeVariant(false), nil
+}
+
+func TestCancelEndsTheSharedLinkCheck(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err := connect(ctx, Found{})
+		if d := time.Since(start); d > 5*time.Second || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("connect gave %v after %v, want the context error at once", err, d)
+		}
+		return
+	}
+	addr := privateBus(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	bluez := fakeBlueZ(t, addr, &fakeAdapter{})
+	if err := bluez.Export(heldProps{release}, macPath("00:00:00:00:00:00"), "org.freedesktop.DBus.Properties"); err != nil {
+		t.Fatal(err)
+	}
+	inChild(t, addr)
+}
+
+func TestCancelEndsTheDiscovery(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		f := findSim(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err := connect(ctx, f)
+		if d := time.Since(start); d > 5*time.Second || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("connect gave %v after %v, want the context error at once", err, d)
+		}
+		return
+	}
+	s := startSim(t)
+	s.Unresolved()
+	inChild(t, s.Bus)
+}
+
+func TestForeignSignalDuringConnect(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Close()
+		return
+	}
+	s := startSim(t)
+	other := busConn(t, s.Bus)
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "Connect" {
+			_ = other.Emit("/x", "org.freedesktop.DBus.Properties.PropertiesChanged")
+			time.Sleep(200 * time.Millisecond)
+		}
+		return nil
+	})
+	inChild(t, s.Bus)
+}
+
+func TestDropHandlerKnowsTheLinkInSetup(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		f, done := findSim(t), make(chan struct{})
+		go func() {
+			defer close(done)
+			if c, err := Connect(f); err == nil {
+				_ = c.Close()
+			}
+		}()
+		for {
+			connsMu.Lock()
+			n := len(conns)
+			connsMu.Unlock()
+			select {
+			case <-done:
+				t.Fatal("the drop handler did not know the link before the setup ended")
+			case <-time.After(10 * time.Millisecond):
+			}
+			if n > 0 {
+				<-done
+				return
+			}
+		}
+	}
+	s := startSim(t)
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "StartNotify" {
+			time.Sleep(time.Second)
+		}
+		return nil
+	})
+	inChild(t, s.Bus)
+}
+
+func TestConnectRefusesAServiceWithNoCharacteristic(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err == nil {
+			_ = c.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "find the display characteristic") {
+			t.Fatalf("connect to a service with no characteristic: %v, want the characteristic error", err)
+		}
+		return
+	}
+	s := startSim(t)
+	s.NoCharacteristic()
+	inChild(t, s.Bus)
+}
+
+func TestConnectFindsARemovedDevice(t *testing.T) {
+	for _, at := range []string{"connect", "discovery"} {
+		t.Run(at, func(t *testing.T) {
+			if os.Getenv("OD_BLE_CHILD") != "" {
+				c, err := Connect(findSim(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = c.Close()
+				return
+			}
+			// Step 1: Remove the device once, in the Connect call or while its services resolve.
+			s := startSim(t)
+			var removed atomic.Bool
+			if at == "connect" {
+				s.Hook(func(_ uint32, method string) *dbus.Error {
+					if method != "Connect" || removed.Swap(true) {
+						return nil
+					}
+					s.Remove()
+					return dbus.NewError("org.bluez.Error.Failed", []any{"br-connection-canceled"})
+				})
+			} else {
+				s.Unresolved()
+				s.Log(func(_ uint32, event string) {
+					if event == "connect" && !removed.Swap(true) {
+						time.AfterFunc(100*time.Millisecond, s.Remove)
+					}
+				})
+			}
+			// Step 2: Connect in a child.
+			inChild(t, s.Bus)
+			if !removed.Load() {
+				t.Error("the device was not removed")
+			}
+		})
 	}
 }

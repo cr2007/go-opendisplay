@@ -1,7 +1,9 @@
 package advert
 
 import (
+	"maps"
 	"slices"
+	"time"
 
 	"github.com/cr2007/go-opendisplay/config"
 )
@@ -23,6 +25,7 @@ type PressTracker struct {
 	shared  []bool
 	slots   []*pressSlot
 	recent  []string
+	booted  map[string]time.Time
 	pending string
 	loop    int
 	reboot  bool
@@ -39,6 +42,7 @@ const (
 	unknownCount = -1
 	recentKeys   = 8
 	adcLadder    = 3
+	lateCopyAge  = 45 * time.Second
 )
 
 // NewPressTracker returns a tracker for the given dynamic byte indices of GPIO
@@ -75,9 +79,9 @@ func (t *PressTracker) add(i int, shared bool) {
 }
 
 // Feed reads one report and returns the presses since the last report, or nil.
-// It drops a stale report: one equal to one of the last 8 reports but not the
-// last, or, unless it is the first with the reboot flag, one 1 to 4 loop steps
-// behind the last. A dropped report changes nothing.
+// It drops a stale report and changes nothing: not the last one, but equal to one
+// of the last 8 (with the reboot flag: to a flag report of the last 45 s); or 1 to
+// 4 loop steps behind the last, unless it is the first with the reboot flag.
 func (t *PressTracker) Feed(a Advertisement) []Press {
 	if !a.slots() {
 		return nil
@@ -120,6 +124,14 @@ func (t *PressTracker) accept(a Advertisement) (first, rebooted, ok bool) {
 			t.recent = t.recent[1:]
 		}
 	}
+	if a.RebootFlag {
+		if t.booted == nil {
+			t.booted = map[string]time.Time{}
+		}
+		now := time.Now().Round(0)
+		maps.DeleteFunc(t.booted, func(_ string, at time.Time) bool { return now.Sub(at) >= lateCopyAge })
+		t.booted[k] = now
+	}
 	return first, rebooted, true
 }
 
@@ -136,10 +148,14 @@ func (t *PressTracker) key(a Advertisement) string {
 	return string(b)
 }
 
-// stale reports a report that is behind the last one or that repeats an older one.
+// stale reports a report behind the last one, or a repeat of an older one.
 // A new reboot flag restarts the loop counter, so then only a repeat is stale.
 func (t *PressTracker) stale(a Advertisement, k string) bool {
-	old := k != t.recent[len(t.recent)-1] && slices.Contains(t.recent, k)
+	seen := slices.Contains(t.recent, k)
+	if a.RebootFlag {
+		seen = time.Since(t.booted[k]) < lateCopyAge
+	}
+	old := k != t.recent[len(t.recent)-1] && seen
 	if a.RebootFlag && !t.reboot {
 		return old
 	}

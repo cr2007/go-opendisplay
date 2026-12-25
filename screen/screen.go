@@ -116,7 +116,7 @@ func (c *Canvas) mark(r image.Rectangle, k kind) {
 }
 
 func kindText(st Style) kind {
-	if st.Font == Inter {
+	if st.Font == Inter || st.Font == InterBold {
 		return kindInterText
 	}
 	return kindPixelText
@@ -128,6 +128,12 @@ func New(dark bool) *Canvas { return NewSize(Width, Height, dark) }
 
 // NewSize makes a w x h canvas, as New does. It panics when w or h is not
 // above 0.
+//
+// Fonts, spacing and title bars keep their 800x480 sizes. With a title bar,
+// [Canvas.FullView] has a layout box only when h is above 70, and
+// [Canvas.Quadrant] in a [Canvas.Mashup2x2] cell only when h is 136 or more.
+// The title and the instance of a full view must fit in w less 40 px. On a
+// small canvas, use small styles and no title bar, as the example does.
 func NewSize(w, h int, dark bool) *Canvas {
 	if w <= 0 || h <= 0 {
 		panic("screen: canvas size must be above 0")

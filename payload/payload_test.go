@@ -224,7 +224,8 @@ func TestGoldenFirmwareVersion(t *testing.T) {
 			continue
 		}
 		r := c.Result
-		if v.Major != r.Major || v.Minor != r.Minor || v.SHA != r.SHA || v.Patch != r.Patch {
+		fieldsDiffer := v.Major != r.Major || v.Minor != r.Minor || v.SHA != r.SHA || v.Patch != r.Patch
+		if fieldsDiffer {
 			t.Errorf("%s: got %+v want %+v", c.Input, v, *r)
 		}
 	}
@@ -271,7 +272,8 @@ func TestFirmwareVersionEmptySHA(t *testing.T) {
 		patch int
 	}{{emptySHAInput, 0}, {"0043021b0005", 5}} {
 		v, err := ParseFirmwareVersion(unhex(t, c.hex))
-		if err != nil || v.Major != 2 || v.Minor != 27 || v.SHA != "" || v.Patch != c.patch {
+		notSHAless227 := err != nil || v.Major != 2 || v.Minor != 27 || v.SHA != "" || v.Patch != c.patch
+		if notSHAless227 {
 			t.Errorf("%s: got %+v, %v; want 2.27, no SHA, patch %d", c.hex, v, err, c.patch)
 		}
 	}

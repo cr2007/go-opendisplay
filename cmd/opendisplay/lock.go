@@ -14,6 +14,18 @@ import (
 
 var errDeviceBusy = errors.New("another program on this computer uses the display: it holds the device lock. Stop it, then try again")
 
+var servedDisplay string
+
+type serveHoldsError string
+
+// Error names the display that serve holds.
+func (e serveHoldsError) Error() string {
+	return "serve holds " + string(e) + "; stop it to reach another display"
+}
+
+// Unwrap gives errDeviceBusy.
+func (serveHoldsError) Unwrap() error { return errDeviceBusy }
+
 var deviceLock struct {
 	sync.Mutex
 	release func()
@@ -25,7 +37,8 @@ var deviceLock struct {
 func holdDeviceLock(path string) error {
 	deviceLock.Lock()
 	defer deviceLock.Unlock()
-	if deviceLock.release != nil || path == "" || inherited(path) {
+	noLockNeeded := deviceLock.release != nil || path == "" || inherited(path)
+	if noLockNeeded {
 		return nil
 	}
 	release, err := devicelock.Try(path)

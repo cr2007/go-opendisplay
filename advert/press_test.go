@@ -48,7 +48,8 @@ func TestPressTrackerFirstPressOfNewIDIsReleaseOnly(t *testing.T) {
 	tr.Feed(v1(0, false, 0x19))
 	tr.Feed(v1(0, false, 0x19))
 	got := tr.Feed(v1(1, false, 0x3a))
-	if len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1 {
+	notOnePressOfID2 := len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1
+	if notOnePressOfID2 {
 		t.Fatalf("got %+v, want one press of id 2", got)
 	}
 }
@@ -71,7 +72,8 @@ func TestPressTrackerRebootCountsWakeClick(t *testing.T) {
 	tr.Feed(v1(3, false, 0x3a))
 	tr.Feed(v1(3, false, 0x3a))
 	got := tr.Feed(v1(0, true, 0x0a))
-	if len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1 {
+	notWakeClick := len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1
+	if notWakeClick {
 		t.Fatalf("got %+v, want the wake click of id 2", got)
 	}
 	if got := tr.Feed(v1(1, true, 0x0a)); got != nil {
@@ -215,10 +217,14 @@ func TestPressTrackerUnseenRestart(t *testing.T) {
 	if got := tr.Feed(v1(0, false, 0x00)); got != nil {
 		t.Fatalf("byte 0 after a restart gave %+v", got)
 	}
-	if got := tr.Feed(v1(1, false, 0x0a)); len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1 {
+	got := tr.Feed(v1(1, false, 0x0a))
+	notOnePressOfID2 := len(got) != 1 || got[0].ButtonID != 2 || got[0].Count != 1
+	if notOnePressOfID2 {
 		t.Fatalf("got %+v, want one press of id 2", got)
 	}
-	if got := tr.Feed(v1(2, false, 0x09)); len(got) != 1 || got[0].ButtonID != 1 || got[0].Count != 1 {
+	got = tr.Feed(v1(2, false, 0x09))
+	notOnePressOfID1 := len(got) != 1 || got[0].ButtonID != 1 || got[0].Count != 1
+	if notOnePressOfID1 {
 		t.Fatalf("got %+v, want one press of id 1", got)
 	}
 }

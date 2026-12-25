@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/devicelock"
@@ -23,10 +24,12 @@ var serveCmd = &command{
 	name: "serve", args: "[flags]",
 	summary: "Hold the link, and run the commands of other calls on it.",
 	details: `serve connects once, then waits on a Unix socket:
-$XDG_RUNTIME_DIR/opendisplay.sock, else opendisplay.sock in the folder
-opendisplay-UID of the temp folder (mode 0700). While it runs, info, upload, buzz, volume, export-config, reboot,
-sleep and raw use its link, so they skip the connect (5 to 9 s). A command
-for another display connects on its own, as usual.
+$XDG_RUNTIME_DIR/opendisplay.sock, else /run/user/UID/opendisplay.sock, else
+opendisplay.sock in the folder opendisplay-UID of the temp folder (mode 0700).
+While it runs, info, upload, buzz, volume, export-config, reboot,
+sleep and raw use its link, so they skip the connect (5 to 9 s). serve holds
+the device lock, so a command for another display fails until serve stops.
+Windows has no device lock: there the command connects on its own.
 Commands run one at a time, in the folder of the caller. Ctrl-C in the
 caller stops its command. Ctrl-C in serve stops serve.
 A lost link connects again before the next command.`,
@@ -100,10 +103,15 @@ func (d *devFlags) pinKeyFile() (err error) {
 	return err
 }
 
-// socketPath gives the serve socket in $XDG_RUNTIME_DIR, else in the folder
-// opendisplay-UID of the temp folder, which it makes when create is true. The folder must be private.
+var runUserRoot = "/run/user"
+
+// socketPath gives the serve socket in $XDG_RUNTIME_DIR, else /run/user/UID, else
+// opendisplay-UID of the temp folder (made when create is true). The folder must be private.
 func socketPath(create bool) (string, error) {
 	d := os.Getenv("XDG_RUNTIME_DIR")
+	if run := filepath.Join(runUserRoot, strconv.Itoa(os.Getuid())); d == "" && exists(run) {
+		d = run
+	}
 	if d == "" {
 		d = filepath.Join(os.TempDir(), fmt.Sprintf("opendisplay-%d", os.Getuid()))
 		if create {
@@ -118,6 +126,13 @@ func socketPath(create bool) (string, error) {
 	return filepath.Join(d, "opendisplay.sock"), nil
 }
 
+// exists reports whether there is a file at path.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// serving reports whether a serve answers on its socket.
 func serving() bool {
 	c, err := dial()
 	if err == nil {
@@ -126,6 +141,7 @@ func serving() bool {
 	return err == nil
 }
 
+// dial connects to the socket of serve.
 func dial() (net.Conn, error) {
 	path, err := socketPath(false)
 	if err != nil {
@@ -179,12 +195,26 @@ func refuseWaiting(ln net.Listener) {
 	for c, err := ln.Accept(); err == nil; c, err = ln.Accept() {
 		_ = c.SetReadDeadline(time.Now().Add(requestTimeout))
 		_ = json.NewDecoder(io.LimitReader(c, maxFrame)).Decode(&request{})
-		_ = writeFrame(c, frameOther, nil)
+		_ = writeFrame(timedConn{c}, frameOther, nil)
 		c.Close()
 	}
 }
 
 var requestTimeout = 5 * time.Second
+
+var writeTimeout = 5 * time.Second
+
+type timedConn struct{ net.Conn }
+
+// Write writes p within writeTimeout.
+func (c timedConn) Write(p []byte) (int, error) {
+	_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
+	n, err := c.Conn.Write(p)
+	if err != nil {
+		_ = c.Close()
+	}
+	return n, err
+}
 
 type request struct {
 	Args   []string
@@ -194,13 +224,15 @@ type request struct {
 }
 
 const (
-	maxFrame   = 1 << 20
-	frameOut   = 'o'
-	frameErr   = 'e'
-	frameExit  = 'x'
-	frameOther = 'n'
+	maxFrame     = 1 << 20
+	frameOut     = 'o'
+	frameErr     = 'e'
+	frameExit    = 'x'
+	frameOther   = 'n'
+	frameVersion = 'v'
 )
 
+// writeFrame writes typ, the length of p as 4 big-endian bytes, then p.
 func writeFrame(w io.Writer, typ byte, p []byte) error {
 	_, err := w.Write(append(binary.BigEndian.AppendUint32([]byte{typ}, uint32(len(p))), p...))
 	return err
@@ -258,7 +290,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		return
 	}
 	if req.Target != "" && !s.held.Matches(req.Target) {
-		_ = writeFrame(c, frameOther, nil)
+		_ = writeFrame(timedConn{c}, frameOther, []byte(cmp.Or(s.held.Name, s.held.Address)))
 		return
 	}
 	if clientGone(c) {
@@ -266,7 +298,9 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	}
 	// Step 1: Run it with the output on c; a close of c is Ctrl-C.
 	oldOut, oldErr, oldTTY := stdout, stderr, st.tty
-	stdout, stderr, st.tty, st.text = frameWriter{c, frameOut}, frameWriter{c, frameErr}, req.TTY, ""
+	w := timedConn{c}
+	_ = writeFrame(w, frameVersion, []byte(clientVersion()))
+	stdout, stderr, st.tty, st.text = frameWriter{w, frameOut}, frameWriter{w, frameErr}, req.TTY, ""
 	err := os.Chdir(req.Cwd)
 	if err == nil {
 		sigs := make(chan os.Signal, 1)
@@ -290,12 +324,14 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 		code = report(errors.New("serve stopped before the command ended"))
 	}
 	stdout, stderr, st.tty, st.text = oldOut, oldErr, oldTTY, ""
-	_ = writeFrame(c, frameExit, []byte{byte(code)})
+	_ = writeFrame(w, frameExit, []byte{byte(code)})
 }
 
 // forward runs c with args through serve. ok is false when no serve takes
 // it; the caller then runs it on its own link.
 func forward(ctx context.Context, c *command, args []string, out, errOut io.Writer, tty bool) (code int, ok bool, err error) {
+	// Step 1: check the command line
+	servedDisplay = ""
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	d := deviceFlags(fs)
@@ -303,9 +339,11 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if fs.Parse(args) != nil || fs.NArg() != c.nargs {
 		return 0, false, nil
 	}
+	// Step 2: build the request
 	req := request{Args: []string{c.name}, TTY: tty, Target: cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))}
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name != "d" && f.Name != "device" && f.Name != "key-file" {
+		forwarded := f.Name != "d" && f.Name != "device" && f.Name != "key-file"
+		if forwarded {
 			req.Args = append(req.Args, "-"+f.Name+"="+f.Value.String())
 		}
 	})
@@ -313,35 +351,53 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	if req.Cwd, err = os.Getwd(); err != nil {
 		return 0, false, nil
 	}
+	// Step 3: send it to serve
 	conn, err := dial()
 	if err != nil {
 		return 0, false, nil
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
-	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return 0, true, err
+	lost := func() error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("serve closed the link before the command ended")
 	}
+	if err := json.NewEncoder(conn).Encode(req); err != nil {
+		return 0, true, lost()
+	}
+	// Step 4: copy the output until the exit code
 	r := bufio.NewReader(conn)
+	serveVersion := ""
 	for {
 		typ, p, err := readFrame(r)
 		if err != nil {
-			if ctx.Err() != nil {
-				return 0, true, ctx.Err()
-			}
-			return 0, true, errors.New("serve closed the link before the command ended")
+			return 0, true, lost()
 		}
 		switch typ {
+		case frameVersion:
+			serveVersion = string(p)
 		case frameOut:
 			out.Write(p)
 		case frameErr:
 			errOut.Write(p)
 		case frameOther:
+			servedDisplay = string(p)
 			return 0, false, nil
 		case frameExit:
 			if len(p) == 1 {
+				hintOtherBuild(errOut, p[0], serveVersion)
 				return int(p[0]), true, nil
 			}
 		}
+	}
+}
+
+// hintOtherBuild adds a line to a usage error (exit 2) from a serve of another
+// build or with no version frame. Its flags can differ from those of this program.
+func hintOtherBuild(errOut io.Writer, code byte, serveVersion string) {
+	if code == 2 && serveVersion != clientVersion() {
+		fmt.Fprintf(errOut, "hint: serve runs %s, not %s: restart serve\n", cmp.Or(serveVersion, "an older build"), clientVersion())
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/internal/bluezsim"
@@ -158,12 +160,62 @@ func TestClaimKeepsAnExistingKeyFile(t *testing.T) {
 	env.Env = append(env.Env, "OPENDISPLAY_KEY_FILE="+file)
 	for _, cmd := range []*exec.Cmd{flagged, env} {
 		code, out := output(t, cmd)
-		if code != 2 || !strings.Contains(out, "can hold the key of another display") || !strings.Contains(out, "OPENDISPLAY_KEY_FILE") {
+		wrongRefusal := code != 2 || !strings.Contains(out, "can hold the key of another display") || !strings.Contains(out, "OPENDISPLAY_KEY_FILE")
+		if wrongRefusal {
 			t.Errorf("exit %d, want 2 and the reason\n%s", code, out)
 		}
 	}
-	if b, err := os.ReadFile(file); err != nil || string(b) != key || connects.Load() != 0 {
+	b, err := os.ReadFile(file)
+	touched := err != nil || string(b) != key || connects.Load() != 0
+	if touched {
 		t.Errorf("the key file changed (%v), or %d connects, want 0", err, connects.Load())
+	}
+}
+
+// claimOn runs claim on a display in claim mode that refuses CONFIRM with
+// refuse (0 accepts), and types the code that it shows. It gives the sim, the
+// exit code, the output and the key in the key file, or nil.
+func claimOn(t *testing.T, refuse byte) (*bluezsim.Sim, int, string, []byte) {
+	t.Helper()
+	s := bluezsim.Start(t, mono.config())
+	s.Display.ClaimMode(refuse)
+	file := filepath.Join(t.TempDir(), "display.key")
+	cmd := cliOn(t, s)("claim", "-code", "-d", bluezsim.Address, "-key-file", file)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := begin(t, cmd)
+	for deadline := time.Now().Add(slow * 10 * time.Second); s.Display.ClaimCode() == "" && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, _ = io.WriteString(in, s.Display.ClaimCode()+"\n")
+	_ = in.Close()
+	code, out := end()
+	key, _ := opendisplay.LoadKey(file, "")
+	return s, code, out, key
+}
+
+func TestClaimSavesTheKeyOfTheDisplay(t *testing.T) {
+	t.Parallel()
+	s, code, out, key := claimOn(t, 0)
+	claimed := code == 0 && key != nil && strings.Contains(out, "Claimed.")
+	if !claimed {
+		t.Fatalf("exit %d, key saved %v; want 0, Claimed. and a key\n%s", code, key != nil, out)
+	}
+	d, err := opendisplay.Open(s.Display.Connect(), key)
+	if err != nil || !d.Encrypted() {
+		t.Fatalf("the saved key does not open the claimed display: %v", err)
+	}
+	_ = d.Close()
+}
+
+func TestClaimRefusedConfirmKeepsTheSavedKey(t *testing.T) {
+	t.Parallel()
+	_, code, out, key := claimOn(t, 0x02)
+	refusedAfterSave := code == 1 && key != nil && strings.Contains(out, "too late") && !strings.Contains(out, "Claimed.") && !strings.Contains(out, "not known")
+	if !refusedAfterSave {
+		t.Fatalf("exit %d, key saved %v; want 1, the refusal and a key\n%s", code, key != nil, out)
 	}
 }
 
@@ -262,9 +314,9 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 	return run, all
 }
 
-// checkAlone fails when two processes are between the events on and off at
-// the same time. A kill or the end of a process is also off. A scan that
-// starts after a Ctrl-C does not count: it ends with its process.
+// checkAlone fails when two processes are between on and off at once. A kill
+// or the end of a process is also off. A scan that starts after a Ctrl-C does
+// not count: it ends with its process.
 func checkAlone(t *testing.T, events []event, on, off string) {
 	t.Helper()
 	in, dead, stopped := map[uint32]bool{}, map[uint32]bool{}, map[uint32]bool{}
@@ -348,7 +400,8 @@ func TestManyProcessesShareTheDisplay(t *testing.T) {
 		}
 		for _, p := range all {
 			out := p.out.String()
-			if p.name == "buzz" && !p.killed && !slices.ContainsFunc(clean, func(c string) bool { return strings.Contains(out, c) }) {
+			unclearBuzz := p.name == "buzz" && !p.killed && !slices.ContainsFunc(clean, func(c string) bool { return strings.Contains(out, c) })
+			if unclearBuzz {
 				t.Errorf("seed %d: buzz ended with exit %d and the unclear text %q", seed, p.cmd.ProcessState.ExitCode(), out)
 			}
 		}

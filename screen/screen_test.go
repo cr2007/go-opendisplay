@@ -96,7 +96,8 @@ func TestTilePhaseStartsAtElement(t *testing.T) {
 func TestRoundedCorner(t *testing.T) {
 	c := New(false)
 	c.Fill(image.Rect(0, 0, 40, 40), Black, 10)
-	if c.ink(0, 0) || c.ink(1, 1) || !c.ink(3, 3) || !c.ink(10, 0) || !c.ink(20, 20) {
+	roundedCorner := !c.ink(0, 0) && !c.ink(1, 1) && c.ink(3, 3) && c.ink(10, 0) && c.ink(20, 20)
+	if !roundedCorner {
 		t.Fatal("corner mask is wrong")
 	}
 }
@@ -106,7 +107,9 @@ func TestPaletteIsWhiteBlack(t *testing.T) {
 	if c.Bounds() != image.Rect(0, 0, Width, Height) || len(c.Palette) != 2 {
 		t.Fatal("canvas must be 800x480 with two colours")
 	}
-	if r, g, b, _ := c.Palette[0].RGBA(); r != 0xffff || g != 0xffff || b != 0xffff {
+	r, g, b, _ := c.Palette[0].RGBA()
+	white := r == 0xffff && g == 0xffff && b == 0xffff
+	if !white {
 		t.Fatal("index 0 must be white")
 	}
 }
@@ -138,7 +141,9 @@ func TestProgressBarEmphasisAndPercentRange(t *testing.T) {
 	if !bytes.Equal(draw(150, 1), draw(100, 1)) || !bytes.Equal(draw(-20, 1), draw(0, 1)) {
 		t.Error("a percent out of 0 to 100 is not clamped")
 	}
-	if bytes.Equal(draw(50, 1), draw(50, 2)) || bytes.Equal(draw(50, 2), draw(50, 3)) || bytes.Equal(draw(50, 1), draw(50, 3)) {
+	twoBarsAlike := bytes.Equal(draw(50, 1), draw(50, 2)) || bytes.Equal(draw(50, 2), draw(50, 3)) ||
+		bytes.Equal(draw(50, 1), draw(50, 3))
+	if twoBarsAlike {
 		t.Error("emphasis 1, 2 and 3 do not give 3 bars")
 	}
 }

@@ -15,6 +15,7 @@ Pane names and agent messages hold CJK, Vietnamese (U+1EB7), Cyrillic and invisi
 4. **Kerning only inside one style.** A kern pair look-up with glyph indices of two fonts is noise: "ЀA" (Inter, then TRMNL12) lost 1 px.
 5. **`NewFonts` and `NewFont`** parse TTF and OTF (TrueType or CFF outlines) and TTC or OTC collections. They refuse WOFF and WOFF2, and a font with no glyph outlines. golang.org/x/image/font/sfnt v0.48.0 parses a CBDT colour font with empty glyphs: Noto Color Emoji loaded, `Has` was true and nothing drew. The Fusion Pixel OTF fails in sfnt ("invalid CFF table"); its TTF works.
 6. **`FakeBold`** draws each glyph again 1 px to the right, with the same advance, so `Width` stays the advance of `Text`. stillboard uses it for CJK behind TRMNL21 Bold.
+7. **Limits for a caller font** (2026-12-23). A 1.2 KB font with nested compound glyphs made `NewFonts` allocate 615 MB, and a font with 1 unit per em made `Text` allocate 210 MB for one rune. sfnt limits the compound depth, not the total expansion. `NewFonts` reads the `glyf` table itself: it refuses a glyph above 65,536 points plus component loads, or above 8 compound levels. Each advance and kern is at most 16 times the size. `Text` does not draw a glyph of a caller font that is larger than 16 times the size in one direction. It refuses a dfont file, which sfnt accepts and the walk does not read. A CFF font has no total limit on subroutine calls (`TestNewFontsBoundsCompoundGlyphs`, `TestTextBoundsGlyphSize`).
 
 ## Evidence
 

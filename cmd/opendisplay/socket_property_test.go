@@ -117,10 +117,10 @@ func FuzzLocalFilesArePrivate(f *testing.F) {
 			check(os.Mkdir(state+".tmp", 0o700))
 		}
 		usable := dir == dirFolder && perm == 0o700
+		freshOrStale := sock == sockNone || sock == sockStale
 		before := tree(root)
 		defer syscall.Umask(syscall.Umask(int(umask) & 0o777))
 		// Step 2: Run the operation and check its rule.
-		var after map[string]fs.FileMode
 		switch op {
 		case opServe:
 			path, err := socketPath(true)
@@ -141,42 +141,48 @@ func FuzzLocalFilesArePrivate(f *testing.F) {
 					}
 				}
 			}
-			if err != nil && umask&0o700 == 0 && (dir == dirMissing && !xdg || usable) && (sock == sockNone || sock == sockStale) {
+			ownerCanWrite := umask&0o700 == 0
+			mayStart := usable || dir == dirMissing && !xdg
+			wrongRefusal := err != nil && ownerCanWrite && mayStart && freshOrStale
+			if wrongRefusal {
 				t.Errorf("serve did not start in a private folder: %v", err)
 			}
-			after = tree(root)
 		case opDial:
 			up := serving()
 			if up && !privateFolder(d) {
 				t.Errorf("a dial reached serve in %s, a folder that is not private", d)
 			}
-			if !up && xdg && usable && sock == sockLive {
+			missedServe := !up && xdg && usable && sock == sockLive
+			if missedServe {
 				t.Error("a dial did not reach serve in a private folder")
 			}
-			if fi, err := os.Lstat(systemBus); sock == sockForeign && err == nil && fi.Mode().Type() == fs.ModeSocket && fi.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
+			fi, err := os.Lstat(systemBus)
+			foreign := err == nil && fi.Mode().Type() == fs.ModeSocket && fi.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid())
+			if sock == sockForeign && foreign {
 				if c, err := dialSocket(systemBus); err == nil {
 					c.Close()
 					t.Errorf("a dial reached %s, a socket of another user", systemBus)
 				}
 			}
-			if after = tree(root); !maps.Equal(before, after) {
+			if after := tree(root); !maps.Equal(before, after) {
 				t.Errorf("a dial changed the files:\n%v\nto\n%v", before, after)
 			}
 		default:
 			if err := saveState(state, imaging.PartialState{}); err != nil {
 				t.Errorf("the state writer failed: %v", err)
 			}
-			after = tree(root)
-			if m, ok := after[state]; !ok || m.Perm()&0o077 != 0 {
+			now := tree(root)
+			if m, ok := now[state]; !ok || m.Perm()&0o077 != 0 {
 				t.Errorf("the state file has mode %v (written: %t), want a private mode", m, ok)
 			}
-			for p, m := range after {
+			for p, m := range now {
 				if p != state && before[p] != m {
 					t.Errorf("the state writer left %s with mode %v", p, m)
 				}
 			}
 		}
 		// Step 3: Check that no file went away and that each new or changed file is private.
+		after := tree(root)
 		for p := range before {
 			if _, ok := after[p]; !ok {
 				t.Errorf("%s went away", p)
@@ -226,7 +232,9 @@ func watchSocket(path string) func() fs.FileMode {
 				return
 			default:
 			}
-			if fi, err := os.Lstat(path); err == nil && bad == 0 && fi.Mode().Type() == fs.ModeSocket && fi.Mode().Perm() != 0o600 {
+			fi, err := os.Lstat(path)
+			wrongMode := err == nil && bad == 0 && fi.Mode().Type() == fs.ModeSocket && fi.Mode().Perm() != 0o600
+			if wrongMode {
 				bad = fi.Mode()
 			}
 		}

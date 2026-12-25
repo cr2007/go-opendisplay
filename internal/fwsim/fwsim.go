@@ -54,6 +54,10 @@ func FirmwareVersion(major, minor, patch byte) []byte {
 	return append(append([]byte{0x00, 0x43, major, minor, byte(len(sha))}, sha...), patch)
 }
 
+// MSD gives the 16-byte manufacturer data record of a 0x44 reply: the company
+// ID 46 24 and 14 zero bytes, which give no battery value.
+func MSD() []byte { return append([]byte{0x46, 0x24}, make([]byte, 14)...) }
+
 // ACK gives the 4-byte ACK of a config, config chunk, config clear or buzzer
 // command: [00 op 00 00].
 func ACK(op uint16) []byte { return []byte{0x00, byte(op), 0x00, 0x00} }
@@ -137,6 +141,7 @@ const (
 // the etag on the display. The full frame size, colour scheme and bounds rules
 // need the Panel size.
 func (pn Panel) PipeStartNACK(p, etag []byte) byte {
+	// Step 1: check the header and the flags.
 	if len(p) < 10 || p[0] != protocol.PipeVersion {
 		return nackHeader
 	}
@@ -144,23 +149,26 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	if flags&^(protocol.PipeFlagCompressed|protocol.PipeFlagPartial) != 0 {
 		return nackFlags
 	}
+	// Step 2: check the size of a full upload.
 	if flags&protocol.PipeFlagPartial == 0 {
 		if size := pn.Bytes(); size > 0 && total != size {
 			return NACKSize
 		}
 		return 0
 	}
+	// Step 3: check the etag and rectangle of a partial.
 	if len(p) < 22 {
 		return nackHeader
 	}
 	old, g := binary.LittleEndian.Uint32(p[10:]), func(i int) int { return int(binary.LittleEndian.Uint16(p[14+2*i:])) }
 	x, y, w, h := g(0), g(1), g(2), g(3)
+	badRect := w == 0 || h == 0 || x&7 != 0 || w&7 != 0 || pn.W > 0 && (x+w > pn.W || y+h > pn.H)
 	switch {
 	case pn.W > 0 && pn.Scheme != imaging.SchemeMono:
 		return protocol.PipeStartNACKPartial
 	case old == 0 || len(etag) != 4 || binary.BigEndian.Uint32(etag) != old:
 		return protocol.PipeStartNACKEtag
-	case w == 0 || h == 0 || x&7 != 0 || w&7 != 0 || pn.W > 0 && (x+w > pn.W || y+h > pn.H):
+	case badRect:
 		return protocol.PipeStartNACKRect
 	case total != 2*(w/8)*h:
 		return NACKSize

@@ -61,7 +61,15 @@ display that answers a 5 s scan. When several displays answer, the CLI lists the
 
 Results go to stdout and status goes to stderr. On a terminal, one status line shows the stage
 and the upload progress. Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
-Ctrl-C during an upload closes the link.
+Ctrl-C during an upload closes the link. The first Ctrl-C prints `stopping (press Ctrl-C again to quit at once)` at once, then
+the CLI stops the melody and closes the link, which can take up to 5 s. A second Ctrl-C quits at once.
+SIGTERM (`kill`, `timeout`, `systemctl stop`) stops the command in the same way, ends a
+shell or `serve`, and prints `stopping (send SIGTERM again to quit at once)`. A second
+SIGTERM or Ctrl-C quits at once. After the link is closed, `serve` exits 0, so its systemd
+unit needs no extra setting. Each other command and the shell end by SIGTERM: a shell shows
+status 143, and systemd marks an unfinished `Type=oneshot` unit as failed. On Windows, and
+as PID 1 in a container, they exit with status 143 instead.
+Ctrl-C while `claim` waits for the button hold sends ABORT and ends the command.
 
 ### Partial refresh
 
@@ -100,14 +108,14 @@ flags. See `icc/testdata/README.md`.
 
 The `screen` package paints 800x480 1-bit status screens by the rules of the
 [TRMNL framework](https://github.com/usetrmnl/trmnl-framework) 3.4.7, with no browser: the
-16x16 grey tiles, border levels, dotted frames, the TRMNL pixel fonts and Inter, the title bar,
+16x16 grey tiles, border levels, dotted frames, the TRMNL pixel fonts, Inter and Inter Bold, the title bar,
 value, label, description, item, progress bar, divider, the full view and the 2x2 mashup, and
 dark mode. A `Style` can have a chain of fallback fonts for the glyphs that its font does not
 have (`screen.NewFont` loads TTF and OTF, `screen.NewFonts` TTC and OTC; see
 [ADR 16](docs/adr/0016-font-fallback.md)). `render-demo` writes its demo board. `upload -exact` sends a PNG of pure black and
 white at the panel size with no fit, resize or dither; `-state` works with it.
 
-The demo rebuilds the framework baseline `composition-1bit.png` (without the progress dots).
+The demo rebuilds the framework baseline `composition-1bit.png`.
 Against that Chromium screenshot thresholded at 50 percent, 0 pixel-font text pixels, 6 tile
 pixels and 9 border pixels differ (`go test ./screen -run Reference -v`). The rest are in the
 corners of fractional or antialiased boxes. Inter text differs (1163 px): this package draws
@@ -157,12 +165,13 @@ a slow dither still shows a busy text.
 ### Serve
 
 `opendisplay serve` connects once and holds the link. Then it waits on a Unix socket:
-`$XDG_RUNTIME_DIR/opendisplay.sock`, else `opendisplay.sock` in the folder `opendisplay-UID` of the temp
-folder. The socket has mode 0600. serve and its callers refuse a folder that is a link, belongs to another
+`$XDG_RUNTIME_DIR/opendisplay.sock`, else `/run/user/UID/opendisplay.sock`, else `opendisplay.sock` in the
+folder `opendisplay-UID` of the temp folder. So a cron job finds the same serve. The socket has mode 0600. serve and its callers refuse a folder that is a link, belongs to another
 user or is open to other users.
 While it runs, `info`, `upload`, `buzz`, `volume`, `export-config`, `reboot`, `sleep` and `raw`
-in other terminals or scripts use its link. They skip the connect. A command for another display
-(`-d` or `$OPENDISPLAY_DEVICE`) connects on its own, as usual.
+in other terminals or scripts use its link. They skip the connect. `serve` holds the device lock, so a
+command for another display (`-d` or `$OPENDISPLAY_DEVICE`) fails until `serve` stops. Windows has no
+device lock: there the command connects on its own.
 
 ```sh
 opendisplay serve &
@@ -208,6 +217,7 @@ exact name. `-d` takes the UUID or the display name.
 
 ```go
 // "" finds the only display in range; the key comes from the default key file.
+// While other key files exist, that display must have one: else give its address.
 // After ErrDisconnected or ErrSessionLost, close dev and call ble.Open again.
 dev, _, _ := ble.Open(ctx, "", "")
 defer dev.Close()
@@ -257,7 +267,7 @@ for _, p := range tr.Feed(a) {
 | `palettes` | Measured and ideal palettes per panel |
 | `advert` | Advertisement (MSD) parsing, button bytes, `PressTracker`, `BatteryFilter` |
 | `payload` | LED, buzzer, firmware version and ident payloads |
-| `opendisplaytest` | A fake display for app tests: runs the real `Device.Update` and records the refresh kind, partial rectangle, frames and wire bytes of each upload, with faults per upload (no encryption). It refuses what the firmware refuses (wrong size, bad partial rectangle, seq out of the window) when its config has a display |
+| `opendisplaytest` | A fake display for app tests: runs the real `Device.Update` and records the refresh kind, partial rectangle, frames and wire bytes of each upload, with faults per upload. `SetKey` gives it SEC2 encryption (no claim). It refuses what the firmware refuses (wrong size, bad partial rectangle, seq out of the window) when its config has a display |
 
 To turn a MIDI file or a one-voice audio file (WAV, MP3, FLAC, Ogg Vorbis) into a buzzer melody,
 use [piezotone](https://github.com/cr2007/piezotone). It is a separate, cgo-free library, so this SDK

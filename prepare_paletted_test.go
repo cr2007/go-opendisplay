@@ -64,7 +64,8 @@ func TestPreparePalettedMatchesGeneric(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(data, wantData) || !bytes.Equal(idx.Pix, wantIdx.Pix) || idx.Rect != wantIdx.Rect {
+			differs := !bytes.Equal(data, wantData) || !bytes.Equal(idx.Pix, wantIdx.Pix) || idx.Rect != wantIdx.Rect
+			if differs {
 				t.Fatal("paletted input differs from the generic path")
 			}
 		})

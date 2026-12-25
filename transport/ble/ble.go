@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -82,8 +83,9 @@ func scanRetry(ctx context.Context, scan func() error) error {
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return nil
 		}
-		if err == nil || ctx.Err() != nil ||
-			!strings.Contains(err.Error(), "scan was stopped unexpectedly") && !strings.Contains(err.Error(), "already in progress") {
+		noRetry := err == nil || ctx.Err() != nil ||
+			!strings.Contains(err.Error(), "scan was stopped unexpectedly") && !strings.Contains(err.Error(), "already in progress")
+		if noRetry {
 			return err
 		}
 		select {
@@ -107,6 +109,26 @@ func stopOnDone(ctx context.Context, stop func()) (release func()) {
 	return func() { close(done) }
 }
 
+// joined gives fn behind a lock, and end: it waits for a running call of fn,
+// and later calls do nothing.
+func joined(fn func(Found)) (call func(Found), end func()) {
+	var mu sync.Mutex
+	var ended bool
+	call = func(f Found) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !ended {
+			fn(f)
+		}
+	}
+	end = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		ended = true
+	}
+	return call, end
+}
+
 // Rebooted reports the reboot flag of the advert in MSD: the display restarted
 // and shows its boot screen, so the next upload must be a full frame.
 func (f Found) Rebooted() bool {
@@ -114,10 +136,24 @@ func (f Found) Rebooted() bool {
 	return err == nil && a.RebootFlag
 }
 
-// Matches reports whether target is the address (any letter case) or the
-// exact advertised name of f.
+// Matches reports whether target is the address (any letter case) or the exact
+// advertised name of f. A target in address form matches the address only.
 func (f Found) Matches(target string) bool {
-	return strings.EqualFold(f.Address, target) || f.Name == target
+	return strings.EqualFold(f.Address, target) || f.Name == target && !isAddress(target)
+}
+
+// isAddress reports whether s is a MAC address with colons, or a UUID as macOS gives it.
+func isAddress(s string) bool {
+	var err error
+	switch len(s) {
+	case 17:
+		_, err = bluetooth.ParseMAC(s)
+	case 36:
+		_, err = bluetooth.ParseUUID(s)
+	default:
+		return false
+	}
+	return err == nil
 }
 
 // Find scans for a device by address (AA:BB:...) or advertised name.
@@ -171,8 +207,8 @@ func only(seen []Found) (Found, error) {
 	case 1:
 		return seen[0], nil
 	}
-	slices.SortFunc(seen, func(a, b Found) int {
-		return cmp.Or(cmp.Compare(b.RSSI, a.RSSI), cmp.Compare(a.Address, b.Address))
+	sort.Slice(seen, func(i, j int) bool {
+		return cmp.Or(cmp.Compare(seen[j].RSSI, seen[i].RSSI), cmp.Compare(seen[i].Address, seen[j].Address)) < 0
 	})
 	return Found{}, &SeveralError{seen}
 }
@@ -273,7 +309,7 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 // OpenFound connects to a display that a scan found and opens it with its key file
 // ([opendisplay.OpenKeyFile]). On any error, [opendisplay.ErrUnclaimed] included, it closes the link.
 func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
-	o, err := OpenWith(context.Background(), f, OpenOptions{KeyPath: keyPath})
+	o, err := OpenWith(context.Background(), f, OpenOptions{Target: f.Address, KeyPath: keyPath})
 	return o.Device, err
 }
 
@@ -281,6 +317,7 @@ func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
 type Conn struct {
 	dev    bluetooth.Device
 	char   bluetooth.DeviceCharacteristic
+	frame  int
 	notes  chan []byte
 	addr   string
 	shared bool
@@ -299,17 +336,20 @@ func (c *Conn) Shared() bool { return c.shared }
 var (
 	connectAttempts = 4
 	connectBackoff  = 250 * time.Millisecond
-	transientErrors = []string{"le-connection-abort-by-local", "br-connection-canceled"}
+	transientErrors = []string{"le-connection-abort-by-local", "br-connection-canceled", objectGone}
 )
+
+const objectGone = "doesn't exist"
 
 // connectRetry calls connect up to connectAttempts times while it fails with
 // a transient BlueZ error. It gives the last result.
 func connectRetry[T any](connect func() (T, error)) (T, error) {
 	for i := 1; ; i++ {
 		v, err := connect()
-		if err == nil || i == connectAttempts || !slices.ContainsFunc(transientErrors, func(s string) bool {
+		noRetry := err == nil || i == connectAttempts || !slices.ContainsFunc(transientErrors, func(s string) bool {
 			return strings.Contains(err.Error(), s)
-		}) {
+		})
+		if noRetry {
 			return v, err
 		}
 		time.Sleep(connectBackoff)
@@ -350,28 +390,66 @@ func connectWithin[T any](ctx context.Context, connect func() (T, error), cancel
 	return zero, err
 }
 
+var disconnectGrace = 5 * time.Second
+
+// disconnectWithin calls disconnect, a BlueZ Disconnect, and gives its answer,
+// or an error after disconnectGrace. A held call then goes on in the background.
+func disconnectWithin(disconnect func() error) error {
+	grace := disconnectGrace
+	done := make(chan error, 1)
+	go func() { done <- disconnect() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(grace):
+		return fmt.Errorf("no answer to Disconnect from BlueZ in %s", grace)
+	}
+}
+
 // Connect connects to a device found by Scan or Find.
 func Connect(f Found) (*Conn, error) { return connect(context.Background(), f) }
 
-// connect is [Connect], which the end of ctx stops.
+// connect is [Connect], which the end of ctx stops. When BlueZ removed the
+// device object, it scans for f before the next attempt.
 func connect(ctx context.Context, f Found) (*Conn, error) {
 	listenDrops()
-	shared := connected(f.addr)
-	dev, err := connectRetry(func() (bluetooth.Device, error) {
-		return connectWithin(ctx, func() (bluetooth.Device, error) {
-			return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
-		}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
+	return connectRetry(func() (*Conn, error) {
+		c, err := connectOnce(ctx, f)
+		if err != nil && strings.Contains(err.Error(), objectGone) {
+			if _, serr := FindTarget(ctx, f.Address); serr != nil {
+				return nil, serr
+			}
+		}
+		return c, err
 	})
+}
+
+// connectOnce makes one attempt of [Connect]: the link and its setup.
+func connectOnce(ctx context.Context, f Found) (*Conn, error) {
+	shared := connected(ctx, f.addr)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
+	}
+	dev, err := connectWithin(ctx, func() (bluetooth.Device, error) {
+		if !shared {
+			if err := linkUp(f.addr); err != nil {
+				return bluetooth.Device{}, err
+			}
+		}
+		return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+	}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
 	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String(), shared: shared}
 	c.release = sync.OnceValue(c.disconnect)
+	// Step 1: Track the link before the setup, so that a drop in it closes c.
+	track(c)
 	if err := c.setup(ctx); err != nil {
-		_ = dev.Disconnect()
+		untrack(c)
+		_ = disconnectWithin(dev.Disconnect)
 		return nil, err
 	}
-	track(c)
 	c.stop = watch(c)
 	return c, nil
 }
@@ -403,21 +481,32 @@ func track(c *Conn) {
 	connsMu.Unlock()
 }
 
+// untrack removes c from the links that a drop closes.
+func untrack(c *Conn) {
+	connsMu.Lock()
+	defer connsMu.Unlock()
+	if conns[c.addr] == c {
+		delete(conns, c.addr)
+	}
+}
+
 var errNoService = errors.New("the display does not offer it")
 
 // setup finds the OpenDisplay characteristic and subscribes to its
 // notifications. It fails when the service or the characteristic is missing,
 // or when ctx ends first.
 func (c *Conn) setup(ctx context.Context) error {
-	svcs, err := c.dev.DiscoverServices([]bluetooth.UUID{serviceID})
-	if err != nil || len(svcs) == 0 {
-		return fmt.Errorf("find the display service: %w", cmp.Or(err, errNoService))
+	// Step 1: Find the characteristic. tinygo takes no context there.
+	dev := c.dev
+	char, err := connectWithin(ctx, func() (bluetooth.DeviceCharacteristic, error) { return discover(dev) },
+		func() {}, func(bluetooth.DeviceCharacteristic) {})
+	if err != nil {
+		return err
 	}
-	chars, err := svcs[0].DiscoverCharacteristics(nil)
-	if err != nil || len(chars) == 0 {
-		return fmt.Errorf("find the display characteristic: %w", cmp.Or(err, errNoService))
-	}
-	c.char = chars[0]
+	c.char = char
+	mtu, err := connectWithin(ctx, c.char.GetMTU, func() {}, func(uint16) {})
+	c.frame = linkFrame(mtu, err, runtime.GOOS)
+	// Step 2: Subscribe. A value that does not fit c.notes is lost.
 	c.quiet, err = notify(ctx, c, func(b []byte) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -433,6 +522,20 @@ func (c *Conn) setup(ctx context.Context) error {
 		return fmt.Errorf("subscribe to the display: %w", err)
 	}
 	return nil
+}
+
+// discover gives the OpenDisplay characteristic of dev.
+func discover(dev bluetooth.Device) (bluetooth.DeviceCharacteristic, error) {
+	var none bluetooth.DeviceCharacteristic
+	svcs, err := dev.DiscoverServices([]bluetooth.UUID{serviceID})
+	if err != nil || len(svcs) == 0 {
+		return none, fmt.Errorf("find the display service: %w", cmp.Or(err, errNoService))
+	}
+	chars, err := svcs[0].DiscoverCharacteristics(nil)
+	if err != nil || len(chars) == 0 {
+		return none, fmt.Errorf("find the display characteristic: %w", cmp.Or(err, errNoService))
+	}
+	return chars[0], nil
 }
 
 // Write sends one frame.
@@ -455,8 +558,17 @@ func (c *Conn) Write(frame []byte, withResponse bool) error {
 // Notifications delivers inbound frames; it is closed on disconnect.
 func (c *Conn) Notifications() <-chan []byte { return c.notes }
 
-// MaxFrame is the client frame ceiling (the HA native GATT write limit).
-func (c *Conn) MaxFrame() int { return protocol.DefaultMaxFrame }
+// MaxFrame is the largest frame for the ATT MTU of the link at connect: [Conn.NotifyPayload],
+// at most 244. It is 244 when the stack does not say the MTU.
+func (c *Conn) MaxFrame() int { return cmp.Or(c.frame, protocol.DefaultMaxFrame) }
+
+// linkFrame gives the value of MaxFrame for the GetMTU result mtu and err.
+func linkFrame(mtu uint16, err error, goos string) int {
+	if err != nil || mtu < 20 {
+		return protocol.DefaultMaxFrame
+	}
+	return min(notifyPayload(mtu, err, goos), protocol.DefaultMaxFrame)
+}
 
 // NotifyPayload is the largest notification that the link carries, from the
 // ATT MTU. It is 20, the size at the minimum MTU 23, when the stack does not say.
@@ -489,15 +601,13 @@ func (c *Conn) disconnect() error {
 	c.mu.Lock()
 	dropped := c.closed
 	c.mu.Unlock()
-	if c.quiet != nil {
-		c.quiet()
-	}
-	connsMu.Lock()
-	if conns[c.addr] == c {
-		delete(conns, c.addr)
-	}
-	connsMu.Unlock()
-	err := c.dev.Disconnect()
+	untrack(c)
+	err := disconnectWithin(func() error {
+		if c.quiet != nil {
+			c.quiet()
+		}
+		return c.dev.Disconnect()
+	})
 	c.shut()
 	if dropped {
 		return nil
@@ -512,6 +622,7 @@ func (c *Conn) Closed() bool {
 	return c.closed
 }
 
+// shut closes the notification channel one time.
 func (c *Conn) shut() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
