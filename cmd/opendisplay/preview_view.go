@@ -177,6 +177,8 @@ func (m *previewModel) header() (left, right string) {
 	switch {
 	case m.linkErr != nil:
 		right = m.ink("not connected: " + visible(strings.ReplaceAll(m.linkErr.Error(), "opendisplay: ", "")))
+	case m.linkDropped():
+		right = m.ink("link dropped: the next send connects again")
 	case m.sh == nil && m.t.Width == 0:
 		right = faint.Render("connecting " + m.spinner())
 	case m.spinning():
@@ -196,6 +198,13 @@ func (m *previewModel) header() (left, right string) {
 	}
 	fw := max(12, m.w-lipgloss.Width(rest)-lipgloss.Width(right)-1)
 	return faint.Render(middle(m.file, fw)) + rest, right
+}
+
+// linkDropped reports whether the next send connects again. It reads the link
+// only when no send or action uses it.
+func (m *previewModel) linkDropped() bool {
+	freeLink := m.sh != nil && !m.sending && !m.acting
+	return freeLink && m.sh.stale()
 }
 
 func middle(s string, w int) string {

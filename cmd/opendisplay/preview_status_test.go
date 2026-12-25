@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"image"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,5 +135,40 @@ func TestPreviewStopNote(t *testing.T) {
 	drive(m, progMsg{100, 100})
 	if note := m.stopNote(); note != "Result not known: the display may show the new image.\n" {
 		t.Errorf("quit during the refresh: %q, want the result not known", note)
+	}
+}
+
+func TestPreviewHeaderShowsADroppedLink(t *testing.T) {
+	m := testPreview(t)
+	l := &link{conn: &ble.Conn{}}
+	m.sh = &shell{l: l}
+	head := func() string { return strings.Split(plain(m), "\n")[0] }
+	const want = "link dropped: the next send connects again"
+	if strings.Contains(head(), want) {
+		t.Fatalf("header with an open link: %q", head())
+	}
+	l.closing = true
+	if !strings.Contains(head(), want) {
+		t.Errorf("header after the link closed with no send: %q, want %q", head(), want)
+	}
+	m.acting = true
+	if strings.Contains(head(), want) {
+		t.Errorf("header while an action uses the link: %q, want no link check", head())
+	}
+}
+
+func TestPreviewPollsTheLinkEachSecond(t *testing.T) {
+	m := newPreview(t.Context(), "photo.png", image.NewGray(image.Rect(0, 0, 4, 4)), false, false)
+	var polls []time.Duration
+	m.after = func(d time.Duration, msg tea.Msg) tea.Cmd {
+		if _, ok := msg.(pollMsg); ok {
+			polls = append(polls, d)
+		}
+		return nil
+	}
+	drive(m, linkMsg{name: "OD000000", t: opendisplay.Target{Width: 800, Height: 480, PanelIC: -1}})
+	drive(m, pollMsg{})
+	if !slices.Equal(polls, []time.Duration{time.Second, time.Second}) {
+		t.Fatalf("polls %v after the link and one poll, want one second each time", polls)
 	}
 }

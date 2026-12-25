@@ -202,6 +202,7 @@ type (
 	}
 	frameMsg time.Time
 	clearMsg struct{ shown int }
+	pollMsg  struct{}
 )
 
 type frame struct {
@@ -486,7 +487,9 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ctrls = append(m.ctrls, &control{name: "volume", key: "v", section: "♪ display", v: float64(msg.volume), def: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
 			m.ctrls[len(m.ctrls)-1].bar.x = m.ctrls[len(m.ctrls)-1].frac()
 		}
-		cmds = append(cmds, m.redither())
+		cmds = append(cmds, m.redither(), m.poll())
+	case pollMsg:
+		cmds = append(cmds, m.poll())
 	case settleMsg:
 		if msg.gen == m.gen {
 			cmds = append(cmds, m.ditherCmd())
@@ -540,6 +543,10 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, tea.Batch(cmds...)
 }
+
+// poll gives the next tick of the link check. Each tick draws the header
+// again, so that it shows a link that dropped with no send.
+func (m *previewModel) poll() tea.Cmd { return m.after(time.Second, pollMsg{}) }
 
 // say shows text in the status line. A bad text stays until the next key.
 func (m *previewModel) say(text string, bad bool) {

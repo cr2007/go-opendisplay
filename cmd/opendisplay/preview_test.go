@@ -28,7 +28,7 @@ func testPreview(t *testing.T) *previewModel {
 	}
 	m := newPreview(context.Background(), "photo.png", src, false, false)
 	m.after = func(d time.Duration, msg tea.Msg) tea.Cmd {
-		if d > time.Second {
+		if d >= time.Second {
 			return nil
 		}
 		return func() tea.Msg { return msg }
