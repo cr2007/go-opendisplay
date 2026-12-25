@@ -116,11 +116,12 @@ func (m *previewModel) render() string {
 	}
 	aw, ah := m.area()
 	left, right := m.header()
+	status := m.statusLine()
 	layers := []*lipgloss.Layer{
 		lipgloss.NewLayer(left),
 		lipgloss.NewLayer(right).X(m.w - lipgloss.Width(right)).Z(1),
 		lipgloss.NewLayer(m.controls(ah)).X(aw + 3).Y(2),
-		lipgloss.NewLayer(m.statusLine()).Y(m.h - 2),
+		lipgloss.NewLayer(status).Y(m.h - 1 - lipgloss.Height(status)).Z(1),
 		lipgloss.NewLayer(m.hints()).Y(m.h - 1),
 	}
 	places := m.placements()
@@ -176,7 +177,7 @@ func (m *previewModel) textMode() int {
 func (m *previewModel) header() (left, right string) {
 	switch {
 	case m.linkErr != nil:
-		right = m.ink("not connected: " + visible(strings.ReplaceAll(m.linkErr.Error(), "opendisplay: ", "")))
+		right = m.ink("not connected")
 	case m.linkDropped():
 		right = m.ink("link dropped: the next send connects again")
 	case m.sh == nil && m.t.Width == 0:
@@ -309,12 +310,28 @@ func (m *previewModel) statusLine() string {
 		}
 		return faint.Render(fmt.Sprintf("%-14s", m.stage)) + bar(m.sendBar.x, min(30, m.w-20), m.inkStyle()) + "  " + tail
 	case m.bad:
-		return m.ink(m.status) + faint.Render("  (any key)")
+		return m.alert(m.status, m.action, "  (any key)")
 	case m.status != "":
 		return m.status
+	case m.linkErr != nil:
+		return m.alert(errText(m.linkErr), hint(m.linkErr), "")
 	}
 	c := m.ctrls[m.focus]
 	return c.name + faint.Render("  "+c.help())
+}
+
+// alert gives problem in the ink, then the hint action and tail. When one line
+// is too narrow, the problem gets its own line, cut at the end, and the action
+// wraps below it, so that it stays whole.
+func (m *previewModel) alert(problem, action, tail string) string {
+	tail = faint.Render(tail)
+	if action != "" {
+		tail = "  hint: " + action + tail
+	}
+	if action == "" || lipgloss.Width(problem+tail) <= m.w {
+		return m.ink(ansi.Truncate(problem, m.w-lipgloss.Width(tail), "…")) + tail
+	}
+	return lipgloss.NewStyle().Width(m.w).Render(m.ink(ansi.Truncate(problem, m.w, "…")) + "\n" + strings.TrimPrefix(tail, "  "))
 }
 
 var panSteps = map[string]image.Point{

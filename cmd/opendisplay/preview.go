@@ -338,6 +338,7 @@ type previewModel struct {
 	acting   bool
 	status   string
 	bad      bool
+	action   string
 	shown    int
 
 	w, h      int
@@ -511,7 +512,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sentMsg:
 		m.sending = false
 		if msg.err != nil {
-			m.say(m.failText(msg.err), true)
+			m.warn(m.failText(msg.err))
 			break
 		}
 		m.sendFrac = 1
@@ -523,7 +524,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case doneMsg:
 		m.acting = false
 		if msg.err != nil {
-			m.say(msg.err.Error(), true)
+			m.warn(errText(msg.err), hint(msg.err))
 			break
 		}
 		cmds = append(cmds, m.done(msg.text, msg.ok))
@@ -550,9 +551,18 @@ func (m *previewModel) poll() tea.Cmd { return m.after(time.Second, pollMsg{}) }
 
 // say shows text in the status line. A bad text stays until the next key.
 func (m *previewModel) say(text string, bad bool) {
-	m.status, m.bad = text, bad
+	m.status, m.bad, m.action = text, bad, ""
 	m.shown++
 }
+
+// warn shows problem and the next step action until the next key.
+func (m *previewModel) warn(problem, action string) {
+	m.say(problem, true)
+	m.action = action
+}
+
+// errText gives the text of err for one screen line, with no package prefix.
+func errText(err error) string { return visible(strings.ReplaceAll(err.Error(), "opendisplay: ", "")) }
 
 // done runs ok, if set, and shows text for 5 s. A later text is not cleared early.
 func (m *previewModel) done(text string, ok func()) tea.Cmd {
@@ -695,6 +705,9 @@ func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok
 func (m *previewModel) send() tea.Cmd {
 	// Step 1: refuse when not ready
 	switch {
+	case m.linkErr != nil:
+		m.warn("The preview does not connect again.", "quit with q, then start it again")
+		return nil
 	case m.sh == nil:
 		m.say("The display is not connected yet.", false)
 		return nil
@@ -743,14 +756,14 @@ func (m *previewModel) progress(n, total int) {
 	}
 }
 
-// failText gives the status of a failed send. A lost link after all data went
-// out gives a result that is not known.
-func (m *previewModel) failText(err error) string {
+// failText gives the status of a failed send and its hint. A lost link after
+// all data went out gives a result that is not known, with no hint.
+func (m *previewModel) failText(err error) (text, action string) {
 	lost := errors.Is(err, opendisplay.ErrDisconnected) || errors.Is(err, opendisplay.ErrTimeout) || errors.Is(err, opendisplay.ErrSessionLost)
 	if lost && m.stage == "refreshing" {
-		return resultUnknown
+		return resultUnknown, ""
 	}
-	return "send failed: " + err.Error()
+	return "send failed: " + errText(err), hint(err)
 }
 
 // stopNote gives the line for a send that the quit stopped, or "" with no send.
