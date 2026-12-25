@@ -10,8 +10,10 @@
 //
 // The fake has no encryption until [Display.SetKey] gives it a key. With a key
 // it acts as a claimed firmware 3.x display: it opens a SEC2 session, takes
-// sealed commands only and answers key rotate and unclaim. It has no claim, no
-// claim mode, no 2.x session and no session expiry.
+// sealed commands only and answers key rotate and unclaim. [Display.ClaimMode]
+// makes it an unclaimed 3.x display that takes a claim, and [Display.ClaimCode]
+// gives the code that it shows. It has no button claim, no 2.x session and no
+// session expiry.
 package opendisplaytest
 
 import (
@@ -92,6 +94,26 @@ func (d *Display) SetKey(key []byte) error {
 		return errors.New("opendisplaytest: a key has 16 bytes")
 	}
 	return nil
+}
+
+// ClaimMode makes the display an unclaimed firmware 3.x display in claim mode.
+// A claim gives it a new key. When refuse is not 0, the display refuses
+// CONFIRM with that SEC2 code and stays unclaimed.
+func (d *Display) ClaimMode(refuse byte) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.sec = &fwsim.SEC2{UID: []byte("fakeuid1"), Refuse: refuse}
+}
+
+// ClaimCode gives the 6-digit code that the display shows after the NONCE of
+// a claim, or "".
+func (d *Display) ClaimCode() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.sec == nil {
+		return ""
+	}
+	return d.sec.Code
 }
 
 // Connect gives a new link to the display, for [opendisplay.Open] with a nil

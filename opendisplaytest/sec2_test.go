@@ -103,3 +103,46 @@ func TestKeyRotateUnclaimAndRemove(t *testing.T) {
 		t.Fatal("a key of 8 bytes must fail")
 	}
 }
+
+// claim claims fd with the code that it shows. It gives the device, the saved
+// key and the error of Confirm.
+func claim(t *testing.T, fd *opendisplaytest.Display) (*opendisplay.Device, []byte, error) {
+	t.Helper()
+	d := open(t, fd)
+	c, err := d.BeginClaim()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved []byte
+	_, err = c.Confirm(fd.ClaimCode(), func(k []byte) error { saved = k; return nil })
+	return d, saved, err
+}
+
+func TestClaimGivesTheKey(t *testing.T) {
+	fd := newPanel(t)
+	fd.ClaimMode(0)
+	d, saved, err := claim(t, fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, f := box(image.Rect(0, 0, 64, 64))
+	if err := d.Send(f, opendisplay.UploadOptions{}); err != nil {
+		t.Fatalf("send in the session of the claim: %v", err)
+	}
+	if d, err := opendisplay.Open(fd.Connect(), saved); err != nil || !d.Encrypted() {
+		t.Fatalf("open with the saved key: %v", err)
+	}
+}
+
+func TestClaimRefused(t *testing.T) {
+	fd := newPanel(t)
+	fd.ClaimMode(0x02)
+	_, saved, err := claim(t, fd)
+	var se *opendisplay.Sec2Error
+	if !errors.As(err, &se) || se.Code != 0x02 {
+		t.Fatalf("got %v, want the refusal 0x02", err)
+	}
+	if _, err := opendisplay.Open(fd.Connect(), saved); !errors.Is(err, opendisplay.ErrUnclaimed) {
+		t.Fatalf("open after a refused claim: %v, want ErrUnclaimed", err)
+	}
+}

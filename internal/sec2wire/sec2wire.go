@@ -12,6 +12,7 @@ import (
 // SEC2 wire values.
 const (
 	CmdStatus    = 0x0054 // SEC_STATUS
+	CmdClaim     = 0x0055 // SEC_CLAIM
 	CmdAuth      = 0x0056 // SEC_AUTH
 	Version      = 0x02
 	SealedD2H    = 0xE5 // first byte of a sealed reply
