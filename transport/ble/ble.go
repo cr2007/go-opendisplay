@@ -188,10 +188,44 @@ func (e *SeveralError) Error() string {
 }
 
 // FindOnly scans until ctx ends and returns the only display that answered.
-// Give ctx a deadline; the CLI uses 5 s.
+// Give ctx a deadline. [FindTarget] with target "" also waits for a display
+// that answers late.
 func FindOnly(ctx context.Context) (Found, error) {
 	seen := map[string]Found{}
 	err := Scan(ctx, func(f Found) { seen[f.Address] = f })
+	if err != nil {
+		return Found{}, err
+	}
+	return only(slices.Collect(maps.Values(seen)))
+}
+
+// findOnly gives the only display that scan reports. It scans 5 s; with no
+// answer by then, it scans on to 5 s after the first answer, 20 s at most.
+func findOnly(ctx context.Context, scan func(context.Context, func(Found)) error) (Found, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	seen := map[string]Found{}
+	late := false
+	// Step 1: At 5 s, stop if a display answered.
+	end := time.AfterFunc(5*time.Second, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		late = len(seen) == 0
+		if !late {
+			cancel()
+		}
+	})
+	defer end.Stop()
+	// Step 2: After a late first answer, wait 5 s more for a second display.
+	err := scan(ctx, func(f Found) {
+		mu.Lock()
+		defer mu.Unlock()
+		if late && len(seen) == 0 {
+			end.Reset(5 * time.Second)
+		}
+		seen[f.Address] = f
+	})
 	if err != nil {
 		return Found{}, err
 	}
@@ -214,18 +248,15 @@ func only(seen []Found) (Found, error) {
 }
 
 // FindTarget finds a display by address or name ("" means the only display
-// in range). It scans for up to 20 s (5 s for "").
+// in range). It scans for up to 20 s. For "" it scans 5 s, or, when no display
+// answered in that time, until 5 s after the first answer.
 func FindTarget(ctx context.Context, target string) (Found, error) {
-	wait := 20 * time.Second
-	if target == "" {
-		wait = 5 * time.Second
-	}
-	sctx, cancel := context.WithTimeout(ctx, wait)
+	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	var f Found
 	var err error
 	if target == "" {
-		f, err = FindOnly(sctx)
+		f, err = findOnly(sctx, Scan)
 	} else {
 		f, err = Find(sctx, target)
 	}

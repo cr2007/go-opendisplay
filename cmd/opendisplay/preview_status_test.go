@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -170,5 +172,74 @@ func TestPreviewPollsTheLinkEachSecond(t *testing.T) {
 	drive(m, pollMsg{})
 	if !slices.Equal(polls, []time.Duration{time.Second, time.Second}) {
 		t.Fatalf("polls %v after the link and one poll, want one second each time", polls)
+	}
+}
+
+const blueZNotReady = "scan: no display in range after 5 s; is Bluetooth on? (org.bluez.Error.NotReady: Resource Not Ready)"
+
+// bluetoothErr gives a Bluetooth failure with the BlueZ text msg, as a connect gives it.
+func bluetoothErr(msg string) error { return fmt.Errorf("%w: %w", errBluetooth, errors.New(msg)) }
+
+// squash gives s with no white space, so that a wrapped text matches its one-line form.
+func squash(s string) string { return strings.Join(strings.Fields(s), "") }
+
+// checkHint fails when the screen of m does not show the whole action of err
+// and the start of problem, or when a line is wider than the window.
+func checkHint(t *testing.T, m *previewModel, problem string, err error) {
+	t.Helper()
+	action := hint(err)
+	if action == "" {
+		t.Fatalf("no hint for %v", err)
+	}
+	v := plain(m)
+	for i, l := range strings.Split(v, "\n") {
+		if n := ansi.StringWidth(l); n > m.w {
+			t.Fatalf("%d columns: line %d is %d wide", m.w, i, n)
+		}
+	}
+	if !strings.Contains(squash(v), squash("hint: "+action)) || !strings.Contains(v, problem) {
+		t.Errorf("%d columns: no whole action %q or no problem %q on screen:\n%s", m.w, action, problem, v)
+	}
+}
+
+func TestPreviewSendFailureShowsTheHint(t *testing.T) {
+	for _, err := range []error{fmt.Errorf("direct write start: %w", opendisplay.ErrPanelBusy), opendisplay.ErrAuthRequired} {
+		for _, w := range []int{64, 80, 120, 200} {
+			m := sendingPreview(t, &link{conn: &ble.Conn{}})
+			drive(m, tea.WindowSizeMsg{Width: w, Height: 14})
+			drive(m, sentMsg{err: err})
+			checkHint(t, m, "send failed", err)
+		}
+	}
+}
+
+func TestPreviewFailedConnectShowsTheHint(t *testing.T) {
+	err := bluetoothErr(blueZNotReady)
+	for _, w := range []int{64, 80, 120, 200} {
+		m := newPreview(t.Context(), "photo.png", image.NewGray(image.Rect(0, 0, 4, 4)), false, false)
+		m.after = func(time.Duration, tea.Msg) tea.Cmd { return nil }
+		drive(m, tea.WindowSizeMsg{Width: w, Height: 14})
+		drive(m, linkMsg{err: err})
+		if head := strings.Split(plain(m), "\n")[0]; !strings.Contains(head, "not connected") || strings.Contains(head, "scan") {
+			t.Errorf("%d columns: header %q, want only the short problem", w, head)
+		}
+		checkHint(t, m, "cannot use Bluetooth", err)
+		drive(m, press("down"))
+		checkHint(t, m, "cannot use Bluetooth", err)
+	}
+}
+
+func TestPreviewSendAfterAFailedConnect(t *testing.T) {
+	m := newPreview(t.Context(), "photo.png", image.NewGray(image.Rect(0, 0, 4, 4)), false, false)
+	m.after = func(time.Duration, tea.Msg) tea.Cmd { return nil }
+	drive(m, tea.WindowSizeMsg{Width: 120, Height: 36})
+	drive(m, linkMsg{err: errors.New("no display in range")})
+	drive(m, press("s"))
+	if row := statusRow(m); !strings.Contains(row, "does not connect again") || !strings.Contains(row, "quit with q") {
+		t.Errorf("status after s with no link: %q, want that the preview does not try again", row)
+	}
+	drive(m, press("down"))
+	if row := statusRow(m); !strings.Contains(row, "no display in range") {
+		t.Errorf("status after the next key: %q, want the link error again", row)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -18,6 +19,7 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/payload"
+	"github.com/cr2007/go-opendisplay/protocol"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
@@ -368,6 +370,78 @@ func TestAcceptTimeoutHint(t *testing.T) {
 	if h := hint(err); !strings.Contains(h, "claim") || !strings.Contains(h, "60 s") {
 		t.Errorf("hint %q, want: run claim again and hold the button within 60 s", h)
 	}
+}
+
+func TestHintNamesTheCause(t *testing.T) {
+	t.Cleanup(func() { sharedLink = false })
+	bt := func(text string) error { return fmt.Errorf("%w: %w", errBluetooth, errors.New(text)) }
+	for _, c := range []struct {
+		name   string
+		shared bool
+		err    error
+		want   []string
+	}{
+		{"wrong key 2.x on a shared link", true, fmt.Errorf("open: %w", &protocol.AuthError{Status: protocol.AuthWrongKey}), []string{"key file"}},
+		{"wrong key SEC2", false, &opendisplay.Sec2Error{Code: 0x07}, []string{"key file"}},
+		{"wrong key SEC2 on a shared link", true, &opendisplay.Sec2Error{Code: 0x07}, []string{"key file"}},
+		{"no key on a shared link", true, opendisplay.ErrAuthRequired, []string{"needs its key"}},
+		{"stale counter on a shared link", true, errors.New("decrypt response 0x0040: replayed or stale counter 3 (last 4)"), []string{"another program"}},
+		{"session lost on a shared link", true, fmt.Errorf("%w: the display asks for the key again", opendisplay.ErrSessionLost), []string{"another program"}},
+		{"integrity on a shared link", true, fmt.Errorf("command 0x0040: %w", opendisplay.ErrIntegrity), []string{"another program"}},
+		{"link dropped", false, fmt.Errorf("upload: %w", opendisplay.ErrDisconnected), []string{"move closer", "again"}},
+		{"wrong device", false, bt("connect X: find the display service: the display does not offer it"), []string{`"opendisplay scan"`}},
+		{"connect abort", false, bt("connect X: bluetooth: failed to connect: le-connection-abort-by-local"), []string{"move closer", "button"}},
+		{"BlueZ silent", false, bt("connect X: no answer from BlueZ in 20s"), []string{"move closer", "button"}},
+	} {
+		sharedLink = c.shared
+		h := hint(c.err)
+		missing := slices.ContainsFunc(c.want, func(w string) bool { return !strings.Contains(h, w) })
+		if missing || !plainHint(h) {
+			t.Errorf("%s: hint %q, want one line with %q", c.name, h, c.want)
+		}
+	}
+}
+
+func TestBluetoothHintPerCause(t *testing.T) {
+	off := []string{`"bluetoothctl power on"`, `"rfkill unblock bluetooth"`}
+	service := []string{`"sudo systemctl enable --now bluetooth"`}
+	busy := []string{"close other Bluetooth programs", `"sudo systemctl restart bluetooth"`}
+	for _, c := range []struct {
+		goos, text string
+		want       []string
+	}{
+		{"linux", "scan: Resource Not Ready", off},
+		{"linux", "scan: bluetooth adapter is powered off", off},
+		{"linux", "connect X: bluetooth: adaptor is not powered", off},
+		{"linux", "connect X: bluetooth: failed to connect: le-connection-adapter-not-powered", off},
+		{"linux", "enable bluetooth adapter: bluetooth: adapter /org/bluez/hci0 does not exist", []string{`"bluetoothctl list"`}},
+		{"linux", "enable bluetooth adapter: could not activate BlueZ adapter: The name org.bluez was not provided by any .service files", service},
+		{"linux", "enable bluetooth adapter: could not activate BlueZ adapter: Unit dbus-org.bluez.service not found.", service},
+		{"linux", "enable bluetooth adapter: could not activate BlueZ adapter: Could not activate remote peer: activation request failed: unknown unit.", service},
+		{"linux", "scan: Operation already in progress", busy},
+		{"linux", "scan: scan was stopped unexpectedly", busy},
+		{"linux", "connect X: bluetooth: failed to connect: In Progress", busy},
+		{"linux", "connect X: bluetooth: failed to connect: le-connection-abort-by-local", []string{"move closer", "button"}},
+		{"linux", "subscribe to the display: Notify acquired", []string{"switch Bluetooth off and on"}},
+		{"darwin", "enable bluetooth adapter: bluetooth is not authorized for this app", []string{"Privacy and Security"}},
+		{"darwin", "scan: Resource Not Ready", []string{"Privacy and Security"}},
+		{"darwin", "connect X: find the display service: the display does not offer it", []string{`"opendisplay scan"`}},
+		{"windows", "enable bluetooth adapter: The Bluetooth radio was not available", []string{"airplane mode"}},
+		{"windows", "connect X: timeout on Connect", []string{"move closer", "button"}},
+	} {
+		h := bluetoothHint(c.goos, c.text)
+		missing := slices.ContainsFunc(c.want, func(w string) bool { return !strings.Contains(h, w) })
+		if missing || !plainHint(h) {
+			t.Errorf("%s %q: hint %q, want one line with %q", c.goos, c.text, h, c.want)
+		}
+	}
+}
+
+// plainHint is false for a hint of more than one line or with a word that blames the user.
+func plainHint(h string) bool {
+	return !strings.Contains(h, "\n") && !slices.ContainsFunc([]string{"invalid", "illegal", "incorrect"}, func(w string) bool {
+		return strings.Contains(strings.ToLower(h), w)
+	})
 }
 
 func msdWithBattery(mv int) []byte {

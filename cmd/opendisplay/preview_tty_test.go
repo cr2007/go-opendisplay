@@ -35,11 +35,14 @@ func TestMain(m *testing.M) {
 }
 
 // previewChild runs the CLI with a fake display that spec names: "fail:MSG",
-// "slow:FILE", "hold:start" or "hold:end", or a panel as "SCHEME WxH".
+// "bt:MSG", "slow:FILE", "hold:start" or "hold:end", or a panel as "SCHEME WxH".
 func previewChild(spec string) int {
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
 		if msg, ok := strings.CutPrefix(spec, "fail:"); ok {
 			return nil, errors.New(msg)
+		}
+		if msg, ok := strings.CutPrefix(spec, "bt:"); ok {
+			return nil, bluetoothErr(msg)
 		}
 		if at, ok := strings.CutPrefix(spec, "hold:"); ok {
 			previewHold = map[string]uint16{"start": protocol.CmdDirectWriteStart, "end": protocol.CmdDirectWriteEnd}[at]
@@ -252,11 +255,21 @@ func TestPreviewVolumeOnTerminal(t *testing.T) {
 
 func TestPreviewLinkError(t *testing.T) {
 	term := startPreview(t, "fail:no display in range", 120, 36, stripes(t, mono, "s.png"))
-	if err := term.WaitForText("not connected: no display in range", 10*time.Second); err != nil {
+	if err := term.WaitForText("no display in range", 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	term.AssertGoldenStyled(t, "preview-link-error")
 	quitWith(t, term, 1, "error: no display in range")
+}
+
+func TestPreviewLinkHintBeforeQuit(t *testing.T) {
+	term := startPreview(t, "bt:"+blueZNotReady, 64, 14, stripes(t, mono, "s.png"))
+	want := squash("hint: " + hint(bluetoothErr(blueZNotReady)))
+	err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(squash(s.Text()), want) }, 15*time.Second)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, term.Screen().Text())
+	}
+	quitWith(t, term, 1, "error: cannot use Bluetooth")
 }
 
 func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
@@ -325,7 +338,6 @@ func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {
 }
 
 func TestPreviewWorstCase(t *testing.T) {
-	longErr := "scan: no display in range after 5 s; is Bluetooth on? (org.bluez.Error.NotReady: Resource Not Ready)"
 	cases := []struct {
 		name, fake, file string
 		cols, rows       int
@@ -337,8 +349,8 @@ func TestPreviewWorstCase(t *testing.T) {
 			"OD000000", []string{"IMG_2", "v12.png", "800 × 480"}, nil},
 		{"control characters in the file name", mono.String(), "line one\nline\ttwo.png", 80, 24, nil,
 			"OD000000", []string{"line one?line?two.png"}, nil},
-		{"long link error", "fail:" + longErr, "a.png", 64, 14, nil,
-			"not connected", []string{"not connected: scan: no display"}, []string{"Resource Not Ready)"}},
+		{"long link error", "fail:" + blueZNotReady, "a.png", 64, 14, nil,
+			"not connected", []string{"not connected", "scan: no display"}, []string{"Resource Not Ready)"}},
 		{"panel of 0 x 0", panel{0, 0, 0}.String(), "a.png", 120, 36, nil,
 			"(any key)", []string{"0x0"}, nil},
 		{"compare labels at 64 columns", mono.String(), "a.png", 64, 14, []any{"c"},
