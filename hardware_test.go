@@ -341,20 +341,19 @@ func TestHardwareRebootAfterWriteConfig(t *testing.T) {
 	if err := d.Reboot(); err != nil {
 		t.Fatal(err)
 	}
-	d.Close()
+	t.Logf("read returned ErrDisconnected %s after Reboot", waitDrop(t, d).Round(time.Millisecond))
 	if _, ok := advertAfter(t, t0, time.Minute, func(f ble.Found) bool {
 		a, err := advert.Parse(f.MSD)
 		return err == nil && a.RebootFlag
 	}); !ok {
-		t.Fatal("no advert with the reboot flag within 60 s: the display ignored Reboot after the config write")
+		t.Fatal("no advert with the reboot flag within 60 s of Reboot: the display did not come back")
 	}
 }
 
-func TestHardwareDropDetected(t *testing.T) {
-	d, conn := hwDial(t)
-	if err := d.Reboot(); err != nil {
-		t.Fatal(err)
-	}
+// waitDrop reads the firmware version of d, which needs no session, until the
+// link drops. It fails t unless that comes within 3 s, and gives the time.
+func waitDrop(t *testing.T, d *opendisplay.Device) time.Duration {
+	t.Helper()
 	t0 := time.Now()
 	var err error
 	for err == nil && time.Since(t0) < 3*time.Second {
@@ -364,6 +363,15 @@ func TestHardwareDropDetected(t *testing.T) {
 	if !errors.Is(err, opendisplay.ErrDisconnected) || took > 3*time.Second {
 		t.Fatalf("read after Reboot: %v after %s, want ErrDisconnected within 3 s", err, took.Round(time.Millisecond))
 	}
+	return took
+}
+
+func TestHardwareDropDetected(t *testing.T) {
+	d, conn := hwDial(t)
+	if err := d.Reboot(); err != nil {
+		t.Fatal(err)
+	}
+	took := waitDrop(t, d)
 	if !conn.Closed() {
 		t.Fatal("the Conn is not closed")
 	}
