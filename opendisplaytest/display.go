@@ -66,8 +66,7 @@ type Display struct {
 	uploads []Upload
 	link    *link
 	sec     *fwsim.SEC2
-	written []byte
-	total   int
+	cfgW    fwsim.ConfigWrite
 }
 
 // New gives a fake display with the configuration cfg.
@@ -231,7 +230,9 @@ func (l *link) Write(frame []byte, _ bool) error {
 		l.ack()
 		l.end(p, 0x82)
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
-		l.configWrite(op, p)
+		if cfg, saved := l.d.cfgW.Add(op, p); saved {
+			l.d.cfg = cfg
+		}
 		l.reply(fwsim.ACK(op))
 	case protocol.CmdConfigClear, protocol.CmdBuzzer:
 		l.reply(fwsim.ACK(op))
@@ -240,26 +241,6 @@ func (l *link) Write(frame []byte, _ bool) error {
 		l.drop()
 	}
 	return nil
-}
-
-// configWrite stores the config of a write, after its last chunk. It ignores a
-// chunk with no open write.
-func (l *link) configWrite(op uint16, p []byte) {
-	d := l.d
-	switch {
-	case op == protocol.CmdConfigWrite && len(p) <= protocol.ConfigChunkSize:
-		d.cfg, d.total = bytes.Clone(p), 0
-		return
-	case op == protocol.CmdConfigWrite:
-		d.total, d.written = int(binary.LittleEndian.Uint16(p)), bytes.Clone(p[2:])
-	case d.total > 0:
-		d.written = append(d.written, p...)
-	default:
-		return
-	}
-	if len(d.written) >= d.total {
-		d.cfg, d.total = d.written, 0
-	}
 }
 
 // begin starts upload u with its START frame. It is false when a fault refuses the START.

@@ -66,6 +66,8 @@ type fakeFW struct {
 	partialRect  image.Rectangle
 	cfgFrames    [][]byte
 	cfg          []byte
+	cfgW         fwsim.ConfigWrite
+	saves        int
 	reboots      int
 
 	nEff, sinceACK, ooo, nextIdx, highest int
@@ -198,6 +200,10 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		}
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
 		f.cfgFrames = append(f.cfgFrames, append([]byte(nil), frame...))
+		if _, saved := f.cfgW.Add(op, p); saved {
+			f.saves++
+			f.sess = nil
+		}
 		f.reply(fwsim.ACK(op))
 	case protocol.CmdReboot:
 		f.reboots++

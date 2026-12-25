@@ -33,6 +33,7 @@ const (
 	r15 = "R15: Pipe DATA over 248 bytes gets NACK 03, a sequence number out of the window on both sides NACK 04: [FF 81][code][highest][mask:4 LE]. The NACK ends the upload, and a partial upload loses the etag. [ADR 15 item 4b (0015-test-strategy.md:27 and :29, display_service.cpp:2735, 3001-3090); ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15)]"
 	r16 = "R16: The last byte of an uncompressed full pipe frame ends it, and a partial pipe ends on its END: [00 82], then the refresh reply. A flush ACK can come before [00 82]. [ADR 6 items 5 and 10 (0006-upload-direct-write-and-pipe.md:21, :26); ADR 7 item 9 (0007-partial-refresh-and-frame-state.md:26)]"
 	r17 = "R17: A manufacturer data read 0x0044 on a display without encryption gets [00 44] and the 16-byte record, and changes nothing. [ADR 15 item 4b (0015-test-strategy.md:32, communication.cpp:428-437); docs/research.md:102; ADR 11 item 11 (0011-device-commands.md:34)]"
+	r18 = "R18: The last frame of a config write saves the config. The save ends a 2.x session before the ACK, so that ACK is plaintext. The table plays no session, so a fake counts its saves. [ADR 10 item 3 (0010-config-format-and-json.md:16-17, communication.cpp:204-217, 379, 593-597, 648-652)]"
 )
 
 const (
@@ -65,6 +66,7 @@ type Step struct {
 	Unknown bool   // the opcode is not routed by the firmware
 	Fail    bool   // the refresh of the upload in progress, or of the next one, times out
 	Etag    []byte // the etag on the display after the frame
+	Saves   bool   // the frame ends a config write: the display saves the config (R18)
 
 	want     [][]byte
 	flush    bool
@@ -213,8 +215,8 @@ func routed(op uint16) bool {
 // configWrite writes back the config that a config read gives, as the client does.
 func (g *gen) configWrite() {
 	first, rest := protocol.ConfigWrite(g.cfg)
-	for _, f := range append([][]byte{first}, rest...) {
-		g.add(Step{Frame: f, want: [][]byte{{0x00, f[1], 0x00, 0x00}}, rules: []string{r3}})
+	for i, f := range append([][]byte{first}, rest...) {
+		g.add(Step{Frame: f, Saves: i == len(rest), want: [][]byte{{0x00, f[1], 0x00, 0x00}}, rules: []string{r3, r18}})
 	}
 }
 
