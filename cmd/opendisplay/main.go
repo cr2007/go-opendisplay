@@ -355,7 +355,7 @@ var (
 	errBluetooth = errors.New("cannot use Bluetooth")
 )
 
-const bluetoothHint = "check that Bluetooth is on, then try again. If the error stays, switch Bluetooth off and on"
+const wrongKeyHint = "the key file does not hold the key of this display"
 
 var chosen string
 
@@ -369,21 +369,27 @@ func hint(err error) string {
 	}
 	// Step 2: match the error to a hint
 	ae, isAuth := errors.AsType[*protocol.AuthError](err)
+	se, isSec2 := errors.AsType[*opendisplay.Sec2Error](err)
+	keyRefused := isAuth && ae.Status == protocol.AuthWrongKey || isSec2 && se.Code == 0x07
 	switch {
-	case sharedLink:
-		return "the display was connected before this command: another program, such as serve, may use the link. Stop it, or run the command through it"
 	case errors.Is(err, opendisplay.ErrAuthRequired):
 		mac := "MAC"
 		if chosen != "" {
 			mac = strings.ToUpper(strings.ReplaceAll(chosen, ":", ""))
 		}
 		return "this display needs its key. Put 32 hex characters in ~/.config/go-opendisplay/keys/" + mac + ".key, or pass -key-file"
+	case keyRefused:
+		return wrongKeyHint
+	case sharedLink:
+		return "the display was connected before this command: another program, such as serve, may use the link. Stop it, or run the command through it"
 	case errors.Is(err, opendisplay.ErrSessionLost):
 		return "the display ended the encrypted session. Run the command again"
-	case isAuth && ae.Status == protocol.AuthWrongKey, errors.Is(err, opendisplay.ErrIntegrity):
-		return "the key file does not hold the key of this display"
+	case errors.Is(err, opendisplay.ErrIntegrity):
+		return wrongKeyHint
+	case errors.Is(err, opendisplay.ErrDisconnected):
+		return "move closer to the display, then run the command again"
 	case errors.Is(err, errBluetooth):
-		return bluetoothHint
+		return bluetoothHint(runtime.GOOS, err.Error())
 	case errors.Is(err, errNotFound):
 		return `run "opendisplay scan" to list the displays in range`
 	case errors.Is(err, opendisplay.ErrClaimUnknown):
@@ -398,6 +404,34 @@ func hint(err error) string {
 		return "this display needs a firmware 3.0 config migration. This tool cannot do it yet"
 	}
 	return ""
+}
+
+// bluetoothHint gives one step for the cause that the Bluetooth error text msg
+// shows on the system goos, else a check of the Bluetooth setting of goos.
+func bluetoothHint(goos, msg string) string {
+	msg = strings.ToLower(msg)
+	shows := func(texts ...string) bool {
+		return slices.ContainsFunc(texts, func(t string) bool { return strings.Contains(msg, t) })
+	}
+	switch {
+	case shows("the display does not offer it"):
+		return `check the address with "opendisplay scan"`
+	case shows("no answer from bluez in", "timeout on connect", "le-connection-abort-by-local"):
+		return "move closer, press the button of the display, and check that no other device holds its link"
+	case goos == "darwin":
+		return "check that Bluetooth is on, and allow Bluetooth for the terminal app in System Settings, Privacy and Security, Bluetooth"
+	case goos == "windows":
+		return "switch Bluetooth on in Settings, and switch airplane mode off"
+	case shows("not ready", "powered off", "not powered", "not-powered"):
+		return `switch the adapter on with "bluetoothctl power on". If rfkill blocks it, run "rfkill unblock bluetooth"`
+	case shows("hci0 does not exist"):
+		return `connect a Bluetooth adapter, then check that "bluetoothctl list" shows it`
+	case shows("org.bluez was not provided", "dbus-org.bluez.service", "activation request failed: unknown unit"):
+		return `start the Bluetooth service with "sudo systemctl enable --now bluetooth"`
+	case shows("in progress", "scan was stopped unexpectedly"):
+		return `close other Bluetooth programs, then try again. If the error stays, run "sudo systemctl restart bluetooth"`
+	}
+	return "check that Bluetooth is on, then try again. If the error stays, switch Bluetooth off and on"
 }
 
 type status struct {

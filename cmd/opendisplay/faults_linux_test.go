@@ -24,10 +24,10 @@ func TestBlueZFaultsGiveAClearError(t *testing.T) {
 		do           func() *dbus.Error
 		want, hint   string
 	}{
-		{"off", "StartDiscovery", refuse("org.bluez.Error.NotReady", "Resource Not Ready"), "error: cannot use Bluetooth: scan: Resource Not Ready", bluetoothHint},
-		{"abort", "Connect", refuse("org.bluez.Error.Failed", "le-connection-abort-by-local"), "error: cannot use Bluetooth: connect ", bluetoothHint},
-		{"gone", "Connect", refuse("org.freedesktop.DBus.Error.UnknownObject", "no such object"), "error: cannot use Bluetooth: connect ", bluetoothHint},
-		{"notify", "StartNotify", refuse("org.bluez.Error.NotPermitted", "Notify acquired"), "error: cannot use Bluetooth: subscribe to the display: Notify acquired", bluetoothHint},
+		{"off", "StartDiscovery", refuse("org.bluez.Error.NotReady", "Resource Not Ready"), "error: cannot use Bluetooth: scan: Resource Not Ready", `"bluetoothctl power on"`},
+		{"abort", "Connect", refuse("org.bluez.Error.Failed", "le-connection-abort-by-local"), "error: cannot use Bluetooth: connect ", "move closer"},
+		{"gone", "Connect", refuse("org.freedesktop.DBus.Error.UnknownObject", "no such object"), "error: cannot use Bluetooth: connect ", "switch Bluetooth off and on"},
+		{"notify", "StartNotify", refuse("org.bluez.Error.NotPermitted", "Notify acquired"), "error: cannot use Bluetooth: subscribe to the display: Notify acquired", "switch Bluetooth off and on"},
 		{"write", "WriteValue", refuse("org.bluez.Error.Failed", "Not connected"), "error: write to the display: Not connected", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -45,6 +45,22 @@ func TestBlueZFaultsGiveAClearError(t *testing.T) {
 				t.Errorf("exit %d\n%s\nwant exit 1, %q and the hint %q", code, out, c.want, c.hint)
 			}
 		})
+	}
+}
+
+func TestScanFaultGetsAHint(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "StartDiscovery" {
+			return dbus.NewError("org.bluez.Error.InProgress", []any{"Operation already in progress"})
+		}
+		return nil
+	})
+	code, out := output(t, cliOn(t, s)("scan", "-t", "1s"))
+	noHint := code != 1 || !strings.Contains(out, "error: cannot use Bluetooth: scan: ") || !strings.Contains(out, "hint: close other Bluetooth programs")
+	if noHint {
+		t.Errorf("exit %d\n%s\nwant exit 1 and the hint for a busy adapter", code, out)
 	}
 }
 

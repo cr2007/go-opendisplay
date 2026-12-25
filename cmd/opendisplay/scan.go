@@ -47,7 +47,7 @@ func scanFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		})
 		st.stage("")
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %w", errBluetooth, err)
 		}
 		rows := make([]scanRow, 0, len(seen))
 		for _, f := range slices.SortedFunc(maps.Values(seen), byRSSI) {
