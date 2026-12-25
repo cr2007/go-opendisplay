@@ -525,7 +525,7 @@ func byRSSI(a, b ble.Found) int {
 // a usage error that lists the displays in range, or else errBluetooth.
 func onlyError(err error) error {
 	if errors.Is(err, ble.ErrNotFound) {
-		return fmt.Errorf("%w: no display answered in 5 s", errNotFound)
+		return fmt.Errorf("%w: no display answered in 20 s", errNotFound)
 	}
 	se, ok := errors.AsType[*ble.SeveralError](err)
 	if !ok {

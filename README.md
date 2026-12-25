@@ -57,7 +57,8 @@ opendisplay upload -exact board.png               # send its pixels unchanged
 Run `opendisplay help COMMAND` to see the flags and examples of a command.
 
 The display is `-d ADDRESS` (or an advertised name), else `$OPENDISPLAY_DEVICE`, else the only
-display that answers a 5 s scan. When several displays answer, the CLI lists them and asks for `-d`.
+display that answers the scan. The scan takes 5 s; when no display answers in that time, it waits up to
+20 s for the first one. When several displays answer, the CLI lists them and asks for `-d`.
 
 Results go to stdout and status goes to stderr. On a terminal, one status line shows the stage
 and the upload progress. Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
