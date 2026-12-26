@@ -14,6 +14,7 @@ import (
 type fakeAdapter struct {
 	hang    string
 	release chan struct{}
+	filters chan int
 }
 
 func (f *fakeAdapter) wait(method string) *dbus.Error {
@@ -23,7 +24,10 @@ func (f *fakeAdapter) wait(method string) *dbus.Error {
 	return nil
 }
 
-func (f *fakeAdapter) SetDiscoveryFilter(map[string]dbus.Variant) *dbus.Error {
+func (f *fakeAdapter) SetDiscoveryFilter(filter map[string]dbus.Variant) *dbus.Error {
+	if f.filters != nil {
+		f.filters <- len(filter)
+	}
 	return f.wait("SetDiscoveryFilter")
 }
 
@@ -106,6 +110,30 @@ func TestScanEndsWhenBlueZHangs(t *testing.T) {
 				t.Fatalf("scan still waits on %s after 5 s", hang)
 			}
 		})
+	}
+}
+
+func TestCancelledFilterIsReset(t *testing.T) {
+	// Step 1: end a scan while BlueZ still sets its filter.
+	addr := privateBus(t)
+	f := &fakeAdapter{hang: "SetDiscoveryFilter", release: make(chan struct{}), filters: make(chan int, 8)}
+	defer close(f.release)
+	fakeBlueZ(t, addr, f)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = scanBus(ctx, busConn(t, addr), func(Found) {}) }()
+	if n := <-f.filters; n == 0 {
+		t.Fatal("the scan set an empty filter")
+	}
+	cancel()
+	// Step 2: the scan must send an empty filter.
+	select {
+	case n := <-f.filters:
+		if n != 0 {
+			t.Errorf("the scan left a filter with %d keys", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reset of the filter after 5 s")
 	}
 }
 

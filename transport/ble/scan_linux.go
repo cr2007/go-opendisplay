@@ -195,10 +195,10 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	defer stop()
 	st := newScanState(bluezOwner(bus))
 	a := bus.Object("org.bluez", adapterPath)
+	defer a.Go("org.bluez.Adapter1.SetDiscoveryFilter", dbus.FlagNoReplyExpected, nil, map[string]any{})
 	if err := call(ctx, a, "org.bluez.Adapter1.SetDiscoveryFilter", map[string]any{"Transport": "le"}).Err; err != nil {
 		return err
 	}
-	defer call(context.Background(), a, "org.bluez.Adapter1.SetDiscoveryFilter", map[string]any{})
 	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 	if err := call(ctx, bus.Object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager.GetManagedObjects").Store(&objs); err != nil {
 		return err
