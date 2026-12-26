@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 )
 
 // KeyPath is the default key file of a device:
@@ -62,7 +63,11 @@ func LoadKey(path, mac string) ([]byte, error) {
 			return nil, nil
 		}
 	}
-	b, err := os.ReadFile(path)
+	var b []byte
+	err := untilFree(fileHeld, func() (err error) {
+		b, err = os.ReadFile(path)
+		return err
+	})
 	if errors.Is(err, os.ErrNotExist) && !explicit {
 		return nil, nil
 	}
@@ -102,7 +107,7 @@ func SaveKey(path string, key []byte) error {
 	}
 	// Step 3: replace the old file
 	if err == nil {
-		err = replaceFile(f.Name(), path)
+		err = untilFree(fileHeld, func() error { return os.Rename(f.Name(), path) })
 	}
 	if err == nil && runtime.GOOS != "windows" {
 		err = syncDir(dir)
@@ -112,6 +117,17 @@ func SaveKey(path string, key []byte) error {
 		return fmt.Errorf("cannot write the key file: %w", bareErr(err))
 	}
 	return nil
+}
+
+// untilFree calls f again while it fails with an error that held reports, for
+// about 2 s. It gives the last error of f.
+func untilFree(held func(error) bool, f func() error) error {
+	err := f()
+	for wait, start := time.Millisecond, time.Now(); err != nil && held(err) && time.Since(start) < 2*time.Second; wait *= 2 {
+		time.Sleep(wait)
+		err = f()
+	}
+	return err
 }
 
 // syncDir writes the entries of dir to disk, so that a rename in it stays
