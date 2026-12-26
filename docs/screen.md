@@ -1,6 +1,6 @@
 # Status screens
 
-The `screen` package paints 800x480 1-bit status screens by the rules of the
+The `screen` package paints 1-bit status screens (800x480 with `New`, any size with `NewSize`) by the rules of the
 [TRMNL framework](https://github.com/usetrmnl/trmnl-framework) 3.4.7, with no browser: the
 16x16 grey tiles, border levels, dotted frames, the TRMNL pixel fonts, Inter and Inter Bold, the title bar,
 value, label, description, item, progress bar, divider, the full view and the 2x2 mashup, and
