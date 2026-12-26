@@ -390,20 +390,34 @@ func TestCancelledScanLeavesNoDiscovery(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancel()
 		_ = Scan(ctx, func(Found) {})
-		time.Sleep(time.Second)
 		// Step 2: the next scan must find the display.
 		findSim(t)
 		return
 	}
+	// Step 3: no client may leave the bus with a discovery that it did not stop.
 	s := startSim(t)
-	var starts atomic.Int32
+	var starts, stops, left atomic.Int32
 	s.Hook(func(_ uint32, method string) *dbus.Error {
-		if method == "StartDiscovery" && starts.Add(1) == 1 {
+		switch {
+		case method == "StopDiscovery":
+			stops.Add(1)
+		case method == "StartDiscovery" && starts.Add(1) == 1:
 			time.Sleep(600 * time.Millisecond)
 		}
 		return nil
 	})
+	s.Log(func(_ uint32, event string) {
+		if event == "gone" && starts.Load() > stops.Load() {
+			left.Add(1)
+		}
+	})
 	inChild(t, s.Bus)
+	if left.Load() > 0 {
+		t.Error("a client left the bus with an open discovery")
+	}
+	if !t.Failed() && starts.Load() < 2 {
+		t.Skip("the scan ended before StartDiscovery on this slow CPU")
+	}
 }
 
 func TestForeignSignalDuringConnect(t *testing.T) {

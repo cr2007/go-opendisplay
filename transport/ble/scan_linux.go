@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	"tinygo.org/x/bluetooth"
@@ -173,9 +174,9 @@ func listen(bus *dbus.Conn) (<-chan *dbus.Signal, func(), error) {
 	return ch, func() { bus.RemoveSignal(ch); stop() }, nil
 }
 
-// scanOnce runs one BlueZ discovery on a D-Bus connection of its own and reports
-// new advert data until ctx ends. Its close ends the discovery in BlueZ (ADR 8
-// item 32). A connected display comes once, as a cached report.
+// scanOnce runs one BlueZ discovery on a D-Bus connection of its own (ADR 8 item
+// 32) and reports new advert data until ctx ends. A connected display comes once,
+// as a cached report.
 func scanOnce(ctx context.Context, fn func(Found)) error {
 	bus, err := dbus.ConnectSystemBus()
 	if err != nil {
@@ -183,6 +184,21 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 	}
 	defer bus.Close()
 	return scanBus(ctx, bus, fn)
+}
+
+var startGrace = 2 * time.Second
+
+// startDiscovery starts the discovery. When ctx ends first, it waits startGrace
+// more for the answer, so that the scan can stop what BlueZ started.
+func startDiscovery(ctx context.Context, a dbus.BusObject) error {
+	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(startGrace, cancel) })()
+	err := call(late, a, "org.bluez.Adapter1.StartDiscovery").Err
+	if late.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 // scanBus calls fn for each display report until ctx ends, then gives nil.
@@ -206,7 +222,7 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	for _, f := range st.start(objs) {
 		fn(f)
 	}
-	if err := call(ctx, a, "org.bluez.Adapter1.StartDiscovery").Err; err != nil {
+	if err := startDiscovery(ctx, a); err != nil {
 		return err
 	}
 	defer call(context.Background(), a, "org.bluez.Adapter1.StopDiscovery")
