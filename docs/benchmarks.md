@@ -7,8 +7,6 @@ Go is the Go port in this repository. Python is py-opendisplay 8.2.0.
 
 | Item | Value |
 |---|---|
-| CPU | 11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz, 8 threads |
-| Memory | 31 GiB |
 | OS and kernel | Ubuntu 26.04.1 LTS, 7.0.0-44-generic |
 | BlueZ | 5.85 |
 | Go | go1.27.4 linux/amd64 |

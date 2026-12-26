@@ -90,6 +90,34 @@ func ConfigRead(cfg []byte) [][]byte {
 	return frames
 }
 
+// ConfigWrite joins the frames of a config write (0x41, then 0x42 chunks). The
+// zero value has no open write.
+type ConfigWrite struct {
+	total int
+	data  []byte
+}
+
+// Add takes the body p of a 0x41 or 0x42 frame. It gives the config and true
+// when p ends the write: there the display saves it. It ignores a chunk with no open write.
+func (w *ConfigWrite) Add(op uint16, p []byte) ([]byte, bool) {
+	switch {
+	case op == protocol.CmdConfigWrite && len(p) <= protocol.ConfigChunkSize:
+		w.total = 0
+		return slices.Clone(p), true
+	case op == protocol.CmdConfigWrite:
+		w.total, w.data = int(binary.LittleEndian.Uint16(p)), slices.Clone(p[2:])
+	case w.total > 0:
+		w.data = append(w.data, p...)
+	default:
+		return nil, false
+	}
+	if len(w.data) < w.total {
+		return nil, false
+	}
+	w.total = 0
+	return w.data, true
+}
+
 // Panel is the pixel size and colour scheme of a fake display. The zero Panel
 // is a display of unknown size: no rule that needs the size applies to it.
 type Panel struct {

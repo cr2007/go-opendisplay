@@ -398,6 +398,7 @@ func (d *Device) Config() (*config.Config, error) {
 
 // WriteConfig writes a raw TLV config (0x0041, then 0x0042 chunks).
 // The chunks are 200 bytes: it fails when [Transport.MaxFrame] cannot carry the first frame.
+// A firmware 2.x display ends the session when it saves the config, so the next command opens a new one.
 func (d *Device) WriteConfig(data []byte) error {
 	first, rest := protocol.ConfigWrite(data)
 	if n := len(first) - 2; n > d.room() {
@@ -411,6 +412,7 @@ func (d *Device) WriteConfig(data []byte) error {
 			return err
 		}
 	}
+	d.lost = d.sess != nil && !d.sec2
 	return nil
 }
 

@@ -65,3 +65,19 @@ func TestSetBuzzerVolumeRefuses(t *testing.T) {
 		t.Fatal("a refused call changed the config or the display")
 	}
 }
+
+func TestCommandAfterConfigWriteOpensNewSession(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{7}, 16)
+	d := openFake(t, fw)
+	if err := d.SetBuzzerVolume(buzzerConfig(t), 10); err != nil || fw.reboots != 1 {
+		t.Fatalf("volume on an encrypted 2.x display: %v, %d reboots; want a new session, then 1 reboot", err, fw.reboots)
+	}
+	d = openFake(t, fw)
+	if err := d.WriteConfig(make([]byte, 10)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ReadMSD(); err != nil {
+		t.Fatalf("read after a config write: %v; want a new session, then the reply", err)
+	}
+}

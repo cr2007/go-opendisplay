@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import platform
 import re
 import statistics
@@ -105,8 +104,6 @@ def mib(b: float) -> str:
 
 
 def environment() -> str:
-    cpu = next((ln.split(":", 1)[1].strip() for ln in open("/proc/cpuinfo") if ln.startswith("model name")), "?")
-    mem = next((int(ln.split()[1]) for ln in open("/proc/meminfo") if ln.startswith("MemTotal")), 0)
     osname = next((ln.split("=", 1)[1].strip().strip('"') for ln in open("/etc/os-release")
                    if ln.startswith("PRETTY_NAME=")), "?")
 
@@ -118,8 +115,6 @@ def environment() -> str:
 
     bluez = sh("bluetoothctl", "--version").split()[-1:] or ["?"]
     rows = [
-        ["CPU", f"{cpu}, {os.cpu_count()} threads"],
-        ["Memory", f"{mem / 2**20:.0f} GiB"],
         ["OS and kernel", f"{osname}, {platform.release()}"],
         ["BlueZ", bluez[0]],
         ["Go", sh("go", "version").replace("go version ", "")],
