@@ -1,4 +1,9 @@
-# go-opendisplay
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/cr2007/go-opendisplay/raw/main/docs/img/banner-dark.png">
+    <img src="https://github.com/cr2007/go-opendisplay/raw/main/docs/img/banner-light.png" alt="go-opendisplay: pictures over Bluetooth LE, in your panel's own inks. One picture, dithered by the library into six e-paper palettes." width="100%">
+  </picture>
+</p>
 
 go-opendisplay is a Go library and a command-line tool (CLI) for OpenDisplay e-paper displays over Bluetooth LE.
 It is a port of [py-opendisplay](https://github.com/OpenDisplay/py-opendisplay).
