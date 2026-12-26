@@ -377,7 +377,11 @@ func (m *previewModel) hints() string {
 		b = append(b, keys.pan)
 		zoom.SetHelp("z", "fit")
 	}
-	b = append(b, keys.send, keys.quit)
+	send := keys.send
+	if m.linkErr != nil {
+		send.SetHelp("s", "connect")
+	}
+	b = append(b, send, keys.quit)
 	if c.changed() {
 		b = append(b, keys.reset)
 	} else if slices.ContainsFunc(m.ctrls, (*control).changed) {

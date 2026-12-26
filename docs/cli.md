@@ -120,7 +120,7 @@ about 0.1 s.
 | `x`, `X` | Reset this setting, reset all |
 | `c`, then `1` to `4` | Compare four dither modes, then pick one |
 | `z` | Show the dots of the panel 1:1. Shift with an arrow, or `H` `J` `K` `L`, moves the view |
-| `s` | Send the image |
+| `s` | Send the image. After a failed connect: connect again. Your settings stay |
 | `b` | Beep |
 | `enter` | Write a new buzzer volume. This restarts the display |
 | `q` | Quit |

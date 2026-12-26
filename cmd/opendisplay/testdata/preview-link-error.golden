@@ -53,11 +53,11 @@ s.png                                                                           
 
 no display in range
     0-18 b
-↑↓ choose   ←→ change   s send   q quit   c compare   z 1:1   b beep
+↑↓ choose   ←→ change   s connect   q quit   c compare   z 1:1   b beep
     3-8 f
     15-20 f
-    26-29 f
-    35-38 f
-    44-50 f
-    56-58 f
-    64-67 f
+    26-32 f
+    38-41 f
+    47-53 f
+    59-61 f
+    67-70 f

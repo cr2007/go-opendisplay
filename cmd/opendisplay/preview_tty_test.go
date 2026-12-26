@@ -34,12 +34,20 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// previewChild runs the CLI with a fake display that spec names: "fail:MSG",
-// "bt:MSG", "slow:FILE", "hold:start" or "hold:end", or a panel as "SCHEME WxH".
+// previewChild runs the CLI with a fake display that spec names: "fail:MSG", "late:MSG" (only the
+// first connect fails), "bt:MSG", "slow:FILE", "hold:start" or "hold:end", or a panel as "SCHEME WxH".
 func previewChild(spec string) int {
+	connects := 0
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
+		connects++
 		if msg, ok := strings.CutPrefix(spec, "fail:"); ok {
 			return nil, errors.New(msg)
+		}
+		if msg, ok := strings.CutPrefix(spec, "late:"); ok {
+			if connects == 1 {
+				return nil, errors.New(msg)
+			}
+			return fakePreviewShell(ctx, mono, "")
 		}
 		if msg, ok := strings.CutPrefix(spec, "bt:"); ok {
 			return nil, bluetoothErr(msg)
@@ -270,6 +278,21 @@ func TestPreviewLinkHintBeforeQuit(t *testing.T) {
 		t.Fatalf("%v\n%s", err, term.Screen().Text())
 	}
 	quitWith(t, term, 1, "error: cannot use Bluetooth")
+}
+
+func TestPreviewConnectsAgainInTheTerminal(t *testing.T) {
+	term := startPreview(t, "late:no display in range", 120, 36, stripes(t, mono, "s.png"))
+	if err := term.WaitForText("s connect", 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.SendKeys("s"); err != nil {
+		t.Fatal(err)
+	}
+	ready(t, term)
+	if txt := term.Screen().Text(); !strings.Contains(txt, "s send") || strings.Contains(txt, "not connected") {
+		t.Errorf("screen after the second connect:\n%s", txt)
+	}
+	quit(t, term)
 }
 
 func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
