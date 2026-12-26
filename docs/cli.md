@@ -51,6 +51,11 @@ Ctrl-C while `claim` waits for the button hold sends ABORT and ends the command.
 `upload` reads stdin for the IMAGE `-`. `write-config` asks before it writes; when stdin is not
 a terminal, pass `-y`.
 
+`write-config` first reads the settings of the display. It stops when the display has packets that
+the file does not have and that the CLI only copies: the drive data of the panel (firmware 3.x), Find
+My, and packets it does not know. A panel can stay blank without its drive data. Pass `-keep` to copy
+these packets from the display, or `-discard` to delete them.
+
 `upload` converts an embedded ICC profile (PNG iCCP, JPEG APP2) to sRGB before it dithers, as
 py-opendisplay does. A Display P3, Adobe RGB or ProPhoto photo keeps its colors. The converter
 reads RGB matrix and curve profiles. For another kind (lookup table, CMYK), it keeps the pixels
