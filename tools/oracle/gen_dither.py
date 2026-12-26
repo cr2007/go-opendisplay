@@ -20,6 +20,7 @@ from epaper_dithering import DbsParams, DitherMode, DitherOptions, dither_image
 from PIL import Image
 
 from opendisplay import display_palettes as dp
+from opendisplay.device.imaging import _BWRY_IDENTITY
 from opendisplay.models.enums import ColorScheme
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -196,7 +197,7 @@ def gen_dither() -> int:
 
     (DITHER_OUT / "golden.bin").write_bytes(bytes(blob))
     (DITHER_OUT / "cases.json").write_text(json.dumps(
-        {"epaper_dithering": "7.0.1", "images": img_info, "palettes": pal_info, "cases": cases},
+        {"epaper_dithering": "7.1.0", "images": img_info, "palettes": pal_info, "cases": cases},
         indent=0, separators=(",", ":")) + "\n")
     return len(cases)
 
@@ -223,7 +224,7 @@ def gen_palettes() -> int:
     doc = {
         "panels_4gray": sorted(dp.PANELS_4GRAY),
         "gray4_codes": [{"panel": p, "codes": list(dp.get_gray4_codes(p))} for p in panels],
-        "bwry_codes": [{"panel": p, "codes": list(dp.get_bwry_codes(p))} for p in panels],
+        "bwry_codes": [{"panel": p, "codes": list(_BWRY_IDENTITY)} for p in panels],
         "lookups": lookups,
         "ideal_files": {str(int(k)): v for k, v in dp.IDEAL_PALETTE_FILES.items()},
         "measured_files": [{"panel": k[0], "scheme": int(k[1]), "file": v} for k, v in dp.MEASURED_PALETTE_FILES.items()],
