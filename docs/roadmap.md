@@ -1,6 +1,6 @@
 # Roadmap
 
-These features are planned and not yet built.
+This list shows the done and the planned features.
 
 **Connection**
 - [x] Detect a disconnect that the display starts. On Linux, tinygo bluetooth reports only disconnects that this program starts, so the BLE transport watches the BlueZ `Connected` property.
@@ -27,7 +27,8 @@ These features are planned and not yet built.
 **Protocol and firmware**
 - [x] Partial-update upload flow: `upload -state FILE` and `Device.Update`, through the pipe (0x80). Checked on the display: the firmware accepts a whole-panel partial on this "full frame only" panel. A display without pipe write gets full frames (no 0x76 path yet).
 - [ ] LAN transport (TCP and TLS-PSK). Researched; waits for a display with LAN on. Go `crypto/tls` has no ECDHE-PSK. See [roadmap-research.md](roadmap-research.md) section 2.
-- [ ] Firmware 3.0: SEC2 claim and sessions, drive modes, migration and setup. Researched; waits for a 3.0 device. See [roadmap-research.md](roadmap-research.md) section 5.
+- [x] Firmware 3.0: SEC2 sessions, claim, key rotation and unclaim. Checked against the reference vectors only (no 3.0 device).
+- [ ] Firmware 3.0: drive modes, migration and setup. Researched; waits for a 3.0 device. See [roadmap-research.md](roadmap-research.md) section 5.
 - [ ] Firmware updates (SMP and Silabs OTA). Researched; 2.x ESP32 has no OTA path. See [roadmap-research.md](roadmap-research.md) section 4.
 - [ ] NFC endpoint. Researched; no 2.x firmware has it. See [roadmap-research.md](roadmap-research.md) section 3.
 - [x] ICC profile conversion of source images: RGB matrix profiles. On 36961 test pixels and 4 profiles (Display P3, Adobe RGB, ProPhoto, Rec. 2020), the output equals LittleCMS 2.19 without optimization (0 pixels differ). Against Pillow 13.0.0 with default flags, at most 1 code value differs, in 1.5 to 2.4 percent of the pixels (max CIEDE2000 1.04).
