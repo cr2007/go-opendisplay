@@ -10,7 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/internal/termtext"
+	"github.com/cr2007/go-opendisplay/transport/ble"
 )
 
 var exportCmd = &command{
@@ -25,10 +28,23 @@ var exportCmd = &command{
 	flags: exportFlags,
 }
 
+var backupCmd = &command{
+	name: "backup-config", args: "[flags] FILE.json", nargs: 1,
+	summary: "Save the device config to a new file, never over an old one.",
+	details: "As export-config, but it refuses a FILE that exists. The file holds the encryption key: keep it private.\nwrite-config writes it back.",
+	examples: []string{
+		"opendisplay backup-config before-update.json",
+		"opendisplay backup-config -d AA:BB:CC:DD:EE:FF before-update.json",
+	},
+	link:  true,
+	flags: backupFlags,
+}
+
 var writeCmd = &command{
 	name: "write-config", args: "[flags] FILE.json", nargs: 1,
 	summary: "Write a JSON config file to the device.",
-	details: "On a terminal it asks before it writes. Reboot the display to apply the config.",
+	details: "On a terminal it asks before it writes. Reboot the display to apply the config.\n" +
+		"It refuses a FILE without packets that the display holds and that the CLI only copies, such as the drive data of the panel.",
 	examples: []string{
 		"opendisplay write-config config.json",
 		"opendisplay write-config -y -d AA:BB:CC:DD:EE:FF config.json",
@@ -40,42 +56,62 @@ var writeCmd = &command{
 // exportFlags gives the body of export-config: it saves the config as JSON.
 func exportFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	return func(ctx context.Context, args []string, open opener) error {
-		l, err := open(ctx)
-		if err != nil {
-			return err
-		}
-		c, err := l.config()
-		if err != nil {
-			return err
-		}
-		js, err := config.ExportJSON(c)
-		if err != nil {
-			return err
-		}
-		if err := writePrivate(args[0], js); err != nil {
-			return err
-		}
-		st.stage("")
-		fmt.Fprintf(stdout, "Saved the config to %s (mode 0600, it holds the key).\n", args[0])
-		return nil
+		return saveConfig(ctx, args[0], open, writePrivate)
 	}
 }
 
-// writeFlags adds -y to fs and gives the body of write-config.
+// backupFlags gives the body of backup-config: it saves the config to a new file.
+func backupFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
+	return func(ctx context.Context, args []string, open opener) error {
+		if _, err := os.Lstat(args[0]); err == nil {
+			return usagef("%s exists and a backup never replaces a file; choose another name", args[0])
+		}
+		return saveConfig(ctx, args[0], open, writeNew)
+	}
+}
+
+// saveConfig reads the config of the display and gives its JSON to write.
+func saveConfig(ctx context.Context, file string, open opener, write func(string, []byte) error) error {
+	l, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	js, err := config.ExportJSON(c)
+	if err != nil {
+		return err
+	}
+	if err := write(file, js); err != nil {
+		return err
+	}
+	st.stage("")
+	fmt.Fprintf(stdout, "Saved the config to %s (mode 0600, it holds the key).\n", file)
+	return nil
+}
+
+// writeFlags adds the flags of write-config to fs and gives its body.
 func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	yes := fs.Bool("y", false, "write without a question")
+	keep := fs.Bool("keep", false, "copy the packets that FILE does not have from the display")
+	discard := fs.Bool("discard", false, "delete the packets that FILE does not have")
 	return func(ctx context.Context, args []string, _ opener) error {
 		// Step 1: check the input before any link
 		if !*yes && !isTerminal(os.Stdin) {
 			return usagef("stdin is not a terminal, so write-config cannot ask; pass -y")
 		}
-		cfg, err := readConfigFile(args[0])
-		if err != nil {
-			return err
+		if *keep && *discard {
+			return usagef("use -keep or -discard, not both")
 		}
 		if serving() {
 			return usagef("serve runs: stop it before write-config")
+		}
+		cfg, err := readConfigFile(args[0])
+		if err != nil {
+			return err
 		}
 		// Step 2: find the display and ask
 		f, err := d.find(ctx)
@@ -83,29 +119,88 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 			return err
 		}
 		if !*yes {
-			ok, err := confirm(ctx, fmt.Sprintf("Write config to %s (%s)?", f.Name, f.Address))
-			if err != nil {
+			if err := confirmWrite(ctx, f); err != nil {
 				return err
 			}
-			if !ok {
-				return errors.New("not confirmed, nothing written")
-			}
 		}
-		// Step 3: write the config
+		// Step 3: compare with the display and write the config
 		l, err := d.open(ctx, ctx, f)
 		if err != nil {
 			return err
 		}
-		dev := l.dev
-		defer dev.Close()
-		st.stage("Writing config")
-		if err := dev.WriteConfig(cfg); err != nil {
+		defer l.dev.Close()
+		return writeConfig(l.dev, cfg, *keep, *discard)
+	}
+}
+
+// confirmWrite asks before a config write to f. Any answer but yes is an error.
+func confirmWrite(ctx context.Context, f ble.Found) error {
+	ok, err := confirm(ctx, fmt.Sprintf("Write config to %s (%s)?", f.Name, f.Address))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("not confirmed, nothing written")
+	}
+	return nil
+}
+
+// writeConfig writes c to the display. Without discard it checks first that c
+// has the packets of the display (checkPackets).
+func writeConfig(dev *opendisplay.Device, c *config.Config, keep, discard bool) error {
+	if !discard {
+		if err := checkPackets(dev, c, keep); err != nil {
 			return err
 		}
-		st.stage("")
-		fmt.Fprintln(stdout, "Config written. Reboot the display to apply it.")
+	}
+	raw, err := config.Serialize(c)
+	if err != nil {
+		return err
+	}
+	st.stage("Writing config")
+	if err := dev.WriteConfig(raw); err != nil {
+		return err
+	}
+	st.stage("")
+	fmt.Fprintln(stdout, "Config written. Reboot the display to apply it.")
+	return nil
+}
+
+// checkPackets refuses to write c when that deletes packets of the display that
+// the CLI only copies. With keep it copies them into c.
+func checkPackets(dev *opendisplay.Device, c *config.Config, keep bool) error {
+	st.stage("Reading config")
+	on, err := dev.Config()
+	if errors.Is(err, opendisplay.ErrNoConfig) || errors.Is(err, config.ErrParse) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	lost := keepPackets(on, c)
+	if len(lost) == 0 || keep {
+		return nil
+	}
+	return usagef("nothing written: the display holds packets that the file does not have (%s), and the write deletes them. "+
+		"A panel can stay blank without its drive data. Pass -keep to copy them from the display, or -discard to delete them", strings.Join(lost, ", "))
+}
+
+// keepPackets copies the packets into c that on has, that c has none of, and
+// that the CLI does not read. It gives their names.
+func keepPackets(on, c *config.Config) (lost []string) {
+	if len(c.LengthPrefixed) == 0 {
+		for _, p := range on.LengthPrefixed {
+			lost = append(lost, fmt.Sprintf("0x%02x", p.Type))
+		}
+		c.LengthPrefixed = on.LengthPrefixed
+	}
+	if len(c.FindMyRaw) == 0 && len(on.FindMyRaw) > 0 {
+		lost, c.FindMyRaw = append(lost, "Find My"), on.FindMyRaw
+	}
+	if len(c.UnparsedTail) == 0 && len(on.UnparsedTail) > 0 {
+		lost, c.UnparsedTail = append(lost, "unknown packets"), on.UnparsedTail
+	}
+	return lost
 }
 
 // confirm asks q on the terminal. Only "y" or "yes" is true.
@@ -135,9 +230,10 @@ func ask(ctx context.Context, q string) (string, error) {
 	}
 }
 
-// readConfigFile gives the raw config of a JSON file. It refuses a config that
-// is not valid, or that turns encryption on with an all-zero key.
-func readConfigFile(file string) ([]byte, error) {
+// readConfigFile gives the config of a JSON file, and warns about settings that
+// the CLI does not know. It refuses a config that is not valid, or that turns
+// encryption on with an all-zero key.
+func readConfigFile(file string) (*config.Config, error) {
 	js, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
@@ -154,7 +250,29 @@ func readConfigFile(file string) ([]byte, error) {
 	if zeroKey {
 		return nil, errors.New("config enables encryption with an all-zero key; check encryption_key")
 	}
-	return config.Serialize(c)
+	if unknown := config.UnknownFields(js); len(unknown) > 0 {
+		fmt.Fprintf(stderr, "warning: this version does not know these settings of %s and does not write them: %s\n", file, termtext.Clean(strings.Join(unknown, ", ")))
+	}
+	return c, nil
+}
+
+// writeNew writes b to a new file with mode 0600. It fails when file exists.
+func writeNew(file string, b []byte) error {
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(file)
+	}
+	return err
 }
 
 // writePrivate writes b to file with mode 0600. It writes a temporary file

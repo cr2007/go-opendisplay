@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -56,8 +57,8 @@ func TestGolden(t *testing.T) {
 	if err := json.Unmarshal(readGolden(t, "cases.json"), &cases); err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 33 {
-		t.Fatalf("got %d golden cases, want 33", len(cases))
+	if len(cases) != 35 {
+		t.Fatalf("got %d golden cases, want 35", len(cases))
 	}
 	for _, gc := range cases {
 		t.Run(gc.Name, func(t *testing.T) {
@@ -313,5 +314,22 @@ func TestUnknownRotationGivesZeroCapability(t *testing.T) {
 	c := &Config{Displays: []DisplayConfig{{Rotation: 45}}}
 	if caps, err := c.Capabilities(); err != nil || caps.Rotation != 0 {
 		t.Fatalf("rotation byte 45: %d degrees, %v; want 0", caps.Rotation, err)
+	}
+}
+
+func TestUnknownFields(t *testing.T) {
+	doc := []byte(`{"packets": [
+		{"id": "32", "fields": {"cs_pin_2": "1", "reserved_pin_2": "2", "frame_shape": "7", "": "5"}},
+		{"id": 37, "fields": {"inputpin1": "1", "reserved_pin_8": "2", "input_flags": "1", "isused": "1", "new_pin": "3"}},
+		{"id": "42", "fields": {"reserved_pin_1": "1"}},
+		{"id": "45", "fields": {"flags": "1"}}, {"id": "45"}]}`)
+	want := []string{"binary_input.new_pin", "display.", "display.frame_shape", "packet 45"}
+	if got := UnknownFields(doc); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for _, name := range []string{"src/old_names.json", "edge_values.export.json", "everything_kept.export.json"} {
+		if got := UnknownFields(readGolden(t, name)); len(got) != 0 {
+			t.Errorf("%s: unknown fields %q", name, got)
+		}
 	}
 }

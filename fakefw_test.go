@@ -66,6 +66,8 @@ type fakeFW struct {
 	partialRect  image.Rectangle
 	cfgFrames    [][]byte
 	cfg          []byte
+	cfgReads     int
+	cfgLink      func(read int, frames [][]byte) [][]byte
 	cfgW         fwsim.ConfigWrite
 	saves        int
 	reboots      int
@@ -195,7 +197,12 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		f.ack()
 		f.finish(p, 0x82)
 	case protocol.CmdConfigRead:
-		for _, c := range fwsim.ConfigRead(f.cfg) {
+		f.cfgReads++
+		frames := fwsim.ConfigRead(f.cfg)
+		if f.cfgLink != nil {
+			frames = f.cfgLink(f.cfgReads, frames)
+		}
+		for _, c := range frames {
 			f.reply(c)
 		}
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:

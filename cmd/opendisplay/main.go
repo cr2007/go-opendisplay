@@ -37,7 +37,7 @@ type command struct {
 	flags    func(fs *flag.FlagSet) func(ctx context.Context, args []string, open opener) error
 }
 
-var commands = []*command{scanCmd, infoCmd, uploadCmd, buzzCmd, volumeCmd, exportCmd, writeCmd, rebootCmd, sleepCmd, rawCmd}
+var commands = []*command{scanCmd, infoCmd, uploadCmd, buzzCmd, volumeCmd, exportCmd, backupCmd, writeCmd, rebootCmd, sleepCmd, rawCmd}
 
 type link struct {
 	dev      *opendisplay.Device

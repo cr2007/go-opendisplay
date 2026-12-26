@@ -48,7 +48,7 @@ for _, p := range tr.Feed(a) {
 | `config` | TLV config parse, serialize, JSON import/export |
 | `imaging` | Normalize, rotate, Pillow-exact fit, encoders, 9-bit-window zlib, partial-update helpers |
 | `icc` | Read the ICC profile of a PNG or JPEG, convert RGB matrix profiles to sRGB |
-| `dither` | Port of epaper-dithering 7.0.1 |
+| `dither` | Port of epaper-dithering, compared with version 7.1.0 |
 | `palettes` | Measured and ideal palettes per panel |
 | `advert` | Advertisement (MSD) parsing, button bytes, `PressTracker`, `BatteryFilter` |
 | `payload` | LED, buzzer, firmware version and ident payloads |
