@@ -145,14 +145,28 @@ func confirmWrite(ctx context.Context, f ble.Found) error {
 	return nil
 }
 
-// writeConfig writes c to the display. Without discard it checks first that c
-// has the packets of the display (checkPackets).
+// writeConfig writes c to the display. First it compares c with the config of
+// the display, or with an empty one when that has none or does not parse:
+// checkPackets, but not with discard, and warnKey.
 func writeConfig(dev *opendisplay.Device, c *config.Config, keep, discard bool) error {
+	// Step 1: compare c with the config of the display
+	st.stage("Reading config")
+	on, err := dev.Config()
+	if errors.Is(err, opendisplay.ErrNoConfig) || errors.Is(err, config.ErrParse) {
+		on, err = &config.Config{}, nil
+	}
+	if err != nil {
+		return err
+	}
 	if !discard {
-		if err := checkPackets(dev, c, keep); err != nil {
+		if err := checkPackets(on, c, keep); err != nil {
 			return err
 		}
 	}
+	if err := warnKey(dev, on, c); err != nil {
+		return err
+	}
+	// Step 2: write c
 	raw, err := config.Serialize(c)
 	if err != nil {
 		return err
@@ -166,17 +180,37 @@ func writeConfig(dev *opendisplay.Device, c *config.Config, keep, discard bool) 
 	return nil
 }
 
-// checkPackets refuses to write c when that deletes packets of the display that
-// the CLI only copies. With keep it copies them into c.
-func checkPackets(dev *opendisplay.Device, c *config.Config, keep bool) error {
-	st.stage("Reading config")
-	on, err := dev.Config()
-	if errors.Is(err, opendisplay.ErrNoConfig) || errors.Is(err, config.ErrParse) {
+// warnKey says before the write of c that a firmware 2.x display then needs
+// another key, or none. Firmware 3.x does not take a key from a config.
+func warnKey(dev *opendisplay.Device, on, c *config.Config) error {
+	next := activeKey(c)
+	if next == activeKey(on) {
 		return nil
 	}
-	if err != nil {
+	v, err := dev.FirmwareVersion()
+	if err != nil || v.Major >= 3 {
 		return err
 	}
+	step := "the key file must hold the encryption_key of the config file"
+	if next == (config.EncryptionKey{}) {
+		step = "delete the key file"
+	}
+	fmt.Fprintf(stderr, "warning: this write changes the encryption of the display at once, also when the link drops before the reply. "+
+		"After it, %s, or no command opens the display\n", step)
+	return nil
+}
+
+// activeKey gives the key that c turns on, or the zero key without encryption.
+func activeKey(c *config.Config) config.EncryptionKey {
+	if c.Security == nil || c.Security.EncryptionEnabled == 0 {
+		return config.EncryptionKey{}
+	}
+	return c.Security.EncryptionKey
+}
+
+// checkPackets refuses to write c when that deletes packets of on, the config of
+// the display, that the CLI only copies. With keep it copies them into c.
+func checkPackets(on, c *config.Config, keep bool) error {
 	lost := keepPackets(on, c)
 	if len(lost) == 0 || keep {
 		return nil

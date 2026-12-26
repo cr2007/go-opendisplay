@@ -48,6 +48,10 @@ A string that is longer than its field is also an error (2026-12-23): the Wi-Fi 
    - A display with no config, or with one that does not parse, gets the write: then the write is the repair.
    - `Device.WriteConfig` has no check. It writes the bytes that it gets, and `SetBuzzerVolume` writes back what it read.
    - Tests: `TestWriteConfigKeepsPackets`, `TestConfigBackupAndWriteOnBlueZ`. No 3.x display was at hand.
+13. **A write that changes the key says so first (2026-12-27).** Firmware 2.27.1 loads a saved config at once and ends the session before it answers (`communication.cpp:204-216`, `648-652`). After a config with another key, the key file is wrong, and each command fails, also the reboot that the CLI asks for. The CLI said nothing. Now `write-config` compares the key that is on in both configs. When they differ, it prints a warning before the write, so the person also sees it when the link drops before the reply (`warnKey`).
+   - The CLI does not change the key file. The config file holds the key, so nothing is lost.
+   - Firmware 3.x gets no warning. It refuses another key (0x11), and it keeps its key when the file has none (`shared/core/od_cfg_policy.h` in 3.4.0).
+   - Test: `TestWriteConfigWarnsAboutTheKey`.
 
 ## Consequences
 

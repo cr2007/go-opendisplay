@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -63,6 +64,7 @@ type fakeDisplay struct {
 	onClose     func()
 	direct      bool
 	hold, drop  uint16
+	major       byte
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -103,7 +105,7 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 			f.notes <- c
 		}
 	case protocol.CmdFirmwareVersion:
-		f.notes <- fwsim.FirmwareVersion(2, 27, 1)
+		f.notes <- fwsim.FirmwareVersion(cmp.Or(f.major, 2), 27, 1)
 	case protocol.CmdConfigWrite:
 		p := frame[2:]
 		if n := int(binary.LittleEndian.Uint16(p)); len(p) >= 2 && n > len(p)-2 {

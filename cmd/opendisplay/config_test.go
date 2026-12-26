@@ -135,6 +135,50 @@ func TestWriteConfigKeepsPackets(t *testing.T) {
 	}
 }
 
+func TestWriteConfigWarnsAboutTheKey(t *testing.T) {
+	withKey := func(b byte) *config.Config {
+		c := fakeConfig()
+		c.Security = &config.SecurityConfig{EncryptionEnabled: 1, EncryptionKey: config.EncryptionKey{b}}
+		return c
+	}
+	for _, c := range []struct {
+		name          string
+		major         byte
+		display, file *config.Config
+		want          string
+	}{
+		{"another key", 2, withKey(1), withKey(2), "the key file must hold"},
+		{"encryption on", 2, fakeConfig(), withKey(2), "the key file must hold"},
+		{"encryption off", 2, withKey(1), fakeConfig(), "delete the key file"},
+		{"the same key", 2, withKey(1), withKey(1), ""},
+		{"firmware 3 keeps its key", 3, withKey(1), fakeConfig(), ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, _, _, errOut := fakeShell(t)
+			fd, err := fakeDisplayWith(c.display)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fd.major = c.major
+			dev, err := opendisplay.Open(fd, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writeConfig(dev, c.file, false, false); err != nil {
+				t.Fatal(err)
+			}
+			if fd.written == nil {
+				t.Error("nothing written")
+			}
+			got := errOut.String()
+			warns := strings.Contains(got, "warning")
+			if warns != (c.want != "") || !strings.Contains(got, c.want) {
+				t.Errorf("stderr %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestReadConfigFileWarnsAboutUnknownNames(t *testing.T) {
 	js, err := os.ReadFile("../../config/testdata/full.export.json")
 	if err != nil {
