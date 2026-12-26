@@ -11,11 +11,12 @@ cases, so this page compares only the cost: time, memory and size.
 | Word | What it means | To compare |
 |---|---|---|
 | ms | millisecond, a thousandth of a second | a blink of the eye takes about [300 ms](https://pubmed.ncbi.nlm.nih.gov/19157026); a reaction within 100 ms [feels instant](https://www.nngroup.com/articles/response-times-3-important-limits/) |
-| MiB | mebibyte, about a million bytes | the file of the test photo has 3.5 MiB |
+| MB | megabyte, a million bytes | the file of the test photo has 3.7 MB |
 | CPU time | the work of all processor cores, added | four cores busy for 100 ms give 400 ms |
 | Peak memory | the most working memory (RAM) that the program held | |
 | All cores, one core | the program can use the whole processor, or only one part of it | very small computers have one core |
 | Median | the middle one of all measured times | one slow run does not move it |
+| SDK | software development kit, a package of code that other programs use | the Python SDK is py-opendisplay |
 
 An e-paper display has only a few inks. A photo must first become a pattern of dots in those inks; this is called
 dithering. The cases below differ in the inks and in the way to place the dots:
@@ -91,19 +92,19 @@ The benchmark program starts, decodes the photo, prepares it for an 800x480 pane
 |---|---|---|
 | Time | 115 ms | 490 ms |
 | CPU time | 176 ms | 1328 ms |
-| Peak memory | 22 MiB | 79 MiB |
+| Peak memory | 23 MB | 83 MB |
 
-<img src="img/python-cost.png" width="640" alt="Squares to scale: from a cold start, one picture costs Go 115 ms, 22 MiB of memory and 10 MiB of disk, and Python 490 ms, 79 MiB and 103 MiB.">
+<img src="img/python-cost.png" width="640" alt="Squares to scale: from a cold start, one picture costs Go 115 ms, 23 MB of memory and 10 MB of disk, and Python 490 ms, 83 MB and 108 MB.">
 
 ## Start, size and platforms
 
 | Dimension | Go v0.16.4 | Python 8.16.0 | Verdict |
 |---|---|---|---|
-| Start-up, `--help` | 2.4 ms, 8.1 MiB | 416 ms, 61 MiB | Go |
-| Install | one static binary, 9.8 MiB stripped | 103 MiB venv plus a Python 3.13 runtime | Go |
-| Third-party dependencies (Linux) | 22 | 17 | Python |
-| Platforms without a compiler | Linux amd64, arm64, armv7, 386, riscv64; Windows amd64, arm64 | some packages have no wheel for Linux armv7, 386, riscv64 or Windows arm64 | Go |
-| macOS | needs a cgo build on a Mac (not tested) | works | Python |
+| Start-up, `--help` | 2.4 ms, 8.5 MB | 416 ms, 64 MB | Go |
+| Install | one file of 10 MB | 108 MB of packages, and Python itself | Go |
+| Packages from other projects (Linux) | 22 | 17 | Python |
+| Platforms that need no C compiler | Linux amd64, arm64, armv7, 386, riscv64; Windows amd64, arm64 | Linux and Windows amd64, Linux arm64; some packages have no ready-made file for Linux armv7, 386, riscv64 or Windows arm64 | Go |
+| macOS | a release file exists; not tested with a real display | works | Python |
 | Feature scope | firmware 2.x, and 3.x SEC2 sessions and claim without a 3.0 device test ([parity table](python-parity.md)) | full, including firmware 3.0, LAN and updates | Python |
 
 ## On the display
@@ -115,9 +116,9 @@ alternated. These rows were not measured again with 8.16.0.
 |---|---|---|---|
 | CLI upload, wall time | 15.4 s | 16.0 s with `--no-wait`; 67.0 s by default | Tie (Go by default) |
 | CLI upload, CPU time | 0.20 s | 1.58 s | Go |
-| CLI upload, peak memory | 41 MiB | 97 MiB | Go |
+| CLI upload, peak memory | 43 MB | 102 MB | Go |
 | CLI info, wall time | 9.4 s | 8.6 s | Tie |
-| CLI info, CPU and memory | 0.02 s, 9.7 MiB | 1.45 s, 75 MiB | Go |
+| CLI info, CPU and memory | 0.02 s, 10 MB | 1.45 s, 79 MB | Go |
 | BLE transfer and panel refresh | 4.2 s and 4.2 s | 4.4 s and 4.2 s | Tie (set by the link and the panel) |
 
 The default Python CLI upload is slow for one reason. It allows 60 s for a redraw, and that allowance
