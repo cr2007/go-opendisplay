@@ -1,123 +1,175 @@
 # Command line
 
-## Commands
+`opendisplay COMMAND` does one thing with a display. `opendisplay help COMMAND` shows the flags and examples of a
+command.
+
+- [Find the command](#find-the-command)
+- [Select the display](#select-the-display)
+- [Send an image](#send-an-image)
+- [Save and write the settings](#save-and-write-the-settings)
+- [Preview](#preview): tune the picture before you send it
+- [Shell](#shell): type many commands on one connection
+- [Serve](#serve): keep the connection open for scripts
+- [Stop a command](#stop-a-command) and [exit status](#exit-status)
+- [Shell completion](#shell-completion)
+- [Encryption key (firmware 2.x)](#encryption-key-firmware-2x)
+
+## Find the command
+
+| To do this | Run this |
+|---|---|
+| List the displays in range | `opendisplay scan` |
+| Show the display, power and hardware | `opendisplay info` |
+| Send an image | `opendisplay upload -fit cover photo.jpg` |
+| See the result as a file, send nothing | `opendisplay upload -dry-run -preview out.png photo.jpg` |
+| Tune the image in the terminal, then send it | `opendisplay preview photo.jpg` |
+| Beep, to find a display | `opendisplay buzz` |
+| Play a melody | `opendisplay buzz -melody "C6/8 E6/8 G6/8 R/16 C7/4"` |
+| Make the buzzer quieter (50 is the loudest) | `opendisplay volume -set 10` |
+| Save the settings | `opendisplay export-config config.json` |
+| Save the settings, never over an old file | `opendisplay backup-config before-update.json` |
+| Write the settings | `opendisplay write-config config.json` |
+| Restart the display | `opendisplay reboot` |
+| Put the display to sleep for 10 minutes | `opendisplay sleep -s 600` |
+| Type many commands on one connection | `opendisplay shell` |
+| Keep the connection open for other calls | `opendisplay serve` |
+| Make a demo status board (800x480), send its exact dots | `opendisplay render-demo board.png`, then `opendisplay upload -exact board.png` |
+| Send one raw command | `opendisplay raw -cmd 0043` |
+
+`volume -set` restarts the display.
+
+Firmware 3.x only. To claim a display is to give it a key, so that only a program with this key can use it:
+
+| To do this | Run this |
+|---|---|
+| Claim a display: type its code, save the new key | `opendisplay claim` |
+| Get a new key from the display | `opendisplay rotate-key` |
+| Remove the claim | `opendisplay unclaim` |
+
+## Select the display
+
+With one display in range, you need no flag. The CLI looks in this order:
+
+1. `-d ADDRESS`, or `-d NAME` with the name that `scan` shows.
+2. The variable `OPENDISPLAY_DEVICE`.
+3. The only display that answers the scan.
+
+The scan takes 5 s. When no display answers in that time, the CLI waits up to 20 s for the first one. When several
+displays answer, it lists them and asks for `-d`.
+
+## Send an image
+
+`upload` reads a PNG, JPEG or GIF file. With `-` as the name, it reads the image from stdin (not in the
+shell).
+
+- To send only the change, without a flash, see [Partial refresh](partial-refresh.md).
+- To draw your own status board, see [Status screens](screen.md).
+
+**Colors.** Some photos have their own color profile, for example Display P3 or Adobe RGB. `upload` converts it, so the
+photo keeps its colors. It cannot read table and CMYK profiles: then it leaves the colors as they are and prints one
+warning. The [test notes](../icc/testdata/README.md) compare the result with two other programs.
+
+## Save and write the settings
+
+The settings of a display are in one JSON file.
 
 ```sh
-opendisplay scan                                  # list the displays in range
-opendisplay info                                  # device, display, power and hardware
-opendisplay upload -fit cover photo.jpg           # send an image
-opendisplay upload -dry-run -preview out.png photo.jpg
-opendisplay buzz                                  # one short beep, to find a display
-opendisplay buzz -melody "C6/8 E6/8 G6/8 R/16 C7/4"
-opendisplay volume -set 10                        # quieter buzzer (50 is the loudest); restarts the display
-opendisplay export-config config.json
-opendisplay backup-config before-update.json       # the same file, but never over an old one
-opendisplay write-config config.json
-opendisplay claim                                 # firmware 3.x: claim, type the code, save the key
-opendisplay rotate-key                            # firmware 3.x: a new key from the display
-opendisplay unclaim                               # firmware 3.x: remove the claim
-opendisplay completion bash                       # print a shell completion script
-opendisplay reboot
-opendisplay sleep -s 600
-opendisplay raw -cmd 0043
-opendisplay shell                                 # connect once, then type commands
-opendisplay serve                                 # hold the link; later calls use it
-opendisplay preview photo.jpg                     # tune the dither in a terminal UI, then send
-opendisplay render-demo board.png                 # a 1-bit status board, no browser
-opendisplay upload -exact board.png               # send its pixels unchanged
+opendisplay backup-config before-update.json   # stops when the file exists
+opendisplay export-config config.json          # replaces the file when it exists
+opendisplay write-config config.json           # asks first; -y does not ask
 ```
 
-Run `opendisplay help COMMAND` to see the flags and examples of a command.
+**The file holds the encryption key.** Do not share it. On Linux and macOS, only you can read it (mode 0600). On Windows,
+keep it in a private folder.
 
-The display is `-d ADDRESS` (or an advertised name), else `$OPENDISPLAY_DEVICE`, else the only
-display that answers the scan. The scan takes 5 s; when no display answers in that time, it waits up to
-20 s for the first one. When several displays answer, the CLI lists them and asks for `-d`.
+`write-config` needs `-y` when stdin is not a terminal, for example in a script.
 
-Results go to stdout and status goes to stderr. On a terminal, one status line shows the stage
-and the upload progress. Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
-Ctrl-C during an upload closes the link. The first Ctrl-C prints `stopping (press Ctrl-C again to quit at once)` at once, then
-the CLI stops the melody and closes the link, which can take up to 5 s. A second Ctrl-C quits at once.
-SIGTERM (`kill`, `timeout`, `systemctl stop`) stops the command in the same way, ends a
-shell or `serve`, and prints `stopping (send SIGTERM again to quit at once)`. A second
-SIGTERM or Ctrl-C quits at once. After the link is closed, `serve` exits 0, so its systemd
-unit needs no extra setting. Each other command and the shell end by SIGTERM: a shell shows
-status 143, and systemd marks an unfinished `Type=oneshot` unit as failed. On Windows, and
-as PID 1 in a container, they exit with status 143 instead.
-Ctrl-C while `claim` waits for the button hold sends ABORT and ends the command.
+### When `write-config` stops
 
-## JSON, input and color profiles
+Some settings files do not have all the data that the display has. The most important is the drive data of the panel in
+firmware 3.x: without it, the panel can stay blank. So `write-config` first reads the display, and it stops when the
+write would delete one of these:
 
-`scan -json` and `info -json` print JSON. `info -json` never holds the key or the Wi-Fi password.
-`upload` reads stdin for the IMAGE `-`. `write-config` asks before it writes; when stdin is not
-a terminal, pass `-y`.
+- the drive data of the panel,
+- the Find My data,
+- data that the CLI does not know.
 
-`write-config` first reads the settings of the display. It stops when the display has packets that
-the file does not have and that the CLI only copies: the drive data of the panel (firmware 3.x), Find
-My, and packets it does not know. A panel can stay blank without its drive data. Pass `-keep` to copy
-these packets from the display, or `-discard` to delete them.
+Then run it again with one of these flags:
 
-`upload` converts an embedded ICC profile (PNG iCCP, JPEG APP2) to sRGB before it dithers, as
-py-opendisplay does. A Display P3, Adobe RGB or ProPhoto photo keeps its colors. The converter
-reads RGB matrix and curve profiles. For another kind (lookup table, CMYK), it keeps the pixels
-and prints one warning line. It skips a profile whose description names sRGB. The output equals
-LittleCMS 2.19 without optimization, and it is within 1 code value of Pillow 13.0.0 with default
-flags. See `icc/testdata/README.md`.
+| Flag | What it does |
+|---|---|
+| `-keep` | Copies the missing data from the display into the write. Use this when you are not sure. |
+| `-discard` | Deletes the data from the display. |
 
-## Partial refresh and status screens
+`write-config` also prints a warning for each setting in the file that this version does not know. It does not write
+those settings.
 
-See [partial-refresh.md](partial-refresh.md) and [screen.md](screen.md).
+### JSON output
+
+`scan -json` and `info -json` print JSON for scripts. `info -json` never holds the key or the Wi-Fi password.
+
+## Preview
+
+`opendisplay preview photo.jpg` shows the image as the panel will show it. Change a setting, and the image follows in
+about 0.1 s.
+
+| Key | What it does |
+|---|---|
+| arrows | Select a setting and change it |
+| the underlined letter of a setting | Go to the setting. For a list, such as the rotation, press it again for the next value: `r` `r` turns the image by 90 degrees |
+| `x`, `X` | Reset this setting, reset all |
+| `c`, then `1` to `4` | Compare four dither modes, then pick one |
+| `z` | Show the dots of the panel 1:1. Shift with an arrow, or `H` `J` `K` `L`, moves the view |
+| `s` | Send the image |
+| `b` | Beep |
+| `enter` | Write a new buzzer volume. This restarts the display |
+| `q` | Quit |
+
+The settings are in four groups: ink (dither mode, palette), place (fit, rotation), light (exposure, saturation, tone,
+gamut) and display (buzzer volume). A line at the bottom explains the selected value. A dot marks a setting that you
+changed, and a notch on a bar shows its default.
+
+The first send redraws the whole panel. Later sends change only the dots that differ, when the
+[display allows it](partial-refresh.md#which-displays-can-do-it). After 5 such sends, the next one redraws the whole panel.
+
+### Terminals
+
+| Terminal | How the image looks |
+|---|---|
+| Ghostty, kitty and WezTerm, with 256 colors or more | A real image (kitty graphics) |
+| Others, or with `-image blocks` | Colored text blocks, only in the inks of the panel |
+| With `NO_COLOR` set | Shade characters |
+
+`-no-motion` turns the animation of the bars off.
 
 ## Shell
 
-`opendisplay shell` connects once, reads the config once and shows a prompt with the display
-name, for example `OD123456> `. Type `upload`, `buzz`, `volume`, `info`, `reboot`, `sleep`, `raw` or
-`export-config` or `backup-config` with the same flags as on the command line. They run on the same link.
-Quotes keep spaces in an argument: `buzz -melody 'C6/8 E6/8'`. Type `help`, `help COMMAND`,
-`exit` or `quit`, or press Ctrl-D to exit.
+`opendisplay shell` connects once. Then you type commands without `opendisplay` in front:
 
-Ctrl-C stops the command that runs and returns to the prompt. At the prompt, Ctrl-C clears
-the line. When the link drops, the shell prints `Link lost. Reconnecting.` and connects again
-before the next command. After `reboot` or `sleep` it connects again only when a command needs
-the display.
+```
+OD123456> buzz -melody 'C6/8 E6/8'
+OD123456> upload photo.png
+OD123456> exit
+```
 
-With no terminal on stdin, the shell reads one command per line, shows no prompt and stops at
-the first error:
+- These commands work: `upload`, `buzz`, `volume`, `info`, `reboot`, `sleep`, `raw`, `export-config` and
+  `backup-config`, with the same flags as on the command line.
+- Quotes keep the spaces of an argument, as in the melody above.
+- `help` lists the commands. `exit`, `quit` or Ctrl-D ends the shell.
+- Ctrl-C stops the command that runs. At the prompt, it clears the line.
+- When the connection drops, or after `reboot` or `sleep`, the shell connects again before the next command that needs
+  the display.
+
+**In a script**, send the commands through a pipe, one on each line. The shell then shows no prompt and stops at the first
+error:
 
 ```sh
 printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell
 ```
 
-## Preview
-
-`opendisplay preview IMAGE` connects, then shows the image as the panel will show it. The right
-column holds the settings in four groups: ink (dither mode, palette), place (fit, rotation), light
-(exposure, saturation, tone, gamut) and display (the buzzer volume). Arrows choose and change, and
-the underlined letter of a name goes to it: `r` `r` turns the image by 90 degrees. A line at the
-bottom explains the selected value. A dot marks a setting that differs from its default, and a notch
-shows the default on its bar. `x` resets the setting, `X` resets all. The image follows about 0.1 s
-after the last change. `c` shows four dither modes side by side, and `1` to `4` picks
-one. `z` shows the panel pixels 1:1, one pixel in each half cell; shift with an arrow, or `H J K L`,
-pans. `s` sends the frame. The first send is a full refresh. Later sends change only the pixels that
-differ, as a partial refresh with no flash, when the display allows it. `b` beeps. A new volume
-waits for enter, because it restarts the display.
-
-Images use kitty graphics (Unicode placeholders) in Ghostty, kitty and WezTerm when the terminal
-has 256 colours or more, and coloured text blocks elsewhere; `-image blocks` forces the blocks. A text block shows only
-the inks of the panel, never a blend: the frame is scaled to the cells and dithered again with the
-same mode, so the tones stay.
-With `NO_COLOR` set, the image shows as shade glyphs. `-no-motion` turns the bar animations off;
-a slow dither still shows a busy text.
-
 ## Serve
 
-`opendisplay serve` connects once and holds the link. Then it waits on a Unix socket:
-`$XDG_RUNTIME_DIR/opendisplay.sock`, else `/run/user/UID/opendisplay.sock`, else `opendisplay.sock` in the
-folder `opendisplay-UID` of the temp folder. So a cron job finds the same serve. The socket has mode 0600. serve and its callers refuse a folder that is a link, belongs to another
-user or is open to other users.
-While it runs, `info`, `upload`, `buzz`, `volume`, `export-config`, `backup-config`, `reboot`, `sleep` and `raw`
-in other terminals or scripts use its link. They skip the connect. `serve` holds the device lock, so a
-command for another display (`-d` or `$OPENDISPLAY_DEVICE`) fails until `serve` stops. Windows has no
-device lock: there the command connects on its own.
+Most of the time of a short command is the connect. `serve` keeps the connection open, and other calls use it:
 
 ```sh
 opendisplay serve &
@@ -125,23 +177,62 @@ opendisplay buzz                  # 0.1 s, not 7 to 13 s
 opendisplay upload photo.png
 ```
 
-Commands run one at a time, in the folder of the caller. Output, the status line and the exit
-code come back to the caller. Ctrl-C in the caller stops its command. Ctrl-C in serve stops
-serve. A lost link connects again before the next command, as in the shell. `shell` and
-`write-config`, `claim`, `rotate-key` and `unclaim` refuse to start while serve runs, because a second session breaks the session of
-serve.
+| Command | While `serve` runs |
+|---|---|
+| `info`, `upload`, `buzz`, `volume`, `export-config`, `backup-config`, `reboot`, `sleep`, `raw` | Use the connection of `serve`, one at a time |
+| `shell`, `preview`, `write-config`, `claim`, `rotate-key`, `unclaim` | Do not start: a second session would break the first one |
+| A command for another display | Fails until `serve` stops. On Windows, it connects on its own |
+
+The output and the exit status come back to the call that you made. File names are relative to the folder of that call.
+Ctrl-C in the call stops only its command. A lost connection comes back before the next command.
+
+### Where the socket is
+
+`serve` and its callers meet at a Unix socket. The first of these that your system has gives the path:
+
+1. The variable `XDG_RUNTIME_DIR`: `$XDG_RUNTIME_DIR/opendisplay.sock`
+2. The folder `/run/user/UID`: `/run/user/UID/opendisplay.sock`
+3. The temp folder: `opendisplay.sock` in its folder `opendisplay-UID`
+
+So a cron job, which has no `XDG_RUNTIME_DIR`, finds the same `serve`. Only you can use the socket (mode 0600). `serve`
+and its callers refuse a folder that is a link, that belongs to another user, or that is open to other users.
+
+## Stop a command
+
+Press Ctrl-C once. The CLI prints a line at once, stops the melody and closes the connection. This can take up to 5 s.
+Press Ctrl-C again to quit at once.
+
+SIGTERM (`kill`, `timeout`, `systemctl stop`) does the same, and it also ends a shell or `serve`. While `claim` waits
+for the button, Ctrl-C cancels the claim on the display too.
+
+## Exit status
+
+Results go to stdout. Status lines, such as the upload progress, and errors go to stderr. So a pipe gets only the result.
+
+| Status | Meaning |
+|---|---|
+| 0 | OK |
+| 1 | Error |
+| 2 | Wrong use, for example a flag that does not exist |
+| 130 | Stopped with Ctrl-C |
+| 143 | Stopped with SIGTERM |
+
+`serve` is different: after Ctrl-C or SIGTERM it closes the connection and exits with 0, so its systemd unit needs no
+extra setting.
+
+The other commands and the shell end by the signal itself. A shell shows this as 143, and systemd marks an unfinished
+`Type=oneshot` unit as failed. On Windows, and as process 1 in a container, they exit with the status 143.
 
 ## Shell completion
 
-`opendisplay completion bash|zsh|fish` prints a completion script. It completes the commands,
-the flags, the flag values, image and JSON files, and the addresses of the key files. Install it
-for one user:
+`opendisplay completion bash|zsh|fish` prints a script that completes the commands, flags, values, file names and the
+addresses of your key files. Install it for your user:
 
 ```sh
 # bash (needs bash-completion)
 dir=${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions
 mkdir -p "$dir" && opendisplay completion bash > "$dir/opendisplay.bash"
-# zsh: write it to a directory in $fpath, then run compinit
+# zsh
 mkdir -p ~/.zfunc && opendisplay completion zsh > ~/.zfunc/_opendisplay
 # fish
 opendisplay completion fish > ~/.config/fish/completions/opendisplay.fish
@@ -151,10 +242,15 @@ For zsh, put `fpath=(~/.zfunc $fpath)` in `~/.zshrc` before `autoload -Uz compin
 
 ## Encryption key (firmware 2.x)
 
-Put the 16-byte key as 32 hex characters in
-`~/.config/go-opendisplay/keys/<MAC without colons>.key`, mode 0600, or pass `-key-file`.
-The CLI never prints the key. An exported config holds the key, so `export-config`
-and `backup-config` write it with mode 0600.
-On macOS, CoreBluetooth hides the MAC: `scan` shows a UUID instead, and the key file name is
-that UUID in capitals, with its dashes (`keys/<UUID>.key`). The hint of a missing key shows the
-exact name. `-d` takes the UUID or the display name.
+A display with encryption needs its key: 16 bytes, written as 32 hex characters. Save it in a file that only you can
+read (mode 0600):
+
+| System | File |
+|---|---|
+| Linux and Windows | `~/.config/go-opendisplay/keys/AABBCCDDEEFF.key`, the address of the display in capitals, without colons |
+| macOS | `~/.config/go-opendisplay/keys/<UUID>.key`, the UUID that `scan` shows, in capitals and with its dashes |
+
+macOS hides the address of a display and gives a UUID in its place. There, `-d` takes the UUID or the name.
+
+When the key is missing, the error shows the exact file name. To use another file, pass `-key-file FILE` or set
+`OPENDISPLAY_KEY_FILE`. The CLI never prints the key.
