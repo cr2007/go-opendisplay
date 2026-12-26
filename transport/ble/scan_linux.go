@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	"tinygo.org/x/bluetooth"
@@ -173,14 +174,35 @@ func listen(bus *dbus.Conn) (<-chan *dbus.Signal, func(), error) {
 	return ch, func() { bus.RemoveSignal(ch); stop() }, nil
 }
 
-// scanOnce runs one BlueZ discovery and reports new advert data until ctx ends
-// (ADR 8). A connected display comes once, as a cached report.
+// scanOnce runs one BlueZ discovery on a D-Bus connection of its own (ADR 8 item
+// 32) and reports new advert data until ctx ends. A connected display comes once,
+// as a cached report.
 func scanOnce(ctx context.Context, fn func(Found)) error {
-	bus, err := dbus.SystemBus()
+	bus, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return err
 	}
+	defer bus.Close()
 	return scanBus(ctx, bus, fn)
+}
+
+var startGrace = 2 * time.Second
+
+// startDiscovery starts the discovery. When ctx ends first, it waits startGrace
+// more for the answer, so that the scan can stop what BlueZ started. A start
+// that fails after the end of ctx gives the error of ctx.
+func startDiscovery(ctx context.Context, a dbus.BusObject) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(startGrace, cancel) })()
+	err := call(late, a, "org.bluez.Adapter1.StartDiscovery").Err
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 // scanBus calls fn for each display report until ctx ends, then gives nil.
@@ -193,10 +215,10 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	defer stop()
 	st := newScanState(bluezOwner(bus))
 	a := bus.Object("org.bluez", adapterPath)
+	defer a.Go("org.bluez.Adapter1.SetDiscoveryFilter", dbus.FlagNoReplyExpected, nil, map[string]any{})
 	if err := call(ctx, a, "org.bluez.Adapter1.SetDiscoveryFilter", map[string]any{"Transport": "le"}).Err; err != nil {
 		return err
 	}
-	defer call(context.Background(), a, "org.bluez.Adapter1.SetDiscoveryFilter", map[string]any{})
 	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 	if err := call(ctx, bus.Object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager.GetManagedObjects").Store(&objs); err != nil {
 		return err
@@ -204,7 +226,7 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	for _, f := range st.start(objs) {
 		fn(f)
 	}
-	if err := call(ctx, a, "org.bluez.Adapter1.StartDiscovery").Err; err != nil {
+	if err := startDiscovery(ctx, a); err != nil {
 		return err
 	}
 	defer call(context.Background(), a, "org.bluez.Adapter1.StopDiscovery")
@@ -213,7 +235,7 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 
 // report calls fn for each signal that gives a report. It gives nil when ctx ends.
 func (st *scanState) report(ctx context.Context, ch <-chan *dbus.Signal, fn func(Found)) error {
-	for {
+	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return nil
@@ -230,4 +252,5 @@ func (st *scanState) report(ctx context.Context, ch <-chan *dbus.Signal, fn func
 			}
 		}
 	}
+	return nil
 }

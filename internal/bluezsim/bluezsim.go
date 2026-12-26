@@ -55,6 +55,7 @@ type Sim struct {
 	gone  bool
 	pids  map[dbus.Sender]uint32
 	scans map[dbus.Sender]bool
+	busy  map[dbus.Sender]bool
 	subs  map[dbus.Sender]bool
 	left  map[dbus.Sender]bool
 }
@@ -65,7 +66,7 @@ func Start(t testing.TB, cfg *config.Config) *Sim {
 	// Step 1: start the bus and the fake display.
 	t.Helper()
 	s := &Sim{Bus: daemon(t), mtu: 256, msd: make([]byte, 14),
-		pids: map[dbus.Sender]uint32{}, scans: map[dbus.Sender]bool{}, subs: map[dbus.Sender]bool{}, left: map[dbus.Sender]bool{}}
+		pids: map[dbus.Sender]uint32{}, scans: map[dbus.Sender]bool{}, busy: map[dbus.Sender]bool{}, subs: map[dbus.Sender]bool{}, left: map[dbus.Sender]bool{}}
 	var err error
 	if s.Display, err = opendisplaytest.New(cfg); err != nil {
 		t.Fatal(err)
@@ -232,6 +233,7 @@ func (s *Sim) unscan(from dbus.Sender) {
 		return
 	}
 	delete(s.scans, from)
+	delete(s.busy, from)
 	if len(s.scans) == 0 {
 		s.changed(hci, "org.bluez.Adapter1", map[string]dbus.Variant{"Discovering": dbus.MakeVariant(false)})
 	}
@@ -360,8 +362,23 @@ func (a adapter) SetDiscoveryFilter(from dbus.Sender, _ map[string]dbus.Variant)
 	return a.s.do(from, "SetDiscoveryFilter", "", func() {})
 }
 
+// StartDiscovery refuses a client that scans, or whose first call still waits,
+// as BlueZ does (start_discovery, src/adapter.c).
 func (a adapter) StartDiscovery(from dbus.Sender) *dbus.Error {
-	return a.s.do(from, "StartDiscovery", "scan", func() { a.s.scans[from] = true })
+	a.s.mu.Lock()
+	busy := a.s.busy[from]
+	a.s.busy[from] = true
+	a.s.mu.Unlock()
+	if busy {
+		return dbus.NewError("org.bluez.Error.InProgress", []any{"Operation already in progress"})
+	}
+	err := a.s.do(from, "StartDiscovery", "scan", func() { a.s.scans[from] = true })
+	if err != nil {
+		a.s.mu.Lock()
+		delete(a.s.busy, from)
+		a.s.mu.Unlock()
+	}
+	return err
 }
 
 func (a adapter) StopDiscovery(from dbus.Sender) *dbus.Error {

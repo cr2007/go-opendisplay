@@ -39,6 +39,7 @@ var outsideNames = []string{
 	"InterfacesAdded",
 	"ServicesResolved",
 	"Discovering",
+	"org.bluez.Error.InProgress",
 	"Device1",
 	"Device1.Connect",
 	"Device1.Disconnect",

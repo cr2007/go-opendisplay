@@ -152,11 +152,13 @@ func (fl *faults) ownCall(fn func()) {
 
 // cost gives the longest time that the action of c can add to the operation
 // that made c. A cancel at a strict method adds none: it ends the operation.
+// Only a held StartDiscovery adds startGrace after the end of its scan.
 func cost(c bzCall) time.Duration {
 	strict := c.act == actCancel && slices.Contains(strictCancel, c.method)
-	endsWithScan := c.act == actHang && c.method == "StartDiscovery"
 	switch {
-	case c.act == actOK, strict, endsWithScan:
+	case c.act >= actHang && c.method == "StartDiscovery":
+		return startGrace
+	case c.act == actOK, strict:
 		return 0
 	case c.act >= actHang && c.method == "Connect":
 		return connectTimeout
@@ -189,7 +191,7 @@ func (fl *faults) run(t *testing.T, name string, base time.Duration, op func()) 
 		if c.act != actCancel || !slices.Contains(strictCancel, c.method) {
 			continue
 		}
-		l := c.at.Add(slack)
+		l := c.at.Add(slack + cost(c))
 		for _, later := range calls[i+1:] {
 			l = l.Add(cost(later))
 		}
@@ -299,10 +301,10 @@ func FuzzBlueZFaults(f *testing.F) {
 		f.Fatal("a scan with no bus gave no error")
 	}
 	f.Setenv("DBUS_SYSTEM_BUS_ADDRESS", s.Bus)
-	old := []time.Duration{busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace}
-	busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace = 400*time.Millisecond, 5*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond, 300*time.Millisecond
+	old := []time.Duration{busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace}
+	busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace = 400*time.Millisecond, 5*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond, 300*time.Millisecond, 100*time.Millisecond
 	f.Cleanup(func() {
-		busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace = old[0], old[1], old[2], old[3], old[4]
+		busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace = old[0], old[1], old[2], old[3], old[4], old[5]
 	})
 	want := replies(f, cfg)
 	other, err := dbus.Connect(s.Bus)
