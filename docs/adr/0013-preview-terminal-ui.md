@@ -49,6 +49,7 @@
     - The program never tries again by itself. The person knows when the display is awake or near, and the program does not.
     - One connect runs at a time. The quit waits for the last one and closes its link (`closePreviewLinks`).
     - Tests: `TestPreviewConnectsAgainAfterAFailedConnect`, and `TestPreviewConnectsAgainInTheTerminal` in a real terminal.
+21. **No key that does nothing (2026-12-27).** The footer showed "b beep" also with no link and on a display with no buzzer. Now it shows the key only when the display has a buzzer (`TestPreviewFooterShowsBeepOnlyWithABuzzer`).
 
 ## Consequences
 

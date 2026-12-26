@@ -356,8 +356,8 @@ var keys = struct {
 	beep:     key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "beep")),
 }
 
-// hints gives the key help of the footer. It shows beep also with no link,
-// where beep does nothing.
+// hints gives the key help of the footer. It shows beep only when the display
+// has a buzzer.
 func (m *previewModel) hints() string {
 	h := help.New()
 	h.ShortSeparator = "   "
@@ -387,5 +387,9 @@ func (m *previewModel) hints() string {
 	} else if slices.ContainsFunc(m.ctrls, (*control).changed) {
 		b = append(b, keys.resetAll)
 	}
-	return h.ShortHelpView(append(b, keys.compare, zoom, keys.beep))
+	b = append(b, keys.compare, zoom)
+	if m.hasBuzzer() {
+		b = append(b, keys.beep)
+	}
+	return h.ShortHelpView(b)
 }

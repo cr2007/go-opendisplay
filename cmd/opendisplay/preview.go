@@ -396,6 +396,11 @@ func (m *previewModel) ctrl(name string) *control {
 	return m.ctrls[slices.IndexFunc(m.ctrls, func(c *control) bool { return c.name == name })]
 }
 
+// hasBuzzer reports whether the display is known and has a buzzer.
+func (m *previewModel) hasBuzzer() bool {
+	return slices.ContainsFunc(m.ctrls, func(c *control) bool { return c.name == "volume" })
+}
+
 func (m *previewModel) options() opendisplay.PrepareOptions {
 	o := opendisplay.PrepareOptions{Dither: dither.DefaultOptions()}
 	o.Dither.Mode, _ = dither.ParseMode(m.ctrl("dither").value())
@@ -497,7 +502,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.sh, m.t, m.uo, m.zip, m.name, m.linkErr = msg.sh, msg.t, msg.uo, msg.zip, msg.name, nil
-		if msg.volume >= 0 && !slices.ContainsFunc(m.ctrls, func(c *control) bool { return c.name == "volume" }) {
+		if msg.volume >= 0 && !m.hasBuzzer() {
 			m.ctrls = append(m.ctrls, &control{name: "volume", key: "v", section: "♪ display", v: float64(msg.volume), def: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
 			m.ctrls[len(m.ctrls)-1].bar.x = m.ctrls[len(m.ctrls)-1].frac()
 		}

@@ -231,6 +231,25 @@ func TestPreviewFailedConnectShowsTheHint(t *testing.T) {
 
 func footer(m *previewModel) string { return strings.Split(plain(m), "\n")[m.h-1] }
 
+func TestPreviewFooterShowsBeepOnlyWithABuzzer(t *testing.T) {
+	m := testPreview(t)
+	if foot := footer(m); !strings.Contains(foot, "b beep") {
+		t.Errorf("footer with a buzzer: %q, want b beep", foot)
+	}
+	for name, msg := range map[string]linkMsg{
+		"no link":   {err: errors.New("no display in range")},
+		"no buzzer": {sh: m.sh, t: m.t, name: m.name, volume: -1},
+	} {
+		quiet := newPreview(t.Context(), "photo.png", m.src, false, false)
+		quiet.after = func(time.Duration, tea.Msg) tea.Cmd { return nil }
+		drive(quiet, tea.WindowSizeMsg{Width: 120, Height: 36})
+		drive(quiet, msg)
+		if foot := footer(quiet); strings.Contains(foot, "beep") {
+			t.Errorf("%s: footer %q, want no beep", name, foot)
+		}
+	}
+}
+
 func TestPreviewConnectsAgainAfterAFailedConnect(t *testing.T) {
 	// Step 1: Fail the first connect with a changed setting.
 	m := newPreview(t.Context(), "photo.png", image.NewGray(image.Rect(0, 0, 4, 4)), false, false)
