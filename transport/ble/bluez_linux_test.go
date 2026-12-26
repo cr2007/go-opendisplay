@@ -384,6 +384,28 @@ func TestCancelEndsTheDiscovery(t *testing.T) {
 	inChild(t, s.Bus)
 }
 
+func TestCancelledScanLeavesNoDiscovery(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		// Step 1: end a scan while BlueZ still starts its discovery.
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		_ = Scan(ctx, func(Found) {})
+		time.Sleep(time.Second)
+		// Step 2: the next scan must find the display.
+		findSim(t)
+		return
+	}
+	s := startSim(t)
+	var starts atomic.Int32
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "StartDiscovery" && starts.Add(1) == 1 {
+			time.Sleep(600 * time.Millisecond)
+		}
+		return nil
+	})
+	inChild(t, s.Bus)
+}
+
 func TestForeignSignalDuringConnect(t *testing.T) {
 	if os.Getenv("OD_BLE_CHILD") != "" {
 		c, err := Connect(findSim(t))

@@ -173,13 +173,15 @@ func listen(bus *dbus.Conn) (<-chan *dbus.Signal, func(), error) {
 	return ch, func() { bus.RemoveSignal(ch); stop() }, nil
 }
 
-// scanOnce runs one BlueZ discovery and reports new advert data until ctx ends
-// (ADR 8). A connected display comes once, as a cached report.
+// scanOnce runs one BlueZ discovery on a D-Bus connection of its own and reports
+// new advert data until ctx ends. Its close ends the discovery in BlueZ (ADR 8
+// item 32). A connected display comes once, as a cached report.
 func scanOnce(ctx context.Context, fn func(Found)) error {
-	bus, err := dbus.SystemBus()
+	bus, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return err
 	}
+	defer bus.Close()
 	return scanBus(ctx, bus, fn)
 }
 
