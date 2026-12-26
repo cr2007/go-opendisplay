@@ -15,6 +15,7 @@ type fakeAdapter struct {
 	hang    string
 	release chan struct{}
 	filters chan int
+	start   func() *dbus.Error
 }
 
 func (f *fakeAdapter) wait(method string) *dbus.Error {
@@ -31,14 +32,19 @@ func (f *fakeAdapter) SetDiscoveryFilter(filter map[string]dbus.Variant) *dbus.E
 	return f.wait("SetDiscoveryFilter")
 }
 
-func (f *fakeAdapter) StartDiscovery() *dbus.Error { return f.wait("StartDiscovery") }
+func (f *fakeAdapter) StartDiscovery() *dbus.Error {
+	if f.start != nil {
+		return f.start()
+	}
+	return f.wait("StartDiscovery")
+}
 
 func (f *fakeAdapter) StopDiscovery() *dbus.Error { return f.wait("StopDiscovery") }
 
-type fakeObjects struct{}
+type fakeObjects map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 
-func (fakeObjects) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, *dbus.Error) {
-	return map[dbus.ObjectPath]map[string]map[string]dbus.Variant{}, nil
+func (o fakeObjects) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, *dbus.Error) {
+	return o, nil
 }
 
 func privateBus(t *testing.T) string {
@@ -121,7 +127,8 @@ func TestCancelledFilterIsReset(t *testing.T) {
 	fakeBlueZ(t, addr, f)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go func() { _ = scanBus(ctx, busConn(t, addr), func(Found) {}) }()
+	bus, done := busConn(t, addr), make(chan struct{})
+	go func() { defer close(done); _ = scanBus(ctx, bus, func(Found) {}) }()
 	if n := <-f.filters; n == 0 {
 		t.Fatal("the scan set an empty filter")
 	}
@@ -134,6 +141,89 @@ func TestCancelledFilterIsReset(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no reset of the filter after 5 s")
+	}
+	// Step 3: the scan must not wait for the answer to the reset.
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the scan waits for the reset of its filter")
+	}
+}
+
+func TestScanEndedDuringStart(t *testing.T) {
+	// Step 1: start a BlueZ that gives no answer in 1 s.
+	old := busTimeout
+	busTimeout = time.Second
+	t.Cleanup(func() { busTimeout = old })
+	addr := privateBus(t)
+	starts := make(chan func() *dbus.Error, 1)
+	f := &fakeAdapter{release: make(chan struct{}), start: func() *dbus.Error { return (<-starts)() }}
+	defer close(f.release)
+	bluez := fakeBlueZ(t, addr, f)
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", addr)
+	before := busClients(t, bluez)
+	// Step 2: end the scan during its start, and let BlueZ then do each case.
+	for _, tc := range []struct {
+		name   string
+		rounds int
+		then   func() *dbus.Error
+	}{
+		{"discovery stops", 12, func() *dbus.Error {
+			_ = bluez.Emit(adapterPath, "org.freedesktop.DBus.Properties.PropertiesChanged", "org.bluez.Adapter1",
+				map[string]dbus.Variant{"Discovering": dbus.MakeVariant(false)}, []string{})
+			return nil
+		}},
+		{"advert", 12, func() *dbus.Error {
+			_ = bluez.Emit("/", "org.freedesktop.DBus.ObjectManager.InterfacesAdded", testDev,
+				map[string]map[string]dbus.Variant{"org.bluez.Device1": testProps([]byte{3}, false)})
+			return nil
+		}},
+		{"refusal", 1, func() *dbus.Error { return dbus.NewError("org.bluez.Error.NotReady", []any{"Resource Not Ready"}) }},
+		{"no answer", 1, func() *dbus.Error { <-f.release; return nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for range tc.rounds {
+				ctx, cancel := context.WithCancel(context.Background())
+				starts <- func() *dbus.Error { cancel(); time.Sleep(5 * time.Millisecond); return tc.then() }
+				late := func(Found) { t.Error("a report after the end of the scan") }
+				if err := scanRetry(ctx, func() error { return scanOnce(ctx, late) }); err != nil {
+					t.Errorf("an ended scan gave %q, want no error", err)
+				}
+			}
+		})
+	}
+	// Step 3: each scan must close its connection.
+	for end := time.Now().Add(5 * time.Second); busClients(t, bluez) > before; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d connections stay open after the scans", busClients(t, bluez)-before)
+		}
+	}
+}
+
+// busClients gives the number of names on the bus of c.
+func busClients(t *testing.T, c *dbus.Conn) int {
+	t.Helper()
+	var names []string
+	if err := c.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&names); err != nil {
+		t.Fatal(err)
+	}
+	return len(names)
+}
+
+func TestScanEndedByACachedReportStartsNothing(t *testing.T) {
+	addr := privateBus(t)
+	f := &fakeAdapter{start: func() *dbus.Error { t.Error("StartDiscovery after the end of the scan"); return nil }}
+	bluez := fakeBlueZ(t, addr, f)
+	if err := bluez.Export(fakeObjects{testDev: {"org.bluez.Device1": testProps([]byte{3}, true)}}, "/", "org.freedesktop.DBus.ObjectManager"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := scanBus(ctx, busConn(t, addr), func(Found) { cancel() }); err != nil && ctx.Err() == nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("no cached report")
 	}
 }
 

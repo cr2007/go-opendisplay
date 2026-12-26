@@ -189,13 +189,17 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 var startGrace = 2 * time.Second
 
 // startDiscovery starts the discovery. When ctx ends first, it waits startGrace
-// more for the answer, so that the scan can stop what BlueZ started.
+// more for the answer, so that the scan can stop what BlueZ started. A start
+// that fails after the end of ctx gives the error of ctx.
 func startDiscovery(ctx context.Context, a dbus.BusObject) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(startGrace, cancel) })()
 	err := call(late, a, "org.bluez.Adapter1.StartDiscovery").Err
-	if late.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}
 	return err
@@ -231,7 +235,7 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 
 // report calls fn for each signal that gives a report. It gives nil when ctx ends.
 func (st *scanState) report(ctx context.Context, ch <-chan *dbus.Signal, fn func(Found)) error {
-	for {
+	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return nil
@@ -248,4 +252,5 @@ func (st *scanState) report(ctx context.Context, ch <-chan *dbus.Signal, fn func
 			}
 		}
 	}
+	return nil
 }

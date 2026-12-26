@@ -302,7 +302,7 @@ func FuzzBlueZFaults(f *testing.F) {
 	}
 	f.Setenv("DBUS_SYSTEM_BUS_ADDRESS", s.Bus)
 	old := []time.Duration{busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace}
-	busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace = 400*time.Millisecond, 5*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond, 300*time.Millisecond, 250*time.Millisecond
+	busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace = 400*time.Millisecond, 5*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond, 300*time.Millisecond, 100*time.Millisecond
 	f.Cleanup(func() {
 		busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace = old[0], old[1], old[2], old[3], old[4], old[5]
 	})
