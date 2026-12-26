@@ -20,3 +20,4 @@ Each file records decisions about one area, with the code and the tests that the
 | [14](0014-trmnl-screen-rendering.md) | TRMNL screen rendering |
 | [15](0015-test-strategy.md) | Test strategy |
 | [16](0016-font-fallback.md) | Font fallback in package screen |
+| [17](0017-safe-repeats-and-common-ideas.md) | Safe repeats, and where twelve common ideas apply |
