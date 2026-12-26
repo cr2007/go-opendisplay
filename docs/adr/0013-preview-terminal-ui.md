@@ -48,7 +48,7 @@
 20. **Connect again with the same key (2026-12-27).** After a failed connect, the person had to quit and start again, and lost each setting. Now `s` connects again, and the footer says "s connect" until the display answers. The key and its place stay the same, so the hand does not move. The header shows "connecting", and the old error goes away. A note such as "not connected yet" goes away when the display answers or the connect fails, so it never hides the result.
     - The program never tries again by itself. The person knows when the display is awake or near, and the program does not.
     - One connect runs at a time. The quit waits for the last one and closes its link (`closePreviewLinks`).
-    - Tests: `TestPreviewConnectsAgainAfterAFailedConnect`, and `TestPreviewConnectsAgainInTheTerminal` in a real terminal.
+    - Tests: `TestPreviewConnectsAgainAfterAFailedConnect`, `TestPreviewConnectsAgainInTheTerminal`, and `TestPreviewConnectsAgainOnBlueZ` with the real program and Bluetooth off at the start.
 21. **No key that does nothing (2026-12-27).** The footer showed "b beep" also with no link and on a display with no buzzer. Now it shows the key only when the display has a buzzer (`TestPreviewFooterShowsBeepOnlyWithABuzzer`).
 
 ## Consequences
