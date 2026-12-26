@@ -14,6 +14,8 @@ opendisplay export-config config.json
 opendisplay write-config config.json
 opendisplay claim                                 # firmware 3.x: claim, type the code, save the key
 opendisplay rotate-key                            # firmware 3.x: a new key from the display
+opendisplay unclaim                               # firmware 3.x: remove the claim
+opendisplay completion bash                       # print a shell completion script
 opendisplay reboot
 opendisplay sleep -s 600
 opendisplay raw -cmd 0043
@@ -62,7 +64,7 @@ See [partial-refresh.md](partial-refresh.md) and [screen.md](screen.md).
 ## Shell
 
 `opendisplay shell` connects once, reads the config once and shows a prompt with the display
-name, for example `OD123456> `. Type `upload`, `buzz`, `info`, `reboot`, `sleep`, `raw` or
+name, for example `OD123456> `. Type `upload`, `buzz`, `volume`, `info`, `reboot`, `sleep`, `raw` or
 `export-config` with the same flags as on the command line. They run on the same link.
 Quotes keep spaces in an argument: `buzz -melody 'C6/8 E6/8'`. Type `help`, `help COMMAND`,
 `exit` or `quit`, or press Ctrl-D to exit.
