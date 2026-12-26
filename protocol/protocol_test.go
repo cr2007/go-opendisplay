@@ -102,8 +102,13 @@ func TestConfigReader(t *testing.T) {
 	}
 	var dup ConfigReader
 	dup.Add([]byte{0x00, 0x40, 0, 0, 9, 0, 1})
-	if _, err := dup.Add([]byte{0x00, 0x40, 0, 0, 9, 0, 1}); err == nil {
-		t.Fatal("duplicate chunk accepted")
+	if done, err := dup.Add([]byte{0x00, 0x40, 0, 0, 9, 0, 1}); done || err != nil {
+		t.Fatalf("repeated chunk: %v %v", done, err)
+	}
+	for _, other := range [][]byte{{0x00, 0x40, 0, 0, 9, 0, 2}, {0x00, 0x40, 0, 0, 8, 0, 1}} {
+		if _, err := dup.Add(other); err == nil {
+			t.Fatalf("chunk 0 came again as % x with no error", other)
+		}
 	}
 }
 

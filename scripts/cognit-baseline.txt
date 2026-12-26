@@ -32,4 +32,3 @@ opendisplay.(*Device).sendPipe 16
 opendisplay.authenticate 20
 opendisplay.sec2Exchange 19
 payload.durationMS 19
-protocol.(*ConfigReader).Add 16

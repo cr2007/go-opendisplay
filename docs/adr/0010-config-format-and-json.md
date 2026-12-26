@@ -41,6 +41,7 @@ A string that is longer than its field is also an error (2026-12-23): the Wi-Fi 
    - `UnknownFields` gives the names and packets that an import skips. `write-config` prints them as a warning. It gives no value, because a value can be a secret.
    - A file of this version that Go v0.16.5 or older reads, or py-opendisplay before 8.3.0, loses the renamed values.
    - Tests: `old_names` and `new_name_wins` in `config/testdata`, `TestUnknownFields`. On 2026-12-26 all 185 field names of the 15 packets that Go reads in the Toolbox `config.yaml` were known.
+10. **A lost part of a read (2026-12-26).** The config comes in parts of up to 100 bytes, one Bluetooth message each. One lost or repeated message stopped the read with an error. Now `ConfigReader` drops an exact repeat, and `ReadConfig` reads again, up to 3 times in all, when a part does not come within 5 s or comes with other data. Before each new read it waits until the link is quiet for 0.5 s, so that late parts of the old read do not mix with the new one. A display with no config gives `ErrNoConfig` and gets no second read. When each read fails, the first error is the result. These are the rules of py-opendisplay (`device/config_read.py`), but Go also joins parts that come in another order. A display that sends no part at all fails after 5 s, as before. Tests: `TestReadConfigAfterLostPart`.
 
 ## Consequences
 
