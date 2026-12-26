@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -57,7 +58,7 @@ func TestScanFaultGetsAHint(t *testing.T) {
 		}
 		return nil
 	})
-	code, out := output(t, cliOn(t, s)("scan", "-t", "1s"))
+	code, out := output(t, cliOn(t, s)("scan", "-t", fmt.Sprint(10*slow, "s")))
 	noHint := code != 1 || !strings.Contains(out, "error: cannot use Bluetooth: scan: ") || !strings.Contains(out, "hint: close other Bluetooth programs")
 	if noHint {
 		t.Errorf("exit %d\n%s\nwant exit 1 and the hint for a busy adapter", code, out)
