@@ -204,6 +204,7 @@ var (
 
 const (
 	partialVersion    = 1
+	partialKeyVersion = 2
 	partialHeaderSize = 21
 )
 
@@ -252,7 +253,8 @@ func (s *PartialState) MarshalBinary() ([]byte, error) {
 	return binary.BigEndian.AppendUint32(append(out, countMagic...), s.Partials), nil
 }
 
-// UnmarshalBinary reads data written by MarshalBinary or by Python to_bytes.
+// UnmarshalBinary reads data written by MarshalBinary or by Python to_bytes. A
+// frame that Python wrote in drive mode gives an empty state.
 func (s *PartialState) UnmarshalBinary(data []byte) error {
 	if len(data) < partialHeaderSize+4 {
 		return fmt.Errorf("imaging: partial state too short: %d bytes", len(data))
@@ -260,7 +262,7 @@ func (s *PartialState) UnmarshalBinary(data []byte) error {
 	if !bytes.Equal(data[:4], partialMagic) {
 		return errors.New("imaging: partial state magic mismatch")
 	}
-	if data[4] != partialVersion {
+	if data[4] != partialVersion && data[4] != partialKeyVersion {
 		return fmt.Errorf("imaging: partial state version %d unsupported", data[4])
 	}
 	u := func(off int) uint32 { return binary.BigEndian.Uint32(data[off:]) }
@@ -273,8 +275,24 @@ func (s *PartialState) UnmarshalBinary(data []byte) error {
 	if n > 0 {
 		s.lastImage = append([]byte(nil), data[partialHeaderSize+4:end]...)
 	}
+	if data[4] == partialKeyVersion {
+		return s.readFrameKey(data[end:])
+	}
 	if t := data[end:]; len(t) >= 8 && bytes.Equal(t[:4], countMagic) {
 		s.Partials = binary.BigEndian.Uint32(t[4:])
+	}
+	return nil
+}
+
+// readFrameKey reads the frame key at the start of t. A key that is not empty
+// names a frame that is not a palette image, so it clears the state.
+func (s *PartialState) readFrameKey(t []byte) error {
+	if len(t) < 2 || len(t) < 2+int(binary.BigEndian.Uint16(t)) {
+		*s = PartialState{}
+		return errors.New("imaging: partial state frame key truncated")
+	}
+	if binary.BigEndian.Uint16(t) > 0 {
+		*s = PartialState{}
 	}
 	return nil
 }

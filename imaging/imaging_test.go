@@ -27,6 +27,7 @@ type golden struct {
 		Codes      []int
 		Bwgbry     bool
 		Half       bool
+		Error      string
 		Scheme     int
 		EntryCodes []uint16 `json:"entry_codes"`
 		Passes     int
@@ -206,8 +207,8 @@ func TestEncoders(t *testing.T) {
 		default:
 			t.Fatalf("case %d: unknown func %q", i, c.Func)
 		}
-		if err != nil {
-			t.Errorf("case %d %s %dx%d: %v", i, c.Func, c.W, c.H, err)
+		if (err != nil) != (c.Error != "") {
+			t.Errorf("case %d %s %dx%d: error %v, want %q", i, c.Func, c.W, c.H, err, c.Error)
 			continue
 		}
 		if !bytes.Equal(got, c.Out) {
@@ -268,7 +269,8 @@ func TestPartial(t *testing.T) {
 				continue
 			}
 			gotB, _ = s.MarshalBinary()
-			wantB = c.Out
+			wantB = append([]byte(nil), c.Out[:len(c.Out)-2]...)
+			wantB[4] = 1
 		}
 		if fmt.Sprint(got) != fmt.Sprint(want) || !bytes.Equal(gotB, wantB) {
 			t.Errorf("case %d %s scheme %d rect %v: got %v %x, want %v %x", i, c.Kind, c.Scheme, c.Rect, got, gotB, want, wantB)
@@ -587,5 +589,29 @@ func TestPartialStateKeepsACopyAndNeedsAnEtag(t *testing.T) {
 	s.Etag = 0
 	if _, res := ComputePartialRegion(p, &s, PartialRegions, SchemeMono); res != PartialFallbackFull {
 		t.Errorf("etag 0: got %v, want a full frame", res)
+	}
+}
+
+func TestPartialStateVersion2(t *testing.T) {
+	v1 := []byte("PDST\x01\x00\x00\x00\x07\x00\x00\x00\x02\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x02\x00\x01")
+	v2 := append([]byte(nil), v1...)
+	v2[4] = 2
+	for _, c := range []struct {
+		name string
+		data []byte
+		etag uint32
+		bad  bool
+	}{
+		{"palette frame", append(v2[:len(v2):len(v2)], 0, 0), 7, false},
+		{"drive frame", append(v2[:len(v2):len(v2)], 0, 3, 'k', 'e', 'y'), 0, false},
+		{"no key length", v2, 0, true},
+		{"short key", append(v2[:len(v2):len(v2)], 0, 3, 'k'), 0, true},
+	} {
+		s := PartialState{Etag: 99}
+		err := s.UnmarshalBinary(c.data)
+		wrongState := (err != nil) != c.bad || s.Etag != c.etag || (s.Last() != nil) != (c.etag != 0)
+		if wrongState {
+			t.Errorf("%s: etag %d, frame %v, error %v", c.name, s.Etag, s.Last() != nil, err)
+		}
 	}
 }
