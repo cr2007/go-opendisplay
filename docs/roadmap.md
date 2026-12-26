@@ -16,6 +16,8 @@ the check on a display is missing.
 
 Go has 11 of the 17 Python commands.
 
+![Overview of the 17 Python commands: Go has 11, backup-config can start now, and 5 wait for firmware 3.x.](img/roadmap.png)
+
 | Command | Go | What is different |
 |---|---|---|
 | `scan` | yes | no search in the local network (`--lan`) |
