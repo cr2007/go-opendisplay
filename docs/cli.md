@@ -104,6 +104,9 @@ Then run it again with one of these flags:
 `write-config` also prints a warning for each setting in the file that this version does not know. It does not write
 those settings.
 
+On firmware 2.x, a settings file with another encryption key changes the key of the display at once. Then `write-config`
+prints a warning before the write. After the write, put the new key into the [key file](#encryption-key-firmware-2x).
+
 ### JSON output
 
 `scan -json` and `info -json` print JSON for scripts. `info -json` never holds the key or the Wi-Fi password.
@@ -204,6 +207,13 @@ Press Ctrl-C again to quit at once.
 
 SIGTERM (`kill`, `timeout`, `systemctl stop`) does the same, and it also ends a shell or `serve`. While `claim` waits
 for the button, Ctrl-C cancels the claim on the display too.
+
+### When the connection drops
+
+The CLI does not know then if the display ran the command. You can run each command again: this does not damage the
+display. A melody starts again, and an image takes one more refresh. Only for `raw`, check first what your frame does.
+
+[This table](adr/0017-safe-repeats-and-common-ideas.md) shows what a second run of each command does.
 
 ## Exit status
 
