@@ -77,7 +77,7 @@ func TestCLIOnBlueZ(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"scan", "-t", "1s"}, bluezsim.Name},
+		{[]string{"scan", "-t", fmt.Sprint(slow, "s")}, bluezsim.Name},
 		{[]string{"buzz"}, "Buzzer 0 plays"},
 		{[]string{"info", "-d", bluezsim.Name}, "800 x 480"},
 		{[]string{"upload", "-d", bluezsim.Address, "-state", state, a}, "Done in"},
