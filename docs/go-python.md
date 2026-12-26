@@ -28,41 +28,54 @@ dithering. The cases below differ in the inks and in the way to place the dots:
 - **Small screen** is 400x300 dots, and the slow search uses this size too. The others are 800x480, and 600x448 for
   7 inks.
 
-**When it matters:** one upload takes about 17 seconds with either library (November test), and nearly all of that is
+**When it matters:** one upload takes about 17 seconds with either library ([measured on a display](#on-the-display)), and nearly all of that is
 Bluetooth and the slow ink. The faster image work counts when one computer prepares pictures for many screens, and
 in the live `preview`. On one core, Go and Python are about equal.
 
-## What changed since November
-
-In the November report, Go and Python were each faster in 6 of 12 cases on all cores, and Python was faster in all 12 on
-one core. Go then got an exact colour table, a faster error diffusion and a resize with fused passes ([ADR 9](adr/0009-image-pipeline-parity.md)).
+## Where Go is ahead, and where it must get faster
 
 - **All cores:** Go is clearly faster in 9 of 12 cases. 3 are too close to call.
 - **One core:** Go is clearly faster in 4 cases and Python in 3. 5 are too close to call.
-- **Not faster:** the slow search takes the same time as in November. Python is ahead there.
-- **Bigger:** the CLI is 9.8 MiB (4.7 MiB in November) and has 22 third-party modules (2 in November). 18 of
-  them are for `preview`.
 
-<img src="img/python-line.png" width="640" alt="Bars: the standard setting takes 31 ms now and 62 ms in November. The slow method did not get faster.">
+Both programs first shrink the photo to the size of the panel, and then place the dots. The time of each step, in ms,
+shows where Go loses:
+
+| Step | All cores: Go | Python | One core: Go | Python | Result |
+|---|---|---|---|---|---|
+| Shrink the photo (all cases) | 11 | 19 | 32 | 18 | **Speed up on one core** |
+| Place the dots: B&W, Burkes | 16 | 43 | 16 | 40 | Go is ahead |
+| Place the dots: 6 inks | 31 | 47 | 30 | 44 | Go is ahead |
+| Place the dots: 6 inks, colour fitting | 56 | 74 | 130 | 133 | Go is ahead on all cores, equal on one |
+| Place the dots: slow search | 254 | 184 | 690 | 520 | **Speed up** |
+
+1. **Shrink the photo.** On one core, Go needs 1.7 times as long as Python, for every picture. On all cores, Go
+   divides this work and is ahead. This step is why Python is faster on one core for the small screens with 3 and 4
+   inks. With Python's time for this step, Go would be ahead in 11 of 12 cases on one core (calculated, not measured).
+2. **Slow search.** Go needs 1.3 times as long on one core, and 1.4 times on all cores. This method is
+   optional.
+
+[ADR 9](adr/0009-image-pipeline-parity.md) lists the earlier attempts for both steps.
+
+<img src="img/python-work.png" width="640" alt="Bars for one core: Go shrinks the photo in 32 ms, Python in 18 ms. The slow search takes 690 and 520 ms.">
 
 ## Image preparation
 
-Median time in ms from a decoded photo to the panel bytes. Python is py-opendisplay 8.16.0.
+Median time in ms from a decoded photo to the panel bytes. Go is v0.16.4 and Python is py-opendisplay 8.16.0.
 
-| Case | All cores: Go, Nov | Go, now | Python | Faster | One core: Go, Nov | Go, now | Python | Faster |
-|---|---|---|---|---|---|---|---|---|
-| B&W, Burkes | 62 | 31 | 65 | Go | 81 | 55 | 64 | close |
-| B&W, Floyd-Steinberg | 57 | 32 | 63 | Go | 74 | 55 | 63 | Go |
-| B&W, Atkinson | 71 | 35 | 64 | Go | 85 | 55 | 68 | Go |
-| B&W, ordered dots | 61 | 21 | 30 | close | 75 | 40 | 52 | Go |
-| B&W, no dots | 58 | 22 | 30 | close | 78 | 42 | 46 | Go |
-| 4 greys | 56 | 43 | 73 | Go | 72 | 54 | 68 | close |
-| 3 inks, small screen | 31 | 24 | 36 | Go | 52 | 44 | 34 | Python |
-| 4 inks, small screen | 37 | 26 | 35 | Go | 53 | 44 | 33 | Python |
-| 6 inks | 100 | 49 | 74 | Go | 113 | 70 | 72 | close |
-| 6 inks, colour fitting | 160 | 79 | 101 | Go | 456 | 173 | 164 | close |
-| 7 inks | 73 | 45 | 59 | Go | 89 | 61 | 56 | close |
-| B&W, slow search | 288 | 298 | 243 | close | 776 | 786 | 587 | Python |
+| Case | All cores: Go | Python | Faster | One core: Go | Python | Faster |
+|---|---|---|---|---|---|---|
+| B&W, Burkes | 31 | 65 | Go | 55 | 64 | close |
+| B&W, Floyd-Steinberg | 32 | 63 | Go | 55 | 63 | Go |
+| B&W, Atkinson | 35 | 64 | Go | 55 | 68 | Go |
+| B&W, ordered dots | 21 | 30 | close | 40 | 52 | Go |
+| B&W, no dots | 22 | 30 | close | 42 | 46 | Go |
+| 4 greys | 43 | 73 | Go | 54 | 68 | close |
+| 3 inks, small screen | 24 | 36 | Go | 44 | 34 | **Python** |
+| 4 inks, small screen | 26 | 35 | Go | 44 | 33 | **Python** |
+| 6 inks | 49 | 74 | Go | 70 | 72 | close |
+| 6 inks, colour fitting | 79 | 101 | Go | 173 | 164 | close |
+| 7 inks | 45 | 59 | Go | 61 | 56 | close |
+| B&W, slow search | 298 | 243 | close | 786 | 587 | **Python** |
 
 "Close" means that the middle halves of the times overlap, or that the 95 % interval of the ratio contains 1.
 
@@ -74,11 +87,11 @@ This is the default dither method. Of the 12 cases, it is the one with Go's larg
 
 The benchmark program starts, decodes the photo, prepares it for an 800x480 panel and stops.
 
-| Item | Go, Nov | Go, now | Python 8.16.0 |
-|---|---|---|---|
-| Time | 140 ms | 115 ms | 490 ms |
-| CPU time | 200 ms | 176 ms | 1328 ms |
-| Peak memory | 38 MiB | 22 MiB | 79 MiB |
+| Item | Go v0.16.4 | Python 8.16.0 |
+|---|---|---|
+| Time | 115 ms | 490 ms |
+| CPU time | 176 ms | 1328 ms |
+| Peak memory | 22 MiB | 79 MiB |
 
 <img src="img/python-cost.png" width="640" alt="Squares to scale: from a cold start, one picture costs Go 115 ms, 22 MiB of memory and 10 MiB of disk, and Python 490 ms, 79 MiB and 103 MiB.">
 
@@ -96,7 +109,7 @@ The benchmark program starts, decodes the photo, prepares it for an 800x480 pane
 ## On the display
 
 Measured on 23 November 2026 with py-opendisplay 8.2.0, on one 800x480 mono display at about 1 m. Go and Python
-alternated. These rows were not measured again in December.
+alternated. These rows were not measured again with 8.16.0.
 
 | Dimension | Go | Python 8.2.0 | Verdict |
 |---|---|---|---|
@@ -114,9 +127,11 @@ also stretches a short 0.5 s wait during the pipe upload. The code of 8.16.0 sti
 
 - One Linux computer, Go 1.27.5, Python 3.13. The versions ran in turn, with a new order in each of 6 rounds. Each
   case has 18 samples for each version and mode.
-- Go in November is 28d3d81. Go now is v0.16.4. Python 8.16.0 uses epaper-dithering 7.1.0.
+- Go is v0.16.4. Python 8.16.0 uses epaper-dithering 7.1.0.
+- The times of the steps come from a separate run on the same day: 9 samples for each case and mode.
+  The timer for the steps is not in the repository.
 - Other programs used the computer during the runs (load average 3.5 to 8), which adds noise.
 - The Python benchmark collects garbage before each timed call. The Go benchmark does not, so Go's times can include it.
 - One core: `GOMAXPROCS=1` for Go, one thread for the Python libraries, both on the same core.
-- The tools are in `tools/bench`. The full tables of November, the method and the caveats are in
+- The tools are in `tools/bench`. An older report with more detail, for 8.2.0, is in
   [benchmarks.md](benchmarks.md).
