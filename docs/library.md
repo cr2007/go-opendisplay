@@ -53,6 +53,8 @@ for _, p := range tr.Feed(a) {
 | `advert` | Advertisement (MSD) parsing, button bytes, `PressTracker`, `BatteryFilter` |
 | `payload` | LED, buzzer, firmware version and ident payloads |
 | `opendisplaytest` | A fake display for app tests: runs the real `Device.Update` and records the refresh kind, partial rectangle, frames and wire bytes of each upload, with faults per upload. `SetKey` gives it SEC2 encryption (no claim). It refuses what the firmware refuses (wrong size, bad partial rectangle, seq out of the window) when its config has a display |
+| `screen` | 1-bit status screens by the TRMNL framework rules ([screen.md](screen.md)) |
+| `devicelock` | The lock file that keeps two programs on one computer off one display |
 
 To turn a MIDI file or a one-voice audio file (WAV, MP3, FLAC, Ogg Vorbis) into a buzzer melody,
 use [piezotone](https://github.com/cr2007/piezotone). It is a separate, cgo-free library, so this SDK
