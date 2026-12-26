@@ -56,7 +56,7 @@ for _, p := range tr.Feed(a) {
 
 To turn a MIDI file or a one-voice audio file (WAV, MP3, FLAC, Ogg Vorbis) into a buzzer melody,
 use [piezotone](https://github.com/cr2007/piezotone). It is a separate, cgo-free library, so this SDK
-keeps its 2 dependencies:
+gets no audio dependency:
 
 ```sh
 go install github.com/cr2007/piezotone/cmd/piezotone@latest
