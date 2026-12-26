@@ -1,15 +1,15 @@
 # Parity with py-opendisplay
 
-The Go code follows py-opendisplay 8.2.0 (21 November 2026). The newest version is 8.16.0 (13 December 2026).
-On 26 December 2026 the parity tests also ran against 8.16.0. The [roadmap](roadmap.md) lists each open item.
+The Go code is compared with py-opendisplay 8.16.0 (13 December 2026). The [roadmap](roadmap.md) lists each open
+item.
 
 | Area | State |
 |------|-------|
 | BLE scan, connect, advertisement parsing | Ported |
 | Firmware 2.x encryption (0x0050 handshake, AES-CCM) | Ported |
 | Settings: read, write, clear | Ported |
-| Settings files (JSON) | Python 8.16.0 reads files of Go. Go loses settings from files of Python 8.3.0 and later (roadmap item 1) |
-| Image pipeline (fit, rotate, all dither modes, DBS, tone, gamut, palettes, encoders) | Ported. The same bytes as 8.16.0 in 284 of 300 random cases; the other 16 have colour scheme 8 and a width that is not a multiple of 4 (roadmap item 5) |
+| Settings files (JSON) | Ported. Each program reads the files of the other one, with the old and the new setting names |
+| Image pipeline (fit, rotate, all dither modes, DBS, tone, gamut, palettes, encoders) | Ported |
 | Upload: direct write, compressed, pipe with selective repeat | Ported |
 | Reboot, deep sleep, power off, LED, buzzer, MSD, ident, raw | Ported (library), partly in CLI |
 | Partial updates | `upload -state FILE`, `Device.Update` (pipe 0x80 only) |

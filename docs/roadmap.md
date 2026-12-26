@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated on 26 December 2026. This page compares go-opendisplay v0.16.4 with
+Updated on 26 December 2026. This page compares go-opendisplay with
 [py-opendisplay](https://github.com/OpenDisplay/py-opendisplay) 8.16.0, the original program.
 
 The first port followed Python 8.2.0 of 21 November 2026. That version already had the commands for firmware 3.x.
@@ -14,9 +14,9 @@ the check on a display is missing.
 
 ## Commands: Go against Python
 
-Go has 11 of the 17 Python commands.
+Go has 12 of the 17 Python commands. The other 5 wait for firmware 3.x.
 
-![Overview of the 17 Python commands: Go has 11, backup-config can start now, and 5 wait for firmware 3.x.](img/roadmap.png)
+![Overview of the 17 Python commands: Go has 12, and the other 5 wait for firmware 3.x.](img/roadmap.png)
 
 | Command | Go | What is different |
 |---|---|---|
@@ -25,11 +25,10 @@ Go has 11 of the 17 Python commands.
 | `upload` | yes | no drive modes (`--mode`, pending 3.x), and no flags for exposure, saturation, shadows, highlights and scan direction |
 | `reboot` | yes | |
 | `sleep` | yes | one wake time only, no repeated wake cycle (pending 3.x) |
-| `export-config` | yes | Python 8.16.0 reads the Go file; see item 1 for the other direction |
-| `write-config` | yes | no check that the display keeps its drive data; see item 2 |
+| `export-config`, `backup-config` | yes | each program reads the files of the other one |
+| `write-config` | yes | |
 | `claim`, `unclaim`, `rotate-key` | yes | the code is ready; the test on a real display is pending 3.x |
 | `raw` | yes | |
-| `backup-config` | **no** | item 3, can start now. `export-config` makes the same backup, but it replaces a file that exists |
 | `migrate` | **no** | **Pending 3.x**, item 7 |
 | `key` | **no** | **Pending 3.x**, item 12 |
 | `update` | **no** | **Pending 3.x**, item 13 |
@@ -43,17 +42,17 @@ Go also has 8 commands that Python does not have: `buzz`, `volume`, `preview`, `
 The order is the plan. "Python lines" is the size of the Python code for the item. It is a hint for the work, not
 an estimate.
 
-### 1. Fix first
+### 1. Fix first: done
 
-These items need no 3.x display, so the work can start now.
+These five items needed no 3.x display. All five are done (26 December 2026).
 
-| # | Item | Problem today | Done when |
-|---|---|---|---|
-| 1 | Read the new names in settings files | Python 8.3.0 and the website Toolbox renamed some settings, for example `reserved_pin_1` to `inputpin1`. Go does not know the new names. It sets those pins to 0 and gives no error. In a test with 20 files from Python 8.16.0, Go changed settings in 19 and correctly refused 1. The lost settings are the button pins, the second chip select pin, the touch enable pin and three flash pins. | Go reads the old and the new names, writes the new names, and reports a name that it does not know. |
-| 2 | Protect the drive data | Firmware 3.x keeps the data that drives the panel in the settings. A 2.x settings file has no such data. `write-config` writes it without a check, and the panel then stays blank. | `write-config` reads the identity of the display (0x0046) first and refuses a write that removes the drive data. |
-| 3 | `backup-config` | `export-config` replaces a file that exists, so a second run can destroy the only backup. | A backup never replaces a file, and the text says that the file holds the key. |
-| 4 | Read the settings again after a lost part | One lost or repeated Bluetooth message stops the read with an error. Python drops a repeated part and reads again, up to 3 times. | Tests with a lost part and a repeated part pass. |
-| 5 | Compare with Python 8.16.0 | The parity tests use 8.2.0. A trial run against 8.16.0 passed in 5 of 6 packages. The sixth differs in 16 of 300 random cases. All have colour scheme 8 and a width that is not a multiple of 4: Python refused 14 and gave other bytes in 2. The panel with this scheme in the Python data is 1200 pixels wide, so it is not affected. | The reference in `tools/oracle` is 8.16.0 and all parity tests pass. |
+| # | Item | What changed |
+|---|---|---|
+| 1 | Read the new names in settings files | Go reads the old and the new names and writes the new ones. `write-config` warns about a name that it does not know. Before, Go lost settings from 19 of 20 test files of Python 8.16.0. Now each of the 19 gives the same bytes in Go and in Python. The other file has no display, and both programs refuse it. |
+| 2 | Protect the drive data | `write-config` stops when the write deletes the drive data of the panel. `-keep` copies the data from the display. |
+| 3 | `backup-config` | A new command. It never replaces a file. |
+| 4 | Read the settings again after a lost part | Go drops a repeated part and reads again, up to 3 times in all. |
+| 5 | Compare with Python 8.16.0 | The reference is 8.16.0 and all parity tests pass. The comparison also found a wrong ink order: Go swapped yellow and red on one 4-colour panel (type 0x001D). |
 
 ### 2. Firmware 3.x: pending the update of the test display
 
@@ -69,7 +68,7 @@ No item in this table can be finished before the test display runs firmware 3.x.
 | 11 | The next claim method | Firmware after 3.4.0 replaces the claim that Go has. | not known | **Pending 3.x**, and a firmware release that has the new method |
 | 12 | `key export` and `key import` | Moves a key between the Go and the Python program. | 220 | **Pending 3.x** |
 | 13 | `update` | Sends new firmware over Bluetooth. A wrong image can stop a display. | 1,450 | **Pending 3.x**, and a second display |
-| 14 | `setup` and `upgrade` | One guided run: backup, install, migrate, check the panel, claim. | 1,490 | **Pending 3.x**, and items 3, 7, 12 and 13 |
+| 14 | `setup` and `upgrade` | One guided run: backup, install, migrate, check the panel, claim. | 1,490 | **Pending 3.x**, and items 7, 12 and 13 |
 
 ### 3. Other features
 
