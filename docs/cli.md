@@ -11,6 +11,7 @@ opendisplay buzz                                  # one short beep, to find a di
 opendisplay buzz -melody "C6/8 E6/8 G6/8 R/16 C7/4"
 opendisplay volume -set 10                        # quieter buzzer (50 is the loudest); restarts the display
 opendisplay export-config config.json
+opendisplay backup-config before-update.json       # the same file, but never over an old one
 opendisplay write-config config.json
 opendisplay claim                                 # firmware 3.x: claim, type the code, save the key
 opendisplay rotate-key                            # firmware 3.x: a new key from the display
@@ -65,7 +66,7 @@ See [partial-refresh.md](partial-refresh.md) and [screen.md](screen.md).
 
 `opendisplay shell` connects once, reads the config once and shows a prompt with the display
 name, for example `OD123456> `. Type `upload`, `buzz`, `volume`, `info`, `reboot`, `sleep`, `raw` or
-`export-config` with the same flags as on the command line. They run on the same link.
+`export-config` or `backup-config` with the same flags as on the command line. They run on the same link.
 Quotes keep spaces in an argument: `buzz -melody 'C6/8 E6/8'`. Type `help`, `help COMMAND`,
 `exit` or `quit`, or press Ctrl-D to exit.
 
@@ -108,7 +109,7 @@ a slow dither still shows a busy text.
 `$XDG_RUNTIME_DIR/opendisplay.sock`, else `/run/user/UID/opendisplay.sock`, else `opendisplay.sock` in the
 folder `opendisplay-UID` of the temp folder. So a cron job finds the same serve. The socket has mode 0600. serve and its callers refuse a folder that is a link, belongs to another
 user or is open to other users.
-While it runs, `info`, `upload`, `buzz`, `volume`, `export-config`, `reboot`, `sleep` and `raw`
+While it runs, `info`, `upload`, `buzz`, `volume`, `export-config`, `backup-config`, `reboot`, `sleep` and `raw`
 in other terminals or scripts use its link. They skip the connect. `serve` holds the device lock, so a
 command for another display (`-d` or `$OPENDISPLAY_DEVICE`) fails until `serve` stops. Windows has no
 device lock: there the command connects on its own.
@@ -148,7 +149,7 @@ For zsh, put `fpath=(~/.zfunc $fpath)` in `~/.zshrc` before `autoload -Uz compin
 Put the 16-byte key as 32 hex characters in
 `~/.config/go-opendisplay/keys/<MAC without colons>.key`, mode 0600, or pass `-key-file`.
 The CLI never prints the key. An exported config holds the key, so `export-config`
-writes it with mode 0600.
+and `backup-config` write it with mode 0600.
 On macOS, CoreBluetooth hides the MAC: `scan` shows a UUID instead, and the key file name is
 that UUID in capitals, with its dashes (`keys/<UUID>.key`). The hint of a missing key shows the
 exact name. `-d` takes the UUID or the display name.

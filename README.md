@@ -73,7 +73,7 @@ To check a download, run `gh attestation verify <file> --repo cr2007/go-opendisp
    ```
 
 Commands: `scan`, `info`, `upload`, `preview`, `render-demo`, `shell`, `serve`, `buzz`, `volume`,
-`export-config`, `write-config`, `claim`, `rotate-key`, `unclaim`, `reboot`, `sleep`, `raw`,
+`export-config`, `backup-config`, `write-config`, `claim`, `rotate-key`, `unclaim`, `reboot`, `sleep`, `raw`,
 `completion`. Run `opendisplay help COMMAND` to see the flags and examples of a command.
 
 ## Quick start: library

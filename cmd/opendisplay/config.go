@@ -25,6 +25,18 @@ var exportCmd = &command{
 	flags: exportFlags,
 }
 
+var backupCmd = &command{
+	name: "backup-config", args: "[flags] FILE.json", nargs: 1,
+	summary: "Save the device config to a new file, never over an old one.",
+	details: "As export-config, but it refuses a FILE that exists. The file holds the encryption key: keep it private.\nwrite-config writes it back.",
+	examples: []string{
+		"opendisplay backup-config before-update.json",
+		"opendisplay backup-config -d AA:BB:CC:DD:EE:FF before-update.json",
+	},
+	link:  true,
+	flags: backupFlags,
+}
+
 var writeCmd = &command{
 	name: "write-config", args: "[flags] FILE.json", nargs: 1,
 	summary: "Write a JSON config file to the device.",
@@ -40,25 +52,40 @@ var writeCmd = &command{
 // exportFlags gives the body of export-config: it saves the config as JSON.
 func exportFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	return func(ctx context.Context, args []string, open opener) error {
-		l, err := open(ctx)
-		if err != nil {
-			return err
-		}
-		c, err := l.config()
-		if err != nil {
-			return err
-		}
-		js, err := config.ExportJSON(c)
-		if err != nil {
-			return err
-		}
-		if err := writePrivate(args[0], js); err != nil {
-			return err
-		}
-		st.stage("")
-		fmt.Fprintf(stdout, "Saved the config to %s (mode 0600, it holds the key).\n", args[0])
-		return nil
+		return saveConfig(ctx, args[0], open, writePrivate)
 	}
+}
+
+// backupFlags gives the body of backup-config: it saves the config to a new file.
+func backupFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
+	return func(ctx context.Context, args []string, open opener) error {
+		if _, err := os.Lstat(args[0]); err == nil {
+			return usagef("%s exists and a backup never replaces a file; choose another name", args[0])
+		}
+		return saveConfig(ctx, args[0], open, writeNew)
+	}
+}
+
+// saveConfig reads the config of the display and gives its JSON to write.
+func saveConfig(ctx context.Context, file string, open opener, write func(string, []byte) error) error {
+	l, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	js, err := config.ExportJSON(c)
+	if err != nil {
+		return err
+	}
+	if err := write(file, js); err != nil {
+		return err
+	}
+	st.stage("")
+	fmt.Fprintf(stdout, "Saved the config to %s (mode 0600, it holds the key).\n", file)
+	return nil
 }
 
 // writeFlags adds -y to fs and gives the body of write-config.
@@ -155,6 +182,25 @@ func readConfigFile(file string) ([]byte, error) {
 		return nil, errors.New("config enables encryption with an all-zero key; check encryption_key")
 	}
 	return config.Serialize(c)
+}
+
+// writeNew writes b to a new file with mode 0600. It fails when file exists.
+func writeNew(file string, b []byte) error {
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(file)
+	}
+	return err
 }
 
 // writePrivate writes b to file with mode 0600. It writes a temporary file
