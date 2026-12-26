@@ -26,6 +26,7 @@
         "simple_config_display_index": "0",
         "simple_config_power_index": "0",
         "simple_config_configured_at": "0",
+        "firmware_flags": "0x0",
         "reserved": "0x0"
       }
     },
