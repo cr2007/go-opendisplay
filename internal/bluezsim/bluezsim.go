@@ -360,7 +360,14 @@ func (a adapter) SetDiscoveryFilter(from dbus.Sender, _ map[string]dbus.Variant)
 	return a.s.do(from, "SetDiscoveryFilter", "", func() {})
 }
 
+// StartDiscovery refuses a client that scans already, as BlueZ does (start_discovery, src/adapter.c).
 func (a adapter) StartDiscovery(from dbus.Sender) *dbus.Error {
+	a.s.mu.Lock()
+	scans := a.s.scans[from]
+	a.s.mu.Unlock()
+	if scans {
+		return dbus.NewError("org.bluez.Error.InProgress", []any{"Operation already in progress"})
+	}
 	return a.s.do(from, "StartDiscovery", "scan", func() { a.s.scans[from] = true })
 }
 
