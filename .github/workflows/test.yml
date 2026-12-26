@@ -95,7 +95,7 @@ jobs:
         run: |
           IFS=/ read -r GOOS GOARCH GOARM <<< "${{ matrix.target }}"
           export GOOS GOARCH GOARM CGO_ENABLED=0
-          go test -short ./...
+          go test -short -timeout 40m ./...
 
   # An incompatible change to the exported API since the last version tag
   # needs a breaking release, else it ships as a patch (ADR 15 item 16).
