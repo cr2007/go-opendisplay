@@ -45,6 +45,12 @@ jobs:
         run: |
           go install github.com/caarlos0/svu/v3@v3.4.4
           SVU="$(go env GOPATH)/bin/svu" scripts/release-version_test.sh
+      - name: Homebrew tap script
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/homebrew-tap_test.sh
       # macOS needs cgo for CoreBluetooth; the other targets build static binaries.
       - name: build CLI
         shell: bash

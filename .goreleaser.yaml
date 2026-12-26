@@ -34,6 +34,27 @@ checksum:
   name_template: checksums.txt
   algorithm: sha256
 
+homebrew_casks:
+  # The release workflow puts this cask into cr2007/homebrew-tap after the
+  # release is public (scripts/homebrew-tap.sh), so GoReleaser only writes it
+  # to dist/homebrew/Casks.
+  - name: go-opendisplay
+    binaries: [opendisplay]
+    description: CLI for OpenDisplay e-paper displays over Bluetooth LE
+    homepage: https://github.com/cr2007/go-opendisplay
+    skip_upload: true
+    repository: # GoReleaser writes no cask without it
+      owner: cr2007
+      name: homebrew-tap
+    hooks:
+      post:
+        # The binaries have no Apple signature. Homebrew quarantines a cask
+        # download, and macOS then stops the binary with no message.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/opendisplay"], must_succeed: false
+          end
+
 changelog:
   # git, not github: the github format adds author names and logins.
   use: git
@@ -79,6 +100,8 @@ release:
     ## Install
 
     ```sh
+    brew install cr2007/tap/go-opendisplay          # builds from source
+    brew install --cask cr2007/tap/go-opendisplay   # this release's binary
     go install github.com/cr2007/go-opendisplay/cmd/opendisplay@{{ .Tag }}
     ```
 
