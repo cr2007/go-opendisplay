@@ -26,7 +26,7 @@ var serveCmd = &command{
 	details: `serve connects once, then waits on a Unix socket:
 $XDG_RUNTIME_DIR/opendisplay.sock, else /run/user/UID/opendisplay.sock, else
 opendisplay.sock in the folder opendisplay-UID of the temp folder (mode 0700).
-While it runs, info, upload, buzz, volume, export-config, reboot,
+While it runs, info, upload, buzz, volume, export-config, backup-config, reboot,
 sleep and raw use its link, so they skip the connect (5 to 9 s). serve holds
 the device lock, so a command for another display fails until serve stops.
 Windows has no device lock: there the command connects on its own.
