@@ -113,6 +113,30 @@ func TestOpenKeyFileRightKey(t *testing.T) {
 	}
 }
 
+func TestUnknownHomeDoesNotReadAsNoKey(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	const mac = "AA:BB:CC:DD:EE:FF"
+	if KeyPath(mac) != "" {
+		t.Skip("this system gives a home directory with no variable")
+	}
+	for _, target := range []string{"panel", ""} {
+		if err := CheckNamed(target, mac); err == nil {
+			t.Errorf("CheckNamed(%q): no error, but nobody can see if other displays have a key", target)
+		}
+	}
+	if err := CheckNamed(mac, mac); err != nil {
+		t.Errorf("CheckNamed of an address: %v", err)
+	}
+	if _, err := LoadKey("", mac); err == nil {
+		t.Error("LoadKey: no error, so Open goes on in plaintext")
+	}
+	fw := newFakeFW(t)
+	if _, _, err := OpenKeyFile(fw, "", mac); err == nil {
+		t.Error("OpenKeyFile opened the display with no key")
+	}
+}
+
 func isWrongKey(err error) bool {
 	se, ok := errors.AsType[*Sec2Error](err)
 	return ok && se.Code == 0x07

@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+var errNoHome = errors.New("the home directory is unknown, so the key files cannot be read; set HOME or name a key file")
+
 // KeyPath is the default key file of a device:
 // ~/.config/go-opendisplay/keys/<MAC without colons>.key. It is "" when the
 // home directory is unknown.
@@ -27,10 +29,12 @@ func KeyPath(mac string) string {
 // it has no key file ([KeyPath]) but the key folder holds keys of other
 // displays: it can be a spoof. An address target or a display with a key passes.
 func CheckNamed(target, mac string) error {
-	path := KeyPath(mac)
-	exempt := strings.EqualFold(target, mac) || path == ""
-	if exempt {
+	if strings.EqualFold(target, mac) {
 		return nil
+	}
+	path := KeyPath(mac)
+	if path == "" {
+		return errNoHome
 	}
 	if _, err := os.Stat(path); err == nil {
 		return nil
@@ -54,13 +58,13 @@ func CheckNamed(target, mac string) error {
 
 // LoadKey reads a 16-byte key stored as 32 hex characters. An empty path
 // means KeyPath(mac), and a missing default file means no key (nil, nil). A
-// missing explicit path is an error. Errors do not name the file, because the
+// missing explicit path or an unknown home directory is an error. Errors do not name the file, because the
 // default path holds the device MAC.
 func LoadKey(path, mac string) ([]byte, error) {
 	explicit := path != ""
 	if !explicit {
 		if path = KeyPath(mac); path == "" {
-			return nil, nil
+			return nil, errNoHome
 		}
 	}
 	var b []byte
