@@ -46,7 +46,7 @@ func TestAddressTargetIgnoresNames(t *testing.T) {
 			t.Errorf("the address %q did not match", target)
 		}
 	}
-	for _, name := range []string{"AABBCCDDEE02", "a name of 17 char"} {
+	for _, name := range []string{"AABBCCDDEE02", "a name of 17 char", "a name with exactly 36 characters ok"} {
 		if !(Found{Name: name}).Matches(name) {
 			t.Errorf("the name %q did not match", name)
 		}
@@ -73,6 +73,14 @@ func scanAt(adverts []advertAt) func(context.Context, func(Found)) error {
 		}
 		<-ctx.Done()
 		return nil
+	}
+}
+
+func TestFindOnlyGivesTheScanError(t *testing.T) {
+	off := errors.New("the adapter is off")
+	_, err := findOnly(t.Context(), func(context.Context, func(Found)) error { return off })
+	if !errors.Is(err, off) {
+		t.Errorf("error %v, want %v and not a missing display", err, off)
 	}
 }
 
