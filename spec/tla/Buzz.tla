@@ -1,17 +1,19 @@
 ------------------------------ MODULE Buzz ------------------------------
 (* A melody of several buzzer frames, and what can go wrong while it plays.
 
-   Code: cmd/opendisplay buzz.go (frames, play), and device.go (Buzzer,
+   Code: cmd/opendisplay buzz.go (frames, playOn, play), and device.go (Buzzer,
    StopBuzzer, waitBuzzer). play sends frame i, waits
    for its ACK, waits until the planned length of frame i has passed since
    the send, and then sends frame i + 1. It returns after the ACK of the last
    frame, so the next call can then run, for example an upload.
 
-   Ctrl-C ends the context of the command. This closes the link at once, in
-   its own goroutine (main.go open, shell.go reopen). While play waits, it also
-   sends a stop frame, and the two race. While the ACK of a frame is open, the
-   close ends the wait for the ACK, and no stop frame goes out (CloseFirst).
-   The next command then connects again.
+   Ctrl-C ends the context of the command. playOn then keeps the link until the
+   stop frame has its reply, for at most 2 s more (stopGrace). While the ACK of
+   a frame is open, play waits for it, and the stop frame goes out after it.
+   Before 2026-12-28, Ctrl-C closed the link at once (CloseFirst). While play
+   waited for the next frame, the stop frame and the close raced. While an ACK
+   was open, the close ended the wait for it, and no stop frame went out.
+   When the ACK is lost, no stop frame goes out: that is a Drop here.
 
    An upload waits until the melody ends (waitBuzzer). It does not see the
    buzzer: Buzzer notes the time of the send plus the longest play time. That
@@ -118,8 +120,7 @@ Send == /\ cpc = "wait" /\ t = sentAt + Planned /\ up
 Cancel == /\ cpc \in {"ack", "wait"} /\ up /\ stopAt' = t
           /\ IF StopOnCancel /\ cpc = "wait" THEN StopFrame ELSE UNCHANGED air
           /\ cpc' = IF StopOnCancel /\ cpc = "ack" /\ ~CloseFirst THEN "stopping" ELSE "cancel"
-          /\ until' = IF Keep THEN until ELSE 0
-          /\ UNCHANGED <<t, ci, sentAt, dev, up, upl, uAt, lastEnd, started, cut, gap, held, capCut>>
+          /\ UNCHANGED <<t, ci, sentAt, until, dev, up, upl, uAt, lastEnd, started, cut, gap, held, capCut>>
 
 \* The close of the link that the same Ctrl-C started. A frame in flight is lost.
 Shut == /\ CloseFirst /\ cpc = "cancel" /\ up
