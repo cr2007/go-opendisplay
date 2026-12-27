@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,45 @@ import (
 )
 
 var exportedAt = regexp.MustCompile(`"exported_at": "[^"]*"`)
+
+// TestLostLastReplySaysWhatCanBe drops the link at the last frame of each
+// command that changes the display: the text says what can be true, and the hint
+// says to run the command again.
+func TestLostLastReplySaysWhatCanBe(t *testing.T) {
+	const saved, shows = "it can hold the new config", "it can show the new image"
+	p := panel{0, 400, 300}
+	img := stripes(t, p, "a.png")
+	for _, c := range []struct {
+		name string
+		drop uint16
+		run  func(*shell, *fakeDisplay) error
+		want string
+	}{
+		{"upload", protocol.CmdDirectWriteEnd, func(s *shell, _ *fakeDisplay) error { _, err := s.exec("upload "+img, nil); return err }, shows},
+		{"volume -set", protocol.CmdConfigWrite, func(s *shell, _ *fakeDisplay) error { _, err := s.exec("volume -set 10", nil); return err }, saved},
+		{"write-config", protocol.CmdConfigWrite, func(_ *shell, fd *fakeDisplay) error {
+			dev, err := opendisplay.Open(fd, nil)
+			if err != nil {
+				return err
+			}
+			return writeConfig(dev, fakeConfig(), false, true)
+		}, saved},
+	} {
+		s, fd, _ := uploadShell(t, p)
+		cfg := p.config()
+		cfg.Buzzers = fakeConfig().Buzzers
+		raw, err := config.Serialize(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fd.cfg, fd.drop = raw, c.drop
+		err = c.run(s, fd)
+		wrongText := !errors.Is(err, opendisplay.ErrDisconnected) || !strings.Contains(err.Error(), c.want) || !strings.Contains(hint(err), "run the command again")
+		if wrongText {
+			t.Errorf("%s: error %v, hint %q; want %q and to run it again", c.name, err, hint(err), c.want)
+		}
+	}
+}
 
 func TestKeepPackets(t *testing.T) {
 	on := func() *config.Config {

@@ -35,5 +35,8 @@ func (d *Device) SetBuzzerVolume(c *config.Config, percent int) error {
 		return err
 	}
 	*c = next
-	return d.Reboot()
+	if err := d.Reboot(); err != nil {
+		return fmt.Errorf("the display has the new volume, but it got no restart: %w", err)
+	}
+	return nil
 }

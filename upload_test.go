@@ -303,7 +303,7 @@ func TestPipeGivesUpAfterProbes(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.drop = func(idx, _ int) bool { return idx == 0 }
 	_, err := pipeRun(t, fw, panel()[:1000], 1000, false)
-	if err == nil || err.Error() != "pipe: no ACK progress after 3 probes" {
+	if err == nil || err.Error() != imageCanShow+": pipe: no ACK progress after 3 probes" {
 		t.Fatalf("error %v", err)
 	}
 	if fw.attempts[0] != 6 {
@@ -357,7 +357,7 @@ func TestSendStopsAtAFrameSizeRefusal(t *testing.T) {
 
 func TestPipeMissingAutoCompleteEnd(t *testing.T) {
 	_, err := pipeRun(t, newFakeFW(t), panel()[:1000], 1001, false)
-	if err == nil || err.Error() != "pipe: auto-complete END ACK never arrived" {
+	if err == nil || err.Error() != imageCanShow+": pipe: auto-complete END ACK never arrived" {
 		t.Fatalf("error %v", err)
 	}
 }

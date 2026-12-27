@@ -220,6 +220,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	}
 	rest, err := d.directStart(compressed, f)
 	if errors.Is(err, errCompressionRefused) {
+		compressed = false
 		rest, err = d.directStart(false, f)
 	}
 	if err != nil {
@@ -238,7 +239,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		}
 		resp, err := d.read(dataACKTimeout)
 		if err != nil {
-			return false, err
+			return false, lastFrame(err, dataEnds(compressed, sent, len(rest)), imageCanShow)
 		}
 		switch {
 		case protocol.IsACK(resp, protocol.CmdDirectWriteData):
@@ -251,11 +252,11 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	}
 	// Step 3: send END and wait for the refresh
 	if err := d.write(protocol.DirectWriteEnd(f.Refresh, f.Etag), true); err != nil {
-		return false, err
+		return false, lastFrame(err, true, imageCanShow)
 	}
 	resp, err := d.read(endACKTimeout)
 	if err != nil {
-		return false, err
+		return false, lastFrame(err, true, imageCanShow)
 	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteEnd) {
 		return false, fmt.Errorf("direct write END: unexpected reply % x", head(resp))
@@ -263,6 +264,10 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	d.noteRate(len(rest), began)
 	return false, d.awaitRefresh()
 }
+
+// dataEnds reports whether the data that went out ends the upload: all of it
+// went out, and the display needs no END.
+func dataEnds(needsEnd bool, sent, total int) bool { return !needsEnd && sent == total }
 
 type pipeParams struct {
 	window, ackEvery, frame int
@@ -392,7 +397,7 @@ func (d *Device) sendPipe(chunks [][]byte, p pipeParams, explicitEnd bool, timeo
 			}
 		}
 		if err != nil {
-			return false, err
+			return false, lastFrame(err, dataEnds(explicitEnd, s.next, n), imageCanShow)
 		}
 	}
 }
@@ -452,10 +457,14 @@ func (s *pipeSender) wait() (time.Duration, error) {
 // It fails at silence number [protocol.PipeMaxPTO] with no ACK, or when an auto-complete END ACK never came.
 func (s *pipeSender) probe() error {
 	if s.base >= len(s.chunks) {
-		return errors.New("pipe: auto-complete END ACK never arrived")
+		return fmt.Errorf("%s: pipe: auto-complete END ACK never arrived", imageCanShow)
 	}
 	if s.pto++; s.pto >= protocol.PipeMaxPTO {
-		return fmt.Errorf("pipe: no ACK progress after %d probes", s.pto)
+		err := fmt.Errorf("pipe: no ACK progress after %d probes", s.pto)
+		if dataEnds(s.explicitEnd, s.next, len(s.chunks)) {
+			err = fmt.Errorf("%s: %w", imageCanShow, err)
+		}
+		return err
 	}
 	end := s.base + 1
 	if s.next-s.base < s.p.ackEvery {
@@ -554,12 +563,12 @@ func (s *pipeSender) repair(missing []int) error {
 // NACK, a data NACK, another frame or more than 32 stray ACKs.
 func (d *Device) pipeEnd(f Frame) error {
 	if err := d.write(protocol.PipeEnd(f.Refresh, f.Etag), true); err != nil {
-		return err
+		return lastFrame(err, true, imageCanShow)
 	}
 	for stray := 0; stray <= 32; stray++ {
 		resp, err := d.read(endACKTimeout)
 		if err != nil {
-			return err
+			return lastFrame(err, true, imageCanShow)
 		}
 		switch protocol.ClassifyPipe(resp) {
 		case protocol.PipeEndACK:

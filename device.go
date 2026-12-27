@@ -321,6 +321,21 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 	return d.readReply(frame, timeout)
 }
 
+const (
+	imageCanShow  = "the whole image went out, but the display did not answer, so it can show the new image"
+	configCanHold = "the whole config went out, but the display did not answer, so it can hold the new config"
+)
+
+// lastFrame puts result before err, the error of one frame of a command, when
+// that frame is the last one and the display did not answer it.
+func lastFrame(err error, last bool, result string) error {
+	unanswered := last && (err == ErrDisconnected || err == ErrTimeout)
+	if unanswered {
+		return fmt.Errorf("%s: %w", result, err)
+	}
+	return err
+}
+
 // dropped gives [ErrDisconnected] when the link closed after the write error
 // err, else err.
 func (d *Device) dropped(err error) error {
@@ -495,12 +510,13 @@ func (d *Device) WriteConfig(data []byte) error {
 		return fmt.Errorf("a config write of %d bytes needs %d bytes in a frame and this link carries %d: the ATT MTU is too small", len(data), n, d.room())
 	}
 	defer d.configChanged()
-	if err := d.expectConfigACK(first, protocol.CmdConfigWrite); err != nil {
-		return err
-	}
-	for _, c := range rest {
-		if err := d.expectConfigACK(c, protocol.CmdConfigChunk); err != nil {
-			return err
+	frames := append([][]byte{first}, rest...)
+	for i, f := range frames {
+		if d.drain() {
+			return ErrDisconnected
+		}
+		if err := d.expectConfigACK(f, protocol.Code(f)); err != nil {
+			return lastFrame(err, i == len(frames)-1, configCanHold)
 		}
 	}
 	d.useSessionTime(data)
