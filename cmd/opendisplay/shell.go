@@ -69,7 +69,8 @@ func connectShell(ctx context.Context, d *devFlags) (*shell, error) {
 	if s.l, err = d.open(ctx, s.base, f); err != nil {
 		return nil, err
 	}
-	if _, err = s.l.config(); err == nil {
+	stop := context.AfterFunc(ctx, func() { _ = s.l.conn.Close() })
+	if _, err = s.l.config(); !stop() {
 		err = ctx.Err()
 	}
 	if err != nil {
@@ -102,7 +103,8 @@ func (s *shell) stale() bool { return s.planned || s.l.closing || s.l.conn.Close
 // reopen gives the link for the next command. It connects again after a drop,
 // a cancel or a restart of the display, and closes the link when ctx ends.
 func (s *shell) reopen(ctx context.Context) (*link, error) {
-	if s.stale() {
+	stale := s.stale()
+	if stale {
 		if !s.planned && !s.l.closing {
 			st.println("Link lost. Reconnecting.")
 		}
@@ -116,12 +118,14 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 			return nil, err
 		}
 		s.l, s.planned = l, false
+	}
+	l := s.l
+	s.stop = context.AfterFunc(ctx, func() { _ = l.conn.Close() })
+	if stale {
 		if _, err := l.config(); err != nil {
 			return nil, err
 		}
 	}
-	l := s.l
-	s.stop = context.AfterFunc(ctx, func() { _ = l.conn.Close() })
 	return l, nil
 }
 

@@ -318,8 +318,8 @@ var (
 )
 
 // OpenWith connects to a display that a scan found and opens it with its key
-// file ([opendisplay.OpenKeyFile]). On any error it closes the link, except
-// for [opendisplay.ErrUnclaimed] with KeepUnclaimed.
+// file ([opendisplay.OpenKeyFile]). It closes the link on any error, except
+// [opendisplay.ErrUnclaimed] with KeepUnclaimed, and when ctx ends before it returns.
 func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 	// Step 1: Refuse a name match with no key file while other key files exist.
 	if opt.KeyPath == "" {
@@ -334,12 +334,17 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 	if opt.Connected != nil {
 		opt.Connected(conn)
 	}
+	// Step 2: Open the key. The end of ctx closes the link until then.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	d, promoted, err := openKeyFile(conn, opt.KeyPath, f.Address)
 	if opt.KeepUnclaimed && errors.Is(err, os.ErrNotExist) {
 		d, err = openPlain(conn, nil)
 	}
 	if errors.Is(err, opendisplay.ErrUnclaimed) && opt.KeepUnclaimed {
 		err = nil
+	}
+	if !stop() {
+		err = errors.Join(ctx.Err(), err)
 	}
 	if err != nil {
 		_ = conn.Close()

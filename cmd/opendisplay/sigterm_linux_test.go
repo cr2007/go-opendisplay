@@ -38,20 +38,26 @@ func startStopRun(t *testing.T, held string, args ...string) *stopRun {
 		ready = "StartNotify"
 	}
 	gone := make(chan struct{})
-	var once sync.Once
+	var mu sync.Mutex
 	s.Hook(func(_ uint32, method string) *dbus.Error {
+		mu.Lock()
+		link := gone
+		if method == "Disconnect" {
+			gone = make(chan struct{})
+		}
+		mu.Unlock()
 		switch method {
 		case ready:
 			r.writing <- struct{}{}
 		case "Disconnect":
 			r.disconnected <- struct{}{}
-			once.Do(func() { close(gone) })
+			close(link)
 		}
 		if r.hold.Load() && strings.Contains(held, method) {
 			if method == "WriteValue" {
 				select {
 				case <-r.release:
-				case <-gone:
+				case <-link:
 				}
 			} else {
 				<-r.release
@@ -104,6 +110,8 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 		{name: "one-shot", command: "buzz", held: "WriteValue"},
 		{name: "serve", command: "serve", ready: "Serving"},
 		{name: "serve while it connects", command: "serve", held: "StartNotify"},
+		{name: "serve while it reads the config", command: "serve", held: "WriteValue"},
+		{name: "shell while it reads the config", command: "shell", held: "WriteValue"},
 		{name: "idle shell", command: "shell", input: "help\n", ready: "Commands:"},
 		{name: "idle shell after Ctrl-C", command: "shell", input: "help\n", ready: "Commands:", ctrlCFirst: true},
 		{name: "shell command", command: "shell", held: "WriteValue", input: "help\n", ready: "Commands:", then: "buzz\n"},
@@ -205,5 +213,30 @@ func TestSecondSignalAfterSIGTERMQuitsAtOnce(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCtrlCStopsAReconnect(t *testing.T) {
+	t.Parallel()
+	r := startStopRun(t, "WriteValue", "shell")
+	defer close(r.release)
+	r.hold.Store(false)
+	_, _ = io.WriteString(r.in, "reboot\n")
+	r.await(t, nil, "Reboot sent.")
+	for len(r.writing) > 0 {
+		<-r.writing
+	}
+	r.hold.Store(true)
+	_, _ = io.WriteString(r.in, "buzz\n")
+	r.await(t, r.writing, "write")
+	for len(r.disconnected) > 0 {
+		<-r.disconnected
+	}
+	start := time.Now()
+	_ = r.cmd.Process.Signal(os.Interrupt)
+	_ = r.cmd.Wait()
+	stopped := r.cmd.ProcessState.ExitCode() == 130 && time.Since(start) < slow*15*time.Second
+	if !stopped || len(r.disconnected) == 0 {
+		t.Errorf("%v after %v, want exit 130 and a Disconnect\n%s", r.cmd.ProcessState, time.Since(start), r.out.String())
 	}
 }
