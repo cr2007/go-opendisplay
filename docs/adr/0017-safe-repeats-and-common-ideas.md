@@ -23,11 +23,11 @@ So each idea was compared with the code and the firmware. This record says where
    | `upload` | safe | One more refresh. A part of an image never shows. |
    | `buzz` | safe | The melody starts again. The first one plays on after a lost link. |
    | `volume -set`, `write-config` | safe | The same bytes give the same config. |
-   | `write-config` with another key | safe, but the key file is wrong | The CLI warns before the write (ADR 10 item 13). |
+   | `write-config` with another key, firmware 2.x | fails until the key file is correct | The CLI warns before the write (ADR 10 item 13). |
    | `reboot`, `sleep` | safe | One more restart. A display that sleeps is not found. |
    | `claim` | safe | One of the three codes. The key is on the disk before CONFIRM (ADR 3 item 11). |
-   | `rotate-key` | safe | One more rotation. FILE.new opens the display. |
-   | `unclaim` | safe | Nothing. A second run says that the display is unclaimed. |
+   | `rotate-key` | safe | One more rotation. The old key or FILE.new opens the display. |
+   | `unclaim` | safe | When the first run arrived, the second one fails, says that the display is unclaimed and names the key file to delete (ADR 3 item 17b). |
    | `raw` | not known | It depends on the frame. Its help says so. |
 
 3. **`reboot` and `sleep` do not prove that the display got them.** The frame goes out with no acknowledgement, and the firmware sends no reply. On a dead link that BlueZ has not noticed yet, the CLI prints "Reboot sent." and nothing happens.
