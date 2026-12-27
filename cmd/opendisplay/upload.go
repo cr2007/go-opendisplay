@@ -180,6 +180,8 @@ func (a *uploadArgs) options() (o opendisplay.PrepareOptions, err error) {
 		err = usagef("-full-after works only with -state")
 	case a.verify && a.stateFile == "":
 		err = usagef("-verify works only with -state")
+	case a.preview == "-":
+		err = usagef("-preview writes to a file, not to stdout; pass a file")
 	case a.stateFile != "" && ownPath(a.stateFile):
 		err = usagef("-state needs a normal file, not a pipe or a device")
 	case a.stateFile != "" && a.noCompress:

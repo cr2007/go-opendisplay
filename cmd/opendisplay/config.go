@@ -72,6 +72,9 @@ func backupFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 
 // saveConfig reads the config of the display and gives its JSON to write.
 func saveConfig(ctx context.Context, file string, open opener, write func(string, []byte) error) error {
+	if file == "-" {
+		return usagef("the config goes to a file, not to stdout, because it holds the key; pass a file")
+	}
 	l, err := open(ctx)
 	if err != nil {
 		return err

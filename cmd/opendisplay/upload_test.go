@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -119,6 +120,21 @@ func TestUploadSendsPreparedFrame(t *testing.T) {
 		}
 		if !bytes.Equal(fd.image, want) {
 			t.Errorf("%v: the display got %d bytes that differ from the %d bytes of Prepare", p, len(fd.image), len(want))
+		}
+	}
+}
+
+func TestADashIsNoOutputFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	img := stripes(t, panel{0, 400, 300}, "a.png")
+	for _, line := range []string{"export-config -", "backup-config -", "upload -preview - " + img, "upload -state - " + img} {
+		s, _, _ := uploadShell(t, panel{0, 400, 300})
+		_, err := s.exec(line, nil)
+		if _, ok := errors.AsType[*usageError](err); !ok {
+			t.Errorf("%s: %v, want a usage error", line, err)
+		}
+		if _, err := os.Lstat("-"); err == nil {
+			t.Fatalf("%s made a file with the name -", line)
 		}
 	}
 }

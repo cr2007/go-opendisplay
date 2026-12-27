@@ -29,6 +29,10 @@ func ownPath(path string) bool {
 	return err == nil && !fi.Mode().IsRegular() && !fi.IsDir()
 }
 
+// ownOutput reports whether only the caller can write the -preview file path.
+// It is false for "" and for "-", which upload refuses.
+func ownOutput(path string) bool { return path != "" && path != "-" && ownPath(path) }
+
 // checkPaths refuses an upload image that is a pipe or a device, because it
 // blocks the shell or serve. In serve it refuses such a -preview path too.
 func (s *shell) checkPaths(name string, args []string) error {
@@ -36,7 +40,7 @@ func (s *shell) checkPaths(name string, args []string) error {
 		return nil
 	}
 	image, preview, ok := uploadPaths(args)
-	pipePreview := s.served && preview != "" && ownPath(preview)
+	pipePreview := s.served && ownOutput(preview)
 	switch {
 	case ok && ownPath(image):
 		return usagef("upload cannot read the image from stdin or a pipe in the shell or through serve; pass a file")
@@ -51,7 +55,7 @@ func (s *shell) checkPaths(name string, args []string) error {
 func withLocalFiles(ctx context.Context, args []string, run func([]string) error) error {
 	// Step 1: find the two paths
 	image, preview, ok := uploadPaths(args)
-	ownImage, ownPreview := ok && ownPath(image), preview != "" && ownPath(preview)
+	ownImage, ownPreview := ok && ownPath(image), ownOutput(preview)
 	if !ownImage && !ownPreview {
 		return run(args)
 	}
