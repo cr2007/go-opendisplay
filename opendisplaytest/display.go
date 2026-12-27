@@ -101,7 +101,7 @@ func (d *Display) SetKey(key []byte) error {
 func (d *Display) ClaimMode(refuse byte) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.sec = &fwsim.SEC2{UID: []byte("fakeuid1"), Refuse: refuse}
+	d.sec = &fwsim.SEC2{UID: []byte("fakeuid1"), Refuse: refuse, InClaim: true}
 }
 
 // ClaimCode gives the 6-digit code that the display shows after the NONCE of

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/imaging"
@@ -166,6 +167,23 @@ func TestSec2UnclaimFake(t *testing.T) {
 	if notUnclaimed {
 		t.Fatalf("unclaim: %v, state %d", err, fw.sec2.state)
 	}
+}
+
+func TestNoSealedCommandAfterALostUnclaimReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key := bytes.Repeat([]byte{7}, 16)
+		fw := &lossyFW{fakeFW: sec2Fake(t, key, secClaimed), lose: cmdSecKey}
+		d, err := Open(fw, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Unclaim(); !errors.Is(err, ErrTimeout) {
+			t.Fatalf("unclaim with a lost reply: %v, want ErrTimeout", err)
+		}
+		if err := d.WriteConfig([]byte{1, 2, 3}); err == nil || fw.saves != 0 {
+			t.Fatalf("the next config write: %v, %d saves; want an error and no save: the unclaimed display reads a sealed frame as plain bytes", err, fw.saves)
+		}
+	})
 }
 
 func TestSec2KeyNeedsSession(t *testing.T) {

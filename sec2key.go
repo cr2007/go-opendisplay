@@ -78,8 +78,12 @@ func (d *Device) RotateKey(save func(key []byte) error) error {
 }
 
 // Unclaim removes the device key. The display is then unclaimed and open to all.
+// After an error the display can be unclaimed, so the next command opens a new session first.
 func (d *Device) Unclaim() error {
 	if _, err := d.secKey(keyUnclaim, 0xA5, 0x5A); err != nil {
+		if d.sess != nil && d.sec2 {
+			d.lost = true
+		}
 		return err
 	}
 	d.sess, d.key = nil, nil
