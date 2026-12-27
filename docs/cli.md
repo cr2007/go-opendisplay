@@ -101,6 +101,9 @@ Then run it again with one of these flags:
 | `-keep` | Copies the missing data from the display into the write. Use this when you are not sure. |
 | `-discard` | Deletes the data from the display. |
 
+All other settings come from the file, also the encryption key. A file with no key turns the encryption of a 2.x display
+off, with `-keep` too.
+
 `write-config` also prints a warning for each setting in the file that this version does not know. It does not write
 those settings.
 

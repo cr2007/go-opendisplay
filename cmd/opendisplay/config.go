@@ -96,8 +96,8 @@ func saveConfig(ctx context.Context, file string, open opener, write func(string
 func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	d := deviceFlags(fs)
 	yes := fs.Bool("y", false, "write without a question")
-	keep := fs.Bool("keep", false, "copy the packets that FILE does not have from the display")
-	discard := fs.Bool("discard", false, "delete the packets that FILE does not have")
+	keep := fs.Bool("keep", false, "copy the drive data, Find My data and unknown data from the display when FILE has none")
+	discard := fs.Bool("discard", false, "delete the drive data, Find My data and unknown data when FILE has none")
 	return func(ctx context.Context, args []string, _ opener) error {
 		// Step 1: check the input before any link
 		if !*yes && !isTerminal(os.Stdin) {
