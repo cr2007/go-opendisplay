@@ -485,7 +485,7 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 				return bluetooth.Device{}, err
 			}
 		}
-		return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+		return linked(adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)}))
 	}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
@@ -501,6 +501,15 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	}
 	c.stop = watch(c)
 	return c, nil
+}
+
+// linked gives dev, or an error when a connect gave neither a device nor an
+// error, as tinygo does on macOS after a failed connect.
+func linked(dev bluetooth.Device, err error) (bluetooth.Device, error) {
+	if err == nil && dev.Address == (bluetooth.Address{}) {
+		err = errors.New("the Bluetooth system gave no link")
+	}
+	return dev, err
 }
 
 var (

@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"tinygo.org/x/bluetooth"
 )
 
 func TestStopOnDoneLeavesNoGoroutine(t *testing.T) {
@@ -203,5 +205,20 @@ func TestJoinedWaitsForTheScanCallback(t *testing.T) {
 	fn(Found{})
 	if n := calls.Load(); n != 11 {
 		t.Errorf("state %d after end, want 11: the running call ended and no later one ran", n)
+	}
+}
+
+func TestConnectWithNoDeviceIsAnError(t *testing.T) {
+	dev := bluetooth.Device{}
+	dev.Address.Set(map[bool]string{true: "00000000-0000-0000-0000-000000000001", false: "00:00:00:00:00:01"}[runtime.GOOS == "darwin"])
+	if _, err := linked(dev, nil); err != nil {
+		t.Errorf("a device gave %v", err)
+	}
+	refused := errors.New("refused")
+	if _, err := linked(bluetooth.Device{}, refused); err != refused {
+		t.Errorf("a refused connect gave %v, want its error", err)
+	}
+	if _, err := linked(bluetooth.Device{}, nil); err == nil {
+		t.Error("an empty device gave no error")
 	}
 }

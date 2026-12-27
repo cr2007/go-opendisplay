@@ -37,6 +37,7 @@ var outsideNames = []string{
 	"object.go",
 	"PropertiesChanged",
 	"NameOwnerChanged",
+	"connectionError",
 	"InterfacesAdded",
 	"ServicesResolved",
 	"Discovering",
