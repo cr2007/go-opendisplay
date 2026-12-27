@@ -74,11 +74,27 @@ func LoadKey(path, mac string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the key file: %w", safefile.Bare(err))
 	}
+	return parseKey(b)
+}
+
+// parseKey gives the key that the text b of a key file holds.
+func parseKey(b []byte) ([]byte, error) {
 	key, err := hex.DecodeString(strings.TrimSpace(string(b)))
 	if err != nil || len(key) != 16 {
 		return nil, errors.New("the key file must hold 32 hex characters")
 	}
 	return key, nil
+}
+
+var errStagedNotPrivate = errors.New("the key file with .new added is not private, so it is not in use: another user can have made it")
+
+// loadStaged gives the key of a rotation that FILE.new of the key file path holds.
+func loadStaged(path string) ([]byte, error) {
+	b, err := readStaged(path + ".new")
+	if err != nil {
+		return nil, err
+	}
+	return parseKey(b)
 }
 
 // SaveKey writes a 16-byte key as 32 hex characters, mode 0600. After a stop or
@@ -99,6 +115,15 @@ func SaveKey(path string, key []byte) error {
 	return nil
 }
 
+// SaveClaimedKey saves the key of a new claim in path, as SaveKey does. First it
+// removes path+".new": that key is of an older claim, and OpenKeyFile must not try it.
+func SaveClaimedKey(path string, key []byte) error {
+	if err := os.Remove(path + ".new"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("cannot remove the staged key of an older claim: %w", safefile.Bare(err))
+	}
+	return SaveKey(path, key)
+}
+
 // OpenKeyFile loads the key of mac from path ("" means KeyPath(mac)) and
 // opens t with it, as Open does. When the display refuses the key and
 // path+".new" holds the key of a rotation, it opens t with that key and
@@ -115,7 +140,10 @@ func OpenKeyFile(t Transport, path, mac string) (d *Device, promoted bool, err e
 	if !isKeyRefusal(err) {
 		return d, false, err
 	}
-	staged, lerr := LoadKey(path+".new", "")
+	staged, lerr := loadStaged(path)
+	if errors.Is(lerr, errStagedNotPrivate) {
+		return nil, false, errors.Join(err, lerr)
+	}
 	if lerr != nil {
 		return nil, false, err
 	}
@@ -126,17 +154,25 @@ func OpenKeyFile(t Transport, path, mac string) (d *Device, promoted bool, err e
 	if lerr != nil {
 		return nil, false, errors.Join(err, lerr)
 	}
-	return d, true, PromoteKey(path)
+	return d, true, promote(path, staged)
 }
 
 // PromoteKey makes the staged key path+".new" the key file and keeps the old
 // key as path+".old". It writes both with SaveKey, so path always holds a whole
 // key, and it refuses a staged file that holds no key.
 func PromoteKey(path string) error {
-	staged, err := LoadKey(path+".new", "")
+	staged, err := loadStaged(path)
+	if errors.Is(err, errStagedNotPrivate) {
+		return err
+	}
 	if err != nil {
 		return errors.New("the staged key file holds no key")
 	}
+	return promote(path, staged)
+}
+
+// promote does the work of PromoteKey for the staged key.
+func promote(path string, staged []byte) error {
 	old, err := LoadKey(path, "")
 	switch {
 	case err == nil:

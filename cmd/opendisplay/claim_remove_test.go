@@ -20,9 +20,18 @@ func TestUnclaimKeepsAFileOfTheUser(t *testing.T) {
 		if err := os.WriteFile(path, []byte("k"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		for _, p := range []string{path + ".new", path + ".old"} {
+			if err := os.WriteFile(p, []byte("k"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		note, err := d.forgetKey(path)
 		_, serr := os.Stat(path)
 		named := d.keyFile != ""
+		left, _ := filepath.Glob(path + ".*")
+		if len(left) > 0 && !named {
+			t.Errorf("unclaim left %d files with retired keys", len(left))
+		}
 		wrongForget := err != nil || (note != "") != named || (serr == nil) != named
 		if wrongForget {
 			t.Errorf("-key-file %q: note %q, error %v, file %v", d.keyFile, note, err, serr)

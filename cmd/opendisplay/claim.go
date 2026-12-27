@@ -59,7 +59,7 @@ var claimCmd = &command{
 				if err := d.checkNewKeyFile(); err != nil {
 					return err
 				}
-				err := opendisplay.SaveKey(path, key)
+				err := opendisplay.SaveClaimedKey(path, key)
 				saved = err == nil
 				return err
 			})
@@ -184,13 +184,13 @@ func (d *devFlags) checkNewKeyFile() error {
 		"pass -key-file with a new file name, or unset OPENDISPLAY_KEY_FILE to use the default file of this display"}
 }
 
-// forgetKey removes the key file path of an unclaimed display. A file that the
-// user named stays, because another display can use it; note then says so.
+// forgetKey removes the key file path of an unclaimed display, with its .new and .old files. A
+// file that the user named stays, because another display can use it; note then says so.
 func (d *devFlags) forgetKey(path string) (note string, err error) {
 	if d.userKeyFile() != "" {
 		return " The key file stays: delete it when no other display uses it.", nil
 	}
-	return "", removeKeyFile(path)
+	return "", errors.Join(removeKeyFile(path+".new"), removeKeyFile(path+".old"), removeKeyFile(path))
 }
 
 // removeKeyFile deletes the key file of an unclaimed display. A missing file is no error.
