@@ -1,7 +1,10 @@
-Buzz pass 14536
+Buzz pass 40630
 BuzzCap NoCapCut
+BuzzClose SilentAfterStop
 BuzzCut NoCut
-BuzzHeld NoHeldTone
+BuzzFix pass 37662
+BuzzHeld NoHeldOnLink
+BuzzNewLink NoHeldTone
 BuzzStop SilentAfterStop
 Keys pass 10039
 KeysLate Opens
