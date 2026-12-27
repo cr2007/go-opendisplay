@@ -52,6 +52,7 @@ A string that is longer than its field is also an error (2026-12-23): the Wi-Fi 
    - The CLI does not change the key file. The config file holds the key, so nothing is lost.
    - Firmware 3.x gets no warning. It refuses another key (0x11), and it keeps its key when the file has none (`shared/core/od_cfg_policy.h` in 3.4.0).
    - Test: `TestWriteConfigWarnsAboutTheKey`.
+   - With `-discard`, a read that fails does not stop the write. This flag is the way out when the display cannot give its config, for example when it loses parts of a long one (`TestWriteConfigDiscardNeedsNoRead`).
 
 ## Consequences
 

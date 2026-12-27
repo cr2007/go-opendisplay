@@ -146,17 +146,18 @@ func confirmWrite(ctx context.Context, f ble.Found) error {
 }
 
 // writeConfig writes c to the display. First it compares c with the config of
-// the display, or with an empty one when that has none or does not parse:
-// checkPackets, but not with discard, and warnKey.
+// the display, or with an empty one when that has none or does not parse, or
+// when discard is set and the read fails: checkPackets, not with discard, and warnKey.
 func writeConfig(dev *opendisplay.Device, c *config.Config, keep, discard bool) error {
 	// Step 1: compare c with the config of the display
 	st.stage("Reading config")
 	on, err := dev.Config()
-	if errors.Is(err, opendisplay.ErrNoConfig) || errors.Is(err, config.ErrParse) {
-		on, err = &config.Config{}, nil
+	noNeed := discard || errors.Is(err, opendisplay.ErrNoConfig) || errors.Is(err, config.ErrParse)
+	if err != nil && !noNeed {
+		return err
 	}
 	if err != nil {
-		return err
+		on = &config.Config{}
 	}
 	if !discard {
 		if err := checkPackets(on, c, keep); err != nil {

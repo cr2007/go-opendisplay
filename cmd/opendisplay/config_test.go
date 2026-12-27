@@ -156,6 +156,22 @@ func TestWriteConfigOnADisplayWithoutAUsableConfig(t *testing.T) {
 	}
 }
 
+func TestWriteConfigDiscardNeedsNoRead(t *testing.T) {
+	for _, discard := range []bool{false, true} {
+		_, _, _, _, _ = fakeShell(t)
+		fd := newFakeDisplay(t)
+		fd.badRead = true
+		dev, err := opendisplay.Open(fd, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = writeConfig(dev, fakeConfig(), false, discard)
+		if (err == nil) != discard || (fd.written != nil) != discard {
+			t.Errorf("discard %v: error %v, %d bytes written", discard, err, len(fd.written))
+		}
+	}
+}
+
 func TestWriteConfigReportsALostLink(t *testing.T) {
 	_, _, _, out, _ := fakeShell(t)
 	fd := newFakeDisplay(t)
