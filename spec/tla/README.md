@@ -49,7 +49,7 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | | `KeysReorder.cfg` | Fails (open): POSIX lets a file system keep a late rename and lose an earlier one. A stop just after a rename, then a new rotation and a power loss, can then lose the key. File systems with an ordered journal, such as ext4, do not do this. |
 | | `KeysReorderFix.cfg` | Passes: a folder sync before each rename too. |
 
-`./check.sh` runs all of them and compares each result with `expected.txt`: the broken rule, or "pass" with the exact count of distinct states. A count that changes with no change of the model means that a config lost a part of its runs. It needs Java, and `$TLC` names the `tla2tools.jar` file of the tlaplus releases. Last run: TLC 2026.12.06, about one minute.
+`./check.sh` runs all of them and compares each result with `expected.txt`: the broken rule, or "pass" with the exact count of distinct states. A count that changes with no change of the model means that a config lost a part of its runs. It needs Java, and `$TLC` names the `tla2tools.jar` file of the tlaplus releases. Last run: TLC 2026.12.06, about 7 minutes on two cores; `Pipe.cfg` takes 4 of them.
 
 `./trace.sh` records runs of the real CLI on a fake BlueZ, and TLC checks that each one is a run of `Link.tla`. A damaged copy of each run must be refused.
 
