@@ -84,6 +84,7 @@ var rawCmd = &command{
 			}
 			dev := l.dev
 			st.stage("Waiting for the reply")
+			l.cfg = nil
 			resp, err := dev.Raw(frame, *wait)
 			if err != nil {
 				return err

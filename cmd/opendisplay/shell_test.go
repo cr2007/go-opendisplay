@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -307,6 +308,55 @@ func TestShellVolume(t *testing.T) {
 	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1
 	if wrongWrite {
 		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 1", d, c.Buzzers[0].DrivePin, fd.reboots)
+	}
+}
+
+// TestShellVolumeAfterARawConfigWrite checks that volume -set keeps a config
+// that raw wrote on the same link.
+func TestShellVolumeAfterARawConfigWrite(t *testing.T) {
+	s, fd, _, _, errOut := fakeShell(t)
+	next := fakeConfig()
+	next.Buzzers[0].DrivePin = 9
+	raw, err := config.Serialize(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, rest := protocol.ConfigWrite(raw)
+	if len(rest) != 0 {
+		t.Fatalf("the config needs %d chunks, want one frame", len(rest))
+	}
+	for _, line := range []string{"volume", fmt.Sprintf("raw -cmd %x", frame), "volume -set 10"} {
+		if _, err := s.exec(line, nil); err != nil {
+			t.Fatalf("%s: %v\n%s", line, err, errOut)
+		}
+		if fd.written != nil {
+			fd.cfg = fd.written
+		}
+	}
+	got, err := config.Parse(fd.written, false)
+	if err != nil || got.Buzzers[0].DrivePin != 9 {
+		t.Fatalf("the display holds drive pin %d, %v; want 9, the value that raw wrote", got.Buzzers[0].DrivePin, err)
+	}
+}
+
+// TestShellReadsTheConfigAgainAfterAnUnansweredWrite checks that volume shows
+// the value of the display after a config write whose reply did not come.
+func TestShellReadsTheConfigAgainAfterAnUnansweredWrite(t *testing.T) {
+	s, fd, _, out, _ := fakeShell(t)
+	next := fakeConfig()
+	next.Buzzers[0].DutyPercent = 10
+	raw, err := config.Serialize(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd.refuse = protocol.CmdConfigWrite
+	if _, err := s.exec("volume -set 10", nil); err == nil {
+		t.Fatal("no error for a write with a wrong reply")
+	}
+	fd.refuse, fd.cfg = 0, raw
+	out.Reset()
+	if _, err := s.exec("volume", nil); err != nil || !strings.Contains(out.String(), "volume: 10%") {
+		t.Fatalf("output %q, %v; want the 10%% of the display", out, err)
 	}
 }
 
