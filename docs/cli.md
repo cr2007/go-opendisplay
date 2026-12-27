@@ -171,7 +171,7 @@ OD123456> exit
   the display.
 
 **In a script**, send the commands through a pipe, one on each line. The shell then shows no prompt and stops at the first
-error:
+error or at Ctrl-C:
 
 ```sh
 printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell

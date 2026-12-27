@@ -138,7 +138,6 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name, command, held, input, ready, then string
-		ctrlCFirst                              bool
 	}{
 		{name: "one-shot", command: "buzz", held: "WriteValue"},
 		{name: "serve", command: "serve", ready: "Serving"},
@@ -146,7 +145,6 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 		{name: "serve while it reads the config", command: "serve", held: "WriteValue"},
 		{name: "shell while it reads the config", command: "shell", held: "WriteValue"},
 		{name: "idle shell", command: "shell", input: "help\n", ready: "Commands:"},
-		{name: "idle shell after Ctrl-C", command: "shell", input: "help\n", ready: "Commands:", ctrlCFirst: true},
 		{name: "shell command", command: "shell", held: "WriteValue", input: "help\n", ready: "Commands:", then: "buzz\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -168,10 +166,6 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 				_, _ = io.WriteString(r.in, c.then)
 				r.await(t, r.writing, "write")
 			}
-			if c.ctrlCFirst {
-				_ = r.cmd.Process.Signal(os.Interrupt)
-				time.Sleep(200 * time.Millisecond)
-			}
 			start := time.Now()
 			_ = r.cmd.Process.Signal(syscall.SIGTERM)
 			_ = r.cmd.Wait()
@@ -191,6 +185,28 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 				t.Errorf("SIGTERM printed the Ctrl-C stop line\n%s", got)
 			}
 		})
+	}
+}
+
+func TestSIGTERMEndsAShellAfterCtrlC(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	disconnects := make(chan struct{}, 8)
+	s.Log(func(_ uint32, what string) {
+		if what == "disconnect" {
+			disconnects <- struct{}{}
+		}
+	})
+	term := shellOnTerminal(t, s)
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		_ = syscall.Kill(term.Pid(), sig)
+		time.Sleep(slow * 200 * time.Millisecond)
+	}
+	if _, err := term.WaitExit(slow * 20 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if end, _ := term.ExitStatus(); end.Signal != syscall.SIGTERM || len(disconnects) == 0 {
+		t.Errorf("%v and %d disconnects, want the end by SIGTERM and a disconnect\n%s", end, len(disconnects), term.Screen().Text())
 	}
 }
 

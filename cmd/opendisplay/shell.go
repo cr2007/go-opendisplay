@@ -52,6 +52,8 @@ func shellFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		defer func() { s.l.dev.Close() }()
 		if s.tty = isTerminal(os.Stdin); s.tty {
 			s.prompt = cmp.Or(s.l.f.Name, s.l.f.Address) + "> "
+		} else {
+			s.base = ctx
 		}
 		return s.run(os.Stdin)
 	}
@@ -129,8 +131,8 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 	return l, nil
 }
 
-// run runs the commands of in until exit or the end of in. With no terminal
-// it stops at the first error and gives it.
+// run runs the commands of in until exit, the end of in or the end of s.base.
+// With no terminal it stops at the first error and gives it.
 func (s *shell) run(in io.Reader) error {
 	// Step 1: read lines in the background
 	lines, readErr := make(chan string), make(chan error, 1)
@@ -142,33 +144,34 @@ func (s *shell) run(in io.Reader) error {
 		readErr <- sc.Err()
 		close(lines)
 	}()
-	// Step 2: catch Ctrl-C
+	// Step 2: catch Ctrl-C on a terminal
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt)
-	defer signal.Stop(sigs)
-	ownCtrlC.Store(true)
-	defer ownCtrlC.Store(false)
+	if s.tty {
+		signal.Notify(sigs, os.Interrupt)
+		defer signal.Stop(sigs)
+		ownCtrlC.Store(true)
+		defer ownCtrlC.Store(false)
+	}
 	term, stop := signal.NotifyContext(s.base, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(term, func() {
 		signal.Stop(sigs)
 		stop()
 	})
-	defer func(base context.Context) { s.base = base }(s.base)
+	base := s.base
+	defer func() { s.base = base }()
 	s.base = term
 	// Step 3: run each line
 	for {
 		line, end, err := s.next(lines, readErr, sigs)
-		if end {
-			return err
-		}
-		done, err := s.exec(line, sigs)
-		if term.Err() != nil {
-			return errTerminated
+		if !end && term.Err() == nil {
+			end, err = s.exec(line, sigs)
 		}
 		switch {
-		case done:
-			return nil
+		case term.Err() != nil:
+			return cmp.Or(context.Cause(base), errTerminated)
+		case end:
+			return err
 		case err == nil:
 		case !s.tty:
 			return err
@@ -204,7 +207,7 @@ func (s *shell) next(lines <-chan string, readErr <-chan error, sigs <-chan os.S
 		fmt.Fprintln(stderr)
 		return "", false, nil
 	case <-s.base.Done():
-		return "", true, errTerminated
+		return "", true, nil
 	}
 }
 
