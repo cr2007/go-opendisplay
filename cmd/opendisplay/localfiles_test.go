@@ -39,7 +39,10 @@ func TestWithLocalFilesKeepsPlainPaths(t *testing.T) {
 	}
 }
 
-func TestWithLocalFilesCopiesOwnPaths(t *testing.T) {
+// emptyRuntimeDir gives the test its own runtime folder. The test fails when a
+// file stays there.
+func emptyRuntimeDir(t *testing.T) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("no /dev/null on Windows")
 	}
@@ -48,6 +51,42 @@ func TestWithLocalFilesCopiesOwnPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", run)
+	t.Cleanup(func() {
+		if left, err := os.ReadDir(run); err != nil || len(left) > 0 {
+			t.Errorf("%v stays in the runtime folder, %v", left, err)
+		}
+	})
+}
+
+func TestWithLocalFilesEndsClean(t *testing.T) {
+	emptyRuntimeDir(t)
+	stop := errors.New("stop")
+	for _, c := range []struct {
+		image     string
+		preview   bool
+		err, want error
+		runs      bool
+	}{
+		{"/dev/null", true, nil, nil, true},
+		{"/dev/null", false, stop, stop, true},
+		{"/proc/opendisplay-test", false, nil, os.ErrNotExist, false},
+	} {
+		ran := false
+		err := withLocalFiles(t.Context(), []string{"-preview", "/dev/null", c.image}, func(args []string) error {
+			ran = true
+			if _, preview, _ := uploadPaths(args); c.preview {
+				return os.WriteFile(preview, []byte("x"), 0o600)
+			}
+			return c.err
+		})
+		if !errors.Is(err, c.want) || ran != c.runs {
+			t.Errorf("image %s, preview made %v: %v, run %v; want %v, run %v", c.image, c.preview, err, ran, c.want, c.runs)
+		}
+	}
+}
+
+func TestWithLocalFilesCopiesOwnPaths(t *testing.T) {
+	emptyRuntimeDir(t)
 	for _, args := range [][]string{{"/dev/null"}, {"--", "/dev/null"}} {
 		var got []string
 		err := withLocalFiles(t.Context(), args, func(a []string) error { got = a; return nil })
