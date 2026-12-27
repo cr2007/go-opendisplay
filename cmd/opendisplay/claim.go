@@ -63,8 +63,7 @@ var claimCmd = &command{
 				saved = err == nil
 				return err
 			})
-			fileMatters := saved && err != nil && err != ctx.Err()
-			if fileMatters {
+			if saved && err != nil {
 				return d.claimError(err, path)
 			}
 			if err != nil {
@@ -206,20 +205,27 @@ func stageKey(path string) func([]byte) error {
 }
 
 // unclaimError gives the error of a failed Unclaim. For [opendisplay.ErrUnclaimed]
-// it names the key file path, which stays.
+// it names the key file path, which stays. With no refusal the display can be unclaimed.
 func unclaimError(err error, path string) error {
-	if !errors.Is(err, opendisplay.ErrUnclaimed) {
+	if _, refused := errors.AsType[*opendisplay.Sec2Error](err); refused {
 		return err
+	}
+	if !errors.Is(err, opendisplay.ErrUnclaimed) {
+		return mustTell{fmt.Errorf("the display can be unclaimed now, and then it is open to all; run unclaim again to see: %w", err)}
 	}
 	return fmt.Errorf("the display already reports that it is unclaimed, so unclaim made no change. The key file %s stays, because a display that is not yours can also say this. Delete it to finish, but only when no display uses its key", path)
 }
 
-// claimError gives the error of a Confirm that failed after the save. It names
-// the key file path, and says that a new claim needs another file of the user.
+// claimError gives the error of a Confirm that failed after the save. It names the key file path,
+// says that a new claim needs another file of the user, and after a clean stop that the key is not in use.
 func (d *devFlags) claimError(err error, path string) error {
 	again := ""
 	if d.userKeyFile() != "" {
 		again = ". To claim again, name a new key file"
+	}
+	if err == context.Canceled {
+		again = cmp.Or(again, ". Run claim again to finish")
+		return mustTell{fmt.Errorf("the claim stopped, and the display stays unclaimed. The key in %s is not in use%s", path, again)}
 	}
 	return mustTell{fmt.Errorf("%w. The key is saved in %s%s", err, path, again)}
 }

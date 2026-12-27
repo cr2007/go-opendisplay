@@ -587,3 +587,25 @@ func TestConfigBackupAndWriteOnBlueZ(t *testing.T) {
 		}
 	}
 }
+
+func TestCtrlCInTheButtonWaitTellsTheKeyState(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	s.Display.ClaimMode(0x10)
+	file := filepath.Join(t.TempDir(), "display.key")
+	var confirms atomic.Int32
+	code, out := claimWith(t, s, file, func() {
+		s.Hook(func(who uint32, method string) *dbus.Error {
+			confirm := method == "WriteValue" && exists(file)
+			if confirm && confirms.Add(1) == 2 {
+				time.AfterFunc(slow*300*time.Millisecond, func() { _ = syscall.Kill(int(who), syscall.SIGINT) })
+			}
+			return nil
+		})
+	})
+	for _, want := range []string{"stays unclaimed", "not in use", file, "claim again"} {
+		if code != 130 || !strings.Contains(out, want) {
+			t.Fatalf("exit %d, no %q; want 130 and the state of the key file\n%s", code, want, out)
+		}
+	}
+}

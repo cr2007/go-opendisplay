@@ -72,3 +72,13 @@ func TestUnclaimAnUnclaimedDisplayNamesTheKeyFile(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q; want 1, the display already unclaimed and the key file to delete", code, e.String())
 	}
 }
+
+func TestLostUnclaimReplyTellsTheState(t *testing.T) {
+	refused := &opendisplay.Sec2Error{Code: 0x05}
+	if err := unclaimError(opendisplay.ErrTimeout, "k"); !strings.Contains(err.Error(), "can be unclaimed") || !errors.Is(err, opendisplay.ErrTimeout) {
+		t.Errorf("lost reply: %v, want that the display can be unclaimed", err)
+	}
+	if err := unclaimError(refused, "k"); err != error(refused) {
+		t.Errorf("refusal: %v, want no change", err)
+	}
+}
