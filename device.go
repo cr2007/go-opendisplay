@@ -456,6 +456,7 @@ func (d *Device) WriteConfig(data []byte) error {
 	if n := len(first) - 2; n > d.room() {
 		return fmt.Errorf("a config write of %d bytes needs %d bytes in a frame and this link carries %d: the ATT MTU is too small", len(data), n, d.room())
 	}
+	defer d.configChanged()
 	if err := d.expectConfigACK(first, protocol.CmdConfigWrite); err != nil {
 		return err
 	}
@@ -464,8 +465,15 @@ func (d *Device) WriteConfig(data []byte) error {
 			return err
 		}
 	}
-	d.lost = d.sess != nil && !d.sec2
 	return nil
+}
+
+// configChanged makes the next command open a new 2.x session, also after a lost reply: the new
+// config can turn the encryption off, and the display then reads a sealed frame as plain bytes.
+func (d *Device) configChanged() {
+	if d.sess != nil && !d.sec2 {
+		d.lost = true
+	}
 }
 
 // head gives the opcode and the status byte of a reply, for an error text. The
@@ -487,8 +495,10 @@ func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 	return nil
 }
 
-// ClearConfig erases the stored config (0x0045).
+// ClearConfig erases the stored config (0x0045). A firmware 2.x display also turns its encryption
+// off, so with a session the next command fails: close d and open the display again with no key.
 func (d *Device) ClearConfig() error {
+	defer d.configChanged()
 	return d.expectACKReasons(protocol.Frame(protocol.CmdConfigClear), protocol.CmdConfigClear, ackTimeout, nil)
 }
 

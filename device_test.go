@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/config"
@@ -320,6 +321,61 @@ func TestDeviceReadMSDClearConfigPowerOff(t *testing.T) {
 	}
 	if err := d.PowerOff(); err == nil || !strings.Contains(err.Error(), "not supported") {
 		t.Fatalf("PowerOff on a board with no latch: %v; want the not-supported reason", err)
+	}
+}
+
+type lossyFW struct {
+	*fakeFW
+	lose uint16
+}
+
+// Write passes frame on. The first reply to the opcode lose gets lost.
+func (l *lossyFW) Write(frame []byte, withResponse bool) error {
+	err := l.fakeFW.Write(frame, withResponse)
+	if protocol.Code(frame) == l.lose {
+		l.lose = 0
+		<-l.notes
+	}
+	return err
+}
+
+func TestNoSealedCommandAfterTheConfigDropsTheKey(t *testing.T) {
+	plain, err := config.Serialize(&config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clearConfig := func(d *Device) error { return d.ClearConfig() }
+	writePlain := func(d *Device) error { return d.WriteConfig(plain) }
+	for _, c := range []struct {
+		name  string
+		drop  func(*Device) error
+		lose  uint16
+		saves int
+	}{
+		{"clear", clearConfig, 0, 0},
+		{"clear, reply lost", clearConfig, protocol.CmdConfigClear, 0},
+		{"write with no key", writePlain, 0, 1},
+		{"write with no key, reply lost", writePlain, protocol.CmdConfigWrite, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fw := &lossyFW{fakeFW: newFakeFW(t), lose: c.lose}
+				fw.key = bytes.Repeat([]byte{4}, 16)
+				d, err := Open(fw, fw.key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := c.drop(d); (err != nil) != (c.lose != 0) {
+					t.Fatal(err)
+				}
+				err = d.WriteConfig([]byte{1, 2, 3})
+				var ae *protocol.AuthError
+				refused := errors.As(err, &ae) && ae.Status == protocol.AuthNotConfig
+				if !refused || fw.saves != c.saves {
+					t.Errorf("the next config write: %v, %d saves; want the not-configured refusal and %d saves: the display now reads a sealed frame as plain bytes", err, fw.saves, c.saves)
+				}
+			})
+		})
 	}
 }
 

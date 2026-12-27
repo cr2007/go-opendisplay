@@ -9,6 +9,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
@@ -120,18 +121,19 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	}
 	op := protocol.Code(frame)
 	clearOp := op == protocol.CmdAuthenticate || op == protocol.CmdFirmwareVersion
+	encrypted := !f.notConfig && !clearOp
 	if f.sec2 != nil {
 		if frame = f.sec2.write(f.t, f.notes, frame); frame == nil {
 			return nil
 		}
-	} else if f.sess != nil && !clearOp {
+	} else if f.sess != nil && encrypted {
 		pt, err := f.sess.open(frame)
 		if err != nil {
 			f.notes <- []byte{0x00, byte(op), 0xFF}
 			return nil
 		}
 		frame = pt
-	} else if f.key != nil && !clearOp {
+	} else if f.key != nil && encrypted {
 		f.plain++
 		f.notes <- []byte{0x00, byte(op), protocol.StatusAuthRequired}
 		return nil
@@ -207,9 +209,11 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		}
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
 		f.cfgFrames = append(f.cfgFrames, append([]byte(nil), frame...))
-		if _, saved := f.cfgW.Add(op, p); saved {
+		if cfg, saved := f.cfgW.Add(op, p); saved {
 			f.saves++
 			f.sess = nil
+			c, err := config.Parse(cfg, false)
+			f.notConfig = f.sec2 == nil && err == nil && c.Security == nil
 		}
 		f.reply(fwsim.ACK(op))
 	case protocol.CmdReboot:
@@ -217,6 +221,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	case protocol.CmdReadMSD:
 		f.reply(append([]byte{0x00, 0x44}, bytes.Repeat([]byte{0x5A}, 16)...))
 	case protocol.CmdConfigClear:
+		f.cfg, f.notConfig = nil, f.sec2 == nil
 		f.reply(fwsim.ACK(op))
 	case protocol.CmdPowerOff:
 		f.reply([]byte{0xFF, byte(op), 0x00, 0x00})
