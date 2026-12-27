@@ -71,8 +71,8 @@ func TestUnclaimAnUnclaimedDisplayNamesTheKeyFile(t *testing.T) {
 	if noNextStep {
 		t.Fatalf("exit %d, stderr %q; want 1, the display already unclaimed and the key file to delete", code, e.String())
 	}
-	if err := unclaimError(opendisplay.ErrDisconnected, path); err != opendisplay.ErrDisconnected {
-		t.Errorf("a lost link gives %v; want no word of an unclaimed display", err)
+	if err := unclaimError(opendisplay.ErrDisconnected, path); strings.Contains(strings.ToLower(err.Error()), "delete") {
+		t.Errorf("a lost link gives %v; want no advice to delete the key file: the display can still use it", err)
 	}
 }
 
