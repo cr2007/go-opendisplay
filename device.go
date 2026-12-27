@@ -347,7 +347,7 @@ func (d *Device) expectACKReasons(frame []byte, op uint16, timeout time.Duration
 		return nackErr(op, code, reasons)
 	}
 	if !protocol.IsACK(resp, op) {
-		return fmt.Errorf("command 0x%04x: unexpected reply % x", op, resp)
+		return fmt.Errorf("command 0x%04x: unexpected reply % x", op, head(resp))
 	}
 	return nil
 }
@@ -464,6 +464,10 @@ func (d *Device) WriteConfig(data []byte) error {
 	return nil
 }
 
+// head gives the opcode and the status byte of a reply, for an error text. The
+// rest of a late reply can be a config part or a new key.
+func head(reply []byte) []byte { return reply[:min(len(reply), 3)] }
+
 // expectConfigACK sends a config frame and fails unless the reply is the ACK of op.
 func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 	resp, err := d.roundTrip(frame, ackTimeout)
@@ -474,7 +478,7 @@ func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 		return fmt.Errorf("config write refused by device (0x%02x)", code)
 	}
 	if !protocol.IsACK(resp, op) {
-		return fmt.Errorf("config write: unexpected reply % x", resp)
+		return fmt.Errorf("config write: unexpected reply % x", head(resp))
 	}
 	return nil
 }
@@ -491,7 +495,7 @@ func (d *Device) ReadMSD() ([]byte, error) {
 		return nil, err
 	}
 	if !protocol.IsACK(resp, protocol.CmdReadMSD) || len(resp) < 18 {
-		return nil, fmt.Errorf("read msd: unexpected reply % x", resp)
+		return nil, fmt.Errorf("read msd: unexpected reply % x", head(resp))
 	}
 	return resp[2:18], nil
 }

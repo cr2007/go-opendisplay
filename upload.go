@@ -142,7 +142,7 @@ func (d *Device) awaitRefresh() error {
 		protocol.Code(resp) == protocol.StatusNACK<<8|protocol.CmdPipeWriteEnd:
 		return ErrRefreshFailed
 	}
-	return fmt.Errorf("waiting for refresh: unexpected reply % x", resp)
+	return fmt.Errorf("waiting for refresh: unexpected reply % x", head(resp))
 }
 
 var errCompressionRefused = errors.New("opendisplay: device refused compressed direct write")
@@ -170,7 +170,7 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 		return nil, errCompressionRefused
 	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteStart) {
-		return nil, fmt.Errorf("direct write START refused: % x", resp)
+		return nil, fmt.Errorf("direct write START refused: % x", head(resp))
 	}
 	return rest, nil
 }
@@ -211,7 +211,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 			d.noteRate(len(rest), began)
 			return true, d.awaitRefresh()
 		default:
-			return false, fmt.Errorf("direct write DATA: unexpected reply % x", resp)
+			return false, fmt.Errorf("direct write DATA: unexpected reply % x", head(resp))
 		}
 	}
 	// Step 3: send END and wait for the refresh
@@ -223,7 +223,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		return false, err
 	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteEnd) {
-		return false, fmt.Errorf("direct write END: unexpected reply % x", resp)
+		return false, fmt.Errorf("direct write END: unexpected reply % x", head(resp))
 	}
 	d.noteRate(len(rest), began)
 	return false, d.awaitRefresh()
@@ -436,7 +436,7 @@ func (s *pipeSender) receive(resp []byte) (ended bool, err error) {
 		return true, nil
 	case protocol.PipeACK:
 	default:
-		return false, fmt.Errorf("pipe: unexpected frame % x", resp)
+		return false, fmt.Errorf("pipe: unexpected frame % x", head(resp))
 	}
 	s.pto = 0
 	s.ack(resp)
@@ -524,7 +524,7 @@ func (d *Device) pipeEnd(f Frame) error {
 			return fmt.Errorf("pipe data NACK 0x%02x during END", code)
 		case protocol.PipeACK:
 		default:
-			return fmt.Errorf("pipe END: unexpected frame % x", resp)
+			return fmt.Errorf("pipe END: unexpected frame % x", head(resp))
 		}
 	}
 	return errors.New("pipe: too many ACKs while waiting for END ACK")

@@ -33,7 +33,7 @@ func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
 	case len(resp) == 4 && resp[0] == 0xFF && resp[1] == byte(cmdSecKey):
 		return nil, &Sec2Error{Sub: resp[2], Code: resp[3]}
 	case len(resp) < 3 || resp[0] != 0x00 || resp[1] != byte(cmdSecKey) || resp[2] != sub:
-		return nil, fmt.Errorf("SEC_KEY: unexpected reply % x", resp)
+		return nil, fmt.Errorf("SEC_KEY: unexpected reply % x", head(resp))
 	}
 	return resp[3:], nil
 }

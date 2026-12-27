@@ -172,7 +172,7 @@ func sec2Status(rw frameRW) ([]byte, error) {
 	}
 	badStatus := len(st) < 19 || st[0] != 0x00 || st[1] != byte(cmdSecStatus)
 	if badStatus {
-		return nil, fmt.Errorf("SEC_STATUS: unexpected reply % x", st)
+		return nil, fmt.Errorf("SEC_STATUS: unexpected reply % x", head(st))
 	}
 	return st, nil
 }
