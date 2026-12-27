@@ -123,6 +123,7 @@ func (d *Display) Connect() opendisplay.Transport {
 	if d.sec != nil {
 		d.sec.Session, d.sec.Body = nil, nil
 	}
+	d.cfgW = fwsim.ConfigWrite{}
 	d.link = &link{d: d, notes: make(chan []byte, 4096)}
 	return d.link
 }
@@ -230,11 +231,15 @@ func (l *link) Write(frame []byte, _ bool) error {
 		l.ack()
 		l.end(p, 0x82)
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
-		if cfg, saved := l.d.cfgW.Add(op, p); saved {
+		reply, cfg, saved := l.d.cfgW.Add(op, p)
+		if saved {
 			l.d.cfg = cfg
 		}
+		l.reply(reply)
+	case protocol.CmdConfigClear:
+		l.d.cfg = nil
 		l.reply(fwsim.ACK(op))
-	case protocol.CmdConfigClear, protocol.CmdBuzzer:
+	case protocol.CmdBuzzer:
 		l.reply(fwsim.ACK(op))
 	case protocol.CmdReboot:
 		l.d.etag = nil
@@ -306,6 +311,9 @@ func (l *link) end(end []byte, echo byte) {
 	}
 	if len(end) > 0 {
 		l.cur.Refresh = int(end[0])
+	}
+	if l.cur.Partial {
+		l.d.etag = nil
 	}
 	l.d.etag = fwsim.EndEtag(l.d.etag, end, l.cur.Fault != RefreshError)
 	l.cur.Shown = true

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"slices"
@@ -55,7 +54,7 @@ type fakeDisplay struct {
 	buzzes      int
 	steps       []int
 	written     []byte
-	wantWrite   int
+	cfgW        fwsim.ConfigWrite
 	reboots     int
 	image       []byte
 	out         string
@@ -104,25 +103,20 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.notes <- []byte{0xFF, byte(f.refuse), 0x01, 0x00}
 	case protocol.CmdConfigRead:
 		f.configReads++
-		if f.cfg == nil {
-			f.notes <- []byte{0xFF, 0x40, 0x00, 0x00}
-		}
 		for _, c := range fwsim.ConfigRead(f.cfg) {
 			f.notes <- c
 		}
 	case protocol.CmdFirmwareVersion:
 		f.notes <- fwsim.FirmwareVersion(cmp.Or(f.major, 2), 27, 1)
-	case protocol.CmdConfigWrite:
-		p := frame[2:]
-		if n := int(binary.LittleEndian.Uint16(p)); len(p) >= 2 && n > len(p)-2 {
-			f.wantWrite, f.written = n, append([]byte(nil), p[2:]...)
-		} else {
-			f.wantWrite, f.written = len(p), append([]byte(nil), p...)
+	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
+		reply, cfg, saved := f.cfgW.Add(protocol.Code(frame), frame[2:])
+		if saved {
+			f.cfg, f.written = cfg, cfg
 		}
-		f.notes <- fwsim.ACK(protocol.CmdConfigWrite)
-	case protocol.CmdConfigChunk:
-		f.written = append(f.written, frame[2:]...)
-		f.notes <- fwsim.ACK(protocol.CmdConfigChunk)
+		f.notes <- reply
+	case protocol.CmdConfigClear:
+		f.cfg = nil
+		f.notes <- fwsim.ACK(protocol.CmdConfigClear)
 	case protocol.CmdReadMSD:
 		f.notes <- append([]byte{0x00, 0x44}, f.msd...)
 	case protocol.CmdReboot:
@@ -306,8 +300,8 @@ func TestShellVolume(t *testing.T) {
 		t.Errorf("output %q, want the old 50%% and the new 10%%", out)
 	}
 	c, err := config.Parse(fd.written, false)
-	if err != nil || len(fd.written) != fd.wantWrite {
-		t.Fatalf("written config: %v (%d of %d bytes)", err, len(fd.written), fd.wantWrite)
+	if err != nil {
+		t.Fatalf("written config: %v (%d bytes)", err, len(fd.written))
 	}
 	d := c.Buzzers[0].DutyPercent
 	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1

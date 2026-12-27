@@ -80,8 +80,8 @@ func TestConfigRead(t *testing.T) {
 	if !bytes.Equal(r.Bytes(), cfg) {
 		t.Fatal("the reader does not give the config back")
 	}
-	if len(ConfigRead(nil)) != 0 {
-		t.Fatal("an empty config gets a reply; the firmware sends none")
+	if got := ConfigRead(nil); len(got) != 1 || !bytes.Equal(got[0], []byte{0xFF, 0x40, 0x00, 0x00}) {
+		t.Fatalf("a read with no config gives % x, want the refusal ff 40 00 00", got)
 	}
 }
 
