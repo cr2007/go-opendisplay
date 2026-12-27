@@ -112,8 +112,7 @@ func OpenKeyFile(t Transport, path, mac string) (d *Device, promoted bool, err e
 		path = KeyPath(mac)
 	}
 	d, err = Open(t, key)
-	se, ok := errors.AsType[*Sec2Error](err)
-	if !ok || se.Code != 0x07 {
+	if !isKeyRefusal(err) {
 		return d, false, err
 	}
 	staged, lerr := LoadKey(path+".new", "")

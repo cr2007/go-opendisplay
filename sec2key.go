@@ -45,6 +45,8 @@ func (d *Device) secKey(sub byte, body ...byte) ([]byte, error) {
 // the session, and the device opens a new one with the new key. If that
 // fails, the staged key may be the one the display has: keep it. The device
 // then tries again before the next command, and sends nothing until then.
+// After a lost reply to ROTATE_CONFIRM it tries the new key, then the old one:
+// an error then means that the display kept the old key, or that no session opened.
 func (d *Device) RotateKey(save func(key []byte) error) error {
 	// Step 1: Renew a session near its end, then hold renew off until the end.
 	if err := d.renew(); err != nil {
@@ -66,15 +68,29 @@ func (d *Device) RotateKey(save func(key []byte) error) error {
 	if err := save(bytes.Clone(kNew)); err != nil {
 		return fmt.Errorf("the new key is not safe on the disk, so the rotation stopped: %w", err)
 	}
-	if _, err := d.secKey(keyRotateConfirm, tag...); err != nil {
+	_, err = d.secKey(keyRotateConfirm, tag...)
+	if _, refused := errors.AsType[*Sec2Error](err); refused {
 		return err
 	}
 	// Step 2: Open the new session, and keep the old one until it opens.
+	kOld := d.key
 	d.key, d.lost, d.renewing = kNew, true, false
-	if err := d.renew(); err != nil {
-		return fmt.Errorf("session with the new key: %w", err)
+	rerr := d.renew()
+	keptOld := err != nil && isKeyRefusal(rerr)
+	if keptOld {
+		d.key = kOld
+		return errors.Join(err, d.renew())
+	}
+	if rerr != nil {
+		return errors.Join(err, fmt.Errorf("session with the new key: %w", rerr))
 	}
 	return nil
+}
+
+// isKeyRefusal reports whether the display refused the key of the client.
+func isKeyRefusal(err error) bool {
+	se, ok := errors.AsType[*Sec2Error](err)
+	return ok && se.Code == 0x07
 }
 
 // Unclaim removes the device key. The display is then unclaimed and open to all.
