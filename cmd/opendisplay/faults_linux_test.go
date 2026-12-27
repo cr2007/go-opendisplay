@@ -365,3 +365,43 @@ func TestScanTimeForANameAndForTheOnlyDisplay(t *testing.T) {
 		})
 	}
 }
+
+func TestCtrlCStopsTheMelody(t *testing.T) {
+	melody := strings.TrimSpace(strings.Repeat("A5:1000 ", 60))
+	for _, c := range []struct {
+		name  string
+		inACK bool
+	}{{"during the ACK of a frame", true}, {"between two frames", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := bluezsim.Start(t, mono.config())
+			var writes, atClose atomic.Int32
+			// Step 1: Write 1 reads the config and write 2 is the first melody frame. Send Ctrl-C at it.
+			s.Hook(func(who uint32, method string) *dbus.Error {
+				switch method {
+				case "WriteValue":
+					if writes.Add(1) != 2 {
+						return nil
+					}
+					stop := func() { _ = syscall.Kill(int(who), syscall.SIGINT) }
+					if !c.inACK {
+						time.AfterFunc(slow*300*time.Millisecond, stop)
+						return nil
+					}
+					stop()
+					time.Sleep(slow * 200 * time.Millisecond)
+				case "Disconnect":
+					// Step 2: BlueZ keeps the link for 2 s after Disconnect (ADR 8 item 9).
+					atClose.CompareAndSwap(0, writes.Load())
+					time.Sleep(2 * time.Second)
+				}
+				return nil
+			})
+			code, out := output(t, cliOn(t, s)("buzz", "-d", bluezsim.Address, "-melody", melody))
+			if code != 130 || atClose.Load() != 3 {
+				t.Errorf("exit %d, %d writes before the Disconnect, %d in all; want 130 and 3: the config read, the melody, the stop frame\n%s",
+					code, atClose.Load(), writes.Load(), out)
+			}
+		})
+	}
+}
