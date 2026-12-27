@@ -11,12 +11,13 @@ A frame goes to the display in one of two ways. Direct write (0x70 to 0x72) send
 
 ### Direct write
 
-1. **No second START.** Any START error ends the upload: the client never sends a second START (`TestDirectWritePanelBusyDoesNotRetry`). `{FF FF}` or `{FF 70}` to a compressed START means that the display refuses compression (`errCompressionRefused`).
+1. **No second START.** Any START error ends the upload: the client never sends a second START (`TestDirectWritePanelBusyDoesNotRetry`). `{FF FF}` or `{FF 70}` to a compressed START can mean that the display refuses compression (`errCompressionRefused`), so the client starts again with raw data. Firmware 2.27.1 sends `{FF 70}` for a wrong size or bad zlib data (`display_service.cpp:2276-2295`), and 3.4.0 also when compression is off.
 2. **Auto-complete.** When its buffer is full, the device ends the transfer and refreshes by itself. It then did not get the etag of the frame, so `send` reports `auto`.
 
 ### Pipe
 
 3. **Negotiation.** `negotiatePipe` sends 0x80, also for a partial update. Firmware without the pipe does not answer. A nil result with no error means: use direct write, or for a partial, send a full frame.
+   - **A wrong size stops the upload (2026-12-28).** NACK 03 to a full START says that the total is not the frame size of the display (2.27.1 `display_service.cpp:2905-2908`, 3.4.0 `od_xfer.c:722-749`). Before, the client then used direct write. On a panel with one plane, 2.27.1 does not count the bytes of an uncompressed direct write (`display_service.cpp:2503-2605`), so it showed the wrong frame and the client reported success. Direct write uses the same total, so it cannot help. Now the upload gives an error (`TestSendStopsAtAFrameSizeRefusal`).
 4. **At least one frame.** The client sends one data frame also for empty data, so that the END checks run.
 5. **Auto-complete.** An uncompressed full frame always auto-completes, and then the client must not send END.
 6. **SACK.** A SACK names the highest index seen, and mask bit i stands for chunk highest-1-i. The firmware updates highest-seen also for a frame out of order. It buffers an out-of-order frame (when selective), sends a gap ACK when the gap opens, and then one per nEff later frames. Drained frames count toward that cadence. A duplicate of an old chunk gets an ACK at once.

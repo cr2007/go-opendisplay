@@ -248,7 +248,7 @@ func TestPipeTailProbeNoIdleWait(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	for i := range 8 {
 		fw := newFakeFW(t)
-		fw.pipe = true
+		fw.pipe, fw.panel = true, fwsim.Panel{}
 		d := openFake(t, fw)
 		data := make([]byte, 4000+i*231)
 		for j := range data {
@@ -262,6 +262,9 @@ func TestPipeTailProbeNoIdleWait(t *testing.T) {
 			t.Fatalf("size %d: send took %v; the tail waited for the idle timer", len(data), el)
 		}
 		checkImage(t, fw, data)
+		if fw.directStarts != 0 {
+			t.Fatalf("size %d: the upload did not use the pipe", len(data))
+		}
 	}
 }
 
@@ -299,6 +302,21 @@ func TestPipeGivesUpAfterProbes(t *testing.T) {
 	}
 	if fw.attempts[0] != 4 {
 		t.Fatalf("chunk 0 sent %d times, want 4: the first send, one selective resend, two probes", fw.attempts[0])
+	}
+}
+
+func TestSendStopsAtAFrameSizeRefusal(t *testing.T) {
+	for _, compress := range []bool{false, true} {
+		fw := newFakeFW(t)
+		fw.pipe, fw.autoEnd = true, true
+		d := openFake(t, fw)
+		f := Frame{Data: panel()[:47000]}
+		if compress {
+			f.Compressed = imaging.Compress(f.Data)
+		}
+		if err := d.Send(f, UploadOptions{Pipe: true}); err == nil || fw.image != nil {
+			t.Errorf("compressed %v: Send of 47000 bytes to a panel of 48000: %v, %d bytes shown; want an error and no refresh: the display refused the size", compress, err, len(fw.image))
+		}
 	}
 }
 

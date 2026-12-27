@@ -102,6 +102,7 @@ const (
 	PipeMaxRetxFraction  = 0.5
 	PipeRetxACKSpacing   = 2
 	PipeStartNACKCompr   = 0x02
+	PipeStartNACKSize    = 0x03
 	PipeStartNACKEtag    = 0x05
 	PipeStartNACKPartial = 0x06
 	PipeStartNACKRect    = 0x07

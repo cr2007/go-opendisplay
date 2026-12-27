@@ -173,9 +173,6 @@ const (
 	nackFlags  = 0x02
 )
 
-// NACKSize is the code of a 0x80 START whose total size is wrong.
-const NACKSize = 0x03
-
 // PipeStartNACK checks a 0x80 START body p (the bytes after the opcode) as the
 // firmware does and gives the NACK code, or 0 when the START is good. etag is
 // the etag on the display. The full frame size, colour scheme and bounds rules
@@ -192,7 +189,7 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	// Step 2: check the size of a full upload.
 	if flags&protocol.PipeFlagPartial == 0 {
 		if size := pn.Bytes(); size > 0 && total != size {
-			return NACKSize
+			return protocol.PipeStartNACKSize
 		}
 		return 0
 	}
@@ -211,7 +208,7 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	case badRect:
 		return protocol.PipeStartNACKRect
 	case total != 2*(w/8)*h:
-		return NACKSize
+		return protocol.PipeStartNACKSize
 	}
 	return 0
 }

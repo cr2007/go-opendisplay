@@ -153,6 +153,14 @@ func startRefusal(resp []byte, op uint16) error {
 	return nil
 }
 
+// pipeRefusal gives the error of a pipe START NACK that also stops a direct write of the frame, else nil.
+func pipeRefusal(resp []byte, total int, partial bool) error {
+	if c, _ := protocol.NACK(resp, protocol.CmdPipeWriteStart); c == protocol.PipeStartNACKSize && !partial {
+		return fmt.Errorf("pipe START refused: %d bytes are not the frame size of the display", total)
+	}
+	return startRefusal(resp, protocol.CmdPipeWriteStart)
+}
+
 // awaitRefresh waits for the refresh result. It fails with [ErrRefreshTimeout],
 // [ErrRefreshFailed], a read error or an error for another reply.
 func (d *Device) awaitRefresh() error {
@@ -281,7 +289,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
 			return nil, false, nil
 		}
 		if !ok {
-			if err := startRefusal(resp, protocol.CmdPipeWriteStart); err != nil {
+			if err := pipeRefusal(resp, total, partial != nil); err != nil {
 				return nil, false, err
 			}
 			retryRaw := nack == protocol.PipeStartNACKCompr && compressed && retry

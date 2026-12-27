@@ -124,7 +124,7 @@ func TestPipeStartNACK(t *testing.T) {
 		want byte
 	}{
 		"full":                             {pn, start(0, 48000, nil), nil, 0},
-		"full, wrong size":                 {pn, start(0, 47999, nil), nil, NACKSize},
+		"full, wrong size":                 {pn, start(0, 47999, nil), nil, protocol.PipeStartNACKSize},
 		"full, unknown panel":              {Panel{}, start(0, 5, nil), nil, 0},
 		"partial":                          {pn, start(0, 40, good), etag, 0},
 		"partial, bad etag":                {pn, start(0, 40, good), []byte{9, 9, 9, 9}, protocol.PipeStartNACKEtag},
@@ -134,7 +134,7 @@ func TestPipeStartNACK(t *testing.T) {
 		"partial, empty":                   {pn, start(0, 0, with(func(g *protocol.PipePartial) { g.H = 0 })), etag, protocol.PipeStartNACKRect},
 		"partial, past right":              {pn, start(0, 40, with(func(g *protocol.PipePartial) { g.X = 792 })), etag, protocol.PipeStartNACKRect},
 		"partial, past bottom":             {pn, start(0, 40, with(func(g *protocol.PipePartial) { g.Y = 475 })), etag, protocol.PipeStartNACKRect},
-		"partial, wrong size":              {pn, start(0, 41, good), etag, NACKSize},
+		"partial, wrong size":              {pn, start(0, 41, good), etag, protocol.PipeStartNACKSize},
 		"partial, colour":                  {Panel{W: 800, H: 480, Scheme: imaging.SchemeBWR}, start(0, 40, good), etag, protocol.PipeStartNACKPartial},
 		"partial, unknown panel, not by 8": {Panel{}, start(0, 40, with(func(g *protocol.PipePartial) { g.X = 9 })), etag, protocol.PipeStartNACKRect},
 	} {
