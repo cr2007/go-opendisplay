@@ -138,7 +138,9 @@ func TestReadConfigDropsLatePartsBeforeTheNextRead(t *testing.T) {
 		fw.cfgLink = func(read int, f [][]byte) [][]byte {
 			if read == 1 {
 				bad := append(bytes.Clone(f[1][:4]), 9, 9)
-				time.AfterFunc(300*time.Millisecond, func() { fw.notes <- bad })
+				for _, late := range []time.Duration{200, 300} {
+					time.AfterFunc(late*time.Millisecond, func() { fw.notes <- bad })
+				}
 				return append(f[:2:2], bad)
 			}
 			time.AfterFunc(400*time.Millisecond, func() {
