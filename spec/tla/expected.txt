@@ -6,17 +6,18 @@ BuzzFix pass 37662
 BuzzHeld NoHeldOnLink
 BuzzNewLink NoHeldTone
 BuzzStop SilentAfterStop
-Keys pass 10039
+Keys pass 16119
 KeysCheck Kept
 KeysEarly Opens
 KeysLate Opens
 KeysNoDirSync Opens
 KeysReorder Opens
-KeysReorderFix pass 5789
-KeysSame pass 605
+KeysReorderFix pass 7717
+KeysRetired NoRetired
+KeysSame pass 933
 KeysSameRotate Kept
 KeysShared Kept
-KeysSharedFix pass 10359
+KeysSharedFix pass 22243
 Link pass 20843
 LinkFree BusyIsTrue
 LinkGhost NoGhost

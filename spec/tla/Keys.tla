@@ -1,8 +1,9 @@
 ------------------------------ MODULE Keys ------------------------------
 (* The life of the device key: one key file path, and the displays that use it.
 
-   Client: key.go SaveKey, OpenKeyFile and PromoteKey, sec2claim.go confirm,
-   sec2key.go RotateKey and Unclaim, cmd/opendisplay/claim.go. A command is a
+   Client: key.go SaveKey, SaveClaimedKey, OpenKeyFile and PromoteKey,
+   sec2claim.go confirm, sec2key.go RotateKey and Unclaim,
+   cmd/opendisplay/claim.go with its forgetKey. A command is a
    list of steps (todo). The device lock lets one command run at a time, but
    claim looks at a named FILE before it has that lock (CheckFirst).
 
@@ -10,6 +11,13 @@
    its rename, when the folder sync fails: FILE then holds the new key and claim
    sends ABORT. That is a Stop between "put" and "sync". On Windows, a file that
    another program holds makes a step wait for 2 s and then fail (untilFree).
+
+   After a lost ROTATE_CONFIRM reply, RotateKey opens a session on the same link
+   with the new key, or with the old one when the display refuses that. With the
+   new key it goes on to PromoteKey, as Run does after a reply that came. With
+   the old key it ends with FILE.new in place, as Stop does before "commit". So
+   this changes the session, but no file and no order, and needs no step here.
+   A FILE.new that another user made is not here: readStaged refuses it.
 
    A key change by write-config on a 2.x display is not here: the user changes
    the key file by hand, and the CLI says so before the write (warnKey).
@@ -40,6 +48,9 @@ CONSTANTS Disp,     \* the displays that use this key file
           CheckFirst, \* TRUE: claim looks at a named FILE before it has the device lock
           Fix       \* "claim": claim refuses an explicit FILE that exists, and
                     \* unclaim keeps an explicit FILE (the code since 2026-12-20);
+                    \* "again": claim looks at a named FILE again before it saves,
+                    \* and "retire": claim removes FILE.new before it saves FILE, and
+                    \* unclaim removes the three default files (both since 2026-12-28);
                     \* "sync": SaveKey also syncs the folder before the rename (not in the code)
 
 Files == {"key", "new", "old"}
@@ -77,14 +88,19 @@ Save(f, k)   == Sync("sync" \in Fix) \o Step("put", f, 0, k) \o Sync(DirSync)
 
 Promote(new, old) == Save("old", old) \o Save("key", new) \o Remove("new")
 
-Claim(d, k) == Offer(d, k) \o IF Order = "late" THEN Commit(d, k) \o Save("key", k)
-                              ELSE Save("key", k) \o Commit(d, k)
+Retire(fs) == IF "retire" \in Fix THEN fs ELSE <<>>
+SaveClaimed(k) == (IF "again" \in Fix /\ Explicit THEN Step("check", "key", 0, 0) ELSE <<>>)
+                  \o Retire(Remove("new")) \o Save("key", k)
+
+Claim(d, k) == Offer(d, k) \o IF Order = "late" THEN Commit(d, k) \o SaveClaimed(k)
+                              ELSE SaveClaimed(k) \o Commit(d, k)
 
 Rotate(d, k, old) == Offer(d, k) \o Save("new", k) \o
                      IF Order = "early" THEN Promote(k, old) \o Commit(d, k)
                      ELSE Commit(d, k) \o Promote(k, old)
 
-Unclaim(d) == Commit(d, 0) \o IF "claim" \in Fix /\ Explicit THEN <<>> ELSE Remove("key")
+Unclaim(d) == Commit(d, 0) \o IF "claim" \in Fix /\ Explicit THEN <<>>
+                              ELSE Retire(Remove("new") \o Remove("old")) \o Remove("key")
 
 \* The command after the display d opened with key k.
 Body(c, d, k) == CASE c = "rotate"  -> Rotate(d, used + 1, k)
@@ -123,6 +139,9 @@ Run ==
                             /\ todo' = Tail(todo) /\ UNCHANGED <<disp, pend, file>>
        [] s.op = "offer" -> /\ pend' = [pend EXCEPT ![s.d] = s.k]
                             /\ todo' = Tail(todo) /\ UNCHANGED <<disp, file, disk, log>>
+       [] s.op = "check" -> /\ UNCHANGED <<disp, file, disk, log>>
+                            /\ IF file[s.f] = 0 THEN todo' = Tail(todo) /\ UNCHANGED pend
+                                               ELSE todo' = <<>> /\ pend' = NoPend
        [] OTHER          -> /\ UNCHANGED <<file, disk, log>> /\ pend' = NoPend
                             /\ IF IF s.k = 0 THEN disp[s.d] # 0 ELSE pend[s.d] = s.k
                                THEN disp' = [disp EXCEPT ![s.d] = s.k] /\ todo' \in {Tail(todo), <<>>}
@@ -164,4 +183,11 @@ Kept == \A d \in Disp : disp[d] # 0 => \E f \in Files : file[f] = disp[d]
 Rotated == /\ file["key"] # 0 /\ file'["key"] \notin {0, file["key"]}
            /\ \E d \in Disp : disp[d] = file'["key"]
 OldStays == [][Rotated => file["old"] = file["key"]]_vars
+\* Rule 4: FILE.new, which the client tries after a refusal of FILE, never holds a
+\* key of an older generation than FILE. A display makes the keys in rising order.
+\* A rotation leaves the last key in FILE until the promote: FILE can lag behind.
+NoRetired == file["key"] # 0 => file["new"] = 0 \/ file["new"] >= file["key"]
+\* Rule 5: unclaim removes FILE last, so no older key stays behind it, also after a stop.
+Removes == todo # <<>> /\ todo' = Tail(todo) /\ file["key"] # 0 /\ file'["key"] = 0
+Forgets == [][Removes => file["new"] = 0 /\ file["old"] = 0]_vars
 =============================================================================

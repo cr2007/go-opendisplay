@@ -1,6 +1,6 @@
 # TLA+ models
 
-Models of the protocol rules that tests alone check poorly. The header of each module names the Go functions and the firmware functions that it follows. Last compared with the Go code on 2026-12-28 at commit 948aeb9, and with firmware 2.x commit 813dac9 and 3.x commit 66c449b on 2026-12-20. `expected.txt` holds the count of distinct states of each config that passes.
+Models of the protocol rules that tests alone check poorly. The header of each module names the Go functions and the firmware functions that it follows. Last compared with the Go code on 2026-12-28 at commit 2bac406, and with firmware 2.x commit 813dac9 and 3.x commit 66c449b on 2026-12-20. `expected.txt` holds the count of distinct states of each config that passes.
 
 | Model | Config | Result |
 |---|---|---|
@@ -37,9 +37,10 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | | `BuzzHeld.cfg` | Fails: an upload right after `buzz` held a note through the whole refresh, because the ESP32 loop does not serve the buzzer during a refresh. |
 | | `BuzzCap.cfg` | Fails: a frame planned at exactly 30 s loses the firmware slip at its end. |
 | | `BuzzCut.cfg` | Fails: a second frame that comes faster than the first one stops its last note early. A gap of the same size is the other side of this; no client rule removes both. |
-| `Keys.tla`: claim, rotate-key and unclaim, with a stop, a power loss or a lost reply at any step | `Keys.cfg` | Passes: the key file, or its staged copy, always opens the display, and a rotation keeps the old key in FILE.old. A power loss can undo none, some or all of the changes that no folder sync followed. |
-| | `KeysSharedFix.cfg` | Passes: two displays and one `-key-file`. `claim` refuses a named file that exists, so one file never serves two keys. |
-| | `KeysCheck.cfg` | Fails: `claim` looks for the named key file before it has the device lock. A key file that comes after that look loses its key. On Linux and macOS the device lock leaves a very short time for this; Windows has no device lock. |
+| `Keys.tla`: claim, rotate-key and unclaim, with a stop, a power loss or a lost reply at any step | `Keys.cfg` | Passes: the key file, or its staged copy, always opens the display, a rotation keeps the old key in FILE.old, FILE.new never holds a key of an older generation than FILE, and `unclaim` leaves no older key. A power loss can undo none, some or all of the changes that no folder sync followed. |
+| | `KeysSharedFix.cfg` | Passes: two displays and one `-key-file`. `claim` refuses a named file that exists, and looks again before it saves, so one file never serves two keys. |
+| | `KeysCheck.cfg` | Fails: `claim` looked for the named key file only before it had the device lock. A key file that came after that look lost its key. Fixed on 2026-12-28. Go test: `TestClaimKeepsAKeyFileThatComesLater`. Windows has no device lock, so a very short time stays between the second look and the save. |
+| | `KeysRetired.cfg` | Fails: a rotation that did not finish left its key in FILE.new, and a later claim did not remove it. `OpenKeyFile` then still took that key. Fixed on 2026-12-28 (ADR 3 item 16b). Go test: `TestRetiredStagedKeyOpensNoSession`. |
 | | `KeysSame.cfg` | Passes: two displays with one key in one `-key-file`, with claim and unclaim. |
 | | `KeysSameRotate.cfg` | Fails (accepted, ADR 5): `rotate-key` on such displays. The second rotation removes a key that one display still needs. |
 | | `KeysShared.cfg` | Fails: `claim` with the key file of another display replaced its key. Go test: `TestClaimKeepsAnExistingKeyFile`. |
