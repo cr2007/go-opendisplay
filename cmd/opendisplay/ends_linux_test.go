@@ -108,6 +108,14 @@ func (r *endRun) linkLeft() bool {
 	return true
 }
 
+// closeReader closes the pipe end r. The lock keeps a parallel fork from holding a copy
+// of r until its exec, because a write then still works.
+func closeReader(r *os.File) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	_ = r.Close()
+}
+
 type ending struct {
 	name  string
 	apply func(r *endRun)
@@ -121,8 +129,8 @@ var endings = []ending{
 		time.Sleep(20 * time.Millisecond)
 		_ = r.cmd.Process.Signal(syscall.SIGHUP)
 	}},
-	{"closed stdout", func(r *endRun) { _ = r.outR.Close(); r.free() }},
-	{"closed stderr", func(r *endRun) { _ = r.errR.Close(); r.free() }},
+	{"closed stdout", func(r *endRun) { closeReader(r.outR); r.free() }},
+	{"closed stderr", func(r *endRun) { closeReader(r.errR); r.free() }},
 }
 
 // wantEnd gives the end of a command as ProcessState prints it. An upload has no

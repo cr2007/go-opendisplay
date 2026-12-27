@@ -476,7 +476,7 @@ func TestPreviewToAClosedPipeExitsLikeStdout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = r.Close()
+	closeReader(r)
 	cmd := cliOn(t, s)("upload", "-d", bluezsim.Address, "-dry-run", "-preview", "/dev/stdout", stripes(t, mono, "a.png"))
 	var e strings.Builder
 	cmd.Stdout, cmd.Stderr = w, &e
