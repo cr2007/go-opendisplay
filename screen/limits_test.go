@@ -246,6 +246,8 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 		{"depth above the limit", compoundFont(t, 1, maxGlyphDepth+1, 3), "nests"},
 		{"cost at the limit", compoundFont(t, 2, 1, maxGlyphCost/2-1), ""},
 		{"cost above the limit", compoundFont(t, 2, 1, maxGlyphCost/2), "expands"},
+		{"parts at the limit", compoundFont(t, maxGlyphParts, 1, 1100), "expands"},
+		{"more parts than x/image loads", compoundFont(t, maxGlyphParts+1, 1, 1010), ""},
 		{"a part past the last glyph", glyphFont(t, part(2), leaf), ""},
 		{"only an empty glyph", glyphFont(t, simple(0, 0, 0)), "no glyph outlines"},
 		{"an empty glyph with instructions", glyphFont(t, simple(0, append([]byte{0, 32}, make([]byte, 32)...)...), leaf), ""},

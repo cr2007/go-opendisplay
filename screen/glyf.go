@@ -8,6 +8,7 @@ import (
 const (
 	maxGlyphCost  = 1 << 16
 	maxGlyphDepth = 7
+	maxGlyphParts = 64
 )
 
 var (
@@ -93,11 +94,15 @@ func (w *glyfWalk) expand(g, depth int) (int, error) {
 }
 
 // components gives the cost of the parts of compound glyph g at depth, and
-// keeps in levels how deep they nest.
+// keeps in levels how deep they nest. The cost is 0 above maxGlyphParts,
+// because x/image then loads none of the parts.
 func (w *glyfWalk) components(g, depth int) (int, error) {
 	const words, scale, more, xyScale, twoByTwo = 1 << 0, 1 << 3, 1 << 5, 1 << 6, 1 << 7
 	d, total, flags := w.glyphs[g][10:], 0, uint16(more)
-	for flags&more != 0 && len(d) >= 4 {
+	for parts := 0; flags&more != 0 && len(d) >= 4; parts++ {
+		if parts == maxGlyphParts {
+			return 0, nil
+		}
 		flags = binary.BigEndian.Uint16(d)
 		part := int(binary.BigEndian.Uint16(d[2:]))
 		n, err := w.expand(part, depth+1)
