@@ -123,11 +123,18 @@ func (s *session) isSealed(raw []byte) bool {
 	return s.sealed(raw) && c != protocol.CmdFirmwareVersion && c != protocol.CmdAuthenticate
 }
 
-// acceptPlain reports whether the session takes the unsealed reply raw: all but
-// a pipe ACK and a config chunk.
+// acceptPlain reports whether the session takes the unsealed reply raw: a version
+// or authentication reply, a 3-byte refusal, or the ACK of a config save.
 func (s *session) acceptPlain(raw []byte) bool {
-	configChunk := protocol.IsACK(raw, protocol.CmdConfigRead) && len(raw) > 3
-	return !configChunk && protocol.ClassifyPipe(raw) != protocol.PipeACK
+	switch protocol.Code(raw) {
+	case protocol.CmdFirmwareVersion, protocol.CmdAuthenticate:
+		return true
+	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
+		if len(raw) == 4 {
+			return true
+		}
+	}
+	return protocol.IsAuthRequired(raw) || protocol.IsIntegrityFailure(raw)
 }
 
 func (s *session) overhead() int           { return protocol.EnvelopeOverhead }
