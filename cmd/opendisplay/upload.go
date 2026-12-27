@@ -271,7 +271,7 @@ func writePreview(ctx context.Context, file string, idx *image.Paletted, t opend
 	if err := png.Encode(&b, img); err != nil {
 		return err
 	}
-	return unlessDone(ctx, func() error { return os.WriteFile(file, b.Bytes(), 0o644) })
+	return unlessDone(ctx, func() error { return writeOutput(file, b.Bytes()) })
 }
 
 const (

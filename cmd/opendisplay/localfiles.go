@@ -146,7 +146,17 @@ func copyPreview(to, from string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(to, b, 0o644)
+	return writeOutput(to, b)
+}
+
+// writeOutput writes the -preview file path. A closed pipe, such as /dev/stdout,
+// gives pipeClosed, as for a print.
+func writeOutput(path string, b []byte) error {
+	err := os.WriteFile(path, b, 0o644)
+	if isClosedPipe(err) {
+		return pipeClosed
+	}
+	return err
 }
 
 // unlessDone gives the error of f, or the error of ctx when ctx ends first. An
