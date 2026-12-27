@@ -56,6 +56,9 @@ var claimCmd = &command{
 			keepLink()
 			saved := false
 			_, err = c.ConfirmContext(ctx, typed, func(key []byte) error {
+				if err := d.checkNewKeyFile(); err != nil {
+					return err
+				}
 				err := opendisplay.SaveKey(path, key)
 				saved = err == nil
 				return err
@@ -212,7 +215,11 @@ func unclaimError(err error, path string) error {
 }
 
 // claimError gives the error of a Confirm that failed after the save. It names
-// the key file path.
+// the key file path, and says that a new claim needs another file of the user.
 func (d *devFlags) claimError(err error, path string) error {
-	return mustTell{fmt.Errorf("%w. The key is saved in %s", err, path)}
+	again := ""
+	if d.userKeyFile() != "" {
+		again = ". To claim again, name a new key file"
+	}
+	return mustTell{fmt.Errorf("%w. The key is saved in %s%s", err, path, again)}
 }

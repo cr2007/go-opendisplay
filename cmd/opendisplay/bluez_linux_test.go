@@ -278,6 +278,41 @@ func TestClaimRefusedConfirmKeepsTheSavedKey(t *testing.T) {
 	}
 }
 
+func TestRefusedClaimSaysHowToClaimAgain(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	s.Display.ClaimMode(0x02)
+	file := filepath.Join(t.TempDir(), "display.key")
+	_, out := claimWith(t, s, file, func() {})
+	saysWhatToDo := strings.Contains(out, "The key is saved in "+file) && strings.Contains(out, "To claim again, name a new key file")
+	if !saysWhatToDo {
+		t.Errorf("a refused claim leaves its key file, and the next claim refuses that file; the text does not say so\n%s", out)
+	}
+}
+
+func TestClaimKeepsAKeyFileThatComesLater(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	s.Display.ClaimMode(0)
+	file, other := filepath.Join(t.TempDir(), "display.key"), bytes.Repeat([]byte{7}, 16)
+	code, out := claimWith(t, s, file, func() {
+		if err := opendisplay.SaveKey(file, other); err != nil {
+			t.Error(err)
+		}
+	})
+	key, err := opendisplay.LoadKey(file, "")
+	if err != nil || !bytes.Equal(key, other) {
+		t.Errorf("the claim replaced a key that came after its first check (%v)", err)
+	}
+	refused := code == 2 && strings.Contains(out, "can hold the key of another display")
+	if !refused {
+		t.Errorf("exit %d, want 2 and the reason\n%s", code, out)
+	}
+	if _, err := opendisplay.Open(s.Display.Connect(), other); !errors.Is(err, opendisplay.ErrUnclaimed) {
+		t.Errorf("open gave %v, want a display that is not claimed", err)
+	}
+}
+
 // stopAndDrop makes the first write that on accepts send sig to the CLI. The
 // link then drops, so that the write gets no reply.
 func stopAndDrop(s *bluezsim.Sim, sig syscall.Signal, on func() bool) {
