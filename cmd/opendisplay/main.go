@@ -314,6 +314,9 @@ func cmdNames(linkOnly bool) []string {
 func suggest(name string, names []string) string {
 	best, bestD, n := "", 3, 0
 	for _, c := range names {
+		if len(name) > len(c)+2 {
+			continue
+		}
 		switch d := distance(name, c); {
 		case d < bestD:
 			best, bestD, n = c, d, 1

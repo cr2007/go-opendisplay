@@ -120,6 +120,13 @@ func TestSuggest(t *testing.T) {
 	}
 }
 
+func TestSuggestSkipsALongName(t *testing.T) {
+	long := strings.Repeat("a", 1<<20)
+	if n := testing.AllocsPerRun(1, func() { suggest(long, cmdNames(false)) }); n > 1000 {
+		t.Errorf("%.0f allocations for a name of 1 MiB; want no distance for a name that is too long", n)
+	}
+}
+
 func TestUnknownCommand(t *testing.T) {
 	code, _, errOut := runCLI(t, "uplod")
 	if code != 2 || !strings.Contains(errOut, "did you mean upload?") {
