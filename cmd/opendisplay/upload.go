@@ -80,16 +80,16 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 // prepares it for -dry-run. It prints the times on stderr.
 func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error {
 	start := time.Now()
-	o, mirrored, err := a.options(args[0])
+	o, err := a.options()
 	if err != nil {
 		return err
 	}
-	src, err := decodeImage(args[0])
+	src, orient, err := decodeImage(args[0])
 	if err != nil {
 		return err
 	}
-	if mirrored {
-		src = mirror(src)
+	if a.exif {
+		src, o.Rotate = turnUpright(src, o.Rotate, orient)
 	}
 	l, err := open(ctx)
 	if err != nil {
@@ -160,9 +160,9 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	return nil
 }
 
-// options gives the prepare options of the flags, with the EXIF turn of file
-// for -exif. It fails with a usage error for a wrong flag.
-func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrored bool, err error) {
+// options gives the prepare options of the flags. It fails with a usage error
+// for a wrong flag.
+func (a *uploadArgs) options() (o opendisplay.PrepareOptions, err error) {
 	fit, ok := fitModes[a.fitName]
 	mode, derr := dither.ParseMode(a.ditherName)
 	switch {
@@ -180,25 +180,17 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 		err = usagef("-full-after works only with -state")
 	case a.verify && a.stateFile == "":
 		err = usagef("-verify works only with -state")
-	case a.exif && file == "-":
-		err = usagef("-exif cannot read the orientation from stdin; pass a file")
 	case a.stateFile != "" && ownPath(a.stateFile):
 		err = usagef("-state needs a normal file, not a pipe or a device")
 	case a.stateFile != "" && a.noCompress:
 		err = usagef("-state cannot go with -no-compress: a raw frame ends without its etag")
 	}
 	if err != nil {
-		return o, false, err
+		return o, err
 	}
-	r := a.rotate
-	if a.exif {
-		var er int
-		er, mirrored = exifRotation(file)
-		r += er
-	}
-	o = opendisplay.PrepareOptions{Fit: fit, Rotate: ((r % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: a.ideal}
+	o = opendisplay.PrepareOptions{Fit: fit, Rotate: ((a.rotate % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: a.ideal}
 	o.Dither.Mode, o.Dither.Tone, o.Dither.Gamut = mode, a.tone, a.gamut
-	return o, mirrored, nil
+	return o, nil
 }
 
 // frame prepares src for target and gives the frame to send and its index
@@ -287,41 +279,43 @@ const (
 
 var profileHeadBytes = 32 << 20
 
-// decodeImage decodes the image file, or stdin for "-", in sRGB. It fails
-// above maxImageBytes or maxImagePixels.
-func decodeImage(file string) (image.Image, error) {
+// decodeImage decodes the image file, or stdin for "-", in sRGB, and gives its
+// EXIF orientation, or 0. It fails above maxImageBytes or maxImagePixels.
+func decodeImage(file string) (image.Image, uint16, error) {
 	if file != "-" {
 		f, err := os.Open(file)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		defer f.Close()
 		if fi, err := f.Stat(); err == nil && fi.Mode().IsRegular() {
 			if fi.Size() > maxImageBytes {
-				return nil, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
+				return nil, 0, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
 			}
 			head := make([]byte, min(fi.Size(), int64(profileHeadBytes)))
 			if _, err := io.ReadFull(f, head); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
-			return decodeFrom(f, head, file)
+			img, err := decodeFrom(f, head, file)
+			return img, orientation(head), err
 		}
 		return readAndDecode(f, file)
 	}
 	return readAndDecode(os.Stdin, "stdin")
 }
 
-// readAndDecode reads all of in and decodes it. It fails when in holds more
-// than maxImageBytes.
-func readAndDecode(in io.Reader, name string) (image.Image, error) {
+// readAndDecode reads all of in and decodes it, as decodeImage. It fails when
+// in holds more than maxImageBytes.
+func readAndDecode(in io.Reader, name string) (image.Image, uint16, error) {
 	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(data) > maxImageBytes {
-		return nil, fmt.Errorf("%s holds more than the %d MiB limit", name, maxImageBytes>>20)
+		return nil, 0, fmt.Errorf("%s holds more than the %d MiB limit", name, maxImageBytes>>20)
 	}
-	return decodeFrom(bytes.NewReader(data), data, name)
+	img, err := decodeFrom(bytes.NewReader(data), data, name)
+	return img, orientation(data), err
 }
 
 // decodeFrom decodes the image in r and converts it to sRGB with the ICC

@@ -123,13 +123,6 @@ func TestUploadSendsPreparedFrame(t *testing.T) {
 	}
 }
 
-func TestUploadExifStdinRefused(t *testing.T) {
-	code, _, errOut := runCLI(t, "upload", "-exif", "-")
-	if code == 0 || !strings.Contains(errOut, "-exif cannot read") {
-		t.Fatalf("exit %d, stderr %q; want the -exif usage error", code, errOut)
-	}
-}
-
 func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads 256 MiB")
@@ -138,11 +131,11 @@ func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
 	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 32, 32))); err != nil {
 		t.Fatal(err)
 	}
-	if img, err := readAndDecode(iotest.OneByteReader(bytes.NewReader(b.Bytes())), "in"); err != nil || img.Bounds().Dx() != 32 {
+	if img, _, err := readAndDecode(iotest.OneByteReader(bytes.NewReader(b.Bytes())), "in"); err != nil || img.Bounds().Dx() != 32 {
 		t.Fatalf("an image that comes byte by byte: %v", err)
 	}
 	big := io.MultiReader(bytes.NewReader(b.Bytes()), bytes.NewReader(make([]byte, maxImageBytes)))
-	if _, err := readAndDecode(big, "in"); err == nil || !strings.Contains(err.Error(), "MiB limit") {
+	if _, _, err := readAndDecode(big, "in"); err == nil || !strings.Contains(err.Error(), "MiB limit") {
 		t.Fatalf("an image above the limit: %v", err)
 	}
 }
@@ -157,7 +150,7 @@ func TestDecodeImageTakesASideAtMaxSide(t *testing.T) {
 		if err := os.WriteFile(file, b.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := decodeImage(file); err != nil {
+		if _, _, err := decodeImage(file); err != nil {
 			t.Errorf("a %dx%d image: %v", r.Dx(), r.Dy(), err)
 		}
 	}

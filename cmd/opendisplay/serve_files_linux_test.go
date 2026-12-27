@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"image/png"
 	"io"
 	"os"
@@ -102,6 +103,43 @@ func TestServeRefusesAFifoFromAnOlderCaller(t *testing.T) {
 			}
 		case <-time.After(slow * 5 * time.Second):
 			t.Fatalf("upload %v blocks", args)
+		}
+	}
+}
+
+func TestExifFromAPipe(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	cli := cliOn(t, s)
+	file := jpegWithOrientation(t, 6, binary.BigEndian)
+	img, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []byte
+	for _, path := range []string{file, "-", "/dev/stdin"} {
+		preview := filepath.Join(t.TempDir(), "p.png")
+		cmd := cli("upload", "-d", bluezsim.Address, "-dry-run", "-exif", "-preview", preview, path)
+		in, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		end := begin(t, cmd)
+		_, _ = in.Write(img)
+		_ = in.Close()
+		if code, out := end(); code != 0 {
+			t.Errorf("upload -exif %s: exit %d\n%s", path, code, out)
+			continue
+		}
+		got, err := os.ReadFile(preview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == nil {
+			want = got
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("upload -exif %s: the image is not the one of the file", path)
 		}
 	}
 }

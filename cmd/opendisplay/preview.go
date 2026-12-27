@@ -77,7 +77,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		if err := checkPreviewStart(*mode, args[0]); err != nil {
 			return err
 		}
-		src, err := decodeImage(args[0])
+		src, _, err := decodeImage(args[0])
 		if err != nil {
 			return err
 		}

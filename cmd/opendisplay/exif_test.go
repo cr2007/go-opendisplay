@@ -51,14 +51,17 @@ func TestExifRotation(t *testing.T) {
 		{5, binary.LittleEndian, 270, true}, {6, binary.LittleEndian, 90, false},
 		{7, binary.BigEndian, 90, true}, {8, binary.BigEndian, 270, false},
 	} {
-		if got, m := exifRotation(jpegWithOrientation(t, c.o, c.bo)); got != c.want || m != c.mirror {
-			t.Errorf("orientation %d: %d degrees, mirror %v; want %d, %v", c.o, got, m, c.want, c.mirror)
+		src, o, err := decodeImage(jpegWithOrientation(t, c.o, c.bo))
+		if err != nil || o != c.o {
+			t.Fatalf("orientation %d: got %d, %v", c.o, o, err)
+		}
+		img, got := turnUpright(src, 270, o)
+		if got != (270+c.want)%360 || (img != src) != c.mirror {
+			t.Errorf("orientation %d: %d degrees, mirror %v; want %d, %v", c.o, got, img != src, (270+c.want)%360, c.mirror)
 		}
 	}
-	png := filepath.Join(t.TempDir(), "x.png")
-	_ = os.WriteFile(png, []byte("\x89PNG\r\n\x1a\nrest"), 0o644)
-	if got, m := exifRotation(png); got != 0 || m {
-		t.Errorf("PNG: %d degrees, mirror %v; want 0, false", got, m)
+	if o := orientation([]byte("\x89PNG\r\n\x1a\nrest")); o != 0 {
+		t.Errorf("PNG: orientation %d, want 0", o)
 	}
 }
 

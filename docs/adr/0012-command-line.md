@@ -34,7 +34,7 @@
 ### Other
 
 14. **Secrets.** `config write` reads the JSON from a pipe, so the key never reaches the disk.
-15. **EXIF.** With `-exif`, upload turns and mirrors a JPEG as Pillow `exif_transpose` does. Orientations 2, 4, 5 and 7 flip the image, then turn it by 0, 180, 270 and 90 degrees clockwise (`TestExifRotation`, `TestMirror`).
+15. **EXIF.** With `-exif`, upload turns and mirrors a JPEG as Pillow `exif_transpose` does. Orientations 2, 4, 5 and 7 flip the image, then turn it by 0, 180, 270 and 90 degrees clockwise (`TestExifRotation`, `TestMirror`). `decodeImage` gives the orientation from the bytes that it decodes. Until 2026-12-28 `upload` opened the image a second time for the tag. That took the start of a pipe, so `-exif /dev/stdin` failed in a direct call but worked through serve, and `-exif -` was refused (`TestExifFromAPipe`).
 16. **Input caps.** A small file can declare a huge image, and stdin has no size, so the CLI caps both.
 17. **Completion.** `completionCmd` is not in `commands`, so the help and the shell do not list it. The scripts follow the Bash manual (Programmable Completion Builtins, Bash Variables, bash-completion FAQ), the zsh manual (Completion System, Completion Widgets, Expansion), and the fish docs (completions, `complete`, wildcards). In fish single quotes, only `\` and `'` need a backslash. `COMP_WORDBREAKS` splits `AA:BB` into three words, and readline replaces only `BB`.
 18. **Version.** Release builds set `version` with `-ldflags "-X main.version=vX.Y.Z"`. Else the module version from the build info is used.

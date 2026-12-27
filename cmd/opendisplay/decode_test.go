@@ -57,7 +57,7 @@ func decodeWarnings(t *testing.T, file string) (image.Image, string) {
 	var e bytes.Buffer
 	stderr = &e
 	t.Cleanup(func() { stderr = os.Stderr })
-	img, err := decodeImage(file)
+	img, _, err := decodeImage(file)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -184,7 +184,7 @@ func FuzzPreviewUploadSameFrame(f *testing.F) {
 			s, tap := tapShell(t, p, modes, partial)
 			out := filepath.Join(t.TempDir(), "p.png")
 			upload(s, "-preview "+out+" "+args)
-			img, err := decodeImage(out)
+			img, _, err := decodeImage(out)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -207,7 +207,7 @@ func FuzzPreviewUploadSameFrame(f *testing.F) {
 		m.post = func(tea.Msg) {}
 		m.ctrl("fit").i, m.ctrl("rotate").i = fi, r
 		show := func(file string) {
-			if m.src, err = decodeImage(file); err != nil {
+			if m.src, _, err = decodeImage(file); err != nil {
 				t.Fatal(err)
 			}
 			drive(m, settleMsg{m.gen})
