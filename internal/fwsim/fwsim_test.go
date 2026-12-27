@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/sec2wire"
 	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
@@ -169,5 +170,16 @@ func TestStartNACKClearsEtag(t *testing.T) {
 		if got := StartNACKClearsEtag(code); got != want {
 			t.Errorf("START NACK 0x%02x clears the etag: %v, want %v (firmware 2.27.1 display_service.cpp:2837-2903)", code, got, want)
 		}
+	}
+}
+
+func TestAbortWithNoHello(t *testing.T) {
+	notes := make(chan []byte, 1)
+	abort := []byte{0x00, sec2wire.CmdClaim, 0x04, sec2wire.FragLast}
+	if _, err := (&SEC2{State: sec2wire.StateClaimed}).Write(notes, abort); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-notes; !bytes.Equal(got, abort) {
+		t.Errorf("reply % x, want % x", got, abort)
 	}
 }

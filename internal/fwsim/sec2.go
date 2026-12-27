@@ -196,7 +196,7 @@ func (s *SEC2) claim(notes chan<- []byte, sub byte, body []byte) error {
 	switch {
 	case sub == 0x04:
 		s.pending = nil
-		s.send(notes, sec2wire.CmdClaim, sub, nil)
+		notes <- []byte{0x00, sec2wire.CmdClaim, sub, sec2wire.FragLast}
 		return nil
 	case s.State == sec2wire.StateClaimed:
 		refuse = 0x05
