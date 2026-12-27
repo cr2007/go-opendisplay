@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -98,6 +99,37 @@ func (r *stopRun) await(t *testing.T, c chan struct{}, text string) {
 			t.Fatalf("no %q\n%s", text, r.out.String())
 		case <-time.After(10 * time.Millisecond):
 		}
+	}
+}
+
+func TestAStopEndsAWaitForAFile(t *testing.T) {
+	t.Parallel()
+	img, dir := stripes(t, mono, "a.png"), t.TempDir()
+	for name, args := range map[string][]string{
+		"stdin":   {"upload", "-d", bluezsim.Address, "-"},
+		"image":   {"upload", "-d", bluezsim.Address, filepath.Join(dir, "image")},
+		"preview": {"upload", "-d", bluezsim.Address, "-dry-run", "-preview", filepath.Join(dir, "preview"), img},
+		"config":  {"write-config", "-d", bluezsim.Address, "-y", filepath.Join(dir, "config")},
+	} {
+		if name != "stdin" {
+			if err := syscall.Mkfifo(filepath.Join(dir, name), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cmd := cliOn(t, bluezsim.Start(t, mono.config()))(args...)
+			if _, err := cmd.StdinPipe(); err != nil {
+				t.Fatal(err)
+			}
+			end := begin(t, cmd)
+			time.Sleep(slow * time.Second)
+			start := time.Now()
+			_ = cmd.Process.Signal(os.Interrupt)
+			if code, out := end(); code != 130 || time.Since(start) > slow*5*time.Second {
+				t.Errorf("exit %d %v after Ctrl-C, want 130 in 5 s\n%s", code, time.Since(start), out)
+			}
+		})
 	}
 }
 

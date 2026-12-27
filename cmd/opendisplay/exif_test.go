@@ -51,7 +51,7 @@ func TestExifRotation(t *testing.T) {
 		{5, binary.LittleEndian, 270, true}, {6, binary.LittleEndian, 90, false},
 		{7, binary.BigEndian, 90, true}, {8, binary.BigEndian, 270, false},
 	} {
-		src, o, err := decodeImage(jpegWithOrientation(t, c.o, c.bo))
+		src, o, err := decodeImage(t.Context(), jpegWithOrientation(t, c.o, c.bo))
 		if err != nil || o != c.o {
 			t.Fatalf("orientation %d: got %d, %v", c.o, o, err)
 		}

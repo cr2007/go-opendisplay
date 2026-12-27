@@ -76,7 +76,7 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
 	}
 	// Step 3: copy the image and point -preview at the folder
 	if ownImage {
-		if err := copyImage(ctx, temp("image"), image); err != nil {
+		if err := unlessDone(ctx, func() error { return writeLimited(temp("image"), image) }); err != nil {
 			return err
 		}
 		image = temp("image")
@@ -87,7 +87,7 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
 	err = run(append(out, "--", image))
 	// Step 4: write the preview
 	if ownPreview {
-		return cmp.Or(copyPreview(preview, temp("preview.png")), err)
+		return cmp.Or(unlessDone(ctx, func() error { return copyPreview(preview, temp("preview.png")) }), err)
 	}
 	return err
 }
@@ -118,11 +118,11 @@ func copyPreview(to, from string) error {
 	return os.WriteFile(to, b, 0o644)
 }
 
-// copyImage copies the image of path, or of stdin for "-", to the file to, at
-// most one byte over maxImageBytes. The end of ctx stops the wait.
-func copyImage(ctx context.Context, to, path string) error {
+// unlessDone gives the error of f, or the error of ctx when ctx ends first. An
+// open or a read of a pipe can wait with no end: f then goes on alone.
+func unlessDone(ctx context.Context, f func() error) error {
 	res := make(chan error, 1)
-	go func() { res <- writeLimited(to, path) }()
+	go func() { res <- f() }()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -131,7 +131,8 @@ func copyImage(ctx context.Context, to, path string) error {
 	}
 }
 
-// writeLimited does the copy of copyImage.
+// writeLimited copies the image of path, or of stdin for "-", to the file to,
+// at most one byte over maxImageBytes.
 func writeLimited(to, path string) (err error) {
 	in := os.Stdin
 	if path != "-" {

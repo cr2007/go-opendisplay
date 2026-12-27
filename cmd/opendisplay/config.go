@@ -109,7 +109,7 @@ func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		if serving() {
 			return usagef("serve runs: stop it before write-config")
 		}
-		cfg, err := readConfigFile(args[0])
+		cfg, err := readConfigFile(ctx, args[0])
 		if err != nil {
 			return err
 		}
@@ -276,9 +276,13 @@ func ask(ctx context.Context, q string) (string, error) {
 
 // readConfigFile gives the config of a JSON file, and warns about settings that
 // the CLI does not know. It refuses a config that is not valid, or that turns
-// encryption on with an all-zero key.
-func readConfigFile(file string) (*config.Config, error) {
-	js, err := os.ReadFile(file)
+// encryption on with an all-zero key. The end of ctx stops the wait for a pipe.
+func readConfigFile(ctx context.Context, file string) (*config.Config, error) {
+	var js []byte
+	err := unlessDone(ctx, func() (err error) {
+		js, err = os.ReadFile(file)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

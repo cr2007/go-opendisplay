@@ -33,7 +33,7 @@ func FuzzImageFileLimit(f *testing.F) {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		start := time.Now()
-		_, _, err := decodeImage(big)
+		_, _, err := decodeImage(t.Context(), big)
 		took := time.Since(start)
 		runtime.ReadMemStats(&after)
 		limit := fmt.Sprintf("%d MiB limit", maxImageBytes>>20)
@@ -54,7 +54,7 @@ func FuzzImageFileLimit(f *testing.F) {
 		if err := os.WriteFile(small, b.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := decodeImage(small); err != nil {
+		if _, _, err := decodeImage(t.Context(), small); err != nil {
 			t.Fatalf("a small file after the refusal: %v", err)
 		}
 	})

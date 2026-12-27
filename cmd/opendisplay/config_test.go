@@ -298,7 +298,7 @@ func TestReadConfigFileWarnsAboutUnknownNames(t *testing.T) {
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readConfigFile(file); err != nil {
+		if _, err := readConfigFile(t.Context(), file); err != nil {
 			t.Fatal(err)
 		}
 		if got := errOut.String(); !strings.Contains(got, want) || (want == "") != (got == "") {

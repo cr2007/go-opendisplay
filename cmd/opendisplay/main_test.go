@@ -251,10 +251,10 @@ func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 	if err := os.WriteFile(bad, []byte(zero), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readConfigFile(good); err != nil {
+	if _, err := readConfigFile(t.Context(), good); err != nil {
 		t.Fatalf("good config: %v", err)
 	}
-	if _, err := readConfigFile(bad); err == nil {
+	if _, err := readConfigFile(t.Context(), bad); err == nil {
 		t.Fatal("config with a typo in the key accepted")
 	} else if !strings.Contains(err.Error(), "encryption_key") {
 		t.Fatalf("wrong error: %v", err)
@@ -263,7 +263,7 @@ func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 	if err := os.WriteFile(empty, []byte(strings.Replace(string(js), "000102030405060708090a0b0c0d0e0f", "", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readConfigFile(empty); err == nil || !strings.Contains(err.Error(), "all-zero key") {
+	if _, err := readConfigFile(t.Context(), empty); err == nil || !strings.Contains(err.Error(), "all-zero key") {
 		t.Fatalf("empty key with encryption on: got %v, want the all-zero key error", err)
 	}
 }
@@ -274,7 +274,7 @@ func TestDecodeImageRejectsHugeSize(t *testing.T) {
 	if err := os.WriteFile(file, gif, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := decodeImage(file); err == nil || !strings.Contains(err.Error(), "limit") {
+	if _, _, err := decodeImage(t.Context(), file); err == nil || !strings.Contains(err.Error(), "limit") {
 		t.Fatalf("got %v, want the pixel limit error", err)
 	}
 }

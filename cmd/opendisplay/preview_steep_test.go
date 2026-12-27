@@ -15,7 +15,7 @@ import (
 
 func steepPreview(t *testing.T, p panel, opts ...steep.Option) *steep.Harness {
 	t.Helper()
-	src, _, err := decodeImage("../../testdata/bench/photo.png")
+	src, _, err := decodeImage(t.Context(), "../../testdata/bench/photo.png")
 	if err != nil {
 		t.Fatal(err)
 	}

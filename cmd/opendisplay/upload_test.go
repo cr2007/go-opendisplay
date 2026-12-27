@@ -123,7 +123,7 @@ func TestUploadSendsPreparedFrame(t *testing.T) {
 	}
 }
 
-func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
+func TestReadLimitedReadsAllOfItsInput(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads 256 MiB")
 	}
@@ -131,11 +131,11 @@ func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
 	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 32, 32))); err != nil {
 		t.Fatal(err)
 	}
-	if img, _, err := readAndDecode(iotest.OneByteReader(bytes.NewReader(b.Bytes())), "in"); err != nil || img.Bounds().Dx() != 32 {
+	if data, err := readLimited(iotest.OneByteReader(bytes.NewReader(b.Bytes())), "in"); err != nil || !bytes.Equal(data, b.Bytes()) {
 		t.Fatalf("an image that comes byte by byte: %v", err)
 	}
 	big := io.MultiReader(bytes.NewReader(b.Bytes()), bytes.NewReader(make([]byte, maxImageBytes)))
-	if _, _, err := readAndDecode(big, "in"); err == nil || !strings.Contains(err.Error(), "MiB limit") {
+	if _, err := readLimited(big, "in"); err == nil || !strings.Contains(err.Error(), "MiB limit") {
 		t.Fatalf("an image above the limit: %v", err)
 	}
 }
@@ -150,7 +150,7 @@ func TestDecodeImageTakesASideAtMaxSide(t *testing.T) {
 		if err := os.WriteFile(file, b.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := decodeImage(file); err != nil {
+		if _, _, err := decodeImage(t.Context(), file); err != nil {
 			t.Errorf("a %dx%d image: %v", r.Dx(), r.Dy(), err)
 		}
 	}

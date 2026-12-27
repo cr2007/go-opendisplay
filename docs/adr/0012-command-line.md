@@ -16,6 +16,7 @@
 3. **Usage errors first.** A command calls `opener` only after it checks its flags, so a usage error comes before the scan. `claim` with no terminal cannot ask for the code, so it stops before the scan (`TestClaimNeedsTerminal`).
 4. **Device choice.** `devFlags.find` takes the display that `-d` or `$OPENDISPLAY_DEVICE` names (`ble.FindTarget`). With no name it takes the only display in range (`ble.FindTarget` with "", ADR 8 item 31), and several displays are a usage error.
 5. **Ctrl-C.** Ctrl-C closes the link, so a command that waits on the display returns at once. Until 2026-12-28, `serve`, `shell` and the preview did not do this while they opened the display: their link outlives one command, so nothing tied it to the stop signal before the first command. `connectShell` and `reopen` now close the link when the signal comes during the config read, and `ble.OpenWith` does it during the key check (ADR 8 item 33). Tests: `TestSIGTERMClosesTheLink`, `TestCtrlCStopsAReconnect`.
+A wait for a pipe or for stdin has no link to close. Until 2026-12-28 the first Ctrl-C or SIGTERM did not end it. Now `unlessDone` ends the wait for an image, a `-preview` pipe and the file of `write-config` (`TestAStopEndsAWaitForAFile`).
 
 ### serve
 

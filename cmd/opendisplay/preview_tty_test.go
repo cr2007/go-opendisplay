@@ -220,7 +220,7 @@ func TestPreviewSendsThePreparedFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, _, err := decodeImage(img)
+	src, _, err := decodeImage(t.Context(), img)
 	if err != nil {
 		t.Fatal(err)
 	}

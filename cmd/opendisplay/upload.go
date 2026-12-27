@@ -84,7 +84,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	if err != nil {
 		return err
 	}
-	src, orient, err := decodeImage(args[0])
+	src, orient, err := decodeImage(ctx, args[0])
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	st.stage("Preparing")
 	target := opendisplay.TargetFor(caps)
 	disp := c.Displays[0]
-	f, idx, err := a.frame(src, target, o, disp)
+	f, idx, err := a.frame(ctx, src, target, o, disp)
 	if err != nil {
 		return err
 	}
@@ -195,7 +195,7 @@ func (a *uploadArgs) options() (o opendisplay.PrepareOptions, err error) {
 
 // frame prepares src for target and gives the frame to send and its index
 // image. It writes the -preview file. It fails for -exact on a wrong image.
-func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendisplay.PrepareOptions, disp config.DisplayConfig) (opendisplay.Frame, *image.Paletted, error) {
+func (a *uploadArgs) frame(ctx context.Context, src image.Image, target opendisplay.Target, o opendisplay.PrepareOptions, disp config.DisplayConfig) (opendisplay.Frame, *image.Paletted, error) {
 	var data []byte
 	var idx *image.Paletted
 	var err error
@@ -217,7 +217,7 @@ func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendis
 		f.Compressed = imaging.Compress(data)
 	}
 	if a.preview != "" {
-		if err := writePreview(a.preview, idx, target, a.rotate); err != nil {
+		if err := writePreview(ctx, a.preview, idx, target, a.rotate); err != nil {
 			return opendisplay.Frame{}, nil, err
 		}
 	}
@@ -260,7 +260,7 @@ func doneText(total, connect, prepare, send, refresh time.Duration) string {
 	return fmt.Sprintf("Done in %s (connect %s, prepare %s, send %s, refresh %s)", secs(total), secs(connect), secs(prepare), secs(send), secs(refresh))
 }
 
-func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate int) error {
+func writePreview(ctx context.Context, file string, idx *image.Paletted, t opendisplay.Target, rotate int) error {
 	img, err := opendisplay.Preview(idx, t, rotate)
 	if err != nil {
 		return err
@@ -269,7 +269,7 @@ func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate
 	if err := png.Encode(&b, img); err != nil {
 		return err
 	}
-	return os.WriteFile(file, b.Bytes(), 0o644)
+	return unlessDone(ctx, func() error { return os.WriteFile(file, b.Bytes(), 0o644) })
 }
 
 const (
@@ -280,42 +280,72 @@ const (
 var profileHeadBytes = 32 << 20
 
 // decodeImage decodes the image file, or stdin for "-", in sRGB, and gives its
-// EXIF orientation, or 0. It fails above maxImageBytes or maxImagePixels.
-func decodeImage(file string) (image.Image, uint16, error) {
-	if file != "-" {
-		f, err := os.Open(file)
+// EXIF orientation, or 0. It fails above maxImageBytes or maxImagePixels, and
+// when ctx ends while it waits for a pipe.
+func decodeImage(ctx context.Context, file string) (image.Image, uint16, error) {
+	// Step 1: read stdin, a pipe or a device to its end
+	if ownPath(file) {
+		var data []byte
+		err := unlessDone(ctx, func() (err error) {
+			data, err = readPipe(file)
+			return err
+		})
 		if err != nil {
 			return nil, 0, err
 		}
-		defer f.Close()
-		if fi, err := f.Stat(); err == nil && fi.Mode().IsRegular() {
-			if fi.Size() > maxImageBytes {
-				return nil, 0, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
-			}
-			head := make([]byte, min(fi.Size(), int64(profileHeadBytes)))
-			if _, err := io.ReadFull(f, head); err != nil {
-				return nil, 0, err
-			}
-			img, err := decodeFrom(f, head, file)
-			return img, orientation(head), err
-		}
-		return readAndDecode(f, file)
+		img, err := decodeFrom(bytes.NewReader(data), data, sourceName(file))
+		return img, orientation(data), err
 	}
-	return readAndDecode(os.Stdin, "stdin")
-}
-
-// readAndDecode reads all of in and decodes it, as decodeImage. It fails when
-// in holds more than maxImageBytes.
-func readAndDecode(in io.Reader, name string) (image.Image, uint16, error) {
-	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
+	// Step 2: read only the start of a file; the decoder reads the rest
+	f, err := os.Open(file)
 	if err != nil {
 		return nil, 0, err
 	}
-	if len(data) > maxImageBytes {
-		return nil, 0, fmt.Errorf("%s holds more than the %d MiB limit", name, maxImageBytes>>20)
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
 	}
-	img, err := decodeFrom(bytes.NewReader(data), data, name)
-	return img, orientation(data), err
+	if fi.Size() > maxImageBytes {
+		return nil, 0, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
+	}
+	head := make([]byte, min(fi.Size(), int64(profileHeadBytes)))
+	if _, err := io.ReadFull(f, head); err != nil {
+		return nil, 0, err
+	}
+	img, err := decodeFrom(f, head, file)
+	return img, orientation(head), err
+}
+
+// readPipe reads all of path, or of stdin for "-". It fails above maxImageBytes.
+func readPipe(path string) ([]byte, error) {
+	in := os.Stdin
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		in = f
+	}
+	return readLimited(in, sourceName(path))
+}
+
+// sourceName gives the name of path in an error text: "stdin" for "-".
+func sourceName(path string) string {
+	if path == "-" {
+		return "stdin"
+	}
+	return path
+}
+
+// readLimited reads all of in. It fails when in holds more than maxImageBytes.
+func readLimited(in io.Reader, name string) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
+	if err == nil && len(data) > maxImageBytes {
+		return nil, fmt.Errorf("%s holds more than the %d MiB limit", name, maxImageBytes>>20)
+	}
+	return data, err
 }
 
 // decodeFrom decodes the image in r and converts it to sRGB with the ICC
