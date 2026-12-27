@@ -111,6 +111,9 @@ On firmware 2.x, a settings file with another encryption key changes the key of 
 prints a warning before the write. After the write, put the new key into the [key file](#encryption-key-firmware-2x). If
 the settings file turns the encryption off, delete the key file.
 
+The first key of a 2.x display goes over the air without encryption, together with the Wi-Fi password in the file. Do
+this in a place where no other person can listen.
+
 ### JSON output
 
 `scan -json` and `info -json` print JSON for scripts. `info -json` never holds the key or the Wi-Fi password.

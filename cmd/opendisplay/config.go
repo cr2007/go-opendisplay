@@ -145,15 +145,17 @@ func confirmWrite(ctx context.Context, f ble.Found) error {
 	return nil
 }
 
-// writeConfig writes c to the display. First it compares c with the config of
-// the display: checkPackets, but not with discard, and warnKey. A config that
-// does not parse does not stop it, and with discard no read error does.
+// writeConfig writes c to the display after checkPackets, but not with discard, and
+// warnKey. A config on the display that does not parse does not stop it. With discard,
+// only [opendisplay.ErrAuthRequired] does: c can hold the key.
 func writeConfig(dev *opendisplay.Device, c *config.Config, keep, discard bool) error {
 	// Step 1: compare c with the config of the display, nil when it is not known
 	st.stage("Reading config")
 	on, err := dev.Config()
 	canGoOn := discard || errors.Is(err, config.ErrParse)
 	switch {
+	case errors.Is(err, opendisplay.ErrAuthRequired):
+		return err
 	case errors.Is(err, opendisplay.ErrNoConfig):
 		on = &config.Config{}
 	case err != nil && canGoOn:
@@ -181,9 +183,9 @@ func writeConfig(dev *opendisplay.Device, c *config.Config, keep, discard bool) 
 	return nil
 }
 
-// warnKey says before the write of c that a firmware 2.x display then needs
-// another key, or none. It also says so when the config on the display, or the
-// version, is not known. Firmware 3.x does not take a key from a config.
+// warnKey says before the write of c that a firmware 2.x display then needs another key, or
+// none, also when its config or version is not known. Firmware 3.x takes no key from a config.
+// An open session proves the version, a version reply does not.
 func warnKey(dev *opendisplay.Device, on, c *config.Config) {
 	next, changes := activeKey(c), "can change"
 	if on != nil {
@@ -192,7 +194,12 @@ func warnKey(dev *opendisplay.Device, on, c *config.Config) {
 		}
 		changes = "changes"
 	}
-	if v, err := dev.FirmwareVersion(); err == nil && v.Major >= 3 {
+	keepsKey := dev.SEC2()
+	if !dev.Encrypted() {
+		v, err := dev.FirmwareVersion()
+		keepsKey = err == nil && v.Major >= 3
+	}
+	if keepsKey {
 		return
 	}
 	step := "the key file must hold the encryption_key of the config file"

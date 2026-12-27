@@ -156,6 +156,10 @@ func (d *Device) Close() error { return d.t.Close() }
 // Encrypted reports whether a session (2.x or SEC2) is active.
 func (d *Device) Encrypted() bool { return d.sess != nil }
 
+// SEC2 reports whether the open session is one of firmware 3.x. The key proves it, but
+// [Device.FirmwareVersion] has no proof: its reply is always plaintext.
+func (d *Device) SEC2() bool { return d.sess != nil && d.sec2 }
+
 // Unclaimed reports a firmware 3.x display that Open got a key for, but that
 // is not claimed: it is open to all, and the key is not in use.
 func (d *Device) Unclaimed() bool { return d.key != nil && d.sec2 && d.sess == nil }
