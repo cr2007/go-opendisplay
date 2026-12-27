@@ -365,6 +365,7 @@ type previewModel struct {
 	sendBar  spring
 	sendFrac float64
 	acting   bool
+	stopped  string
 	status   string
 	bad      bool
 	action   string
@@ -671,7 +672,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, keys.beep):
 		return m.withLink("Beeping", func(l *link) (string, error) {
 			return "Beep.", l.dev.Buzzer(0, payload.BuzzerSingleTone(2700, 80, 1))
-		}, nil)
+		}, nil, "")
 	case key.Matches(k, keys.send):
 		return m.send()
 	}
@@ -712,18 +713,18 @@ func (m *previewModel) writeVolume(c *control) tea.Cmd {
 	v := c.v
 	return m.withLink("Writing the volume", func(l *link) (string, error) {
 		return fmt.Sprintf("Volume %.0f%%. The display restarts.", v), setVolume(l, int(v))
-	}, func() { c.def = v })
+	}, func() { c.def = v }, fmt.Sprintf("Volume not known: the write was stopped. To set it, run \"opendisplay volume -set %.0f\".\n", v))
 }
 
 // withLink runs fn on the link in the background and shows doing meanwhile;
-// ok, if set, runs after a success. It does nothing with no link, or while an
-// action or a send runs.
-func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok func()) tea.Cmd {
+// ok, if set, runs after a success. stopped is the line for a quit that cuts fn.
+// It does nothing with no link, or while an action or a send runs.
+func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok func(), stopped string) tea.Cmd {
 	noFreeLink := m.sh == nil || m.acting || m.sending
 	if noFreeLink {
 		return nil
 	}
-	m.acting = true
+	m.acting, m.stopped = true, stopped
 	m.say(doing, false)
 	sh, ctx := m.sh, m.ctx
 	return m.onLink(func() tea.Msg {
@@ -733,7 +734,7 @@ func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok
 		}
 		defer sh.stop()
 		text, err := fn(l)
-		return doneMsg{text: text, err: err, ok: ok}
+		return doneMsg{text: text, err: cmp.Or(err, ctx.Err()), ok: ok}
 	})
 }
 
@@ -805,9 +806,12 @@ func (s sentMsg) failText() (text, action string) {
 	return "send failed: " + errText(s.err), hint(s.err)
 }
 
-// stopNote gives the line for a send that the quit stopped, or "" with no send.
-// last is the result of closeLink: until then the send goes on.
+// stopNote gives the line for a send or an action that ran at the quit, or "" with none.
+// last is the result of closeLink: until then the job goes on.
 func (m *previewModel) stopNote(last tea.Msg) string {
+	if m.acting {
+		return m.actionNote(last)
+	}
 	if !m.sending {
 		return ""
 	}
@@ -819,6 +823,14 @@ func (m *previewModel) stopNote(last tea.Msg) string {
 		return resultUnknown + "\n"
 	}
 	return "The send was stopped. The display keeps its old image.\n"
+}
+
+// actionNote is [previewModel.stopNote] for an action: its text when it worked, else m.stopped.
+func (m *previewModel) actionNote(last tea.Msg) string {
+	if act, ended := last.(doneMsg); ended && act.err == nil {
+		return act.text + "\n"
+	}
+	return m.stopped
 }
 
 // animate moves the bars and the spinner one step and gives the next frame

@@ -148,6 +148,54 @@ func TestPreviewStopNote(t *testing.T) {
 	}
 }
 
+func TestPreviewStopNoteOfAVolumeWrite(t *testing.T) {
+	const open = "Volume not known: the write was stopped. To set it, run \"opendisplay volume -set 31\".\n"
+	for _, c := range []struct {
+		name  string
+		hold  uint16
+		quit  bool
+		want  string
+		write bool
+	}{
+		{"quit before the write", 0, true, open, false},
+		{"quit during the write", protocol.CmdConfigWrite, false, open, false},
+		{"quit before the restart", protocol.CmdReboot, false, open, true},
+		{"quit after the restart", 0, false, "Volume 31%. The display restarts.\n", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Step 1: Start a volume write on a display that holds one command.
+			fd, err := fakeDisplayWith(mono.config())
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh, err := shellOn(t.Context(), fd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, quit := quitting(t)
+			m.sh, fd.hold = sh, c.hold
+			drive(m, press("v"))
+			drive(m, press("right"))
+			cmd := m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if c.quit {
+				quit()
+			}
+			if c.hold != 0 {
+				time.AfterFunc(50*time.Millisecond, quit)
+			}
+			cmd()
+			// Step 2: The line after the quit states only what the program knows.
+			if note := m.stopNote(m.job.result()); note != c.want {
+				t.Errorf("the note is %q, want %q", note, c.want)
+			}
+			if got := len(fd.written) > 0; got != c.write {
+				t.Errorf("the display has a new config: %v, want %v", got, c.write)
+			}
+			quit()
+		})
+	}
+}
+
 func TestPreviewStopNoteAtEachFrame(t *testing.T) {
 	frames := (800*480/8 + protocol.ChunkSize - 1) / protocol.ChunkSize
 	for _, c := range []struct {

@@ -344,7 +344,7 @@ func TestPreviewRedithersOnlyWithAPanel(t *testing.T) {
 
 func TestPreviewStartsNoActionWithoutAFreeLink(t *testing.T) {
 	m := testPreview(t)
-	run := func() bool { return m.withLink("x", nil, nil) != nil }
+	run := func() bool { return m.withLink("x", nil, nil, "") != nil }
 	if run() {
 		t.Error("an action started with no link")
 	}

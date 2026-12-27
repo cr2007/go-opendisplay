@@ -208,3 +208,27 @@ func TestPreviewQuitNoteMatchesTheDisplay(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewQuitDuringAVolumeWriteSaysSo(t *testing.T) {
+	t.Parallel()
+	// Step 1: Quit while BlueZ holds the restart, after the config write.
+	s := bluezsim.Start(t, mono.config())
+	term := previewOnBlueZ(t, s)
+	if err := term.SendKeys(tuitest.Up, tuitest.Left); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.WaitForText("enter set volume", slow*10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	held, free := holdCall(t, s, "WriteValue", 2)
+	pressAt(t, term, tuitest.Enter, held)
+	ended(t, term)
+	// Step 2: The line gives the command that finishes the change.
+	if text := term.Screen().Text(); !strings.Contains(text, `run "opendisplay volume -set 49"`) {
+		t.Errorf("no word on the volume after the quit:\n%s", text)
+	}
+	free()
+	if _, out := output(t, cliOn(t, s)("volume", "-d", bluezsim.Address)); !strings.Contains(out, "49%") {
+		t.Errorf("the display has %q, want the new volume: the test held the wrong write", out)
+	}
+}

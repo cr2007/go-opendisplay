@@ -64,6 +64,10 @@
     - The old image is certain only when the display cannot have all the data. The sender counts the bytes that went out, and one frame less than all of them gives "Result not known" (`whole` in `sentMsg`).
     - The status line after a link loss in the last data frame uses the same rule (`failText`). Before, it used the last progress message on the screen.
     - Tests: `TestPreviewStopNote`, `TestPreviewStopNoteAtEachFrame`, and `TestPreviewQuitNoteMatchesTheDisplay`, which compares the line with the display of the fake BlueZ.
+24. **A stopped volume write says so (2026-12-28).** A `q` between the config write and the restart printed nothing, but the display already held the new volume. It did not use it, because it did not restart. Now a quit during the write says that the volume is not known, and gives the command that sets it again. That command writes the volume and restarts the display, so it is right in each case.
+    - The restart has no reply. A link that closes at the restart command counts as a restart, so after the quit even a success is not certain (`withLink` checks the context).
+    - A write that ended before the quit prints its normal line. A stopped beep prints nothing, because it changes nothing.
+    - Tests: `TestPreviewStopNoteOfAVolumeWrite`, and `TestPreviewQuitDuringAVolumeWriteSaysSo` with the real program.
 
 ## Consequences
 
