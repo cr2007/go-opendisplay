@@ -517,5 +517,5 @@ func be32(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
 func le16(v uint16) []byte { return binary.LittleEndian.AppendUint16(nil, v) }
 func le32(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
 
-// head gives the first 8 bytes of f at most.
-func head(f []byte) []byte { return f[:min(len(f), 8)] }
+// head gives the first 3 bytes of f at most, for an error text. The rest can hold a key.
+func head(f []byte) []byte { return f[:min(len(f), 3)] }
