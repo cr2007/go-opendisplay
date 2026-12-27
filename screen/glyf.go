@@ -7,7 +7,7 @@ import (
 
 const (
 	maxGlyphCost  = 1 << 16
-	maxGlyphDepth = 8
+	maxGlyphDepth = 7
 )
 
 var (
@@ -18,6 +18,7 @@ var (
 type glyfWalk struct {
 	glyphs [][]byte
 	cost   []int
+	levels []int
 	ink    bool
 }
 
@@ -58,7 +59,7 @@ func trueType(data []byte, i int) (*glyfWalk, bool) {
 			w.glyphs[g] = data[from:to]
 		}
 	}
-	w.cost = make([]int, len(w.glyphs))
+	w.cost, w.levels = make([]int, len(w.glyphs)), make([]int, len(w.glyphs))
 	return w, true
 }
 
@@ -82,6 +83,9 @@ func (w *glyfWalk) expand(g, depth int) (int, error) {
 		return 0, nil
 	}
 	if c := w.cost[g]; c > 0 {
+		if depth+w.levels[g] > maxGlyphDepth {
+			return 0, errGlyphDepth
+		}
 		return c - 1, nil
 	}
 	d := w.glyphs[g]
@@ -90,7 +94,7 @@ func (w *glyfWalk) expand(g, depth int) (int, error) {
 	var err error
 	switch {
 	case contours < 0:
-		n, err = w.components(d[10:], depth)
+		n, err = w.components(g, depth)
 	case contours > 0 && len(d) >= 10+2*contours:
 		n = 1 + int(binary.BigEndian.Uint16(d[8+2*contours:]))
 		w.ink = true
@@ -102,15 +106,20 @@ func (w *glyfWalk) expand(g, depth int) (int, error) {
 	return n, nil
 }
 
-// components gives the cost of the component records d of a compound glyph at depth.
-func (w *glyfWalk) components(d []byte, depth int) (int, error) {
+// components gives the cost of the parts of compound glyph g at depth, and
+// keeps in levels how deep they nest.
+func (w *glyfWalk) components(g, depth int) (int, error) {
 	const words, scale, more, xyScale, twoByTwo = 1 << 0, 1 << 3, 1 << 5, 1 << 6, 1 << 7
-	total, flags := 0, uint16(more)
+	d, total, flags := w.glyphs[g][10:], 0, uint16(more)
 	for flags&more != 0 && len(d) >= 4 {
 		flags = binary.BigEndian.Uint16(d)
-		n, err := w.expand(int(binary.BigEndian.Uint16(d[2:])), depth+1)
+		part := int(binary.BigEndian.Uint16(d[2:]))
+		n, err := w.expand(part, depth+1)
 		if err != nil {
 			return 0, err
+		}
+		if part < len(w.levels) {
+			w.levels[g] = max(w.levels[g], 1+w.levels[part])
 		}
 		if total += 1 + n; total > maxGlyphCost {
 			return 0, errGlyphCost

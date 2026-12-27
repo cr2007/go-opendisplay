@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
 )
 
 // sfntTables reads the table directory of a single sfnt font.
@@ -214,6 +216,35 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 		wrongResult := (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want)
 		if wrongResult {
 			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+// TestGlyphDepthAsSfnt checks that NewFonts refuses a nested glyph when
+// x/image does, with the parts before the glyph that uses them and after it.
+func TestGlyphDepthAsSfnt(t *testing.T) {
+	leaf := []byte{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x39, 2}
+	part := func(g int) []byte { return []byte{0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, byte(g), 0, 0} }
+	for levels := range 12 {
+		first, last := [][]byte{leaf}, [][]byte{}
+		for g := range levels {
+			first, last = append(first, part(g)), append(last, part(g+1))
+		}
+		for name, data := range map[string][]byte{"parts first": glyphFont(t, first...), "parts last": glyphFont(t, append(last, leaf)...)} {
+			f, err := opentype.Parse(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want error
+			var buf sfnt.Buffer
+			for g := range levels + 1 {
+				if _, err := f.LoadGlyph(&buf, sfnt.GlyphIndex(g), fixed.I(16), nil); err != nil {
+					want = err
+				}
+			}
+			if _, err := NewFonts(data); (err == nil) != (want == nil) {
+				t.Errorf("%d levels, %s: NewFonts %v, x/image %v", levels, name, err, want)
+			}
 		}
 	}
 }
