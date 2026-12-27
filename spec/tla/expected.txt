@@ -7,8 +7,14 @@ BuzzHeld NoHeldOnLink
 BuzzNewLink NoHeldTone
 BuzzStop SilentAfterStop
 Keys pass 10039
+KeysCheck Kept
+KeysEarly Opens
 KeysLate Opens
 KeysNoDirSync Opens
+KeysReorder Opens
+KeysReorderFix pass 5789
+KeysSame pass 605
+KeysSameRotate Kept
 KeysShared Kept
 KeysSharedFix pass 10359
 Link pass 19911

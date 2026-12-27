@@ -3,7 +3,16 @@
 
    Client: key.go SaveKey, OpenKeyFile and PromoteKey, sec2claim.go confirm,
    sec2key.go RotateKey and Unclaim, cmd/opendisplay/claim.go. A command is a
-   list of steps (todo). The device lock lets one command run at a time.
+   list of steps (todo). The device lock lets one command run at a time, but
+   claim looks at a named FILE before it has that lock (CheckFirst).
+
+   A step that fails ends the command, as Stop does. SaveKey can also fail after
+   its rename, when the folder sync fails: FILE then holds the new key and claim
+   sends ABORT. That is a Stop between "put" and "sync". On Windows, a file that
+   another program holds makes a step wait for 2 s and then fail (untilFree).
+
+   A key change by write-config on a 2.x display is not here: the user changes
+   the key file by hand, and the CLI says so before the write (warnKey).
 
    Display: firmware 3.x od_sec2_key_cmd, and claim_confirm of release 3.4.0.
    It stores a key change first and replies then. A key that it offered
@@ -11,8 +20,9 @@
 
    Files: FILE ("key"), FILE.new and FILE.old. SaveKey syncs the content
    before the rename, so a file always holds a whole key. A power loss can
-   undo the renames and removes that no folder sync followed (log). A
-   journaled file system undoes the last ones; POSIX permits any of them.
+   undo the renames and removes that no folder sync followed (log): none, some
+   or all of them. A file system with an ordered journal undoes the last ones;
+   POSIX permits any of them (Reorder).
 
    A stop of the program can occur between two steps, so an invariant that
    holds in each state also holds after a stop. Key 0 means no key. *)
@@ -27,9 +37,10 @@ CONSTANTS Disp,     \* the displays that use this key file
                     \* "early": rotate promotes before ROTATE_CONFIRM
           DirSync,  \* TRUE: SaveKey syncs the folder after the rename (not on Windows)
           Reorder,  \* TRUE: a power loss can keep a change and undo one before it
+          CheckFirst, \* TRUE: claim looks at a named FILE before it has the device lock
           Fix       \* "claim": claim refuses an explicit FILE that exists, and
                     \* unclaim keeps an explicit FILE (the code since 2026-12-20);
-                    \* "sync": SaveKey also syncs the folder before the rename
+                    \* "sync": SaveKey also syncs the folder before the rename (not in the code)
 
 Files == {"key", "new", "old"}
 
@@ -39,9 +50,10 @@ VARIABLES disp, \* the key of each display
           disk, \* what each file holds on the disk after the last folder sync
           log,  \* the changes after that sync, in order
           todo, \* the steps that the running command has left
+          passed, \* a claim saw no named FILE, and waits for the lock
           used  \* the last key that a display made
 
-vars == <<disp, pend, file, disk, log, todo, used>>
+vars == <<disp, pend, file, disk, log, todo, passed, used>>
 
 NoPend == [d \in Disp |-> 0]
 
@@ -51,7 +63,7 @@ Init == /\ disp \in IF Same THEN {[d \in Disp |-> 1]}
         /\ \E k \in {0, 1} : /\ (disp # NoPend => k = 1)
                              /\ file = [key |-> k, new |-> 0, old |-> 0]
         /\ disk = file /\ log = <<>>
-        /\ pend = NoPend /\ todo = <<>> /\ used = 1
+        /\ pend = NoPend /\ todo = <<>> /\ passed = FALSE /\ used = 1
 
 ----------------------------------------------------------------------------
 \* The steps of the commands
@@ -79,6 +91,11 @@ Body(c, d, k) == CASE c = "rotate"  -> Rotate(d, used + 1, k)
                    [] c = "unclaim" -> Unclaim(d)
                    [] OTHER         -> <<>>   \* open; a claimed display refuses claim
 
+\* claim looks for a named FILE (checkNewKeyFile). Another command can run before
+\* this one gets the lock.
+Look == /\ CheckFirst /\ Explicit /\ "claim" \in Fix /\ file["key"] = 0
+        /\ passed' = TRUE /\ UNCHANGED <<disp, pend, file, disk, log, todo, used>>
+
 \* OpenKeyFile, then the command. A missing explicit FILE is an error. With
 \* no FILE the client does not try FILE.new. Only claim goes on with an
 \* unclaimed display.
@@ -86,18 +103,18 @@ Start(c, d) ==
   /\ todo = <<>> /\ c \in Cmds
   /\ c \in {"claim", "rotate"} => used < MaxKey
   /\ \/ /\ disp[d] = 0 /\ c = "claim"
-        /\ Explicit => (file["key"] = 0) = ("claim" \in Fix)
-        /\ todo' = Claim(d, used + 1)
+        /\ Explicit => passed \/ (file["key"] = 0) = ("claim" \in Fix)
+        /\ passed' = FALSE /\ todo' = Claim(d, used + 1)
      \/ /\ disp[d] # 0 /\ file["key"] = disp[d]
-        /\ todo' = Body(c, d, disp[d])
+        /\ todo' = Body(c, d, disp[d]) /\ UNCHANGED passed
      \/ /\ disp[d] # 0 /\ file["key"] \notin {0, disp[d]} /\ file["new"] = disp[d]
-        /\ todo' = Promote(disp[d], file["key"]) \o Body(c, d, disp[d])
+        /\ todo' = Promote(disp[d], file["key"]) \o Body(c, d, disp[d]) /\ UNCHANGED passed
   /\ used' = IF \E i \in 1..Len(todo') : todo'[i].op = "offer" THEN used + 1 ELSE used
   /\ UNCHANGED <<disp, pend, file, disk, log>>
 
 \* One step. A lost reply, or a refusal after a reset, ends the command.
 Run ==
-  /\ todo # <<>> /\ UNCHANGED used
+  /\ todo # <<>> /\ UNCHANGED <<used, passed>>
   /\ LET s == Head(todo) IN
      CASE s.op = "put"   -> /\ file' = [file EXCEPT ![s.f] = s.k]
                             /\ log' = IF file[s.f] = s.k THEN log ELSE Append(log, [f |-> s.f, k |-> s.k])
@@ -113,7 +130,7 @@ Run ==
 
 \* The program stops, or the link drops before the display gets the frame.
 Stop == /\ todo # <<>> /\ todo' = <<>> /\ pend' = NoPend
-        /\ UNCHANGED <<disp, file, disk, log, used>>
+        /\ UNCHANGED <<disp, file, disk, log, passed, used>>
 
 RECURSIVE Apply(_, _, _)
 Apply(d, kept, i) == IF i > Len(log) THEN d
@@ -122,18 +139,18 @@ Apply(d, kept, i) == IF i > Len(log) THEN d
 PowerLoss == /\ \E kept \in IF Reorder THEN SUBSET (1..Len(log)) ELSE {1..n : n \in 0..Len(log)} :
                   disk' = Apply(disk, kept, 1)
              /\ file' = disk' /\ log' = <<>>
-             /\ todo' = <<>> /\ pend' = NoPend /\ UNCHANGED <<disp, used>>
+             /\ todo' = <<>> /\ passed' = FALSE /\ pend' = NoPend /\ UNCHANGED <<disp, used>>
 
 Reset(d) == /\ disp' = [disp EXCEPT ![d] = 0] /\ pend' = [pend EXCEPT ![d] = 0]
-            /\ UNCHANGED <<file, disk, log, todo, used>>
+            /\ UNCHANGED <<file, disk, log, todo, passed, used>>
 
 \* The user deletes FILE when no display has a key.
 Delete == /\ todo = <<>> /\ disp = NoPend /\ file["key"] # 0
           /\ file' = [file EXCEPT !["key"] = 0] /\ log' = Append(log, [f |-> "key", k |-> 0])
-          /\ UNCHANGED <<disp, pend, disk, todo, used>>
+          /\ UNCHANGED <<disp, pend, disk, todo, passed, used>>
 
 Next == \/ \E c \in Cmds, d \in Disp : Start(c, d)
-        \/ Run \/ Stop \/ PowerLoss \/ Delete
+        \/ Look \/ Run \/ Stop \/ PowerLoss \/ Delete
         \/ \E d \in Disp : Reset(d)
 
 Spec == Init /\ [][Next]_vars
@@ -143,4 +160,8 @@ Spec == Init /\ [][Next]_vars
 Opens == \A d \in Disp : disp[d] # 0 => file["key"] # 0 /\ disp[d] \in {file["key"], file["new"]}
 \* Rule 2: some file, FILE.old included, holds the key of each claimed display.
 Kept == \A d \in Disp : disp[d] # 0 => \E f \in Files : file[f] = disp[d]
+\* Rule 3: a rotation replaces the key in FILE only when FILE.old holds that key.
+Rotated == /\ file["key"] # 0 /\ file'["key"] \notin {0, file["key"]}
+           /\ \E d \in Disp : disp[d] = file'["key"]
+OldStays == [][Rotated => file["old"] = file["key"]]_vars
 =============================================================================

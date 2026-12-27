@@ -36,11 +36,16 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | | `BuzzHeld.cfg` | Fails: an upload right after `buzz` held a note through the whole refresh, because the ESP32 loop does not serve the buzzer during a refresh. |
 | | `BuzzCap.cfg` | Fails: a frame planned at exactly 30 s loses the firmware slip at its end. |
 | | `BuzzCut.cfg` | Fails: a second frame that comes faster than the first one stops its last note early. A gap of the same size is the other side of this; no client rule removes both. |
-| `Keys.tla`: claim, rotate-key and unclaim, with a stop, a power loss or a lost reply at any step | `Keys.cfg` | Passes: the key file, or its staged copy, always opens the display. |
-| | `KeysSharedFix.cfg` | Passes: two displays with different keys and one `-key-file`. |
+| `Keys.tla`: claim, rotate-key and unclaim, with a stop, a power loss or a lost reply at any step | `Keys.cfg` | Passes: the key file, or its staged copy, always opens the display, and a rotation keeps the old key in FILE.old. A power loss can undo none, some or all of the changes that no folder sync followed. |
+| | `KeysSharedFix.cfg` | Passes: two displays and one `-key-file`. `claim` refuses a named file that exists, so one file never serves two keys. |
+| | `KeysCheck.cfg` | Fails: `claim` looks for the named key file before it has the device lock. A key file that comes after that look loses its key. On Linux and macOS the device lock leaves a very short time for this; Windows has no device lock. |
+| | `KeysSame.cfg` | Passes: two displays with one key in one `-key-file`, with claim and unclaim. |
+| | `KeysSameRotate.cfg` | Fails (accepted, ADR 5): `rotate-key` on such displays. The second rotation removes a key that one display still needs. |
 | | `KeysShared.cfg` | Fails: `claim` with the key file of another display replaced its key. Go test: `TestClaimKeepsAnExistingKeyFile`. |
-| | `KeysLate.cfg` | Fails on purpose: the key is saved after CONFIRM. |
+| | `KeysLate.cfg`, `KeysEarly.cfg` | Fail on purpose: the key is saved after CONFIRM, or promoted before ROTATE_CONFIRM. |
 | | `KeysNoDirSync.cfg` | Fails (open, Windows only): no folder sync, so a power loss just after a claim can lose the new key. |
+| | `KeysReorder.cfg` | Fails (open): POSIX lets a file system keep a late rename and lose an earlier one. A stop just after a rename, then a new rotation and a power loss, can then lose the key. File systems with an ordered journal, such as ext4, do not do this. |
+| | `KeysReorderFix.cfg` | Passes: a folder sync before each rename too. |
 
 `./check.sh` runs all of them and compares each result with `expected.txt`: the broken rule, or "pass" with the exact count of distinct states. A count that changes with no change of the model means that a config lost a part of its runs. It needs Java, and `$TLC` names the `tla2tools.jar` file of the tlaplus releases. Last run: TLC 2026.12.06, about one minute.
 
