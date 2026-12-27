@@ -19,7 +19,7 @@ import (
 var exportCmd = &command{
 	name: "export-config", args: "[flags] FILE.json", nargs: 1,
 	summary: "Save the device config to a JSON file.",
-	details: "The file holds the encryption key, so it gets mode 0600.",
+	details: "The file holds the encryption key: keep it private. On Linux and macOS it gets mode 0600.",
 	examples: []string{
 		"opendisplay export-config config.json",
 		"opendisplay export-config -d AA:BB:CC:DD:EE:FF backup.json",
@@ -91,7 +91,7 @@ func saveConfig(ctx context.Context, file string, open opener, write func(string
 		return err
 	}
 	st.stage("")
-	fmt.Fprintf(stdout, "Saved the config to %s (mode 0600, it holds the key).\n", file)
+	fmt.Fprintf(stdout, "Saved the config to %s. Keep it private: it holds the key.\n", file)
 	return nil
 }
 
