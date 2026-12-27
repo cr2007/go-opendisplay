@@ -73,16 +73,15 @@ func (d *Device) RotateKey(save func(key []byte) error) error {
 		return err
 	}
 	// Step 2: Open the new session, and keep the old one until it opens.
-	kOld := d.key
-	d.key, d.lost, d.renewing = kNew, true, false
-	rerr := d.renew()
-	keptOld := err != nil && isKeyRefusal(rerr)
-	if keptOld {
-		d.key = kOld
-		return errors.Join(err, d.renew())
+	if err != nil {
+		d.keyBefore = d.key
 	}
-	if rerr != nil {
+	d.key, d.lost, d.renewing = kNew, true, false
+	if rerr := d.renew(); rerr != nil {
 		return errors.Join(err, fmt.Errorf("session with the new key: %w", rerr))
+	}
+	if !bytes.Equal(d.key, kNew) {
+		return err
 	}
 	return nil
 }

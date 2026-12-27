@@ -88,6 +88,7 @@ type Device struct {
 	buzzUntil      time.Time
 	sec2           bool
 	renewing, lost bool
+	keyBefore      []byte
 	sent           uint64
 	byteTime       time.Duration
 }
@@ -374,6 +375,10 @@ func (d *Device) renewFor(margin, send time.Duration) error {
 	defer func() { d.renewing = false }()
 	sec2 := d.sec2
 	s, err := d.authenticate()
+	if d.keyBefore != nil && isKeyRefusal(err) {
+		d.key, d.keyBefore = d.keyBefore, nil
+		s, err = d.authenticate()
+	}
 	if err == nil && s == nil {
 		err = errors.New("the display is no longer claimed")
 	}
@@ -381,7 +386,7 @@ func (d *Device) renewFor(margin, send time.Duration) error {
 		d.sec2 = sec2
 		return fmt.Errorf("re-authenticate: %w", err)
 	}
-	d.sess, d.lost = s, false
+	d.sess, d.lost, d.keyBefore = s, false, nil
 	return nil
 }
 
