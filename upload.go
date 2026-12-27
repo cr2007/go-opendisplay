@@ -69,16 +69,43 @@ func (d *Device) Send(f Frame, o UploadOptions) error {
 		etag := imaging.GenerateEtag()
 		f.Etag = &etag
 	}
-	auto, err := d.send(f, o)
-	d.etagLost = auto && f.Etag != nil
+	_, err := d.send(f, o)
 	return err
 }
 
 // send uploads f as [Device.Send] does. auto is true when the display ended
-// the upload itself, with no END from the client.
+// the upload itself, with no END from the client. It records in d.etagLost if
+// the display can still hold the etag of an older frame.
 func (d *Device) send(f Frame, o UploadOptions) (auto bool, err error) {
+	if err := d.dropOldEtag(f, o); err != nil {
+		return false, err
+	}
+	auto, err = d.upload(f, o)
+	noEtagSent := auto || f.Etag == nil
+	d.etagLost = noEtagSent || d.etagLost && err != nil
+	return auto, err
+}
+
+// dropOldEtag makes the display forget its etag before a raw upload, which
+// carries none (ADR 7 item 12). A partial START with an unknown etag does that.
+func (d *Device) dropOldEtag(f Frame, o UploadOptions) error {
+	sendsNoEtag := o.Partial != imaging.PartialNone && o.Scheme == imaging.SchemeMono && !f.compresses(o)
+	if canClear := d.pipeAllowed(o) && d.room() >= partialStartRoom; !sendsNoEtag || !canClear {
+		return nil
+	}
+	_, _, err := d.negotiatePipe(false, 2, withDefaults(o), &protocol.PipePartial{OldEtag: imaging.GenerateEtag(), W: 8, H: 1})
+	return err
+}
+
+// compresses reports whether f goes compressed to a display with the options o.
+func (f Frame) compresses(o UploadOptions) bool {
+	return f.Compressed != nil && (o.StreamingDecompress || len(f.Compressed) < protocol.MaxCompressedSize)
+}
+
+// upload sends f by the pipe or by direct write. auto is as in send.
+func (d *Device) upload(f Frame, o UploadOptions) (auto bool, err error) {
 	o = withDefaults(o)
-	compressed := f.Compressed != nil && (o.StreamingDecompress || len(f.Compressed) < protocol.MaxCompressedSize)
+	compressed := f.compresses(o)
 	if d.pipeAllowed(o) {
 		p, useCompr, err := d.negotiatePipe(compressed, len(f.Data), o, nil)
 		if err != nil {

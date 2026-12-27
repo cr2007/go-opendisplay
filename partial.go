@@ -75,7 +75,6 @@ func (d *Device) Update(p *image.Paletted, f Frame, state *imaging.PartialState,
 	etag := imaging.GenerateEtag()
 	f.Etag = &etag
 	auto, err := d.send(f, o)
-	d.etagLost = auto
 	switch {
 	case err != nil, auto:
 		state.Invalidate()
