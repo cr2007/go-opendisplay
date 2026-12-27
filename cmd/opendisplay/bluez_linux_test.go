@@ -434,6 +434,7 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 				continue
 			}
 			if name == "serve" {
+				note(p, os.Interrupt.String())
 				_ = p.cmd.Process.Signal(os.Interrupt)
 			}
 			select {
