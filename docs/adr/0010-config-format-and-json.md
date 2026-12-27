@@ -59,6 +59,9 @@ A string that is longer than its field is also an error (2026-12-23): the Wi-Fi 
    - A config that does not parse can still hold a key: the firmware keeps what it read before the damage (`config_parser.cpp:645-665`). Then, and when the version read fails, the warning also shows. It never stops the write.
    - Test: `TestWriteConfigWarnsAboutTheKey`.
    - With `-discard`, a read that fails does not stop the write. This flag is the way out when the display cannot give its config, for example when it loses parts of a long one (`TestWriteConfigDiscardNeedsNoRead`).
+14. **Config write in frames (2026-12-27).** A config above 200 bytes goes out as one 0x41 frame with a 16-bit length and 200 bytes, then 0x42 frames of at most 200 bytes. Firmware 2.27.1 ends the write at the count of chunks from the length field (`communication.cpp:572-578`, `645`). Firmware 3.x ends it at the count of bytes (`shared/core/od_config_asm.c`). Both take at most 20 chunks, so 4000 bytes is the limit (`MaxConfigSize`).
+   - `TestConfigWriteAtEachSize` runs both rules for each size: up to 4000 bytes the display saves the config whole and once, and above that it refuses it and saves nothing.
+   - Open limit: from 65536 bytes on, the length field wraps, and the display can save a part of the data. `Serialize` refuses a config above 4000 bytes, so only a direct call of `Device.WriteConfig` can reach this.
 
 ## Consequences
 
