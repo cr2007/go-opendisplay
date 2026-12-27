@@ -191,7 +191,7 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 	if d.sess != nil {
 		var err error
 		if frame, err = d.sess.wrap(frame); err != nil {
-			d.lost = errors.Is(err, ErrSessionLost)
+			d.lost = d.lost || errors.Is(err, ErrSessionLost)
 			return err
 		}
 	}
@@ -222,7 +222,7 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 				if errors.Is(err, errDiscard) {
 					continue
 				}
-				d.lost = errors.Is(err, ErrSessionLost)
+				d.lost = d.lost || errors.Is(err, ErrSessionLost)
 				return pt, cmp.Or(err, gateErr(pt))
 			}
 			if d.sess != nil && !d.sess.acceptPlain(raw) {
@@ -326,11 +326,13 @@ func (d *Device) renewFor(margin, send time.Duration) error {
 	}
 	d.renewing = true
 	defer func() { d.renewing = false }()
+	sec2 := d.sec2
 	s, err := d.authenticate()
 	if err == nil && s == nil {
 		err = errors.New("the display is no longer claimed")
 	}
 	if err != nil {
+		d.sec2 = sec2
 		return fmt.Errorf("re-authenticate: %w", err)
 	}
 	d.sess, d.lost = s, false
