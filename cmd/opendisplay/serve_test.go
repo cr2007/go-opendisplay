@@ -107,6 +107,18 @@ func TestServeUsageError(t *testing.T) {
 	}
 }
 
+func TestServeSaysThatItDoesNotUseTheKeyFile(t *testing.T) {
+	sv := fakeServe(t)
+	const note = "did not use -key-file"
+	if code, _, _, errOut, _ := sv.call(t, context.Background(), "info", "-key-file", "none.key"); code != 0 || !strings.Contains(errOut, note) {
+		t.Errorf("code %d, stderr %q; want 0 and %q", code, errOut, note)
+	}
+	t.Setenv("OPENDISPLAY_KEY_FILE", "none.key")
+	if _, _, _, errOut, _ := sv.call(t, context.Background(), "info"); strings.Contains(errOut, note) {
+		t.Errorf("stderr %q; want no note for the variable, which a user sets one time for all calls", errOut)
+	}
+}
+
 func TestServeLocalUsageError(t *testing.T) {
 	sv := fakeServe(t)
 	fd := sv.fd

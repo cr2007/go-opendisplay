@@ -393,9 +393,17 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 		case frameExit:
 			if len(p) == 1 {
 				hintOtherBuild(errOut, p[0], serveVersion)
+				noteKeyFile(errOut, d.keyFile)
 				return int(p[0]), true, nil
 			}
 		}
+	}
+}
+
+// noteKeyFile says that serve did not use the -key-file of the call.
+func noteKeyFile(errOut io.Writer, file string) {
+	if file != "" {
+		fmt.Fprintln(errOut, "note: serve opened the display with its own key and did not use -key-file")
 	}
 }
 
