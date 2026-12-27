@@ -242,8 +242,8 @@ func (a *uploadArgs) send(l *link, f opendisplay.Frame, idx *image.Paletted, sta
 	if err == nil {
 		l.rebooted = false
 	}
-	if werr := saveState(a.stateFile, *state); err == nil {
-		err = werr
+	if werr := saveState(a.stateFile, *state); err == nil && werr != nil {
+		err = fmt.Errorf("the display shows the image, but the state file is not saved, so the next upload sends the whole image: %w", werr)
 	}
 	return res, err
 }

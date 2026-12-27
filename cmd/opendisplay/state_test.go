@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -68,6 +69,30 @@ func TestSaveStateIsPrivateAndKeepsFixedNameFree(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %o, want 600", fi.Mode().Perm())
+	}
+}
+
+// TestStateSaveFailureSaysThatTheImageShows makes the last save of -state fail
+// after the display took the frame.
+func TestStateSaveFailureSaysThatTheImageShows(t *testing.T) {
+	p := panel{0, 400, 300}
+	img, dir := stripes(t, p, "a.png"), filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, fd, _ := uploadShell(t, p)
+	fd.onStart = func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	}
+	_, err := s.exec("upload -state "+filepath.Join(dir, "s.bin")+" "+img, nil)
+	if len(fd.image) == 0 {
+		t.Fatal("the display got no image")
+	}
+	wrongText := !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "the display shows the image")
+	if wrongText {
+		t.Fatalf("error %v; want the file error and that the image shows", err)
 	}
 }
 
