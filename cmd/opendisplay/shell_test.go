@@ -101,6 +101,9 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		close(f.notes)
 	case protocol.CmdConfigRead:
 		f.configReads++
+		if f.cfg == nil {
+			f.notes <- []byte{0xFF, 0x40, 0x00, 0x00}
+		}
 		for _, c := range fwsim.ConfigRead(f.cfg) {
 			f.notes <- c
 		}

@@ -10,6 +10,7 @@ import (
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 var exportedAt = regexp.MustCompile(`"exported_at": "[^"]*"`)
@@ -132,6 +133,39 @@ func TestWriteConfigKeepsPackets(t *testing.T) {
 				t.Fatalf("written config: %v, want %d packets of the display", err, c.packets)
 			}
 		})
+	}
+}
+
+func TestWriteConfigOnADisplayWithoutAUsableConfig(t *testing.T) {
+	for name, cfg := range map[string][]byte{"no config": nil, "a config that does not parse": {1, 2, 3}} {
+		t.Run(name, func(t *testing.T) {
+			_, _, _, out, _ := fakeShell(t)
+			fd := newFakeDisplay(t)
+			fd.cfg = cfg
+			dev, err := opendisplay.Open(fd, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writeConfig(dev, fakeConfig(), false, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := config.Parse(fd.written, false); err != nil || !strings.Contains(out.String(), "Config written.") {
+				t.Errorf("written config: %v, output %q", err, out)
+			}
+		})
+	}
+}
+
+func TestWriteConfigReportsALostLink(t *testing.T) {
+	_, _, _, out, _ := fakeShell(t)
+	fd := newFakeDisplay(t)
+	fd.drop = protocol.CmdConfigWrite
+	dev, err := opendisplay.Open(fd, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeConfig(dev, fakeConfig(), false, false); err == nil || out.Len() != 0 {
+		t.Errorf("error %v, output %q; want an error and no success message", err, out)
 	}
 }
 
