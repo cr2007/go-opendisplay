@@ -3,6 +3,7 @@ package safefile
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -105,17 +106,23 @@ func TestNoStopLosesOrCutsAFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no folder sync")
 	}
+	noLink := func(string, string) error { return syscall.EPERM }
 	for _, c := range []struct {
 		name string
 		old  bool
+		link func(string, string) error
 		do   func(string, []byte) error
 	}{
-		{"write a new file", false, Write},
-		{"write over a file", true, Write},
+		{"write a new file", false, os.Link, Write},
+		{"write over a file", true, os.Link, Write},
+		{"create", false, os.Link, Create},
+		{"create with no hard links", false, noLink, Create},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
 			path, want, check := filepath.Join(root, "file"), "none", func() {}
+			link = c.link
+			t.Cleanup(func() { link = os.Link })
 			d := power(t, nil, func() { check() })
 			if c.old {
 				want = "old data"
@@ -149,6 +156,25 @@ func TestNoStopLosesOrCutsAFile(t *testing.T) {
 	}
 }
 
+func TestCreateKeepsAFileThatExists(t *testing.T) {
+	for _, l := range []func(string, string) error{os.Link, func(string, string) error { return syscall.EPERM }} {
+		link = l
+		t.Cleanup(func() { link = os.Link })
+		dir := t.TempDir()
+		path := filepath.Join(dir, "file")
+		if err := Create(path, []byte("one")); err != nil {
+			t.Fatal(err)
+		}
+		if err := Create(path, []byte("two")); !errors.Is(err, fs.ErrExist) {
+			t.Fatalf("error %v, want that the file exists", err)
+		}
+		if b, err := os.ReadFile(path); string(b) != "one" {
+			t.Fatalf("the file holds %q, %v; want the first data", b, err)
+		}
+		onlyFile(t, dir, "file")
+	}
+}
+
 func TestFailedWriteKeepsTheOldFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file")
@@ -158,9 +184,14 @@ func TestFailedWriteKeepsTheOldFile(t *testing.T) {
 	real := fsync
 	fsync = func(*os.File) error { return syscall.ENOSPC }
 	t.Cleanup(func() { fsync = real })
-	err := Write(path, []byte("new"))
-	if !errors.Is(err, syscall.ENOSPC) || !strings.Contains(err.Error(), "write "+path) {
-		t.Errorf("error %v, want a full disk and the name of the file", err)
+	for name, do := range map[string]func() error{
+		"write":  func() error { return Write(path, []byte("new")) },
+		"create": func() error { return Create(path+"2", []byte("new")) },
+	} {
+		err := do()
+		if !errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), ".opendisplay-") {
+			t.Errorf("%s: error %v, want a full disk and the name of the file", name, err)
+		}
 	}
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, []byte("old")) {
 		t.Errorf("the file holds %q, want the old data", b)

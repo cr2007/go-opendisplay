@@ -48,19 +48,6 @@ func TestKeepPackets(t *testing.T) {
 	}
 }
 
-func TestWriteNew(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "backup.json")
-	if err := writeNew(file, []byte("one")); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeNew(file, []byte("two")); err == nil {
-		t.Fatal("a second backup replaced the first one")
-	}
-	if got, err := os.ReadFile(file); err != nil || string(got) != "one" {
-		t.Fatalf("the file holds %q, %v; want the first backup", got, err)
-	}
-}
-
 func TestShellBackupConfig(t *testing.T) {
 	s, fd, opens, out, _ := fakeShell(t)
 	file := filepath.Join(t.TempDir(), "backup.json")

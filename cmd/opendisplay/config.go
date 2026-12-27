@@ -66,7 +66,7 @@ func backupFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 		if _, err := os.Lstat(args[0]); err == nil {
 			return usagef("%s exists and a backup never replaces a file; choose another name", args[0])
 		}
-		return saveConfig(ctx, args[0], open, writeNew)
+		return saveConfig(ctx, args[0], open, safefile.Create)
 	}
 }
 
@@ -298,23 +298,4 @@ func readConfigFile(file string) (*config.Config, error) {
 		fmt.Fprintf(stderr, "warning: this version does not know these settings of %s and does not write them: %s\n", file, termtext.Clean(strings.Join(unknown, ", ")))
 	}
 	return c, nil
-}
-
-// writeNew writes b to a new file with mode 0600. It fails when file exists.
-func writeNew(file string, b []byte) error {
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		_ = os.Remove(file)
-	}
-	return err
 }

@@ -13,7 +13,10 @@ import (
 	"time"
 )
 
-var fsync = (*os.File).Sync
+var (
+	link  = os.Link
+	fsync = (*os.File).Sync
+)
 
 // Read reads the file at path. On Windows it waits up to 2 s for a program
 // that holds the file.
@@ -29,6 +32,34 @@ func Read(path string) (b []byte, err error) {
 // loss, path holds the old data or all of b. The error names path.
 func Write(path string, b []byte) error {
 	return put(path, b, os.Rename)
+}
+
+// Create is Write for a new file: when path exists, it changes nothing and
+// fails with [fs.ErrExist].
+func Create(path string, b []byte) error {
+	return put(path, b, func(temp, path string) error {
+		err := link(temp, path)
+		if err == nil || errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		return reserve(temp, path)
+	})
+}
+
+// reserve is link and remove for a file system with no hard links, such as
+// FAT. A stop between its steps leaves an empty file at path, never a part.
+func reserve(temp, path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err = f.Close(); err == nil {
+		err = os.Rename(temp, path)
+	}
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
 }
 
 // put writes b to a temporary file next to path. Then place gives it the name
