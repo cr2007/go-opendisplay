@@ -111,9 +111,8 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		ownCtrlC.Store(true)
 		_, err = p.Run()
 		ownCtrlC.Store(false)
-		// Step 4: free images, say how a stopped send ends, then close the links under a status line
+		// Step 4: free images, close the links under a status line, then say how a stopped send ended
 		fmt.Fprint(os.Stdout, m.freeAll())
-		fmt.Fprint(oldErr, m.stopNote())
 		cancel()
 		const closing = "closing the link to the display"
 		showClosing := oldTTY && started.Load()
@@ -121,9 +120,11 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 			fmt.Fprint(oldErr, statusLine(closing, 0))
 		}
 		closePreviewLinks(m.sh, started.Load(), lastConnect)
+		note := m.stopNote()
 		if showClosing {
 			fmt.Fprint(oldErr, statusLine("", len(closing)))
 		}
+		fmt.Fprint(oldErr, note)
 		if err == nil {
 			err = m.linkErr
 		}
@@ -344,6 +345,8 @@ type previewModel struct {
 	state   imaging.PartialState
 
 	sending  bool
+	sentAll  atomic.Bool
+	result   chan error
 	stage    string
 	sendBar  spring
 	sendFrac float64
@@ -744,9 +747,17 @@ func (m *previewModel) send() tea.Cmd {
 	if m.zip {
 		fr.Compressed = imaging.Compress(f.data)
 	}
-	uo.Progress = func(n, total int) { post(progMsg{n, total}) }
+	result, sentAll := make(chan error, 1), &m.sentAll
+	m.result = result
+	sentAll.Store(false)
+	uo.Progress = func(n, total int) {
+		sentAll.Store(n >= total)
+		post(progMsg{n, total})
+	}
 	// Step 3: send in the background
 	return func() tea.Msg {
+		var err error
+		defer func() { result <- err }()
 		start := time.Now()
 		l, err := sh.open(ctx)
 		if err != nil {
@@ -754,7 +765,8 @@ func (m *previewModel) send() tea.Cmd {
 		}
 		defer sh.stop()
 		uo.Rebooted = l.rebooted
-		res, err := l.dev.Update(f.idx, fr, state, uo)
+		var res opendisplay.UpdateResult
+		res, err = l.dev.Update(f.idx, fr, state, uo)
 		if err == nil {
 			l.rebooted = false
 		}
@@ -782,12 +794,23 @@ func (m *previewModel) failText(err error) (text, action string) {
 	return "send failed: " + errText(err), hint(err)
 }
 
+const sendStopWait = 2 * time.Second
+
 // stopNote gives the line for a send that the quit stopped, or "" with no send.
+// Call it after the close of the link: until then the send goes on. It waits
+// for the end of the send, sendStopWait at most.
 func (m *previewModel) stopNote() string {
-	switch {
-	case !m.sending:
+	if !m.sending {
 		return ""
-	case m.stage == "refreshing":
+	}
+	select {
+	case err := <-m.result:
+		if err == nil {
+			return "The display shows the new image.\n"
+		}
+	case <-time.After(sendStopWait):
+	}
+	if m.sentAll.Load() {
 		return resultUnknown + "\n"
 	}
 	return "The send was stopped. The display keeps its old image.\n"

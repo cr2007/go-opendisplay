@@ -35,7 +35,8 @@ func TestMain(m *testing.M) {
 }
 
 // previewChild runs the CLI with a fake display that spec names: "fail:MSG", "late:MSG" (only the
-// first connect fails), "bt:MSG", "slow:FILE", "late-slow:FILE" (both), "hold:start" or "hold:end", or a panel as "SCHEME WxH".
+// first connect fails), "bt:MSG", "slow:FILE", "late-slow:FILE" (both), "hold:start", "hold:end" or "hold:close" (the data
+// goes on when the link starts to close), or a panel as "SCHEME WxH".
 func previewChild(spec string) int {
 	connects := 0
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
@@ -54,6 +55,10 @@ func previewChild(spec string) int {
 		}
 		if at, ok := strings.CutPrefix(spec, "hold:"); ok {
 			previewHold = map[string]uint16{"start": protocol.CmdDirectWriteStart, "end": protocol.CmdDirectWriteEnd}[at]
+			if at == "close" {
+				previewHold, previewDrop, previewRelease = protocol.CmdDirectWriteData, protocol.CmdDirectWriteEnd, make(chan struct{})
+				previewClosed = sync.OnceFunc(func() { close(previewRelease) })
+			}
 			return fakePreviewShell(ctx, mono, "")
 		}
 		file, slowLater := strings.CutPrefix(spec, "late-slow:")
@@ -234,6 +239,7 @@ func TestPreviewQuitDuringASendSaysTheResult(t *testing.T) {
 	for _, c := range []struct{ hold, stage, line string }{
 		{"start", "sending", "The send was stopped. The display keeps its old image."},
 		{"end", "refreshing", "Result not known: the display may show the new image."},
+		{"close", "sending", "Result not known: the display may show the new image."},
 	} {
 		t.Run(c.hold, func(t *testing.T) {
 			t.Parallel()

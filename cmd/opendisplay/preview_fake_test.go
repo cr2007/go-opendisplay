@@ -36,19 +36,22 @@ func (p panel) target(t *testing.T) opendisplay.Target {
 }
 
 var (
-	previewClosed func()
-	previewHold   uint16
+	previewClosed  func()
+	previewHold    uint16
+	previewDrop    uint16
+	previewRelease chan struct{}
 )
 
 // fakePreviewShell gives a shell on a fake display of panel p that writes the
-// last image to the file out. Each close of the link calls previewClosed, and
-// a write of the command previewHold never returns.
+// last image to the file out. Each close of the link calls previewClosed. A
+// write of previewHold waits for previewRelease, and previewDrop drops the link.
 func fakePreviewShell(ctx context.Context, p panel, out string) (*shell, error) {
 	fd, err := fakeDisplayWith(p.config())
 	if err != nil {
 		return nil, err
 	}
 	fd.out, fd.onClose, fd.hold = out, previewClosed, previewHold
+	fd.drop, fd.release = previewDrop, previewRelease
 	return shellOn(ctx, fd)
 }
 

@@ -130,13 +130,22 @@ func TestPreviewStopNote(t *testing.T) {
 		t.Errorf("quit with no send: %q, want no line", note)
 	}
 	m := sendingPreview(t, &link{conn: &ble.Conn{}})
-	drive(m, progMsg{50, 100})
-	if note := m.stopNote(); note != "The send was stopped. The display keeps its old image.\n" {
-		t.Errorf("quit during the data: %q, want the old image kept", note)
-	}
-	drive(m, progMsg{100, 100})
-	if note := m.stopNote(); note != "Result not known: the display may show the new image.\n" {
-		t.Errorf("quit during the refresh: %q, want the result not known", note)
+	for _, c := range []struct {
+		name    string
+		err     error
+		sentAll bool
+		want    string
+	}{
+		{"during the data", opendisplay.ErrDisconnected, false, "The send was stopped. The display keeps its old image.\n"},
+		{"after the data", opendisplay.ErrDisconnected, true, "Result not known: the display may show the new image.\n"},
+		{"after the refresh", nil, true, "The display shows the new image.\n"},
+	} {
+		m.result = make(chan error, 1)
+		m.result <- c.err
+		m.sentAll.Store(c.sentAll)
+		if note := m.stopNote(); note != c.want {
+			t.Errorf("quit %s: %q, want %q", c.name, note, c.want)
+		}
 	}
 }
 

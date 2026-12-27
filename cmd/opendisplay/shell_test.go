@@ -64,6 +64,7 @@ type fakeDisplay struct {
 	onClose     func()
 	direct      bool
 	hold, drop  uint16
+	release     chan struct{}
 	refuse      uint16
 	major       byte
 }
@@ -95,9 +96,11 @@ func fakeDisplayWith(c *config.Config) (*fakeDisplay, error) {
 
 // Write answers frame as the firmware does, and records what it changes.
 func (f *fakeDisplay) Write(frame []byte, _ bool) error {
-	switch protocol.Code(frame) {
-	case f.hold:
-		select {}
+	op := protocol.Code(frame)
+	if op == f.hold {
+		<-f.release
+	}
+	switch op {
 	case f.drop:
 		close(f.notes)
 	case f.refuse:
