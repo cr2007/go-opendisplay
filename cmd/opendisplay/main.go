@@ -145,6 +145,9 @@ func run(ctx context.Context, args []string) int {
 	if terminated {
 		code, word = 143, "terminated"
 	}
+	if _, ok := errors.AsType[mustTell](err); ok {
+		report(err)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, word)
 	}
@@ -154,6 +157,11 @@ func run(ctx context.Context, args []string) int {
 	}
 	return code
 }
+
+type mustTell struct{ error }
+
+// Unwrap gives the error that the user needs also after Ctrl-C.
+func (e mustTell) Unwrap() error { return e.error }
 
 // report prints err and its hint to stderr and gives the exit status: 0, 1,
 // 2 for a usage error, or the code of an [exitCode].
@@ -380,6 +388,8 @@ func hint(err error) string {
 		return "this display needs its key. Put 32 hex characters in ~/.config/go-opendisplay/keys/" + mac + ".key, or pass -key-file"
 	case keyRefused:
 		return wrongKeyHint
+	case errors.Is(err, opendisplay.ErrClaimUnknown):
+		return `run "opendisplay info" with the same flags. It opens the display only when the claim went through. When it reports unclaimed, run "opendisplay claim" again`
 	case sharedLink:
 		return "the display was connected before this command: another program, such as serve, may use the link. Stop it, or run the command through it"
 	case errors.Is(err, opendisplay.ErrSessionLost):
@@ -392,8 +402,6 @@ func hint(err error) string {
 		return bluetoothHint(runtime.GOOS, err.Error())
 	case errors.Is(err, errNotFound):
 		return `run "opendisplay scan" to list the displays in range`
-	case errors.Is(err, opendisplay.ErrClaimUnknown):
-		return `run "opendisplay info" with the same flags. It opens the display only when the claim went through. When it reports unclaimed, run "opendisplay claim" again`
 	case errors.Is(err, opendisplay.ErrTimeout):
 		return "move closer, or the display may be asleep (press its button)"
 	case errors.Is(err, opendisplay.ErrPanelBusy):

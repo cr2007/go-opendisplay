@@ -54,8 +54,18 @@ var claimCmd = &command{
 			c.OnAcceptPending = func() { fmt.Fprintln(stdout, "Hold the button on the display for about 5 seconds.") }
 			// Step 3: confirm; the link stays open so that a Ctrl-C can send ABORT
 			keepLink()
-			if _, err := c.ConfirmContext(ctx, typed, func(key []byte) error { return opendisplay.SaveKey(path, key) }); err != nil {
-				return claimError(err, path)
+			saved := false
+			_, err = c.ConfirmContext(ctx, typed, func(key []byte) error {
+				err := opendisplay.SaveKey(path, key)
+				saved = err == nil
+				return err
+			})
+			fileMatters := saved && err != nil && err != ctx.Err()
+			if fileMatters {
+				return d.claimError(err, path)
+			}
+			if err != nil {
+				return err
 			}
 			st.stage("")
 			fmt.Fprintln(stdout, "Claimed. The new key is in the key file of the display.")
@@ -80,12 +90,12 @@ var rotateCmd = &command{
 			st.stage("Rotating the key")
 			if err := l.dev.RotateKey(stageKey(path)); err != nil {
 				if _, serr := os.Stat(path + ".new"); serr == nil {
-					return fmt.Errorf("%w (the new key is kept as the key file with .new added; the next connect tries it)", err)
+					return mustTell{fmt.Errorf("%w (the new key is kept as the key file with .new added; the next connect tries it)", err)}
 				}
 				return err
 			}
 			if err := opendisplay.PromoteKey(path); err != nil {
-				return fmt.Errorf("the display has the new key, kept as the key file with .new added: %w", err)
+				return mustTell{fmt.Errorf("the display has the new key, kept as the key file with .new added: %w", err)}
 			}
 			st.stage("")
 			fmt.Fprintln(stdout, "Key rotated. The new key is in the key file of the display.")
@@ -183,7 +193,7 @@ func (d *devFlags) forgetKey(path string) (note string, err error) {
 // removeKeyFile deletes the key file of an unclaimed display. A missing file is no error.
 func removeKeyFile(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("the display is unclaimed, but removing %s failed: %w", path, err)
+		return mustTell{fmt.Errorf("the display is unclaimed, but removing %s failed: %w", path, err)}
 	}
 	return nil
 }
@@ -201,11 +211,8 @@ func unclaimError(err error, path string) error {
 	return fmt.Errorf("the display already reports that it is unclaimed, so unclaim made no change. The key file %s stays, because a display that is not yours can also say this. Delete it to finish, but only when no display uses its key", path)
 }
 
-// claimError gives the error of a failed Confirm. For [opendisplay.ErrClaimUnknown]
-// it names the key file path that holds the saved key.
-func claimError(err error, path string) error {
-	if errors.Is(err, opendisplay.ErrClaimUnknown) {
-		return fmt.Errorf("%w. The key is saved in %s", err, path)
-	}
-	return err
+// claimError gives the error of a Confirm that failed after the save. It names
+// the key file path.
+func (d *devFlags) claimError(err error, path string) error {
+	return mustTell{fmt.Errorf("%w. The key is saved in %s", err, path)}
 }

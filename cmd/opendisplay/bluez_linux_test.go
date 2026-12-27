@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -230,6 +231,15 @@ func claimOn(t *testing.T, refuse byte) (*bluezsim.Sim, int, string, []byte) {
 	s := bluezsim.Start(t, mono.config())
 	s.Display.ClaimMode(refuse)
 	file := filepath.Join(t.TempDir(), "display.key")
+	code, out := claimWith(t, s, file, func() {})
+	key, _ := opendisplay.LoadKey(file, "")
+	return s, code, out, key
+}
+
+// claimWith runs claim with the key file on s, and calls atCode when the
+// display shows its code. Then it types the code.
+func claimWith(t *testing.T, s *bluezsim.Sim, file string, atCode func()) (code int, out string) {
+	t.Helper()
 	cmd := cliOn(t, s)("claim", "-code", "-d", bluezsim.Address, "-key-file", file)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -239,11 +249,10 @@ func claimOn(t *testing.T, refuse byte) (*bluezsim.Sim, int, string, []byte) {
 	for deadline := time.Now().Add(slow * 10 * time.Second); s.Display.ClaimCode() == "" && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
 	}
+	atCode()
 	_, _ = io.WriteString(in, s.Display.ClaimCode()+"\n")
 	_ = in.Close()
-	code, out := end()
-	key, _ := opendisplay.LoadKey(file, "")
-	return s, code, out, key
+	return end()
 }
 
 func TestClaimSavesTheKeyOfTheDisplay(t *testing.T) {
@@ -266,6 +275,53 @@ func TestClaimRefusedConfirmKeepsTheSavedKey(t *testing.T) {
 	refusedAfterSave := code == 1 && key != nil && strings.Contains(out, "too late") && !strings.Contains(out, "Claimed.") && !strings.Contains(out, "not known")
 	if !refusedAfterSave {
 		t.Fatalf("exit %d, key saved %v; want 1, the refusal and a key\n%s", code, key != nil, out)
+	}
+}
+
+// stopAndDrop makes the first write that on accepts send sig to the CLI. The
+// link then drops, so that the write gets no reply.
+func stopAndDrop(s *bluezsim.Sim, sig syscall.Signal, on func() bool) {
+	var once sync.Once
+	s.Hook(func(who uint32, method string) *dbus.Error {
+		if method == "WriteValue" && on() {
+			once.Do(func() {
+				_ = syscall.Kill(int(who), sig)
+				time.Sleep(slow * 200 * time.Millisecond)
+				s.Remove()
+			})
+		}
+		return nil
+	})
+}
+
+func TestStopInAClaimNamesTheKeyFile(t *testing.T) {
+	t.Parallel()
+	for _, sig := range []syscall.Signal{0, syscall.SIGINT, syscall.SIGTERM} {
+		s := bluezsim.Start(t, mono.config())
+		s.Display.ClaimMode(0)
+		file := filepath.Join(t.TempDir(), "display.key")
+		_, out := claimWith(t, s, file, func() { stopAndDrop(s, sig, func() bool { return exists(file) }) })
+		for _, want := range []string{"not known", "The key is saved in " + file, `run "opendisplay info"`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("signal %d: no %q\n%s", sig, want, out)
+			}
+		}
+	}
+}
+
+func TestStopInARotationNamesTheStagedKey(t *testing.T) {
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		s, key := bluezsim.Start(t, mono.config()), bytes.Repeat([]byte{7}, 16)
+		file := filepath.Join(t.TempDir(), "display.key")
+		if err := errors.Join(s.Display.SetKey(key), opendisplay.SaveKey(file, key)); err != nil {
+			t.Fatal(err)
+		}
+		stopAndDrop(s, sig, func() bool { return exists(file + ".new") })
+		_, out := output(t, cliOn(t, s)("rotate-key", "-d", bluezsim.Address, "-key-file", file))
+		if !strings.Contains(out, "the new key is kept as the key file with .new added") {
+			t.Errorf("signal %d: the text does not name the staged key\n%s", sig, out)
+		}
 	}
 }
 
