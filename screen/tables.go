@@ -5,9 +5,15 @@ import (
 	"errors"
 )
 
-const maxTable = 1 << 29
+const (
+	maxTable  = 1 << 29
+	maxCopies = 4 << 20
+)
 
-var errTables = errors.New("a table is not in the file")
+var (
+	errTables = errors.New("a table is not in the file")
+	errCopies = errors.New("the fonts use the same table data too many times")
+)
 
 type fontTables struct {
 	data []byte
@@ -50,4 +56,14 @@ func readTables(data []byte, i int) (fontTables, error) {
 func (t fontTables) table(tag string) []byte {
 	r := t.at[tag]
 	return t.data[r.start:][:r.size]
+}
+
+// copies gives about how many bytes of the tables x/image copies when it parses the font. It stops
+// soon after the first value above limit.
+func (t fontTables) copies(limit int64) int64 {
+	size := int64(t.at["loca"].size + t.at["cmap"].size)
+	if gpos := t.at["GPOS"]; gpos.size > 0 {
+		size += fontBytes(t.data).kernCopies(gpos.start, limit)
+	}
+	return size
 }

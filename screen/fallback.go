@@ -46,8 +46,9 @@ func NewFonts(data []byte) (fs []*Font, err error) {
 		return nil, fmt.Errorf("screen: %w", err)
 	}
 	fs = make([]*Font, c.NumFonts())
+	left := maxCopies + 4*int64(len(data))
 	for i := range fs {
-		f, err := callerFont(c, data, i)
+		f, err := callerFont(c, data, i, &left)
 		if err != nil {
 			return nil, fmt.Errorf("screen: font %d: %w", i, err)
 		}
@@ -56,13 +57,16 @@ func NewFonts(data []byte) (fs []*Font, err error) {
 	return fs, nil
 }
 
-// callerFont parses font i of data. It fails for a font with no glyph outlines, or with a TrueType
-// glyph that expands above the limits.
-func callerFont(c *opentype.Collection, data []byte, i int) (*Font, error) {
-	// Step 1: check the TrueType glyphs, because the parser can load some of them.
+// callerFont parses font i of data. It fails for a font with no glyph outlines, with a TrueType
+// glyph that expands above the limits, or with more than left bytes of table copies, and lowers left.
+func callerFont(c *opentype.Collection, data []byte, i int, left *int64) (*Font, error) {
+	// Step 1: check the copies and the TrueType glyphs, because the parser can load some glyphs.
 	t, err := readTables(data, i)
 	if err != nil {
 		return nil, err
+	}
+	if *left -= t.copies(*left); *left < 0 {
+		return nil, errCopies
 	}
 	outline := false
 	if !t.cff {

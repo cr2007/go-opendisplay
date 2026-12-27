@@ -322,6 +322,55 @@ func TestBadKernTables(t *testing.T) {
 	}
 }
 
+// classPairs gives a pair table with a class list of n glyphs, which x/image copies at each use.
+func classPairs(n int) []byte {
+	return append(u16s(2, 18, 4, 0, 22, 18, 1, 1, 0, 1, 0, 1, 0, n), make([]byte, 2*n)...)
+}
+
+// collection gives a TTC file of n fonts that all are the font d.
+func collection(d []byte, n int) []byte {
+	be := binary.BigEndian
+	start := uint32(12 + 4*n)
+	out := be.AppendUint32([]byte("ttcf\x00\x01\x00\x00"), uint32(n))
+	for range n {
+		out = be.AppendUint32(out, start)
+	}
+	out = append(out, d...)
+	for i := range int(be.Uint16(d[4:])) {
+		at := out[int(start)+12+16*i+8:]
+		be.PutUint32(at, be.Uint32(at)+start)
+	}
+	return out
+}
+
+// TestNewFontsBoundsTableCopies checks small files that make x/image copy the same table data many times.
+func TestNewFontsBoundsTableCopies(t *testing.T) {
+	d := loadFixture(t, "fixture.ttf")
+	gs := make([][]byte, 60000)
+	gs[1] = []byte{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x39, 2}
+	large := glyphFont(t, gs...)
+	for _, c := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"one kern lookup", kernFont(d, 0, 0, 1, classPairs(10000)), ""},
+		{"a kern lookup 4000 times", kernFont(d, 0, 0, 4000, classPairs(10000)), "too many times"},
+		{"two large fonts", collection(large, 2), ""},
+		{"a large font 256 times", collection(large, 256), "too many times"},
+	} {
+		var err error
+		n := allocated(func() { _, err = NewFonts(c.data) })
+		wrongResult := (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want)
+		if wrongResult {
+			t.Errorf("%s: %d byte file: error %v, want %q", c.name, len(c.data), err, c.want)
+		}
+		if n > 64<<20 {
+			t.Errorf("%s: %d byte file: %d bytes allocated", c.name, len(c.data), n)
+		}
+	}
+}
+
 // TestGlyphDepthAsSfnt checks that NewFonts refuses a nested glyph when
 // x/image does, with the parts before the glyph that uses them and after it.
 func TestGlyphDepthAsSfnt(t *testing.T) {
