@@ -208,6 +208,9 @@ so `-key-file` in the call has no effect.
 So a cron job, which has no `XDG_RUNTIME_DIR`, finds the same `serve`. Only you can use the socket (mode 0600). `serve`
 and its callers refuse a folder that is a link, that belongs to another user, or that is open to other users.
 
+A system service often has no `HOME`. Then name the key file with `-key-file` or `OPENDISPLAY_KEY_FILE`, or set `HOME`: without
+it, a command cannot look for a key and stops with an error.
+
 ## Stop a command
 
 Press Ctrl-C once. The CLI prints a line at once, stops the melody and closes the connection. This can take up to 7 s.
@@ -235,7 +238,7 @@ Results go to stdout. Status lines, such as the upload progress, and errors go t
 |---|---|
 | 0 | OK |
 | 1 | Error, also when the result cannot be written (a full disk) |
-| 2 | Wrong use, for example a flag that does not exist |
+| 2 | Wrong use, for example a flag that does not exist, or `-` as the name of an output file |
 | 130 | Stopped with Ctrl-C |
 | 141 | The reader of the output ended first, for example `head -1` |
 | 143 | Stopped with SIGTERM, or because the terminal closed |

@@ -95,7 +95,8 @@ display in range.
 The key: -key-file FILE, else $OPENDISPLAY_KEY_FILE, else
 ~/.config/go-opendisplay/keys/AABBCCDDEEFF.key (the MAC without colons).
 The file holds 32 hex characters. A display without encryption needs no key.
-Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
+Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C), 141
+the reader of the output ended first.
 Ctrl-C or SIGTERM stops the command and closes the link. A second one quits
 at once. After SIGTERM, serve exits 0, and each other command ends by that
 signal (a shell shows 143). A closed terminal (SIGHUP) stops it as SIGTERM does.
