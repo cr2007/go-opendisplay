@@ -140,10 +140,8 @@ func (st Style) layout(s string) ([]fixed.Int26_6, []uint8) {
 		g, _ := f.GlyphIndex(&buf, r)
 		sameFace := last != nil && last.Font == s.Font && last.Size == s.Size
 		if sameFace {
-			if k, err := f.Kern(&buf, prev, g, ppem, font.HintingNone); err == nil {
-				pen += min(max(k, -lim), lim)
-				pos[i] = pen
-			}
+			pen += min(max(kern(f, &buf, prev, g, ppem), -lim), lim)
+			pos[i] = pen
 		}
 		if a, err := f.GlyphAdvance(&buf, g, ppem, font.HintingNone); err == nil {
 			pen += min(max(a, 0), lim)
@@ -154,8 +152,26 @@ func (st Style) layout(s string) ([]fixed.Int26_6, []uint8) {
 	return pos, styles
 }
 
-// fits reports whether the glyph of r is at most maxEm times the size of st in each direction.
-func (st Style) fits(r rune) bool {
+// kern gives the kerning between glyphs a and b, and 0 when the font has none for them or has a
+// kern table that makes x/image panic.
+func kern(f *opentype.Font, buf *sfnt.Buffer, a, b sfnt.GlyphIndex, ppem fixed.Int26_6) (k fixed.Int26_6) {
+	defer func() {
+		if recover() != nil {
+			k = 0
+		}
+	}()
+	k, _ = f.Kern(buf, a, b, ppem, font.HintingNone)
+	return k
+}
+
+// fits reports whether the glyph of r is at most maxEm times the size of st in each direction. It
+// is false for a glyph that does not load.
+func (st Style) fits(r rune) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
 	var buf sfnt.Buffer
 	f, ppem := st.Font.load(), fixed.I(st.Size)
 	g, err := f.GlyphIndex(&buf, r)

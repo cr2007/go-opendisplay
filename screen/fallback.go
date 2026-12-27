@@ -29,7 +29,12 @@ func NewFont(data []byte) (*Font, error) {
 // NewFonts parses a TTF, OTF, TTC or OTC file and gives its fonts in file
 // order. It refuses a WOFF or WOFF2 file and a font with no glyph outlines,
 // such as a colour bitmap emoji font, because Text cannot draw them.
-func NewFonts(data []byte) ([]*Font, error) {
+func NewFonts(data []byte) (fs []*Font, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			fs, err = nil, fmt.Errorf("screen: a font that does not parse: %v", r)
+		}
+	}()
 	if bytes.HasPrefix(data, []byte("wOF")) {
 		return nil, errors.New("screen: a WOFF or WOFF2 file: decompress it to TTF or OTF")
 	}
@@ -40,7 +45,7 @@ func NewFonts(data []byte) ([]*Font, error) {
 	if err != nil {
 		return nil, fmt.Errorf("screen: %w", err)
 	}
-	fs := make([]*Font, c.NumFonts())
+	fs = make([]*Font, c.NumFonts())
 	for i := range fs {
 		f, err := callerFont(c, data, i)
 		if err != nil {

@@ -269,6 +269,59 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 	}
 }
 
+// kernFont gives d with a GPOS table that has one feature and one lookup. The feature list uses
+// lookup index lookup uses times, and sub is the pair table.
+func kernFont(d []byte, feature, lookup, uses int, sub []byte) []byte {
+	script := append(append(u16s(1), "latn"...), u16s(8, 4, 0, 0, 0xffff, 1, feature)...)
+	lookups := append(u16s(1, 4, 2, 0, 1, 8), sub...)
+	features := append(append(u16s(1), "kern"...), u16s(8, 0, uses)...)
+	for range uses {
+		features = append(features, u16s(lookup)...)
+	}
+	m := sfntTables(d)
+	m["GPOS"] = slices.Concat(u16s(1, 0, 10, 10+len(script)+len(lookups), 10+len(script)), script, lookups, features)
+	return sfntBuild(d, m)
+}
+
+// cutPairs gives a pair table that covers all glyphs, with offsets into its own header, so that
+// x/image reads past its copy of the table.
+func cutPairs() []byte {
+	const pairs = 100
+	b := u16s(1, 10+2*pairs, 4, 0, pairs)
+	for range pairs {
+		b = append(b, 0, 10)
+	}
+	return append(b, u16s(2, 1, 0, 0xFFFF, pairs/2)...)
+}
+
+// TestBadKernTables checks fonts whose GPOS table makes x/image panic.
+func TestBadKernTables(t *testing.T) {
+	d := loadFixture(t, "fixture.ttf")
+	if _, err := NewFonts(kernFont(d, 0, 0, 1, cutPairs())); err != nil {
+		t.Errorf("good indexes: %v", err)
+	}
+	for name, data := range map[string][]byte{
+		"feature index": kernFont(d, 1, 0, 1, cutPairs()),
+		"lookup index":  kernFont(d, 0, 1, 1, cutPairs()),
+	} {
+		if _, err := NewFonts(data); err == nil || !strings.Contains(err.Error(), "does not parse") {
+			t.Errorf("%s: error %v", name, err)
+		}
+	}
+	good, err := NewFont(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad, err := NewFont(kernFont(d, 0, 0, 1, cutPairs()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "AA中中A"
+	if got, want := (Style{Font: bad, Size: 10}).Width(text), (Style{Font: good, Size: 10}).Width(text); got != want {
+		t.Errorf("a bad pair table: width %d, want %d with no kerning", got, want)
+	}
+}
+
 // TestGlyphDepthAsSfnt checks that NewFonts refuses a nested glyph when
 // x/image does, with the parts before the glyph that uses them and after it.
 func TestGlyphDepthAsSfnt(t *testing.T) {
