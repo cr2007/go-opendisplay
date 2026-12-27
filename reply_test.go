@@ -5,24 +5,24 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/cr2007/go-opendisplay/protocol"
 )
 
-type lateReply struct {
+type wrongReply struct {
 	*fakeFW
-	late []byte
+	data []byte
 }
 
-func (l *lateReply) Write(frame []byte, noResponse bool) error {
-	if l.late == nil {
+// Write answers each command after the open with the opcode of the command, a
+// status that no firmware sends, and data.
+func (l *wrongReply) Write(frame []byte, noResponse bool) error {
+	if l.data == nil {
 		return l.fakeFW.Write(frame, noResponse)
 	}
-	l.reply(l.late)
+	l.reply(append([]byte{0x01, frame[1]}, l.data...))
 	return nil
 }
 
-// TestErrorsHideReplyData checks that no error text shows the data of a late
+// TestErrorsHideReplyData checks that no error text shows the data of a
 // reply: it can hold a config part or a new key.
 func TestErrorsHideReplyData(t *testing.T) {
 	secret := bytes.Repeat([]byte{0xC7}, 16)
@@ -36,16 +36,14 @@ func TestErrorsHideReplyData(t *testing.T) {
 	}
 	key := bytes.Repeat([]byte{7}, 16)
 	for name, call := range calls {
-		for _, header := range [][]byte{{0x00, 0x40, 1, 0}, {0x00, byte(cmdSecKey), 9}} {
-			l := &lateReply{fakeFW: sec2Fake(t, key, secClaimed)}
-			d, err := Open(l, key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			l.late = append(bytes.Clone(header), secret...)
-			if err := call(d); err == nil || strings.Contains(err.Error(), fmt.Sprintf("% x", secret[:2])) {
-				t.Errorf("%s after a late 0x%04x: error %v; want an error with no reply data", name, protocol.Code(l.late), err)
-			}
+		l := &wrongReply{fakeFW: sec2Fake(t, key, secClaimed)}
+		d, err := Open(l, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.data = secret
+		if err := call(d); err == nil || strings.Contains(err.Error(), fmt.Sprintf("% x", secret[:2])) {
+			t.Errorf("%s: error %v; want an error with no reply data", name, err)
 		}
 	}
 }

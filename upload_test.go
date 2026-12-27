@@ -521,16 +521,16 @@ func (l *scriptLink) Notifications() <-chan []byte { return l.notes }
 func (l *scriptLink) MaxFrame() int                { return protocol.DefaultMaxFrame }
 func (l *scriptLink) Close() error                 { return nil }
 
-func TestRoundTripSkipsTwoStrayChallenges(t *testing.T) {
+func TestRoundTripSkipsStrayChallenges(t *testing.T) {
 	challenge := append([]byte{0x00, 0x50, protocol.AuthOK}, make([]byte, 20)...)
-	for strays, ok := range map[int]bool{2: true, 3: false} {
+	for _, strays := range []int{1, 2, 3, 20} {
 		_, d := newScriptLink(t, func([]byte) [][]byte {
 			out := slices.Repeat([][]byte{challenge}, strays)
 			return append(out, []byte{0x00, 0x44, 1})
 		})
 		got, err := d.Raw([]byte{0x00, 0x44}, time.Second)
-		if err != nil || bytes.Equal(got, []byte{0x00, 0x44, 1}) != ok {
-			t.Errorf("%d stray challenges: reply % x, %v; want the real reply: %v", strays, got, err, ok)
+		if err != nil || !bytes.Equal(got, []byte{0x00, 0x44, 1}) {
+			t.Errorf("%d stray challenges: reply % x, %v; want the real reply", strays, got, err)
 		}
 	}
 }

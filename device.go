@@ -212,7 +212,22 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 // read gives the next reply in plaintext. It fails with [ErrTimeout],
 // [ErrDisconnected], [ErrSessionLost], [ErrIntegrity], an auth error or a
 // gate error.
-func (d *Device) read(timeout time.Duration) ([]byte, error) {
+func (d *Device) read(timeout time.Duration) ([]byte, error) { return d.readReply(nil, timeout) }
+
+// answers reports whether reply belongs to the command frame: it repeats the
+// opcode, or it is the FF FF of old firmware for a compressed upload START. A
+// frame with no opcode takes every reply.
+func answers(frame, reply []byte) bool {
+	if len(frame) < 2 || len(reply) < 2 {
+		return len(frame) < 2
+	}
+	oldRefusal := protocol.Code(frame) == protocol.CmdDirectWriteStart && protocol.IsCompressedFailure(reply)
+	return reply[1] == frame[1] || oldRefusal
+}
+
+// readReply is [Device.read] for the command frame: it skips each reply that
+// does not belong to it ([answers]).
+func (d *Device) readReply(frame []byte, timeout time.Duration) ([]byte, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	for {
@@ -221,26 +236,36 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 			if !ok {
 				return nil, ErrDisconnected
 			}
-			if d.sess != nil && d.sess.isSealed(raw) {
-				pt, err := d.sess.open(raw)
-				if errors.Is(err, errDiscard) {
-					continue
-				}
-				d.lost = d.lost || errors.Is(err, ErrSessionLost)
-				return pt, cmp.Or(err, gateErr(pt))
+			if reply, err := d.openReply(frame, raw); !errors.Is(err, errDiscard) {
+				return reply, err
 			}
-			mayComePlain := d.sess == nil || d.sess.acceptPlain(raw) || d.lateRefresh(raw)
-			if !mayComePlain {
-				continue
-			}
-			if err := d.plainErr(raw); err != nil {
-				return nil, err
-			}
-			return raw, nil
 		case <-timer.C:
 			return nil, ErrTimeout
 		}
 	}
+}
+
+// openReply gives the plaintext of raw, a reply to frame. It gives errDiscard
+// when raw does not count as that reply.
+func (d *Device) openReply(frame, raw []byte) ([]byte, error) {
+	if d.sess != nil && d.sess.isSealed(raw) {
+		pt, err := d.sess.open(raw)
+		if err == nil && !answers(frame, pt) {
+			err = errDiscard
+		}
+		if !errors.Is(err, errDiscard) {
+			d.lost = d.lost || errors.Is(err, ErrSessionLost)
+		}
+		return pt, cmp.Or(err, gateErr(pt))
+	}
+	mayComePlain := d.sess == nil || d.sess.acceptPlain(raw) || d.lateRefresh(raw)
+	if !mayComePlain || !answers(frame, raw) {
+		return nil, errDiscard
+	}
+	if err := d.plainErr(raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
 
 // lateRefresh reports whether raw is a refresh result that firmware 2.x sent in plaintext,
@@ -281,8 +306,8 @@ func gateErr(raw []byte) error {
 	return fmt.Errorf("command 0x%04x: %w", raw[1], gateErrs[raw[2]])
 }
 
-// roundTrip sends frame and gives its reply. It renews an old session first,
-// and it skips up to two stray auth challenges.
+// roundTrip sends frame and gives its reply ([Device.readReply]). It renews an
+// old session first.
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
 	if err := d.renewFor(uploadMargin(frame), 0); err != nil {
 		return nil, err
@@ -293,15 +318,7 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 	if err := d.write(frame, true); err != nil {
 		return nil, err
 	}
-	resp, err := d.read(timeout)
-	for range 2 {
-		finalReply := err != nil || protocol.Code(frame) == protocol.CmdAuthenticate || !protocol.IsAuthChallenge(resp)
-		if finalReply {
-			break
-		}
-		resp, err = d.read(timeout)
-	}
-	return resp, err
+	return d.readReply(frame, timeout)
 }
 
 // dropped gives [ErrDisconnected] when the link closed after the write error
@@ -590,7 +607,7 @@ func (d *Device) fireAndForgetNACK(frame []byte, op uint16, reasons map[byte]str
 	if err := d.fireAndForget(frame); err != nil {
 		return err
 	}
-	resp, err := d.read(2 * time.Second)
+	resp, err := d.readReply(frame, 2*time.Second)
 	if errors.Is(err, ErrTimeout) || errors.Is(err, ErrDisconnected) {
 		return nil
 	}
@@ -703,7 +720,7 @@ func (d *Device) waitBuzzer() error {
 }
 
 // Raw sends one plaintext frame (sealed if a session is active) and returns
-// the reply. With wait=0 it does not read.
+// the reply with its opcode. With wait=0 it does not read.
 func (d *Device) Raw(frame []byte, wait time.Duration) ([]byte, error) {
 	if wait == 0 {
 		return nil, d.fireAndForget(frame)

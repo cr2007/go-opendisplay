@@ -10,7 +10,14 @@ A BLE link can drop at any time, a display can repeat a frame, and a session can
 ## Decision
 
 1. **Timeouts.** The timeouts come from py-opendisplay. The firmware can block SPI for about 60 s, so the long timeouts stay long (`authTimeout` and the constants next to it).
-2. **Stray challenges.** A display can send the step-1 challenge twice. The second one can arrive after the handshake and after the drain. `roundTrip` does not take it as the reply to the next command, and `authenticate` skips repeated challenges. Test: `TestStrayChallengeIsSkipped`.
+2. **Stray challenges.** A display can send the step-1 challenge twice. The second one can arrive after the handshake and after the drain. The rule of item 2b skips it after another command, and `authenticate` skips repeated challenges. Test: `TestStrayChallengeIsSkipped`.
+2b. **A reply counts only for its command (2026-12-28).** A reply that comes after the time limit of its command can arrive after `drain` and before the reply of the next command. `sleep` then took it as "no refusal" and said "Deep sleep sent." while the display refused, `raw` printed it, and each other command failed with an error about a reply that was not its own. Now `readReply` skips each reply that does not repeat the opcode of the command (`answers`), within the same time limit.
+   - It covers each command that waits for one reply: all that use `roundTrip`, and `DeepSleep` and `PowerOff`. The SEC2 fragments had the rule already.
+   - The data and the END of an upload need no such rule. The display answers in order, so an old reply comes before the reply to START.
+   - Firmware 2.27.1 and 3.5.0 repeat the opcode in each reply, also in a refusal. Old firmware is one exception: it refuses a compressed START with FF FF. The last DATA frame of an uncompressed write is the other: its reply is 0x72. The upload code reads it, but `raw` with such a frame now gives a timeout.
+   - A display that sends only wrong replies now gives `ErrTimeout`, not "unexpected reply".
+   - Limits: a late reply with the same opcode still counts. The refresh result 0x73 has the opcode of the LED command.
+   - Tests: `TestLateReplyDoesNotAnswerTheNextCommand`, `TestOnlyALateReplyIsATimeout`.
 3. **Renew.** While a renew runs, the `renewing` flag stops the handshake's own round trips from starting a second renew. A failed renew keeps the old session: the client never falls back to plaintext. Test: `TestFailedRenewKeepsSession`. It also keeps the protocol (2.x or SEC2) of that session (2026-12-28): one forged `00 50 05` in a renew selected SEC2 before any proof, and each later command on a 2.x display then failed (`TestRenewAfterAForgedVersionAnswer`). Only a good renew ends the lost state: a late sealed reply of the old session cancelled the renew before (`TestLateReplyDoesNotEndTheWaitForARenew`).
 4. **Drops.**
    - A command on a closed link fails at once with `ErrDisconnected` (`TestClosedLinkReturnsDisconnected`).
