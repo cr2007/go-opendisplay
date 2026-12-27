@@ -132,14 +132,14 @@ func (c BuzzerActivateConfig) Bytes() ([]byte, error) {
 // MaxPlayTime gives the longest time that the firmware plays c: each step with
 // 10 ms of loop delay, 20 ms after each pattern, and each repeat (0 plays once).
 func (c BuzzerActivateConfig) MaxPlayTime() time.Duration {
-	ms := 0
+	ms := int64(0)
 	for _, p := range c.Patterns {
 		ms += patternGapMS
 		for _, s := range p.Steps {
-			ms += int(s.DurationUnits)*durationUnitMS + stepSlipMS
+			ms += int64(s.DurationUnits)*durationUnitMS + stepSlipMS
 		}
 	}
-	return time.Duration(ms*max(1, c.OuterRepeats)) * time.Millisecond
+	return time.Duration(ms*int64(max(1, c.OuterRepeats))) * time.Millisecond
 }
 
 // BuzzerSingleTone builds a one-step config from Hz and milliseconds.
