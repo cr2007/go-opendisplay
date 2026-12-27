@@ -86,10 +86,16 @@ func (p *fontParser) font(i int) (*Font, error) {
 			outline = meter.outline
 		}
 	} else {
-		outline, err = t.glyphs().check()
+		w := t.glyphs()
+		if outline, err = w.check(); err == nil {
+			p.left -= partSize * w.parts
+		}
 	}
 	if err != nil {
 		return nil, err
+	}
+	if p.left < 0 {
+		return nil, errCopies
 	}
 	// Step 2: parse the font.
 	f, err := p.c.Font(i)

@@ -203,7 +203,7 @@ func FuzzNewFonts(f *testing.F) {
 }
 
 // glyphFont gives the fixture font with the glyphs gs and a long loca table.
-func glyphFont(t *testing.T, gs ...[]byte) []byte {
+func glyphFont(t testing.TB, gs ...[]byte) []byte {
 	be := binary.BigEndian
 	d := loadFixture(t, "fixture.ttf")
 	m := sfntTables(d)
@@ -330,6 +330,13 @@ func classPairs(n int) []byte {
 	return append(u16s(2, 18, 4, 0, 22, 18, 1, 1, 0, 1, 0, 1, 0, n), make([]byte, 2*n)...)
 }
 
+// wrapClasses gives a pair table with 49,152 times 43,691 classes: the size of the values is 32,768
+// bytes in 32 bits.
+func wrapClasses() []byte {
+	b := u16s(2, 16, 4, 0, 26, 36, 49152, 43691, 2, 1, 0, 0xFFFF, 0, 2, 1, 0, 0xFFFF, 30000, 2, 1, 0, 0xFFFF, 30000)
+	return append(b, make([]byte, 33000)...)
+}
+
 // collection gives a TTC file of n fonts that all are the font d.
 func collection(d []byte, n int) []byte {
 	be := binary.BigEndian
@@ -344,6 +351,25 @@ func collection(d []byte, n int) []byte {
 		be.PutUint32(at, be.Uint32(at)+start)
 	}
 	return out
+}
+
+// sharedParts gives a font of n glyphs that have the same list of 64 parts, and one glyph with points.
+func sharedParts(t testing.TB, n int) []byte {
+	gs := make([][]byte, n+1)
+	gs[n] = []byte{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x39, 2}
+	gs[0] = append([]byte{0xFF, 0xFF}, make([]byte, 8)...)
+	for i := range maxGlyphParts {
+		flags := 0x22
+		if i == maxGlyphParts-1 {
+			flags = 2
+		}
+		gs[0] = append(gs[0], u16s(flags, 0xFFFF, 0)...)
+	}
+	d := glyphFont(t, gs...)
+	for i, loca := 0, d[tableAt(d, "loca"):]; i < n; i++ {
+		binary.BigEndian.PutUint32(loca[4*i:], uint32(i%2*len(gs[0])))
+	}
+	return d
 }
 
 // TestNewFontsBoundsTableCopies checks small files that make x/image copy the same table data many times.
@@ -361,6 +387,10 @@ func TestNewFontsBoundsTableCopies(t *testing.T) {
 		{"a kern lookup 4000 times", kernFont(d, 0, 0, 4000, classPairs(10000)), "too many times"},
 		{"two large fonts", collection(large, 2), ""},
 		{"a large font 256 times", collection(large, 256), "too many times"},
+		{"a part list 5000 times", sharedParts(t, 5000), ""},
+		{"a part list 60000 times", sharedParts(t, 60000), "too many times"},
+		{"a part list 5000 times in each of 9 fonts", collection(sharedParts(t, 5000), 9), "too many times"},
+		{"class counts whose product wraps in 32 bits", kernFont(d, 0, 0, 1, wrapClasses()), "too many times"},
 	} {
 		var err error
 		n := allocated(func() { _, err = NewFonts(c.data) })

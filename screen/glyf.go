@@ -9,6 +9,7 @@ const (
 	maxGlyphCost  = 1 << 16
 	maxGlyphDepth = 7
 	maxGlyphParts = 64
+	partSize      = 8
 )
 
 var (
@@ -20,6 +21,7 @@ type glyfWalk struct {
 	glyphs [][]byte
 	cost   []int
 	levels []int
+	parts  int64
 	ink    bool
 }
 
@@ -103,6 +105,7 @@ func (w *glyfWalk) components(g, depth int) (int, error) {
 		if parts == maxGlyphParts {
 			return 0, nil
 		}
+		w.parts++
 		flags = binary.BigEndian.Uint16(d)
 		part := int(binary.BigEndian.Uint16(d[2:]))
 		n, err := w.expand(part, depth+1)
