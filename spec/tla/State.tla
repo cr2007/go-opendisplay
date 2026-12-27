@@ -2,7 +2,7 @@
 (* The -state file and the display etag.
 
    Client: partial.go Update and cmd/opendisplay upload.go run, loadState, send
-   and saveState (writePrivate in config.go). An upload scans, connects, reads
+   and saveState (safefile.Write). An upload scans, connects, reads
    the file and calls Update. Update sends a partial frame against the recorded
    frame or a full frame with a new etag and records the result (empty after any
    error). The CLI saves it with a temp file and a rename. The process can stop
@@ -12,6 +12,11 @@
    make Update send a full frame. Full(i) is always possible here, so the
    model holds these rules without the Partials count. A refused partial and
    the full frame after it in the same call are two steps: Partial, then Full.
+   Before a frame with no END, dropOldEtag sends a partial START with a random
+   etag: the display refuses it and clears its etag (ClearFirst). ADR 7 item 12
+   names the uploads that cannot do this.
+   When the connect has to scan again, the newer flag counts (Opened.Found). The
+   time from the last advert to the connect stays (Gap).
    Device.etagLost also only makes Update send a full frame. It ends with the
    Device, and each upload here is a new process, so the model has no memory of
    it. serve and shell keep the link and the Rebooted value of its connect: that
@@ -80,7 +85,7 @@ Init == /\ dEtag = 0 /\ panel = 0 /\ fEtag = 0 /\ fImg = 0 /\ hEtag = 0 /\ hImg 
         /\ used = 0 /\ asked = 0 /\ ok = FALSE /\ flag = FALSE
 
 \* The file gets the records s, last is the last one. Each holds a whole record:
-\* writePrivate syncs the content before the rename. With no folder sync, a power
+\* safefile.Write syncs the content before the rename. With no folder sync, a power
 \* loss can undo none, some or all of the renames.
 Wrote(s, last) == back' = IF ~Power THEN {} ELSE IF Sync THEN {last} ELSE back \cup s
 
