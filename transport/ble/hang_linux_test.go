@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -97,22 +98,29 @@ func TestScanEndsWhenBlueZHangs(t *testing.T) {
 	old := busTimeout
 	busTimeout = 200 * time.Millisecond
 	t.Cleanup(func() { busTimeout = old })
-	for hang, scanFor := range map[string]time.Duration{
-		"SetDiscoveryFilter": time.Minute,
-		"StartDiscovery":     time.Minute,
-		"StopDiscovery":      100 * time.Millisecond,
+	const noAnswer = "BlueZ gave no answer in 200ms"
+	for hang, tc := range map[string]struct {
+		scanFor time.Duration
+		want    string
+	}{
+		"SetDiscoveryFilter": {time.Minute, noAnswer},
+		"StartDiscovery":     {time.Minute, noAnswer},
+		"StopDiscovery":      {100 * time.Millisecond, "<nil>"},
 	} {
 		t.Run(hang, func(t *testing.T) {
 			f := &fakeAdapter{hang: hang, release: make(chan struct{})}
 			defer close(f.release)
 			bluez := fakeBlueZ(t, addr, f)
 			defer func() { _, _ = bluez.ReleaseName("org.bluez") }()
-			ctx, cancel := context.WithTimeout(context.Background(), scanFor)
+			ctx, cancel := context.WithTimeout(context.Background(), tc.scanFor)
 			defer cancel()
 			done := make(chan error, 1)
 			go func() { done <- scanBus(ctx, busConn(t, addr), func(Found) {}) }()
 			select {
-			case <-done:
+			case err := <-done:
+				if got := fmt.Sprint(err); got != tc.want {
+					t.Errorf("BlueZ hangs in %s: error %q, want %q", hang, got, tc.want)
+				}
 			case <-time.After(5 * time.Second):
 				t.Fatalf("scan still waits on %s after 5 s", hang)
 			}
