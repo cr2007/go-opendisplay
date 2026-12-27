@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -62,6 +63,33 @@ func TestReadConfigAfterLostPart(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestWriteConfigRefusesABigConfig(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	if err := d.WriteConfig(make([]byte, 1<<16+300)); err == nil || len(fw.cfgFrames) > 0 {
+		t.Errorf("error %v after %d frames, want a refusal before the first frame: the size field has 16 bits", err, len(fw.cfgFrames))
+	}
+	if err := d.WriteConfig(make([]byte, config.MaxConfigSize)); err != nil {
+		t.Errorf("a config of the maximum size: %v", err)
+	}
+}
+
+func TestWriteConfigSetsTheNewSessionTime(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{4}, 16)
+	d := openFake(t, fw)
+	raw, err := config.Serialize(&config.Config{
+		System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1},
+		Security: &config.SecurityConfig{EncryptionEnabled: 1, EncryptionKey: config.EncryptionKey(fw.key), SessionTimeoutSeconds: 60},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.WriteConfig(raw); err != nil || d.timeout != time.Minute {
+		t.Errorf("error %v and a session time of %v, want the 60 s of the new config", err, d.timeout)
 	}
 }
 

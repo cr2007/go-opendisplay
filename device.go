@@ -390,10 +390,15 @@ func (d *Device) ReadConfig() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c, perr := config.Parse(raw, false); perr == nil && c.Security != nil {
+	d.useSessionTime(raw)
+	return raw, nil
+}
+
+// useSessionTime takes the session time that the config raw holds, if any.
+func (d *Device) useSessionTime(raw []byte) {
+	if c, err := config.Parse(raw, false); err == nil && c.Security != nil {
 		d.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
 	}
-	return raw, nil
 }
 
 var errConfigPart = errors.New("a part of the config did not arrive")
@@ -449,9 +454,12 @@ func (d *Device) Config() (*config.Config, error) {
 }
 
 // WriteConfig writes a raw TLV config (0x0041, then 0x0042 chunks).
-// The chunks are 200 bytes: it fails when [Transport.MaxFrame] cannot carry the first frame.
+// It fails above [config.MaxConfigSize] bytes, or when [Transport.MaxFrame] cannot carry the first frame.
 // A firmware 2.x display ends the session when it saves the config, so the next command opens a new one.
 func (d *Device) WriteConfig(data []byte) error {
+	if len(data) > config.MaxConfigSize {
+		return fmt.Errorf("a config of %d bytes is above the maximum of %d bytes", len(data), config.MaxConfigSize)
+	}
 	first, rest := protocol.ConfigWrite(data)
 	if n := len(first) - 2; n > d.room() {
 		return fmt.Errorf("a config write of %d bytes needs %d bytes in a frame and this link carries %d: the ATT MTU is too small", len(data), n, d.room())
@@ -465,6 +473,7 @@ func (d *Device) WriteConfig(data []byte) error {
 			return err
 		}
 	}
+	d.useSessionTime(data)
 	return nil
 }
 
