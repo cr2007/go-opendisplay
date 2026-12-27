@@ -129,13 +129,17 @@ func (d *Device) pipeAllowed(o UploadOptions) bool {
 	return o.Pipe && d.t.MaxFrame() <= protocol.DefaultMaxFrame && d.room() >= pipeStartRoom && !d.noPipe
 }
 
-// withDefaults sets a window of 32 and an ACK interval of 8 where o has 0.
+// withDefaults sets a window of 32 and an ACK interval of 8 where o has 0, and a Progress that does
+// nothing where o has none.
 func withDefaults(o UploadOptions) UploadOptions {
 	if o.Window == 0 {
 		o.Window = 32
 	}
 	if o.ACKEvery == 0 {
 		o.ACKEvery = 8
+	}
+	if o.Progress == nil {
+		o.Progress = func(int, int) {}
 	}
 	return o
 }
@@ -226,17 +230,18 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 	if err != nil {
 		return false, err
 	}
-	// Step 2: send the data chunk by chunk
+	// Step 2: send the data chunk by chunk, if the START did not hold all of it
 	began := time.Now()
+	if len(rest) == 0 && len(f.Compressed) > 0 {
+		progress(len(f.Compressed), len(f.Compressed))
+	}
 	for sent := 0; sent < len(rest); {
 		n := min(size, len(rest)-sent)
 		if err := d.write(protocol.Frame(protocol.CmdDirectWriteData, rest[sent:sent+n]), false); err != nil {
 			return false, err
 		}
 		sent += n
-		if progress != nil {
-			progress(sent, len(rest))
-		}
+		progress(sent, len(rest))
 		resp, err := d.read(dataACKTimeout)
 		if err != nil {
 			return false, lastFrame(err, dataEnds(compressed, sent, len(rest)), imageCanShow)

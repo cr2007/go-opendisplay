@@ -86,6 +86,24 @@ func TestDirectWriteCompressed(t *testing.T) {
 	}
 }
 
+func TestDirectWriteReportsDataThatFitsTheStart(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	data := make([]byte, 800*480/8)
+	f := Frame{Data: data, Compressed: imaging.Compress(data)}
+	if len(f.Compressed) > protocol.MaxStartPayload/2 {
+		t.Fatalf("the blank frame has %d compressed bytes, too many for the START", len(f.Compressed))
+	}
+	var got [][2]int
+	if err := d.Send(f, UploadOptions{Progress: func(n, total int) { got = append(got, [2]int{n, total}) }}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+	if n := len(f.Compressed); !slices.Equal(got, [][2]int{{n, n}}) {
+		t.Fatalf("progress %v, want one report of all %d bytes", got, n)
+	}
+}
+
 func TestDirectWriteFallsBackWhenCompressionRefused(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.refuseCompressed = true
