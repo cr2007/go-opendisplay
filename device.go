@@ -33,6 +33,7 @@ const (
 	ackTimeout       = 5 * time.Second
 	configRetries    = 2
 	configQuiet      = 500 * time.Millisecond
+	configReadLimit  = time.Minute
 	firstChunkWait   = 10 * time.Second
 	dataACKTimeout   = 90 * time.Second
 	endACKTimeout    = 90 * time.Second
@@ -406,6 +407,7 @@ func (d *Device) readConfigOnce() ([]byte, error) {
 		return nil, ErrNoConfig
 	}
 	var r protocol.ConfigReader
+	end := time.Now().Add(configReadLimit)
 	for {
 		done, err := r.Add(resp)
 		if done {
@@ -417,7 +419,7 @@ func (d *Device) readConfigOnce() ([]byte, error) {
 			}
 			return nil, fmt.Errorf("%w: %w", errConfigPart, err)
 		}
-		if resp, err = d.read(ackTimeout); errors.Is(err, ErrTimeout) {
+		if resp, err = d.read(min(ackTimeout, time.Until(end))); errors.Is(err, ErrTimeout) {
 			return nil, fmt.Errorf("%w: %w", errConfigPart, err)
 		} else if err != nil {
 			return nil, err

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 func TestReadConfigAfterLostPart(t *testing.T) {
@@ -61,4 +63,42 @@ func TestReadConfigAfterLostPart(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestReadConfigEndsOnRepeats checks that a display that sends one part
+// without end does not hold the read.
+func TestReadConfigEndsOnRepeats(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fw := newFakeFW(t)
+		fw.cfg = make([]byte, 400)
+		fw.cfgLink = func(_ int, f [][]byte) [][]byte { return f[:1] }
+		d := openFake(t, fw)
+		part := protocol.Frame(protocol.CmdConfigRead, []byte{0, 0, 0x90, 1}, make([]byte, 94))
+		stop := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case <-stop:
+					return
+				case <-time.After(time.Second):
+					fw.reply(part)
+				}
+			}
+		}()
+		start := time.Now()
+		got := make(chan error, 1)
+		go func() { _, err := d.ReadConfig(); got <- err }()
+		select {
+		case err := <-got:
+			if !errors.Is(err, ErrTimeout) {
+				t.Errorf("error %v after %v, want ErrTimeout", err, time.Since(start))
+			}
+		case <-time.After(5 * time.Minute):
+			t.Error("the read still runs after 5 minutes")
+			close(fw.notes)
+			<-got
+			fw.notes = make(chan []byte, 4096)
+		}
+		close(stop)
+	})
 }
