@@ -64,7 +64,7 @@ type ManufacturerData struct {
 	SimpleConfigDisplayIndex uint16
 	SimpleConfigPowerIndex   uint16
 	SimpleConfigConfiguredAt uint64
-	Reserved                 [6]byte
+	Reserved                 [6]byte // byte 0 is the firmware flags
 }
 
 // PowerOption is packet 0x04. BatteryCapacityMAh is a 24-bit little-endian value.
@@ -114,9 +114,9 @@ type DisplayConfig struct {
 	ColorScheme          uint8
 	TransmissionModes    uint8
 	ClkPin               uint8
-	ReservedPins         [7]byte // GPIO pins 2..8
+	ReservedPins         [7]byte // the second chip select pin, then GPIO pins 3..8
 	FullUpdateMC         uint16
-	Reserved             [13]byte
+	Reserved             [13]byte // the frame layout (9 bytes), then 4 reserved bytes
 }
 
 // LedConfig is packet 0x21.
@@ -251,7 +251,7 @@ type TouchController struct {
 	Flags              uint8
 	PollIntervalMs     uint8
 	TouchDataStartByte uint8
-	Reserved           [21]byte
+	Reserved           [21]byte // byte 0 is the enable pin
 }
 
 // PassiveBuzzer is packet 0x29.
@@ -299,7 +299,7 @@ type FlashConfig struct {
 	PowerOnDelayMs  uint8
 	PowerOffDelayMs uint8
 	Mode            uint8
-	Reserved        [20]byte
+	Reserved        [20]byte // the MISO, WP and HOLD pins, then 17 reserved bytes
 }
 
 // DataExtended is packet 0x2C: nine NUL-padded 32-byte UTF-8 strings.

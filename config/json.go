@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -105,6 +106,7 @@ var packetSpecs = [PacketFindMy]packetSpec{
 		{"simple_config_display_index", "SimpleConfigDisplayIndex", asDec, "0"},
 		{"simple_config_power_index", "SimpleConfigPowerIndex", asDec, "0"},
 		{"simple_config_configured_at", "SimpleConfigConfiguredAt", asDec | fitBits, "0"},
+		{"firmware_flags", "Reserved.0", asHex, "0"},
 		{"reserved", "", asHex, "0x0"},
 	}},
 	PacketPower: {"power_option", "Power", []jsonSpec{
@@ -146,7 +148,7 @@ var packetSpecs = [PacketFindMy]packetSpec{
 		{"color_scheme", "ColorScheme", asDec, "0"},
 		{"transmission_modes", "TransmissionModes", asHex, "0"},
 		{"clk_pin", "ClkPin", asHex, "0xff"},
-		{"reserved_pin_2", "ReservedPins.0", asHex | lowByte, "0"},
+		{"cs_pin_2", "ReservedPins.0", asHex | lowByte, "0"},
 		{"reserved_pin_3", "ReservedPins.1", asHex | lowByte, "0"},
 		{"reserved_pin_4", "ReservedPins.2", asHex | lowByte, "0"},
 		{"reserved_pin_5", "ReservedPins.3", asHex | lowByte, "0"},
@@ -154,7 +156,14 @@ var packetSpecs = [PacketFindMy]packetSpec{
 		{"reserved_pin_7", "ReservedPins.5", asHex | lowByte, "0"},
 		{"reserved_pin_8", "ReservedPins.6", asHex | lowByte, "0"},
 		{"full_update_mC", "FullUpdateMC", asHex, "0"},
-		{"reserved", "Reserved", asBytes, ""},
+		{"frame_split", "Reserved.0", asDec, "0"},
+		{"frame_scan", "Reserved.1", asDec, "0"},
+		{"part_width", "Reserved.2:4", asDec, "0"},
+		{"part_stride", "Reserved.4:6", asDec, "0"},
+		{"plane_invert", "Reserved.6", asDec, "0"},
+		{"pixel_pack", "Reserved.7", asDec, "0"},
+		{"row_order", "Reserved.8", asDec, "0"},
+		{"reserved", "Reserved.9:13", asBytes, ""},
 	}},
 	PacketLED: {"led", "LEDs", []jsonSpec{
 		{"instance_number", "InstanceNumber", asHex, "0"},
@@ -194,15 +203,15 @@ var packetSpecs = [PacketFindMy]packetSpec{
 		{"instance_number", "InstanceNumber", asHex, "0"},
 		{"input_type", "InputType", asDec, "0"},
 		{"display_as", "DisplayAs", asDec, "0"},
-		{"reserved_pin_1", "ReservedPins.0", asHex | lowByte, "0"},
-		{"reserved_pin_2", "ReservedPins.1", asHex | lowByte, "0"},
-		{"reserved_pin_3", "ReservedPins.2", asHex | lowByte, "0"},
-		{"reserved_pin_4", "ReservedPins.3", asHex | lowByte, "0"},
-		{"reserved_pin_5", "ReservedPins.4", asHex | lowByte, "0"},
-		{"reserved_pin_6", "ReservedPins.5", asHex | lowByte, "0"},
-		{"reserved_pin_7", "ReservedPins.6", asHex | lowByte, "0"},
-		{"reserved_pin_8", "ReservedPins.7", asHex | lowByte, "0"},
-		{"input_flags", "InputFlags", asHex, "0"},
+		{"inputpin1", "ReservedPins.0", asHex | lowByte, "0"},
+		{"inputpin2", "ReservedPins.1", asHex | lowByte, "0"},
+		{"inputpin3", "ReservedPins.2", asHex | lowByte, "0"},
+		{"inputpin4", "ReservedPins.3", asHex | lowByte, "0"},
+		{"inputpin5", "ReservedPins.4", asHex | lowByte, "0"},
+		{"inputpin6", "ReservedPins.5", asHex | lowByte, "0"},
+		{"inputpin7", "ReservedPins.6", asHex | lowByte, "0"},
+		{"inputpin8", "ReservedPins.7", asHex | lowByte, "0"},
+		{"isused", "InputFlags", asHex, "0"},
 		{"invert", "Invert", asHex, "0"},
 		{"pullups", "Pullups", asHex, "0"},
 		{"pulldowns", "Pulldowns", asHex, "0"},
@@ -238,6 +247,7 @@ var packetSpecs = [PacketFindMy]packetSpec{
 		{"flags", "Flags", asHex2, "0"},
 		{"poll_interval_ms", "PollIntervalMs", asDec, "0"},
 		{"touch_data_start_byte", "TouchDataStartByte", asDec | lowByte, "0"},
+		{"enable_pin", "Reserved.0", asHex2 | lowByte, "0"},
 		{"reserved", "", asHex, "0x0"},
 	}},
 	PacketPassiveBuzzer: {"passive_buzzer", "Buzzers", []jsonSpec{
@@ -280,6 +290,9 @@ var packetSpecs = [PacketFindMy]packetSpec{
 		{"power_on_delay_ms", "PowerOnDelayMs", asHex, "0"},
 		{"power_off_delay_ms", "PowerOffDelayMs", asHex, "0"},
 		{"mode", "Mode", asHex, "0"},
+		{"miso_pin", "Reserved.0", asHex2 | lowByte, "0"},
+		{"wp_pin", "Reserved.1", asHex2 | lowByte, "0"},
+		{"hold_pin", "Reserved.2", asHex2 | lowByte, "0"},
 		{"reserved", "", asHex, "0x0"},
 	}},
 	PacketDataExtended: {"data_extended", "DataExtended", []jsonSpec{
@@ -318,24 +331,32 @@ func (f jsonSpec) text(v reflect.Value) string {
 }
 
 // value gives the field of the packet v that f names. A name "F.N" gives
-// element N of the array F.
+// element N of the array F, and "F.N:M" gives its elements N to M-1.
 func (f jsonSpec) value(v reflect.Value) reflect.Value {
 	name, elem, isElem := strings.Cut(f.field, ".")
 	fv := v.FieldByName(name)
-	if isElem {
-		i, _ := strconv.Atoi(elem)
-		fv = fv.Index(i)
+	if !isElem {
+		return fv
 	}
-	return fv
+	from, to, isRange := strings.Cut(elem, ":")
+	i, _ := strconv.Atoi(from)
+	if !isRange {
+		return fv.Index(i)
+	}
+	j, _ := strconv.Atoi(to)
+	return fv.Slice(i, j)
 }
 
-// uintOf gives the value of fv: an unsigned integer or a 3-byte little-endian array.
+// uintOf gives the value of fv: an unsigned integer or little-endian bytes.
 func uintOf(fv reflect.Value) uint64 {
-	if fv.Kind() == reflect.Array {
-		b := fv.Bytes()
-		return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16
+	if fv.CanUint() {
+		return fv.Uint()
 	}
-	return fv.Uint()
+	var x uint64
+	for i, b := range fv.Bytes() {
+		x |= uint64(b) << (8 * i)
+	}
+	return x
 }
 
 // pyQuote gives s as a JSON string with ASCII escapes, as Python json.dumps does.
@@ -482,11 +503,63 @@ func (c *Config) importPacket(id int64, r *fieldReader) {
 	if id != int64(byte(id)) {
 		return
 	}
-	if v, ok := c.newPacket(byte(id)); ok {
-		for _, f := range packetSpecs[id].fields {
-			r.read(v, f)
+	v, ok := c.newPacket(byte(id))
+	if !ok {
+		return
+	}
+	for _, f := range packetSpecs[id].fields {
+		r.read(v, f)
+	}
+	if id == PacketDisplay && !r.hasAny(layoutKeys) {
+		r.hexInto(v.FieldByName("Reserved").Bytes(), "reserved")
+	}
+}
+
+var layoutKeys = []string{"frame_split", "frame_scan", "part_width", "part_stride", "plane_invert", "pixel_pack", "row_order"}
+
+var oldKeys = map[string]string{
+	"cs_pin_2": "reserved_pin_2", "isused": "input_flags",
+	"inputpin1": "reserved_pin_1", "inputpin2": "reserved_pin_2", "inputpin3": "reserved_pin_3", "inputpin4": "reserved_pin_4",
+	"inputpin5": "reserved_pin_5", "inputpin6": "reserved_pin_6", "inputpin7": "reserved_pin_7", "inputpin8": "reserved_pin_8",
+}
+
+// UnknownFields gives the fields and packets of a JSON document that
+// [ImportJSON] skips, for example "display.new_field" or "packet 45". It gives
+// names only, never a value.
+func UnknownFields(data []byte) []string {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(data, &top) != nil {
+		return nil
+	}
+	packets, _ := decodeAny(top["packets"]).([]any)
+	var out []string
+	for _, item := range packets {
+		pkt, _ := item.(map[string]any)
+		id, err := pyIntID(pkt["id"])
+		if err != nil {
+			continue
+		}
+		if !new(Config).packetField(byte(id)).IsValid() || id != int64(byte(id)) {
+			out = append(out, fmt.Sprintf("packet %d", id))
+			continue
+		}
+		fields, _ := pkt["fields"].(map[string]any)
+		for key := range fields {
+			if !packetSpecs[id].knows(key) {
+				out = append(out, packetSpecs[id].name+"."+key)
+			}
 		}
 	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// knows reports whether the packet has a field key, by its name or its old name.
+func (s packetSpec) knows(key string) bool {
+	return slices.ContainsFunc(s.fields, func(f jsonSpec) bool {
+		old, renamed := oldKeys[f.key]
+		return f.key == key || renamed && old == key
+	})
 }
 
 type fieldReader struct {
@@ -494,12 +567,21 @@ type fieldReader struct {
 	err error
 }
 
-// get gives the field key, or the string def when it is absent.
+// get gives the field key, by its name or its old name, or the string def when
+// it is absent.
 func (r *fieldReader) get(key, def string) any {
 	if v, ok := r.f[key]; ok {
 		return v
 	}
+	if old, ok := oldKeys[key]; ok {
+		return r.get(old, def)
+	}
 	return def
+}
+
+// hasAny reports whether one of keys is present.
+func (r *fieldReader) hasAny(keys []string) bool {
+	return slices.ContainsFunc(keys, func(key string) bool { _, ok := r.f[key]; return ok })
 }
 
 // fail records the error of the field key. Only the first error stays.
@@ -574,7 +656,12 @@ func (r *fieldReader) read(v reflect.Value, f jsonSpec) {
 		return
 	}
 	// Step 1: read the integer in the mode of f, in the bits of the field.
-	n := min(uint(fv.Type().Size())*8, 48)
+	n := uint(48)
+	if fv.CanUint() {
+		n = min(n, uint(fv.Type().Bits()))
+	} else {
+		n = uint(fv.Len()) * 8
+	}
 	var x uint64
 	switch {
 	case f.kind&lowByte != 0:
@@ -584,12 +671,14 @@ func (r *fieldReader) read(v reflect.Value, f jsonSpec) {
 	default:
 		x = r.num(f.key, f.def, n)
 	}
-	// Step 2: store it, little-endian in an array.
-	if fv.Kind() == reflect.Array {
-		fv.Set(reflect.ValueOf([3]byte{byte(x), byte(x >> 8), byte(x >> 16)}))
+	// Step 2: store it, little-endian in bytes.
+	if fv.CanUint() {
+		fv.SetUint(x)
 		return
 	}
-	fv.SetUint(x)
+	for i := range fv.Len() {
+		fv.Index(i).SetUint(x >> (8 * i) & 0xFF)
+	}
 }
 
 // str gives the field key as Python str() does, or "" when it is absent.
@@ -601,9 +690,10 @@ func (r *fieldReader) str(key string) string {
 	return s
 }
 
-// hexInto copies the hex string of the field key into dst. An odd count of
-// digits gets a leading 0.
+// hexInto copies the hex string of the field key into dst, with zeros after it.
+// An odd count of digits gets a leading 0.
 func (r *fieldReader) hexInto(dst []byte, key string) {
+	clear(dst)
 	text, err := pyStr(r.get(key, "0x0"))
 	if err != nil {
 		r.fail(key, err)

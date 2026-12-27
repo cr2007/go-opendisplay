@@ -84,7 +84,7 @@ func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
 
 // Encode4bpp packs 2 pixels per byte, high nibble first. bwgbry applies the
 // Spectra 6 remap. halfPlanes emits the left half plane (all rows), then the
-// right half plane.
+// right half plane; it leaves out the last column of an odd width.
 func Encode4bpp(p *image.Paletted, bwgbry, halfPlanes bool) []byte {
 	w := p.Rect.Dx()
 	pack := func(x0, x1 int) []byte {
@@ -99,7 +99,7 @@ func Encode4bpp(p *image.Paletted, bwgbry, halfPlanes bool) []byte {
 		})
 	}
 	if halfPlanes {
-		return append(pack(0, w/2), pack(w/2, w)...)
+		return append(pack(0, w/2), pack(w/2, w/2*2)...)
 	}
 	return pack(0, w)
 }
@@ -138,6 +138,9 @@ func EncodeImage(p *image.Paletted, scheme ColorScheme) ([]byte, error) {
 	case SchemeGray16, SchemeSevenColor:
 		return Encode4bpp(p, false, false), nil
 	case SchemeBWGBRYSplit:
+		if half := p.Rect.Dx() / 2; half == 0 || half%2 != 0 {
+			return nil, fmt.Errorf("imaging: a panel of two halves needs an even count of columns in each half, not %d", half)
+		}
 		return Encode4bpp(p, true, true), nil
 	case SchemeBWR, SchemeBWY:
 		return nil, fmt.Errorf("imaging: scheme %d needs EncodeBitplanes", scheme)

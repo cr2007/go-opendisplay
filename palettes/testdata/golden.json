@@ -310,8 +310,8 @@
    "codes": [
     0,
     1,
-    3,
-    2
+    2,
+    3
    ]
   },
   {
@@ -2729,7 +2729,7 @@
    "panel": 35,
    "scheme": 8,
    "use_measured": true,
-   "file": "ideal_bwgbry.json"
+   "file": "spectra6_7in3_v2.json"
   },
   {
    "panel": 35,
@@ -2921,7 +2921,7 @@
    "panel": 66,
    "scheme": 4,
    "use_measured": true,
-   "file": "ideal_bwgbry.json"
+   "file": "spectra6_7in3_v2.json"
   },
   {
    "panel": 66,
@@ -3489,7 +3489,7 @@
   },
   {
    "panel": 66,
-   "scheme": 8,
+   "scheme": 4,
    "file": "spectra6_7in3_v2.json"
   },
   {

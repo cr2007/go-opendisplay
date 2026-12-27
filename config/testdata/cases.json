@@ -135,6 +135,14 @@
     "kind": "import"
   },
   {
+    "name": "old_names",
+    "kind": "import"
+  },
+  {
+    "name": "new_name_wins",
+    "kind": "import"
+  },
+  {
     "name": "missing_display",
     "kind": "import",
     "import_error": "Missing required packet(s): power, display"

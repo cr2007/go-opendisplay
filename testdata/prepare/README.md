@@ -1,7 +1,7 @@
 # prepare golden files
 
 Python oracle output for `opendisplay.device.imaging.prepare_image`
-(py-opendisplay 8.2.0, epaper-dithering 7.0.1).
+(py-opendisplay 8.16.0, epaper-dithering 7.1.0).
 
 Regenerate from `tools/oracle`:
 

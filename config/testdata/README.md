@@ -1,13 +1,13 @@
 # config golden files
 
-Python py-opendisplay 8.2.0 made these files. Do not edit them by hand.
+Python py-opendisplay 8.16.0 made these files. Do not edit them by hand.
 
 Regenerate from the repo root:
 
     cd tools/oracle && uv run gen_config.py
 
-The script deletes every file in this directory first, except `src/`.
-It writes 33 cases. All encryption keys are fake (bytes 00..0f, ff, or zero).
+The script deletes every file in this directory first, except `src/`, this file and `json_fields.golden`.
+It writes 35 cases. All encryption keys are fake (bytes 00..0f, ff, or zero).
 
 ## File layout
 
@@ -32,6 +32,7 @@ Other files:
 - `drive_views.json`: the drive views of py-opendisplay (`display_modes`, `display_luts`, `display_calibrations`, `display_panels`, `action_table`, `display_controllers`)
   for three packet sets: the `drive_packets` case, the `bg22_fixture` case and `distinct`, which has a different byte in every field.
   Each set has its input `packets` and the expected views. `TestDriveViewsMatchPython` reads it.
+- `src/old_names.json`: the `edge_values` export of py-opendisplay 8.2.0, with the setting names from before 8.3.0.
 - `src/bg22_alpha_drive_packets.bin`: fixture copied from py-opendisplay tests (key zeroed upstream).
 
 A file is absent when Python failed at that step. See the error keys in `cases.json`.
@@ -55,5 +56,5 @@ missing_power, truncated_display, too_short, tlv_too_short.
 
 The last five have a `parse_error` (no_display_allowed fails only on JSON import).
 
-Import: builder_lenient, missing_display, empty, bad_findmy, bad_tail, bad_lp_range,
-bad_lp_missing, bad_reserved_hex. All except builder_lenient have an `import_error`.
+Import: builder_lenient, old_names, new_name_wins, missing_display, empty, bad_findmy, bad_tail, bad_lp_range,
+bad_lp_missing, bad_reserved_hex. The first three have no `import_error`.

@@ -25,11 +25,10 @@ main.buzzFlags 16
 main.forward 18
 main.scanFlags 23
 main.volumeFlags 19
-main.writeFlags 21
+main.writeFlags 19
 opendisplay.(*Device).negotiatePipe 16
 opendisplay.(*Device).read 21
 opendisplay.(*Device).sendPipe 16
 opendisplay.authenticate 20
 opendisplay.sec2Exchange 19
 payload.durationMS 19
-protocol.(*ConfigReader).Add 16

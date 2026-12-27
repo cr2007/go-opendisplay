@@ -7,6 +7,7 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -296,7 +297,8 @@ func ConfigWrite(data []byte) (first []byte, rest [][]byte) {
 // ConfigReader reassembles the chunked 0x40 reply:
 // [00 40][chunk:2 LE][total:2 LE on chunk 0][data]. Chunks may come in any order: BlueZ
 // notifications reach the client through godbus, which can reorder signals when the reader is
-// slow (godbus v5.1.0 default_handler.go:320-337). The reader joins them by chunk number.
+// slow (godbus v5.1.0 default_handler.go:320-337). The reader joins them by chunk number, and
+// drops an exact repeat of a chunk.
 type ConfigReader struct {
 	Total  int
 	chunks map[int][]byte
@@ -316,25 +318,18 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 	}
 	// Step 2: read the chunk number and data.
 	chunk := int(binary.LittleEndian.Uint16(frame[2:]))
-	data := frame[4:]
+	data, total := frame[4:], r.Total
 	if chunk == 0 {
 		if len(frame) < 6 {
 			return false, fmt.Errorf("config read: %w (first chunk)", ErrShort)
 		}
-		r.Total = int(binary.LittleEndian.Uint16(frame[4:]))
+		total = int(binary.LittleEndian.Uint16(frame[4:]))
 		data = frame[6:]
 	}
 	// Step 3: keep the chunk by number.
-	if r.chunks == nil {
-		r.chunks = map[int][]byte{}
+	if err := r.keep(chunk, total, data); err != nil {
+		return false, err
 	}
-	if _, dup := r.chunks[chunk]; dup {
-		return false, fmt.Errorf("config read: chunk %d came twice", chunk)
-	}
-	if len(r.chunks) >= maxConfigChunks {
-		return false, fmt.Errorf("config read: more than %d chunks", maxConfigChunks)
-	}
-	r.chunks[chunk] = slices.Clone(data)
 	if _, ok := r.chunks[0]; !ok {
 		return false, nil
 	}
@@ -359,6 +354,25 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
 		r.buf = append(r.buf, r.chunks[i]...)
 	}
 	return true, nil
+}
+
+// keep stores the data of a chunk. It drops an exact repeat, and fails when the
+// chunk comes again with other data.
+func (r *ConfigReader) keep(chunk, total int, data []byte) error {
+	if r.chunks == nil {
+		r.chunks = map[int][]byte{}
+	}
+	if old, again := r.chunks[chunk]; again {
+		if bytes.Equal(old, data) && total == r.Total {
+			return nil
+		}
+		return fmt.Errorf("config read: chunk %d came twice with other data", chunk)
+	}
+	if len(r.chunks) >= maxConfigChunks {
+		return fmt.Errorf("config read: more than %d chunks", maxConfigChunks)
+	}
+	r.chunks[chunk], r.Total = slices.Clone(data), total
+	return nil
 }
 
 // Bytes returns the reassembled config.

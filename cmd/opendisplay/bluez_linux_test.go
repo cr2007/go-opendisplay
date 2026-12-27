@@ -407,3 +407,41 @@ func TestManyProcessesShareTheDisplay(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigBackupAndWriteOnBlueZ(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scans for some seconds")
+	}
+	t.Parallel()
+	c := partialConfig()
+	c.LengthPrefixed = []config.LengthPrefixedPacket{{Type: config.PacketDisplayPanel, Body: []byte{1, 2, 3}}}
+	s := bluezsim.Start(t, c)
+	cli, dir := cliOn(t, s), t.TempDir()
+	backup, before3x := filepath.Join(dir, "backup.json"), filepath.Join(dir, "2x.json")
+	js, err := config.ExportJSON(partialConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(before3x, js, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"backup-config", backup}, 0, "it holds the key"},
+		{[]string{"backup-config", backup}, 2, "never replaces a file"},
+		{[]string{"write-config", "-y", before3x}, 2, "0xb1"},
+		{[]string{"write-config", "-y", "-keep", "-discard", before3x}, 2, "not both"},
+		{[]string{"write-config", "-y", "-keep", before3x}, 0, "Config written"},
+		{[]string{"write-config", "-y", backup}, 0, "Config written"},
+		{[]string{"write-config", "-y", "-discard", before3x}, 0, "Config written"},
+		{[]string{"write-config", "-y", before3x}, 0, "Config written"},
+	} {
+		code, out := output(t, cli(append(c.args[:1:1], append([]string{"-d", bluezsim.Address}, c.args[1:]...)...)...))
+		if code != c.code || !strings.Contains(out, c.want) {
+			t.Errorf("%v: exit %d, want %d and %q\n%s", c.args, code, c.code, c.want, out)
+		}
+	}
+}

@@ -24,7 +24,6 @@ import json
 import sys
 import zlib
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image
@@ -41,9 +40,11 @@ from opendisplay.encoding import (
     normalize_source_image,
 )
 from opendisplay.encoding.multipass import encode_multipass
+from opendisplay.exceptions import FrameLayoutError
 from opendisplay.models.capabilities import DeviceCapabilities
 from opendisplay.models.enums import ColorScheme, FitMode, Rotation
-from opendisplay.models.panel_drive import CalibrationEntry
+from opendisplay.models.panel_drive import CalibrationEntry, DisplayCalibration
+from opendisplay.encoding.layout import IDENTITY, SPLIT_LAYOUT
 from opendisplay.partial import PartialState, align_rect, compute_bounding_rect, encode_segment_wire
 
 OUT = Path(__file__).resolve().parents[2] / "imaging" / "testdata"
@@ -132,16 +133,23 @@ def gen_encoders(cases: dict) -> None:
         for bw in (False, True):
             for half in (False, True):
                 i = ri(16) if not bw else ri(7)
-                add("4bpp", i, encode_4bpp(pal(i), bwgbry_mapping=bw, half_planes=half), bwgbry=bw, half=half)
+                if half and (w // 2 == 0 or w // 2 % 2):
+                    continue  # refused: a half does not end on a byte
+                add("4bpp", i, encode_4bpp(pal(i), bwgbry_mapping=bw, layout=SPLIT_LAYOUT if half else IDENTITY), bwgbry=bw, half=half)
         for scheme in (ColorScheme.BWR, ColorScheme.BWY):
             add("bitplanes", (i := ri(3)), encode_bitplanes(pal(i), scheme), scheme=int(scheme))
         for codes in ((0, 2, 1, 3), (3, 2, 1, 0)):
             add("gray4", (i := ri(4)), encode_gray4_bitplanes(pal(i), codes), codes=list(codes))
         for scheme in (ColorScheme.MONO, ColorScheme.BWRY, ColorScheme.BWGBRY, ColorScheme.GRAYSCALE_16,
                        ColorScheme.SEVEN_COLOR, ColorScheme.BWGBRY_SPLIT):
-            add("image", (i := ri(6)), encode_image(pal(i), scheme), scheme=int(scheme))
+            i = ri(6)
+            try:
+                add("image", i, encode_image(pal(i), scheme), scheme=int(scheme))
+            except FrameLayoutError as err:
+                add("image", i, b"", scheme=int(scheme), error=str(err))
         entry_codes = [int(c) for c in RNG.integers(0, 1 << 16, 5)]
-        calib = SimpleNamespace(entries=[CalibrationEntry(codes=c, lab_l=0, lab_a=0, lab_b=0) for c in entry_codes])
+        entries = tuple(CalibrationEntry(codes=c, lab_l=0, lab_a=0, lab_b=0) for c in entry_codes)
+        calib = DisplayCalibration(instance_number=0, mode_index=0, flags=0, entries=entries)
         for passes in (1, 3, 8):
             add("multipass", (i := ri(5)), encode_multipass(i.astype(np.uint8), calib, passes),
                 entry_codes=entry_codes, passes=passes)

@@ -1,6 +1,6 @@
 # Dither goldens
 
-Made by `tools/oracle/gen_dither.py` with epaper-dithering 7.0.1 (Python binding over the Rust core).
+Made by `tools/oracle/gen_dither.py` with epaper-dithering 7.1.0 (Python binding over the Rust core).
 The output is deterministic. Two runs give the same `golden.bin`.
 
 Regenerate:

@@ -6,7 +6,7 @@ The Python oracle makes these files. Do not edit them by hand.
 
     cd tools/oracle && uv run gen_advert.py
 
-The script uses py-opendisplay 8.2.0 (pinned in tools/oracle/uv.lock).
+The script uses py-opendisplay 8.16.0 (pinned in tools/oracle/uv.lock).
 It uses a fixed random seed (2446), so the output is the same each run.
 
 ## Files

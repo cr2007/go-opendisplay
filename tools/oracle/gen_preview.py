@@ -63,7 +63,7 @@ def main() -> None:
         """# preview golden files
 
 Python oracle output for `opendisplay.device.imaging.preview_image`
-(py-opendisplay 8.2.0). Regenerate from `tools/oracle`:
+(py-opendisplay 8.16.0). Regenerate from `tools/oracle`:
 
     uv run gen_preview.py
 

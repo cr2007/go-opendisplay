@@ -31,6 +31,8 @@ type Transport interface {
 const (
 	authTimeout      = 5 * time.Second
 	ackTimeout       = 5 * time.Second
+	configRetries    = 2
+	configQuiet      = 500 * time.Millisecond
 	firstChunkWait   = 10 * time.Second
 	dataACKTimeout   = 90 * time.Second
 	endACKTimeout    = 90 * time.Second
@@ -56,6 +58,7 @@ var (
 	ErrIntegrity      = errors.New("opendisplay: device could not decrypt the command (not executed)")
 	ErrRefreshTimeout = errors.New("opendisplay: display refresh timed out (0x74)")
 	ErrRefreshFailed  = errors.New("opendisplay: display refresh failed; the display refused it after it took the frame")
+	ErrNoConfig       = errors.New("opendisplay: the display holds no config")
 	ErrNeedsMigration = errors.New("opendisplay: device needs a firmware 3.0 config migration")
 	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
 	ErrUnclaimed      = errors.New("opendisplay: display is unclaimed, so the key is not in use; claim it again or delete the key file")
@@ -360,6 +363,8 @@ func (d *Device) FirmwareVersion() (payload.FirmwareVersion, error) {
 
 // ReadConfig reads the raw TLV config (0x0040), reassembled. When the config
 // has a security block, it also sets the session timeout from it ([Device.SetSessionTimeout]).
+// When a part of the reply does not arrive, it reads the config again, up to 2 times.
+// A display with no config gives [ErrNoConfig].
 // It fails when [Transport.MaxFrame] is below the reply frame of 100 bytes, more in a session.
 func (d *Device) ReadConfig() ([]byte, error) {
 	need := configReadFrame
@@ -369,21 +374,64 @@ func (d *Device) ReadConfig() ([]byte, error) {
 	if limit := d.t.MaxFrame(); limit < need {
 		return nil, fmt.Errorf("a config read needs a link frame of %d bytes and this link carries %d: the ATT MTU is too small", need, limit)
 	}
-	resp, err := d.roundTrip(protocol.Frame(protocol.CmdConfigRead), ackTimeout)
-	var r protocol.ConfigReader
-	for err == nil {
-		var done bool
-		if done, err = r.Add(resp); done {
-			if c, perr := config.Parse(r.Bytes(), false); perr == nil && c.Security != nil {
-				d.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
-			}
-			return r.Bytes(), nil
+	raw, err := d.readConfigOnce()
+	for range configRetries {
+		if !errors.Is(err, errConfigPart) {
+			break
 		}
-		if err == nil {
-			resp, err = d.read(ackTimeout)
+		d.skipReplies()
+		if again, aerr := d.readConfigOnce(); !errors.Is(aerr, errConfigPart) {
+			raw, err = again, aerr
 		}
 	}
-	return nil, err
+	if err != nil {
+		return nil, err
+	}
+	if c, perr := config.Parse(raw, false); perr == nil && c.Security != nil {
+		d.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
+	}
+	return raw, nil
+}
+
+var errConfigPart = errors.New("a part of the config did not arrive")
+
+// readConfigOnce sends one config read and joins its reply. The error wraps
+// errConfigPart when a second read can help.
+func (d *Device) readConfigOnce() ([]byte, error) {
+	resp, err := d.roundTrip(protocol.Frame(protocol.CmdConfigRead), ackTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if code, refused := protocol.NACK(resp, protocol.CmdConfigRead); refused && code == 0 {
+		return nil, ErrNoConfig
+	}
+	var r protocol.ConfigReader
+	for {
+		done, err := r.Add(resp)
+		if done {
+			return r.Bytes(), nil
+		}
+		if err != nil {
+			if _, refused := protocol.NACK(resp, protocol.CmdConfigRead); refused {
+				return nil, err
+			}
+			return nil, fmt.Errorf("%w: %w", errConfigPart, err)
+		}
+		if resp, err = d.read(ackTimeout); errors.Is(err, ErrTimeout) {
+			return nil, fmt.Errorf("%w: %w", errConfigPart, err)
+		} else if err != nil {
+			return nil, err
+		}
+	}
+}
+
+// skipReplies drops the rest of a reply: it returns when the link is quiet.
+func (d *Device) skipReplies() {
+	for range 256 {
+		if _, err := d.read(configQuiet); err != nil {
+			return
+		}
+	}
 }
 
 // Config reads the config with [Device.ReadConfig] and parses it. It fails

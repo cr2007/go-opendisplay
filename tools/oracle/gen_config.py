@@ -46,6 +46,10 @@ from opendisplay.protocol.config_serializer import calculate_config_crc, seriali
 OUT = Path(__file__).resolve().parents[2] / "config" / "testdata"
 # Copied from py-opendisplay tests/fixtures/configs (its key is zeroed upstream).
 FIXTURE = OUT / "src" / "bg22_alpha_drive_packets.bin"
+# An export of py-opendisplay 8.2.0: the setting names from before 8.3.0.
+OLD_NAMES = OUT / "src" / "old_names.json"
+# Files of this folder that this script does not write.
+KEEP = ("README.md", "json_fields.golden")
 EXPORTED_AT = "2026-01-01T00:00:00.000Z"
 FAKE_KEY = bytes(range(16))
 
@@ -68,7 +72,7 @@ def system(**kw) -> SystemConfig:
 
 
 def manufacturer(**kw) -> ManufacturerData:
-    base = dict(manufacturer_id=1, board_type=5, board_revision=2, reserved=bytes(6))
+    base = dict(manufacturer_id=1, board_type=5, board_revision=2, reserved=bytes(5))
     base.update(kw)
     return ManufacturerData(**base)
 
@@ -120,7 +124,7 @@ def display(i: int = 0, **kw) -> DisplayConfig:
         clk_pin=8,
         reserved_pins=b"\xff" * 7,
         full_update_mC=250,
-        reserved=bytes(13),
+        reserved=bytes(4),
     )
     base.update(kw)
     return DisplayConfig(**base)
@@ -155,10 +159,10 @@ def full_config() -> GlobalConfig:
             ssid="TestNet", password="hunter22", encryption_type=3, server_url="srv.example", server_port=2446
         ),
         security_config=SecurityConfig(1, FAKE_KEY, 300, 0x05, 9, bytes(43)),
-        touch_controllers=[TouchController(0, 1, 0, 0x5D, 15, 16, 0, 0x05, 25, 2, bytes(21))],
+        touch_controllers=[TouchController(0, 1, 0, 0x5D, 15, 16, 0, 0x05, 25, 2, bytes([7]) + bytes(20))],
         buzzers=[PassiveBuzzer(0, 17, 0xFF, 0x01, 50, bytes(27))],
         nfc_configs=[NfcConfig(0, 1, 0, 1, 22, 2, 1, 10, 23, 1, 5, 6, 7, 3, 0, 0, bytes(16))],
-        flash_configs=[FlashConfig(0, 0, 0, 1, 24, 25, 26, 0xFF, 0, 0, 0, 0, bytes(20))],
+        flash_configs=[FlashConfig(0, 0, 0, 1, 24, 25, 26, 0xFF, 0, 0, 0, 0, bytes([27, 28, 0xFF]) + bytes(17))],
         data_extended=DataExtended.from_strings(
             manufacturer_name="ACME",
             model_name="Model X",
@@ -177,7 +181,7 @@ def edge_config() -> GlobalConfig:
     ff15 = bytes(range(1, 16))
     return base_config(
         system=SystemConfig(0xFFFF, 0xFF, 0xFF, 0xFF, ff15, 0, 0xFE),
-        manufacturer=ManufacturerData(0xFFFF, 0xFF, 0xFF, b"\xaa" * 6, 0xFFFF, 0xFFFE, 0x1234, (1 << 48) - 1),
+        manufacturer=ManufacturerData(0xFFFF, 0xFF, 0xFF, b"\xaa" * 5, 0xFFFF, 0xFFFE, 0x1234, (1 << 48) - 1, firmware_flags=0xFD),
         power=power(
             power_mode=0xFF,
             battery_capacity_mah=b"\xff\xff\xff",
@@ -201,7 +205,14 @@ def edge_config() -> GlobalConfig:
                 transmission_modes=0xFF,
                 reserved_pins=bytes([1, 2, 3, 4, 5, 6, 7]),
                 full_update_mC=0xFFFF,
-                reserved=bytes(range(0x10, 0x1D)),
+                frame_split=0x10,
+                frame_scan=0x11,
+                part_width=0x1312,
+                part_stride=0x1514,
+                plane_invert=0x16,
+                pixel_pack=0x17,
+                row_order=0x18,
+                reserved=bytes(range(0x19, 0x1D)),
             )
         ],
         leds=[LedConfig(3, 0xFF, 0, 0, 0, 0, 0xFF, b"\x99" * 15)],
@@ -346,7 +357,7 @@ def distinct_packets() -> list[LengthPrefixedPacket]:
 
 def main() -> None:
     for old in OUT.iterdir():
-        if old.is_file():
+        if old.is_file() and old.name not in KEEP:
             old.unlink()
     cases: list[dict] = []
     views: dict[str, dict] = {}
@@ -475,6 +486,10 @@ def main() -> None:
         "findmy_config_raw": "0x" + findmy(1).hex(),
     }
     add_import("builder_lenient", builder)
+    add_import("old_names", json.loads(OLD_NAMES.read_text()))
+    both = {"inputpin1": "0x5", "reserved_pin_1": "0x6", "reserved_pin_2": "0x7", "isused": "0x3", "input_flags": "0x1"}
+    layout = {"cs_pin_2": "0x9", "reserved_pin_2": "0x8", "part_width": "600", "reserved": "0x01020304"}
+    add_import("new_name_wins", dict(builder, packets=builder["packets"][:3] + [{"id": "32", "fields": layout}, {"id": "37", "fields": both}]))
     add_import("missing_display", {"packets": [{"id": "1", "fields": {}}, {"id": "2", "fields": {}}]})
     add_import("empty", {})
     bad_findmy = dict(builder, findmy_config_raw="0x0102")

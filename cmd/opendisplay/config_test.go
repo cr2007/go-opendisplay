@@ -1,0 +1,157 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/config"
+)
+
+var exportedAt = regexp.MustCompile(`"exported_at": "[^"]*"`)
+
+func TestKeepPackets(t *testing.T) {
+	on := func() *config.Config {
+		return &config.Config{LengthPrefixed: []config.LengthPrefixedPacket{{Type: 0xAE, Body: []byte{1}}}, FindMyRaw: []byte{2}, UnparsedTail: []byte{3}}
+	}
+	for _, c := range []struct {
+		name string
+		file *config.Config
+		want []string
+	}{
+		{"the file has all", on(), nil},
+		{"the file has none", &config.Config{}, []string{"0xae", "Find My", "unknown"}},
+		{"the file has no Find My", &config.Config{LengthPrefixed: on().LengthPrefixed, UnparsedTail: []byte{3}}, []string{"Find My"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := strings.Join(keepPackets(on(), c.file), ", ")
+			for _, w := range c.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("lost packets %q, want %q in it", got, w)
+				}
+			}
+			if len(c.want) == 0 && got != "" {
+				t.Errorf("lost packets %q, want none", got)
+			}
+			if again := keepPackets(on(), c.file); len(again) != 0 {
+				t.Errorf("%q still lost after the copy", again)
+			}
+		})
+	}
+	if lost := keepPackets(&config.Config{}, &config.Config{}); len(lost) != 0 {
+		t.Errorf("a display with no such packets: %q", lost)
+	}
+}
+
+func TestWriteNew(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "backup.json")
+	if err := writeNew(file, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNew(file, []byte("two")); err == nil {
+		t.Fatal("a second backup replaced the first one")
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "one" {
+		t.Fatalf("the file holds %q, %v; want the first backup", got, err)
+	}
+}
+
+func TestShellBackupConfig(t *testing.T) {
+	s, fd, opens, out, _ := fakeShell(t)
+	file := filepath.Join(t.TempDir(), "backup.json")
+	if _, err := s.exec("backup-config "+file, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "holds the key") {
+		t.Errorf("the output does not say that the file holds the key: %s", out)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Parse(fd.cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := config.ExportJSON(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, w := exportedAt.ReplaceAll(raw, nil), exportedAt.ReplaceAll(want, nil); !bytes.Equal(got, w) {
+		t.Fatalf("the backup holds\n%s\nwant the export of the config\n%s", got, w)
+	}
+	before := *opens
+	if _, err := s.exec("backup-config "+file, nil); err == nil || !strings.Contains(err.Error(), "never replaces") {
+		t.Fatalf("second backup to the same file: %v", err)
+	}
+	if *opens != before {
+		t.Error("the second backup opened the link before it looked for the file")
+	}
+}
+
+func TestWriteConfigKeepsPackets(t *testing.T) {
+	onDisplay := fakeConfig()
+	onDisplay.LengthPrefixed = []config.LengthPrefixedPacket{{Type: 0xAE, Body: []byte{1, 2}}}
+	for _, c := range []struct {
+		name          string
+		keep, discard bool
+		packets       int
+		written       bool
+	}{
+		{"no flag", false, false, 0, false},
+		{"-keep", true, false, 1, true},
+		{"-discard", false, true, 0, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, _, _, _ = fakeShell(t)
+			fd, err := fakeDisplayWith(onDisplay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dev, err := opendisplay.Open(fd, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = writeConfig(dev, fakeConfig(), c.keep, c.discard)
+			if !c.written {
+				refused := err != nil && fd.written == nil && strings.Contains(err.Error(), "0xae")
+				if !refused {
+					t.Fatalf("error %v, %d bytes written; want a refusal that names the packet", err, len(fd.written))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := config.Parse(fd.written, false)
+			if err != nil || len(got.LengthPrefixed) != c.packets {
+				t.Fatalf("written config: %v, want %d packets of the display", err, c.packets)
+			}
+		})
+	}
+}
+
+func TestReadConfigFileWarnsAboutUnknownNames(t *testing.T) {
+	js, err := os.ReadFile("../../config/testdata/full.export.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, _, errOut := fakeShell(t)
+	file := filepath.Join(t.TempDir(), "new.json")
+	for text, want := range map[string]string{string(js): "", strings.Replace(string(js), `"cs_pin_2"`, `"frame_shape"`, 1): "display.frame_shape"} {
+		errOut.Reset()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readConfigFile(file); err != nil {
+			t.Fatal(err)
+		}
+		if got := errOut.String(); !strings.Contains(got, want) || (want == "") != (got == "") {
+			t.Errorf("warning %q, want %q in it", got, want)
+		}
+	}
+}

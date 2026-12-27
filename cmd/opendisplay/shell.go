@@ -21,8 +21,9 @@ var shellCmd = &command{
 	name: "shell", args: "[flags]",
 	summary: "Connect once and run commands on the same link.",
 	details: `Type a command with its flags, as after "opendisplay": upload, buzz,
-info, reboot, sleep, raw or export-config. Quotes keep spaces in an
-argument. A backslash before a space or a quote keeps it as text.
+volume, info, reboot, sleep, raw, export-config or backup-config.
+Quotes keep spaces in an argument. A backslash before a space or a quote
+keeps it as text.
 "help" lists the commands and "help COMMAND" shows one.
 "exit", "quit" or Ctrl-D ends the shell.
 Ctrl-C stops the command that runs. At the prompt, Ctrl-C clears the line.
