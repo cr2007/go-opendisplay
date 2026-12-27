@@ -53,16 +53,21 @@ type BoardManufacturer uint16
 
 // Board manufacturers.
 const (
-	ManufacturerDIY         BoardManufacturer = 0
-	ManufacturerSeeed       BoardManufacturer = 1
-	ManufacturerWaveshare   BoardManufacturer = 2
-	ManufacturerSolum       BoardManufacturer = 3
-	ManufacturerOpenDisplay BoardManufacturer = 4
+	ManufacturerDIY            BoardManufacturer = 0
+	ManufacturerSeeed          BoardManufacturer = 1
+	ManufacturerWaveshare      BoardManufacturer = 2
+	ManufacturerSolum          BoardManufacturer = 3
+	ManufacturerOpenDisplay    BoardManufacturer = 4
+	ManufacturerSoldered       BoardManufacturer = 5
+	ManufacturerGoodDisplay    BoardManufacturer = 6
+	ManufacturerRockBase       BoardManufacturer = 7
+	ManufacturerPaperlesspaper BoardManufacturer = 8
 )
 
 var manufacturerNames = map[BoardManufacturer]string{
 	ManufacturerDIY: "DIY", ManufacturerSeeed: "Seeed Studio", ManufacturerWaveshare: "Waveshare",
-	ManufacturerSolum: "Solum", ManufacturerOpenDisplay: "OpenDisplay",
+	ManufacturerSolum: "Solum", ManufacturerOpenDisplay: "OpenDisplay", ManufacturerSoldered: "Soldered Electronics",
+	ManufacturerGoodDisplay: "Good Display", ManufacturerRockBase: "RockBase IoT", ManufacturerPaperlesspaper: "paperlesspaper",
 }
 
 var boardTypeNames = map[BoardManufacturer][]string{

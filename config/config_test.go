@@ -333,3 +333,11 @@ func TestUnknownFields(t *testing.T) {
 		}
 	}
 }
+
+func TestManufacturerNames(t *testing.T) {
+	for id, want := range []string{"DIY", "Seeed Studio", "Waveshare", "Solum", "OpenDisplay", "Soldered Electronics", "Good Display", "RockBase IoT", "paperlesspaper"} {
+		if got, ok := ManufacturerName(uint16(id)); got != want || !ok {
+			t.Errorf("manufacturer %d: %q, want %q as py-opendisplay 8.16.0", id, got, want)
+		}
+	}
+}
