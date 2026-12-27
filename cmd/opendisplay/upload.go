@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -394,16 +395,25 @@ func applyProfile(img image.Image, file []byte, name string) image.Image {
 
 const defaultFullAfter = 5
 
+const maxStateBytes = opendisplay.MaxPanelPixels + 1<<20
+
 // loadState reads the state file. A missing or damaged file gives an empty
-// state, which sends a full frame.
+// state, which sends a full frame. It refuses a file that is no state file.
 func loadState(file string) (imaging.PartialState, error) {
 	var s imaging.PartialState
+	other := usagef("-state: %s is not a state file, and upload would replace it; choose another name", file)
+	if fi, err := os.Stat(file); err == nil && fi.Size() > maxStateBytes {
+		return s, other
+	}
 	b, err := safefile.Read(file)
 	if os.IsNotExist(err) {
 		return s, nil
 	}
 	if err != nil {
 		return s, err
+	}
+	if !strings.HasPrefix("PDST", string(b[:min(len(b), 4)])) {
+		return s, other
 	}
 	if err := s.UnmarshalBinary(b); err != nil {
 		fmt.Fprintf(stderr, "State file %s is damaged (%v); this upload sends a full frame.\n", file, err)

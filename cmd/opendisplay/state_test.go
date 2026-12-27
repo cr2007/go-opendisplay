@@ -20,7 +20,7 @@ func TestLoadStateDamaged(t *testing.T) {
 	stderr = &errOut
 	t.Cleanup(func() { stderr = os.Stderr })
 	f := filepath.Join(t.TempDir(), "state.bin")
-	if err := os.WriteFile(f, []byte("cut short"), 0o644); err != nil {
+	if err := os.WriteFile(f, []byte("PDST cut short"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s, err := loadState(f)
@@ -32,6 +32,33 @@ func TestLoadStateDamaged(t *testing.T) {
 	}
 	if errOut.Len() == 0 {
 		t.Fatal("no warning for a damaged state file")
+	}
+}
+
+func TestUploadKeepsAFileThatIsNoState(t *testing.T) {
+	s, fd, _ := uploadShell(t, panel{0, 400, 300})
+	img, dir := stripes(t, panel{0, 400, 300}, "a.png"), t.TempDir()
+	notes, big := filepath.Join(dir, "notes.txt"), filepath.Join(dir, "big")
+	if err := os.WriteFile(notes, []byte("my notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, []byte("PDST"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, maxStateBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	for file, size := range map[string]int64{notes: 8, big: maxStateBytes + 1} {
+		_, err := s.exec("upload -state "+file+" "+img, nil)
+		if _, ok := errors.AsType[*usageError](err); !ok {
+			t.Errorf("-state %s: %v, want a usage error", filepath.Base(file), err)
+		}
+		if fi, err := os.Stat(file); err != nil || fi.Size() != size {
+			t.Errorf("-state %s: the file changed: %v, %v", filepath.Base(file), fi, err)
+		}
+	}
+	if len(fd.image) != 0 {
+		t.Error("a refused upload sent a frame")
 	}
 }
 
