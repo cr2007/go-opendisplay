@@ -181,6 +181,8 @@ func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrore
 		err = usagef("-verify works only with -state")
 	case a.exif && file == "-":
 		err = usagef("-exif cannot read the orientation from stdin; pass a file")
+	case a.stateFile != "" && ownPath(a.stateFile):
+		err = usagef("-state needs a normal file, not a pipe or a device")
 	case a.stateFile != "" && a.noCompress:
 		err = usagef("-state cannot go with -no-compress: a raw frame ends without its etag")
 	}

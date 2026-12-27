@@ -29,6 +29,23 @@ func ownPath(path string) bool {
 	return err == nil && !fi.Mode().IsRegular() && !fi.IsDir()
 }
 
+// checkPaths refuses an upload image that is a pipe or a device, because it
+// blocks the shell or serve. In serve it refuses such a -preview path too.
+func (s *shell) checkPaths(name string, args []string) error {
+	if name != uploadCmd.name {
+		return nil
+	}
+	image, preview, ok := uploadPaths(args)
+	pipePreview := s.served && preview != "" && ownPath(preview)
+	switch {
+	case ok && ownPath(image):
+		return usagef("upload cannot read the image from stdin or a pipe in the shell or through serve; pass a file")
+	case pipePreview:
+		return usagef("serve cannot write the -preview file to a pipe or a device; pass a file")
+	}
+	return nil
+}
+
 // withLocalFiles runs run with the upload args, with a temporary file in place
 // of an image or -preview path that serve cannot use. It then writes the preview.
 func withLocalFiles(ctx context.Context, args []string, run func([]string) error) error {

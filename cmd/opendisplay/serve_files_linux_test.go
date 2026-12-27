@@ -81,23 +81,43 @@ func TestServeReadsTheFilesOfTheCaller(t *testing.T) {
 
 func TestServeRefusesAFifoFromAnOlderCaller(t *testing.T) {
 	sv := fakeServe(t)
-	fifo := filepath.Join(t.TempDir(), "fifo")
+	fifo, img := filepath.Join(t.TempDir(), "fifo"), stripes(t, mono, "a.png")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{fifo, "/dev/stdin", "-"} {
+	for _, args := range [][]string{
+		{"--", fifo}, {"--", "/dev/stdin"}, {"--", "-"},
+		{"-dry-run", "-state", fifo, img}, {"-dry-run", "-state=/dev/stdin", "--", img},
+		{"-dry-run", "-preview", fifo, img}, {"-dry-run", "-preview=/dev/stdout", "--", img},
+	} {
 		done := make(chan error, 1)
 		go func() {
-			_, err := sv.s.execArgs([]string{"upload", "--", path}, nil)
+			_, err := sv.s.execArgs(append([]string{"upload"}, args...), nil)
 			done <- err
 		}()
 		select {
 		case err := <-done:
 			if _, ok := err.(*usageError); !ok {
-				t.Errorf("upload %s: %v, want a usage error", path, err)
+				t.Errorf("upload %v: %v, want a usage error", args, err)
 			}
 		case <-time.After(slow * 5 * time.Second):
-			t.Fatalf("upload %s blocks", path)
+			t.Fatalf("upload %v blocks", args)
 		}
+	}
+}
+
+func TestServeAnswersAfterAStatePipe(t *testing.T) {
+	t.Parallel()
+	cli := serveOnSim(t)
+	fifo := filepath.Join(t.TempDir(), "state")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out := output(t, cli("upload", "-d", bluezsim.Address, "-state", fifo, stripes(t, mono, "a.png")))
+	if code != 2 || !strings.Contains(out, "error: -state") {
+		t.Errorf("upload -state PIPE: exit %d, want 2 and an error that names -state\n%s", code, out)
+	}
+	if code, out := output(t, cli("info", "-d", bluezsim.Address)); code != 0 {
+		t.Errorf("the next call: exit %d, want 0\n%s", code, out)
 	}
 }
