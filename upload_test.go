@@ -3,6 +3,7 @@ package opendisplay
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -270,6 +271,11 @@ func TestPipeTailProbeNoIdleWait(t *testing.T) {
 
 func pipeRun(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool) (bool, error) {
 	t.Helper()
+	return pipeRunWait(t, fw, data, total, explicitEnd, 20*time.Millisecond)
+}
+
+func pipeRunWait(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool, wait time.Duration) (bool, error) {
+	t.Helper()
 	fw.pipe, fw.panel = true, fwsim.Panel{}
 	d := openFake(t, fw)
 	p, _, err := d.negotiatePipe(false, total, withDefaults(UploadOptions{Pipe: true}), nil)
@@ -280,7 +286,7 @@ func pipeRun(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool)
 	for size := p.frame - protocol.PipeFrameOverhead; len(data) > 0; data = data[min(size, len(data)):] {
 		chunks = append(chunks, data[:min(size, len(data))])
 	}
-	return d.sendPipe(chunks, *p, explicitEnd, 20*time.Millisecond, total, nil)
+	return d.sendPipe(chunks, *p, explicitEnd, wait, total, nil)
 }
 
 func TestPipeProbesAfterSilence(t *testing.T) {
@@ -300,8 +306,37 @@ func TestPipeGivesUpAfterProbes(t *testing.T) {
 	if err == nil || err.Error() != "pipe: no ACK progress after 3 probes" {
 		t.Fatalf("error %v", err)
 	}
-	if fw.attempts[0] != 4 {
-		t.Fatalf("chunk 0 sent %d times, want 4: the first send, one selective resend, two probes", fw.attempts[0])
+	if fw.attempts[0] != 6 {
+		t.Fatalf("chunk 0 sent %d times, want 6: the first send, one selective resend, two probes, then an ACK and two probes", fw.attempts[0])
+	}
+}
+
+// TestPipeTailRecoversFromEachLoss sends short tails with each set of lost first sends, also with
+// the first ACK lost. The tail must not wait for the data timeout: 5 s, or 90 s for a raw partial.
+func TestPipeTailRecoversFromEachLoss(t *testing.T) {
+	for n := 1; n <= 7; n++ {
+		for lost := range 1 << n {
+			for _, loseACKs := range []int{0, 1} {
+				t.Run(fmt.Sprintf("%d chunks, lost %0*b, %d ACKs lost", n, n, lost, loseACKs), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) { tailLoss(t, n, lost, loseACKs) })
+				})
+			}
+		}
+	}
+}
+
+// tailLoss sends n chunks. Bit i of lost says that the first send of chunk i gets lost.
+func tailLoss(t *testing.T, n, lost, loseACKs int) {
+	fw := newFakeFW(t)
+	fw.loseACKs = loseACKs
+	fw.drop = func(idx, attempt int) bool { return attempt == 1 && lost>>idx&1 == 1 }
+	data := panel()[:n*241]
+	began := time.Now()
+	if _, err := pipeRunWait(t, fw, data, len(data), true, pipeDataRaw); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took >= pipeDataCompr || !bytes.Equal(fw.raw, data) {
+		t.Fatalf("took %v, %d of %d bytes on the display; want all of them in less than %v", took, len(fw.raw), len(data), pipeDataCompr)
 	}
 }
 

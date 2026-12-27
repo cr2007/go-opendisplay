@@ -58,7 +58,8 @@ Resend == \E m \in base..(next - 1) :
             /\ m < highest /\ m \notin acked /\ Put(m)
             /\ UNCHANGED <<base, next, acked, highest, acks, e, queue, hasRx, hs, stream, fatal, collision>>
 
-Probe == /\ base < K /\ base < next /\ Put(base)
+Probe == \E m \in base..(next - 1) :
+         /\ m \notin acked /\ Put(m)
          /\ UNCHANGED <<base, next, acked, highest, acks, e, queue, hasRx, hs, stream, fatal, collision>>
 
 \* protocol.AckedIndexes: place the 8-bit highest_seen near the window base.

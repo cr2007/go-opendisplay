@@ -33,6 +33,7 @@ type fakeFW struct {
 	pipeBusy         int
 	authFails        int
 	authError        bool
+	loseACKs         int
 	gate             byte
 	refreshNACK      bool
 	deviceNACK       byte
@@ -367,7 +368,7 @@ func (f *fakeFW) pipeData(p []byte) {
 		f.nack(fwsim.DataNACKWindow)
 		return
 	case v == fwsim.Duplicate:
-		f.ack()
+		f.gapACK()
 		return
 	}
 	// Step 1: Drop a chunk as drop says; keep or ACK one that is out of order.
@@ -380,12 +381,8 @@ func (f *fakeFW) pipeData(p []byte) {
 			f.got[idx] = append([]byte(nil), data...)
 		}
 		f.highest = max(f.highest, idx)
-		if !f.gapOpen {
-			f.gapOpen = true
-			f.ack()
-		} else if f.ooo++; f.ooo >= f.nEff {
-			f.ack()
-		}
+		f.gapACK()
+		f.gapOpen = true
 		return
 	}
 	f.got[idx] = append([]byte(nil), data...)
@@ -439,11 +436,25 @@ func (f *fakeFW) pipeEnd(end []byte) {
 	f.finish(end, 0x82)
 }
 
+// gapACK sends an ACK for a chunk that is out of order or old: at once with no
+// open gap, else only for each nEff of them.
+func (f *fakeFW) gapACK() {
+	f.ooo++
+	if !f.gapOpen || f.ooo >= f.nEff {
+		f.ack()
+	}
+}
+
+// ack sends the position, after the first chunk. loseACKs of them get lost.
 func (f *fakeFW) ack() {
 	if f.highest < 0 {
 		return
 	}
 	f.sinceACK, f.ooo = 0, 0
+	if f.loseACKs > 0 {
+		f.loseACKs--
+		return
+	}
 	f.reply(fwsim.DataACK(f.position()))
 }
 

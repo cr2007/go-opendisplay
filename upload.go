@@ -431,15 +431,15 @@ func (s *pipeSender) fill() error {
 	return nil
 }
 
-// wait gives the time to wait for the next reply. At the tail of an explicit
-// END pipe it sends the base chunk again once and gives a short wait.
+// wait gives the time to wait for the next reply. At the tail of an explicit END pipe it is short,
+// and with no gap known there, wait sends the base chunk again once.
 func (s *pipeSender) wait() (time.Duration, error) {
 	n := len(s.chunks)
-	atTail := s.explicitEnd && s.next >= n && n-s.base < s.p.ackEvery && s.highest < s.base
+	atTail := s.explicitEnd && s.next >= n && n-s.base < s.p.ackEvery
 	if !atTail {
 		return s.timeout, nil
 	}
-	if s.tailProbed != s.base {
+	if s.highest < s.base && s.tailProbed != s.base {
 		s.tailProbed = s.base
 		if err := s.resend(s.base); err != nil {
 			return 0, err
@@ -448,8 +448,8 @@ func (s *pipeSender) wait() (time.Duration, error) {
 	return pipeTailFlush, nil
 }
 
-// probe sends the base chunk again after a silence. It fails at silence number
-// [protocol.PipeMaxPTO] with no ACK, or when an auto-complete END ACK never came.
+// probe sends the base chunk again after a silence, and at a short tail each chunk with no ACK.
+// It fails at silence number [protocol.PipeMaxPTO] with no ACK, or when an auto-complete END ACK never came.
 func (s *pipeSender) probe() error {
 	if s.base >= len(s.chunks) {
 		return errors.New("pipe: auto-complete END ACK never arrived")
@@ -457,7 +457,19 @@ func (s *pipeSender) probe() error {
 	if s.pto++; s.pto >= protocol.PipeMaxPTO {
 		return fmt.Errorf("pipe: no ACK progress after %d probes", s.pto)
 	}
-	return s.resend(s.base)
+	end := s.base + 1
+	if s.next-s.base < s.p.ackEvery {
+		end = s.next
+	}
+	for i := s.base; i < end; i++ {
+		if s.acked[i] {
+			continue
+		}
+		if err := s.resend(i); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // receive handles one reply. ended is true at the END ACK. A data NACK, an
