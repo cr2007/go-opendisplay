@@ -295,6 +295,9 @@ type OpenOptions struct {
 	// argument of [opendisplay.CheckNamed], which runs when KeyPath is "".
 	Target  string
 	KeyPath string
+	// Key, if set, opens the display in place of the key file, for a key that
+	// the caller can read only one time. It never promotes a staged key.
+	Key []byte
 	// KeepUnclaimed keeps the link of a display that is not claimed and
 	// returns no error: [opendisplay.Device.Unclaimed] is true then. Use
 	// such a device only to claim it. KeyPath can then name a file that
@@ -342,7 +345,14 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 	}
 	// Step 2: Open the key. The end of ctx closes the link until then.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	d, promoted, err := openKeyFile(conn, opt.KeyPath, f.Address)
+	open := openKeyFile
+	if opt.Key != nil {
+		open = func(t opendisplay.Transport, _, _ string) (*opendisplay.Device, bool, error) {
+			d, err := openPlain(t, opt.Key)
+			return d, false, err
+		}
+	}
+	d, promoted, err := open(conn, opt.KeyPath, f.Address)
 	if opt.KeepUnclaimed && errors.Is(err, os.ErrNotExist) {
 		d, err = openPlain(conn, nil)
 	}

@@ -501,6 +501,7 @@ func statusLine(text string, prev int) string {
 
 type devFlags struct {
 	target, keyFile string
+	key             []byte
 	claiming        bool
 }
 
@@ -580,6 +581,24 @@ func warnOpenKey(path string) {
 	}
 }
 
+// readKeyPipe keeps the key of path in d.key when path is a pipe or a device: it
+// gives the key one time, and shell and serve can connect again.
+func (d *devFlags) readKeyPipe(ctx context.Context, path string) error {
+	fileOrDone := path == "" || d.key != nil || !ownPath(path)
+	if fileOrDone {
+		return nil
+	}
+	var key []byte
+	err := unlessDone(ctx, func() (err error) {
+		key, err = opendisplay.LoadKey(path, "")
+		return err
+	})
+	if err == nil {
+		d.key = key
+	}
+	return err
+}
+
 // open connects to f and opens it with its key file. The end of ctx stops the
 // connect, the end of life closes the link. The key commands (d.claiming) also
 // keep the link of an unclaimed display.
@@ -596,12 +615,16 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 			return nil, err
 		}
 	}
+	if err := d.readKeyPipe(ctx, explicit); err != nil {
+		return nil, err
+	}
 	// Step 2: connect and authenticate
 	st.stage("Connecting")
 	linked := false
 	o, err := ble.OpenWith(ctx, f, ble.OpenOptions{
 		Target:        target,
 		KeyPath:       explicit,
+		Key:           d.key,
 		KeepUnclaimed: d.claiming,
 		Connected: func(c *ble.Conn) {
 			linked, sharedLink = true, c.Shared()

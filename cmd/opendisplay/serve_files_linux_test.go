@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"image/png"
 	"io"
 	"os"
@@ -116,6 +117,39 @@ func TestServeErrorNamesTheFileOfTheCaller(t *testing.T) {
 		if code, out := output(t, cmd); code != 1 || !strings.Contains(out, want) {
 			t.Errorf("upload %s: exit %d, want 1 and %q\n%s", path, code, want, out)
 		}
+	}
+}
+
+func TestServeKeepsTheKeyOfAPipe(t *testing.T) {
+	t.Parallel()
+	key := []byte("0123456789abcdef")
+	s := bluezsim.Start(t, mono.config())
+	if err := s.Display.SetKey(key); err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	_, _ = io.WriteString(w, hex.EncodeToString(key)+"\n")
+	_ = w.Close()
+	cli := cliOn(t, s)
+	srv := cli("serve", "-d", bluezsim.Address, "-key-file", "/dev/fd/3")
+	srv.ExtraFiles = []*os.File{r}
+	log := &lockedBuffer{}
+	srv.Stderr = log
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Process.Kill(); _ = srv.Wait() })
+	waitFor(t, log, "Serving")
+	for _, when := range []string{"before", "after"} {
+		if code, out := output(t, cli("buzz", "-d", bluezsim.Address)); code != 0 {
+			t.Fatalf("buzz %s the link drop: exit %d\n%s", when, code, out)
+		}
+		s.Remove()
+		time.Sleep(slow * 300 * time.Millisecond)
 	}
 }
 

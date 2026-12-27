@@ -1,6 +1,7 @@
 package ble
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -46,6 +47,23 @@ func TestClaimOpensWithANewKeyFile(t *testing.T) {
 	}
 	if _, err := OpenWith(t.Context(), Found{}, OpenOptions{KeyPath: file}); !errors.Is(err, os.ErrNotExist) || closes != 1 {
 		t.Fatalf("another command with a missing key file: %v, %d closes; want the error and 1 close", err, closes)
+	}
+}
+
+func TestOpenWithAKeyReadsNoFile(t *testing.T) {
+	closes := 0
+	fakeLink(t, &closes, false, errors.New("the key file was read"))
+	want := bytes.Repeat([]byte{7}, 16)
+	openPlain = func(_ opendisplay.Transport, key []byte) (*opendisplay.Device, error) {
+		if !bytes.Equal(key, want) {
+			t.Errorf("open with the key %x, want %x", key, want)
+		}
+		return &opendisplay.Device{}, nil
+	}
+	t.Cleanup(func() { openPlain = opendisplay.Open })
+	o, err := OpenWith(t.Context(), Found{}, OpenOptions{KeyPath: "/dev/fd/9", Key: want})
+	if err != nil || o.Promoted {
+		t.Fatalf("got %+v, %v; want an open with the key", o, err)
 	}
 }
 

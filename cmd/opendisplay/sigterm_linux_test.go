@@ -109,6 +109,7 @@ func TestAStopEndsAWaitForAFile(t *testing.T) {
 		"stdin":   {"upload", "-d", bluezsim.Address, "-"},
 		"image":   {"upload", "-d", bluezsim.Address, filepath.Join(dir, "image")},
 		"preview": {"upload", "-d", bluezsim.Address, "-dry-run", "-preview", filepath.Join(dir, "preview"), img},
+		"key":     {"info", "-d", bluezsim.Address, "-key-file", filepath.Join(dir, "key")},
 		"config":  {"write-config", "-d", bluezsim.Address, "-y", filepath.Join(dir, "config")},
 	} {
 		if name != "stdin" {
