@@ -67,7 +67,7 @@ func (l *link) config() (*config.Config, error) {
 	return l.cfg, nil
 }
 
-var stdout, stderr io.Writer = os.Stdout, os.Stderr
+var stdout, stderr io.Writer = lineWriter{os.Stdout}, lineWriter{os.Stderr}
 
 const mainHelp = `
 The display: -d ADDRESS or NAME, else $OPENDISPLAY_DEVICE, else the only
@@ -466,9 +466,19 @@ var st = &status{tty: isTerminal(os.Stderr)}
 // stage shows text on the status line of a terminal. An empty text clears the line.
 func (s *status) stage(text string) {
 	if s.tty && text != s.text {
-		fmt.Fprint(stderr, statusLine(text, len(s.text)))
+		prev := len(s.text)
+		s.text = ""
+		fmt.Fprint(stderr, statusLine(text, prev))
 		s.text = text
 	}
+}
+
+type lineWriter struct{ io.Writer }
+
+// Write clears the status line, then writes p, so that no print joins a status text.
+func (w lineWriter) Write(p []byte) (int, error) {
+	st.stage("")
+	return w.Writer.Write(p)
 }
 
 // println prints line on stderr above the status line.

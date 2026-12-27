@@ -11,7 +11,7 @@
 
 ### Output and exit codes
 
-1. **Streams.** Results go to stdout, and status goes to stderr. The status line shows only on a terminal (`isTerminal` asks the terminal driver through `charmbracelet/x/term`, so a serial port or `/dev/zero` is no terminal).
+1. **Streams.** Results go to stdout, and status goes to stderr. The status line shows only on a terminal (`isTerminal` asks the terminal driver through `charmbracelet/x/term`, so a serial port or `/dev/zero` is no terminal). Each print to stdout or stderr clears the status line first (`lineWriter`). Until 2026-12-28 each command had to do this before its print, and three did not: "Reading configBuzzer 0 volume: 50%" (`TestPrintsStandOnTheirOwnLine`).
 2. **Exit codes.** A mistake on the command line (`usageError`) exits with 2. Ctrl-C during a send exits with 130 and prints "interrupted"; the next upload must succeed, so the firmware recovers from the dropped link (`TestHardwareUploadInterrupt`).
 3. **Usage errors first.** A command calls `opener` only after it checks its flags, so a usage error comes before the scan. `claim` with no terminal cannot ask for the code, so it stops before the scan (`TestClaimNeedsTerminal`).
 4. **Device choice.** `devFlags.find` takes the display that `-d` or `$OPENDISPLAY_DEVICE` names (`ble.FindTarget`). With no name it takes the only display in range (`ble.FindTarget` with "", ADR 8 item 31), and several displays are a usage error.

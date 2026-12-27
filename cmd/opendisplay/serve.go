@@ -300,7 +300,8 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	oldOut, oldErr, oldTTY := stdout, stderr, st.tty
 	w := timedConn{c}
 	_ = writeFrame(w, frameVersion, []byte(clientVersion()))
-	stdout, stderr, st.tty, st.text = frameWriter{w, frameOut}, frameWriter{w, frameErr}, req.TTY, ""
+	stdout, stderr = lineWriter{frameWriter{w, frameOut}}, lineWriter{frameWriter{w, frameErr}}
+	st.tty, st.text = req.TTY, ""
 	err := os.Chdir(req.Cwd)
 	if err == nil {
 		sigs := make(chan os.Signal, 1)
