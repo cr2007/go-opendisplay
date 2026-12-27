@@ -229,7 +229,8 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 				d.lost = d.lost || errors.Is(err, ErrSessionLost)
 				return pt, cmp.Or(err, gateErr(pt))
 			}
-			if d.sess != nil && !d.sess.acceptPlain(raw) {
+			mayComePlain := d.sess == nil || d.sess.acceptPlain(raw) || d.lateRefresh(raw)
+			if !mayComePlain {
 				continue
 			}
 			if err := d.plainErr(raw); err != nil {
@@ -240,6 +241,14 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 			return nil, ErrTimeout
 		}
 	}
+}
+
+// lateRefresh reports whether raw is a refresh result that firmware 2.x sent in plaintext,
+// because its session ended in the refresh. The life counts 2 s less: the display rounds to 1 s.
+func (d *Device) lateRefresh(raw []byte) bool {
+	isResult := protocol.IsACK(raw, protocol.RespRefreshSuccess) || protocol.IsACK(raw, protocol.RespRefreshTimeout)
+	mayBeLate := !d.sec2 && d.timeout > 0 && isResult
+	return mayBeLate && time.Since(d.sess.since()) >= d.timeout-2*time.Second
 }
 
 // plainErr returns the error that the plaintext reply raw stands for, or nil.

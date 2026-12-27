@@ -2,10 +2,12 @@ package opendisplay
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -91,5 +93,49 @@ func TestPlainRepliesOfASession(t *testing.T) {
 		if got := d.sess.acceptPlain(c.raw); got != c.take {
 			t.Errorf("plaintext % x: accepted %v, want %v", c.raw, got, c.take)
 		}
+	}
+}
+
+type endsInRefresh struct {
+	*fakeFW
+	after time.Duration
+}
+
+func (e endsInRefresh) Write(frame []byte, withResponse bool) error {
+	err := e.fakeFW.Write(frame, withResponse)
+	if protocol.Code(frame) == protocol.CmdDirectWriteEnd {
+		ack := <-e.notes
+		<-e.notes
+		e.sess = nil
+		e.notes <- ack
+		time.AfterFunc(e.after, func() { e.notes <- []byte{0x00, 0x73} })
+	}
+	return err
+}
+
+func TestSessionThatEndsInTheRefresh(t *testing.T) {
+	for name, c := range map[string]struct {
+		life, after time.Duration
+		want        error
+	}{
+		"the life is over":             {30 * time.Second, 30 * time.Second, nil},
+		"the display counts in full s": {30 * time.Second, 29 * time.Second, nil},
+		"too early, so not proved":     {10 * time.Minute, 30 * time.Second, ErrTimeout},
+		"the life is not known":        {0, 30 * time.Second, ErrTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fw := newFakeFW(t)
+				fw.key = bytes.Repeat([]byte{4}, 16)
+				d, err := Open(endsInRefresh{fw, c.after}, fw.key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.SetSessionTimeout(c.life)
+				if err := d.Send(Frame{Data: panel()}, UploadOptions{}); !errors.Is(err, c.want) {
+					t.Fatalf("%v, want %v", err, c.want)
+				}
+			})
+		})
 	}
 }
