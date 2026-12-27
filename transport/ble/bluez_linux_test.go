@@ -41,6 +41,9 @@ func TestDropped(t *testing.T) {
 		{"other signal", sig(path, "org.freedesktop.DBus.ObjectManager.InterfacesAdded", "org.bluez.Device1", off), false},
 		{"short body", &dbus.Signal{Sender: bluez, Path: path, Name: pc, Body: []any{"org.bluez.Device1"}}, false},
 		{"nil", nil, false},
+		{"BlueZ left", &dbus.Signal{Sender: "org.freedesktop.DBus", Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{"org.bluez", bluez, ""}}, true},
+		{"forged end of BlueZ", &dbus.Signal{Sender: ":1.99", Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{"org.bluez", bluez, ""}}, false},
+		{"another client left", &dbus.Signal{Sender: "org.freedesktop.DBus", Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{":1.7", ":1.7", ""}}, false},
 		{"other sender", &dbus.Signal{Sender: ":1.99", Path: path, Name: pc, Body: []any{"org.bluez.Device1", off, []string{}}}, false},
 	} {
 		if got := dropped(tc.s, path, bluez); got != tc.want {
@@ -593,6 +596,44 @@ func TestOpenOnAHeldMTU(t *testing.T) {
 		if event == "notify" {
 			_ = s.HoldMTU(release)
 		}
+	})
+	inChild(t, s.Bus)
+}
+
+func TestLinkClosesWhenBlueZRestarts(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := opendisplay.Open(c, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closed := time.After(5 * time.Second)
+		for open := true; open; {
+			select {
+			case _, open = <-c.Notifications():
+			case <-closed:
+				t.Fatal("the link is open 4 s after BlueZ restarted")
+			}
+		}
+		if _, err := d.FirmwareVersion(); !errors.Is(err, opendisplay.ErrDisconnected) {
+			t.Errorf("a command after the restart gave %v, want ErrDisconnected", err)
+		}
+		return
+	}
+	s := startSim(t)
+	s.Log(func(_ uint32, event string) {
+		if event != "notify" {
+			return
+		}
+		time.AfterFunc(time.Second, func() {
+			s.Quit()
+			if b, err := dbus.Connect(s.Bus); err == nil {
+				_, _ = b.RequestName("org.bluez", dbus.NameFlagDoNotQueue)
+			}
+		})
 	})
 	inChild(t, s.Bus)
 }

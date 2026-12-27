@@ -480,3 +480,6 @@ func (h heldProps) Get(string, string) (dbus.Variant, *dbus.Error) {
 	<-h
 	return dbus.MakeVariant(uint16(256)), nil
 }
+
+// Quit ends BlueZ with no signal for its devices, as a killed bluetoothd does.
+func (s *Sim) Quit() { _ = s.conn.Close() }
