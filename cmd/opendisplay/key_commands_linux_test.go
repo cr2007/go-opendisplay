@@ -74,16 +74,21 @@ func TestRotateKeepsEachKeyOnDisk(t *testing.T) {
 	}
 }
 
-func TestUnclaimOfAnUnclaimedDisplayKeepsTheKeyFile(t *testing.T) {
+func TestAnUnclaimedDisplayKeepsTheKeyFile(t *testing.T) {
 	t.Parallel()
 	s, file, key := keyed(t)
-	for _, want := range []struct {
+	for _, c := range []struct {
+		args []string
 		code int
-		text string
-	}{{0, "Unclaimed."}, {1, "already reports that it is unclaimed"}} {
-		code, out := output(t, cliOn(t, s)("unclaim", "-y", "-d", bluezsim.Address, "-key-file", file))
-		if code != want.code || !strings.Contains(out, want.text) {
-			t.Errorf("exit %d, want %d and %q\n%s", code, want.code, want.text, out)
+		want string
+	}{
+		{[]string{"unclaim", "-y"}, 0, "Unclaimed."},
+		{[]string{"unclaim", "-y"}, 1, "already reports that it is unclaimed"},
+		{[]string{"rotate-key"}, 1, "is unclaimed, so the key is not in use"},
+	} {
+		code, out := output(t, cliOn(t, s)(append(c.args, "-d", bluezsim.Address, "-key-file", file)...))
+		if code != c.code || !strings.Contains(out, c.want) {
+			t.Errorf("%q: exit %d, want %d and %q\n%s", c.args, code, c.code, c.want, out)
 		}
 		if _, err := opendisplay.Open(s.Display.Connect(), key); !errors.Is(err, opendisplay.ErrUnclaimed) {
 			t.Errorf("the display after unclaim: %v, want ErrUnclaimed", err)

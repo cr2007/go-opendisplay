@@ -258,9 +258,9 @@ func claimWith(t *testing.T, s *bluezsim.Sim, file string, atCode func()) (code 
 func TestClaimSavesTheKeyOfTheDisplay(t *testing.T) {
 	t.Parallel()
 	s, code, out, key := claimOn(t, 0)
-	claimed := code == 0 && key != nil && strings.Contains(out, "Claimed.")
+	claimed := code == 0 && key != nil && strings.Contains(out, "Claimed.") && !strings.Contains(out, "Type the")
 	if !claimed {
-		t.Fatalf("exit %d, key saved %v; want 0, Claimed. and a key\n%s", code, key != nil, out)
+		t.Fatalf("exit %d, key saved %v; want 0, Claimed. with no question, and a key\n%s", code, key != nil, out)
 	}
 	d, err := opendisplay.Open(s.Display.Connect(), key)
 	if err != nil || !d.Encrypted() {
