@@ -121,6 +121,21 @@ func TestShellBackupConfig(t *testing.T) {
 	}
 }
 
+func TestFailedExportSavesNothing(t *testing.T) {
+	dir := t.TempDir()
+	for name, refuse := range map[string]uint16{"none/a.json": 0, "b.json": protocol.CmdConfigRead} {
+		s, fd, _, out, _ := fakeShell(t)
+		fd.refuse = refuse
+		file := filepath.Join(dir, name)
+		if _, err := s.exec("export-config "+file, nil); err == nil || strings.Contains(out.String(), "Saved") {
+			t.Errorf("%s: error %v, output %q; want an error and no success message", name, err, out)
+		}
+		if _, err := os.Stat(file); err == nil {
+			t.Errorf("%s: a file with no config is there", name)
+		}
+	}
+}
+
 func TestWriteConfigKeepsPackets(t *testing.T) {
 	onDisplay := fakeConfig()
 	onDisplay.LengthPrefixed = []config.LengthPrefixedPacket{{Type: 0xAE, Body: []byte{1, 2}}}
@@ -166,7 +181,7 @@ func TestWriteConfigKeepsPackets(t *testing.T) {
 func TestWriteConfigOnADisplayWithoutAUsableConfig(t *testing.T) {
 	for name, cfg := range map[string][]byte{"no config": nil, "a config that does not parse": {1, 2, 3}} {
 		t.Run(name, func(t *testing.T) {
-			_, _, _, out, _ := fakeShell(t)
+			_, _, _, out, errOut := fakeShell(t)
 			fd := newFakeDisplay(t)
 			fd.cfg = cfg
 			dev, err := opendisplay.Open(fd, nil)
@@ -178,6 +193,9 @@ func TestWriteConfigOnADisplayWithoutAUsableConfig(t *testing.T) {
 			}
 			if _, err := config.Parse(fd.written, false); err != nil || !strings.Contains(out.String(), "Config written.") {
 				t.Errorf("written config: %v, output %q", err, out)
+			}
+			if warned := strings.Contains(errOut.String(), "can change the encryption"); warned != (cfg != nil) {
+				t.Errorf("a key warning: %v; want one only when the display can hold a key", warned)
 			}
 		})
 	}
