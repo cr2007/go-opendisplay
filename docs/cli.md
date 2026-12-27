@@ -210,7 +210,7 @@ and its callers refuse a folder that is a link, that belongs to another user, or
 
 ## Stop a command
 
-Press Ctrl-C once. The CLI prints a line at once, stops the melody and closes the connection. This can take up to 5 s.
+Press Ctrl-C once. The CLI prints a line at once, stops the melody and closes the connection. This can take up to 7 s.
 Press Ctrl-C again to quit at once.
 
 SIGTERM (`kill`, `timeout`, `systemctl stop`) does the same, and it also ends a shell or `serve`. So does SIGHUP, which

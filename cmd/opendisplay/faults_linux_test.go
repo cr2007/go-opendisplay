@@ -444,3 +444,45 @@ func TestCtrlCStopsTheMelody(t *testing.T) {
 		})
 	}
 }
+
+func TestAStopEndsTheMelodyOfANewLink(t *testing.T) {
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		s := bluezsim.Start(t, mono.config())
+		var writes, atClose atomic.Int32
+		// Step 1: The config read, reboot, a new link with a config read, then the melody. Stop there.
+		s.Hook(func(who uint32, method string) *dbus.Error {
+			switch {
+			case method == "WriteValue" && writes.Add(1) == 4:
+				_ = syscall.Kill(int(who), sig)
+				time.Sleep(slow * 200 * time.Millisecond)
+			case method == "Disconnect" && writes.Load() >= 4:
+				atClose.CompareAndSwap(0, writes.Load())
+			}
+			return nil
+		})
+		cmd := cliOn(t, s)("shell", "-d", bluezsim.Address)
+		cmd.Stdin = strings.NewReader("reboot\nbuzz -melody \"" + strings.TrimSpace(strings.Repeat("A5:1000 ", 60)) + "\"\n")
+		if _, out := output(t, cmd); atClose.Load() != 5 {
+			t.Errorf("%v: %d writes before the Disconnect, want 5: the stop frame follows the melody\n%s", sig, atClose.Load(), out)
+		}
+	}
+}
+
+func TestPreviewToAClosedPipeExitsLikeStdout(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+	cmd := cliOn(t, s)("upload", "-d", bluezsim.Address, "-dry-run", "-preview", "/dev/stdout", stripes(t, mono, "a.png"))
+	var e strings.Builder
+	cmd.Stdout, cmd.Stderr = w, &e
+	_ = cmd.Run()
+	_ = w.Close()
+	if code := cmd.ProcessState.ExitCode(); code != 141 || strings.Contains(e.String(), "error") {
+		t.Errorf("exit %d, stderr %q; want 141 and no error", code, e.String())
+	}
+}

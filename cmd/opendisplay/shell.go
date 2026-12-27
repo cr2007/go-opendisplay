@@ -114,7 +114,7 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 		if err != nil {
 			return nil, err
 		}
-		l, err := s.d.open(ctx, s.base, f)
+		l, err := s.d.open(ctx, context.WithoutCancel(s.base), f)
 		if err != nil {
 			return nil, err
 		}
