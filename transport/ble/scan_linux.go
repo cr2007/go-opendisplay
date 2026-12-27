@@ -91,7 +91,8 @@ func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
 }
 
 // deviceChanged merges changes into a known device.
-// It gives a report when the advert data or the RSSI changed.
+// It gives a report when the advert data or the RSSI changed, and a cached report
+// when the device connected: it then sends no more adverts.
 func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[string]dbus.Variant) (Found, bool, error) {
 	props, ok := st.devices[p]
 	if iface != "org.bluez.Device1" || !ok {
@@ -102,10 +103,12 @@ func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[
 	}
 	_, md := changes["ManufacturerData"]
 	_, rssi := changes["RSSI"]
-	if !md && !rssi {
+	connected, _ := changes["Connected"].Value().(bool)
+	advert := md || rssi
+	if !advert && !connected {
 		return Found{}, false, nil
 	}
-	f, ok := foundFrom(props, false)
+	f, ok := foundFrom(props, !advert)
 	return f, ok, nil
 }
 

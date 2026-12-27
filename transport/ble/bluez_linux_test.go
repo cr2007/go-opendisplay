@@ -637,3 +637,22 @@ func TestLinkClosesWhenBlueZRestarts(t *testing.T) {
 	})
 	inChild(t, s.Bus)
 }
+
+func TestScanFindsADisplayThatConnectsDuringIt(t *testing.T) {
+	s := startSim(t)
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", s.Bus)
+	other := busConn(t, s.Bus)
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "StartDiscovery" {
+			_ = other.Object("org.bluez", macPath(bluezsim.Address)).Call("org.bluez.Device1.Connect", 0).Err
+		}
+		return nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var got Found
+	_ = scanOnce(ctx, func(f Found) { got = f; cancel() })
+	if got.Address != bluezsim.Address || !got.Cached {
+		t.Fatalf("another program connected during the scan: got %+v, want a cached report", got)
+	}
+}
