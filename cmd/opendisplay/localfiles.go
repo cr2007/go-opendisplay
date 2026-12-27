@@ -74,6 +74,8 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
 		_ = os.Remove(temp("preview.png"))
 		_ = os.Remove(dir)
 	}()
+	defer func(w io.Writer) { stderr = w }(stderr)
+	stderr = renamed{stderr, strings.NewReplacer(temp("image"), sourceName(image), temp("preview.png"), preview)}
 	out := slices.Clone(args[:len(args)-1])
 	if n := len(out); n > 0 && out[n-1] == "--" {
 		out = out[:n-1]
@@ -94,6 +96,17 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
 		return cmp.Or(unlessDone(ctx, func() error { return copyPreview(preview, temp("preview.png")) }), err)
 	}
 	return err
+}
+
+type renamed struct {
+	w     io.Writer
+	names *strings.Replacer
+}
+
+// Write sends p to w, with the names of the caller in place of the temporary ones.
+func (r renamed) Write(p []byte) (int, error) {
+	_, err := r.names.WriteString(r.w, string(p))
+	return len(p), err
 }
 
 // uploadPaths gives the image and the -preview path of the upload args. ok is

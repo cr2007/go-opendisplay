@@ -107,6 +107,18 @@ func TestServeRefusesAFifoFromAnOlderCaller(t *testing.T) {
 	}
 }
 
+func TestServeErrorNamesTheFileOfTheCaller(t *testing.T) {
+	t.Parallel()
+	cli := serveOnSim(t)
+	for path, want := range map[string]string{"-": "decode stdin:", "/dev/stdin": "decode /dev/stdin:"} {
+		cmd := cli("upload", "-d", bluezsim.Address, path)
+		cmd.Stdin = strings.NewReader("no image")
+		if code, out := output(t, cmd); code != 1 || !strings.Contains(out, want) {
+			t.Errorf("upload %s: exit %d, want 1 and %q\n%s", path, code, want, out)
+		}
+	}
+}
+
 func TestExifFromAPipe(t *testing.T) {
 	t.Parallel()
 	s := bluezsim.Start(t, mono.config())
