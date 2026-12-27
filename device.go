@@ -665,8 +665,11 @@ func (d *Device) Buzzer(instance byte, cfg payload.BuzzerActivateConfig) error {
 // empty pattern. It reads the reply for at most 1 s.
 func (d *Device) StopBuzzer(instance byte) error {
 	stop, _ := payload.BuzzerActivateConfig{Patterns: []payload.BuzzerPattern{{}}}.Bytes()
+	if err := d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, stop), protocol.CmdBuzzer, time.Second, buzzerReasons); err != nil {
+		return err
+	}
 	d.buzzUntil = time.Time{}
-	return d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, stop), protocol.CmdBuzzer, time.Second, buzzerReasons)
+	return nil
 }
 
 // waitBuzzer waits until the last melody of d ends, so that a refresh does
