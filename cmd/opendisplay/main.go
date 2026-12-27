@@ -390,7 +390,7 @@ func hint(err error) string {
 		return wrongKeyHint
 	case errors.Is(err, opendisplay.ErrClaimUnknown):
 		return `run "opendisplay info" with the same flags. It opens the display only when the claim went through. When it reports unclaimed, run "opendisplay claim" again`
-	case sharedLink:
+	case sharedLink && linkFault(err):
 		return "the display was connected before this command: another program, such as serve, may use the link. Stop it, or run the command through it"
 	case errors.Is(err, opendisplay.ErrSessionLost):
 		return "the display ended the encrypted session. Run the command again"
@@ -412,6 +412,18 @@ func hint(err error) string {
 		return "this display needs a firmware 3.0 config migration. This tool cannot do it yet"
 	}
 	return ""
+}
+
+// linkFault reports whether another program on the same link can cause err: a
+// lost link or session, no reply, or a reply that does not fit the command.
+func linkFault(err error) bool {
+	if _, refused := errors.AsType[*protocol.AuthError](err); refused {
+		return true
+	}
+	lost := []error{opendisplay.ErrTimeout, opendisplay.ErrDisconnected, opendisplay.ErrSessionLost, opendisplay.ErrIntegrity}
+	texts := []string{"decrypt response", "unexpected reply", "unexpected frame", "SEC2: fragment", "write to the display"}
+	return slices.ContainsFunc(lost, func(e error) bool { return errors.Is(err, e) }) ||
+		slices.ContainsFunc(texts, func(t string) bool { return strings.Contains(err.Error(), t) })
 }
 
 // bluetoothHint gives one step for the cause that the Bluetooth error text msg

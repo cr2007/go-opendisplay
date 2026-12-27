@@ -337,6 +337,28 @@ func TestSharedLinkHint(t *testing.T) {
 	}
 }
 
+// TestSharedLinkHintNeedsALinkFault checks that a fault of another cause on a
+// shared link does not blame another program.
+func TestSharedLinkHintNeedsALinkFault(t *testing.T) {
+	t.Cleanup(func() { sharedLink = false })
+	sharedLink = true
+	const other = "another program"
+	_, noFolder := os.CreateTemp(filepath.Join(t.TempDir(), "none"), "x")
+	for _, err := range []error{noFolder, opendisplay.ErrPanelBusy, opendisplay.ErrNoConfig, opendisplay.ErrUnclaimed, opendisplay.ErrRefreshTimeout,
+		errors.New("this display has no buzzer"), errors.New("unexpected end of JSON input")} {
+		if h := hint(err); strings.Contains(h, other) {
+			t.Errorf("%v: hint %q blames another program", err, h)
+		}
+	}
+	for _, err := range []error{opendisplay.ErrTimeout, opendisplay.ErrDisconnected, opendisplay.ErrSessionLost, opendisplay.ErrIntegrity,
+		&protocol.AuthError{Status: protocol.AuthGeneric}, errors.New("waiting for refresh: unexpected reply 00 40"),
+		errors.New("pipe END: unexpected frame 00 40"), errors.New("SEC2: fragment 00 55 02 01 out of order")} {
+		if h := hint(fmt.Errorf("upload: %w", err)); !strings.Contains(h, other) {
+			t.Errorf("%v: hint %q, want another program", err, h)
+		}
+	}
+}
+
 func TestSessionLostHint(t *testing.T) {
 	err := fmt.Errorf("%w: the display asks for the key again", opendisplay.ErrSessionLost)
 	if h := hint(err); strings.Contains(h, "key file") || !strings.Contains(h, "again") {
