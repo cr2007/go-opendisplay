@@ -129,11 +129,11 @@ func stopContext() context.Context {
 		signal.Stop(sigs)
 		if sig != os.Interrupt {
 			cancel(errTerminated)
-			fmt.Fprint(os.Stderr, "stopping (send SIGTERM again to quit at once)\n")
+			fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr), "send SIGTERM"))
 		} else {
 			cancel(nil)
 			if !ownCtrlC.Load() {
-				fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr)))
+				fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr), "press Ctrl-C"))
 			}
 		}
 		close(said)
@@ -149,10 +149,10 @@ var (
 	waitStopping = func() {}
 )
 
-// stoppingLine gives the line that the first Ctrl-C prints at once: the stop
-// starts, and a second Ctrl-C quits. On a terminal it starts below the ^C.
-func stoppingLine(tty bool) string {
-	line := "stopping (press Ctrl-C again to quit at once)\n"
+// stoppingLine gives the line that the first Ctrl-C or stop signal prints at once: the stop
+// starts, and again quits. On a terminal it starts below the ^C or the status line.
+func stoppingLine(tty bool, again string) string {
+	line := "stopping (" + again + " again to quit at once)\n"
 	if tty {
 		return "\n" + line
 	}
@@ -162,7 +162,8 @@ func stoppingLine(tty bool) string {
 // run runs the command in args and gives its exit status: 130 after Ctrl-C,
 // 143 after SIGTERM, and 0 for serve after SIGTERM.
 func run(ctx context.Context, args []string) int {
-	err := cmp.Or(dispatch(ctx, args), results.err)
+	err := dispatch(ctx, args)
+	err = cmp.Or(err, results.err)
 	terminated := context.Cause(ctx) == errTerminated || errors.Is(err, errTerminated)
 	interrupted := err != nil && ctx.Err() != nil
 	if !terminated && !interrupted {

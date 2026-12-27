@@ -47,10 +47,10 @@ func isASCII(s string) bool {
 
 func TestStoppingLine(t *testing.T) {
 	const line = "stopping (press Ctrl-C again to quit at once)\n"
-	if got := stoppingLine(false); got != line {
+	if got := stoppingLine(false, "press Ctrl-C"); got != line {
 		t.Errorf("no terminal: %q, want %q", got, line)
 	}
-	if got := stoppingLine(true); got != "\n"+line {
+	if got := stoppingLine(true, "press Ctrl-C"); got != "\n"+line {
 		t.Errorf("terminal: %q, want the line below the echoed ^C", got)
 	}
 }
