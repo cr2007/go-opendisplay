@@ -13,7 +13,8 @@
    protocol.AckedIndexes. It sends new chunks inside the window, resends a
    chunk below the highest ACKed one, and probes with the window base on a
    timeout or at a short tail. The rewind is not here: it is only for a device
-   with no selective repeat, and both firmwares always have it.
+   with no selective repeat, and both firmwares always have it. An upload that
+   gives up after 2 timeouts with no progress (stallLimit) only stops early.
 
    Links: data frames keep their order but can get lost. ACKs can get lost.
    With AckFIFO FALSE they also come back repeated and in any order. The
@@ -91,14 +92,12 @@ LoseAck == /\ AckFIFO /\ acks # <<>> /\ acks' = Tail(acks)
 ----------------------------------------------------------------------------
 \* Device
 
-InQueue(c) == \E q \in queue : q.seq = c
-\* pipeChunkReceived: below expected within the accepted depth, or queued.
-Received(c) == LET below == Mod(Mod(e) - 1 - c)
-                   depth == IF e < M THEN e ELSE M
-               IN below < depth \/ InQueue(c)
-
-AckNow == [hs |-> IF hasRx THEN hs ELSE Mod(e - 1),
-           mask |-> {i \in 0..(M - 1) : Received(Mod((IF hasRx THEN hs ELSE Mod(e - 1)) - 1 - i))}]
+\* The ACK for the next chunk x, the queue q and the highest number h. A bit is
+\* set for a chunk below x within the accepted depth, or queued (pipeChunkReceived).
+AckOf(x, q, h) == LET depth == IF x < M THEN x ELSE M
+                  IN [hs |-> h, mask |-> {i \in 0..(M - 1) :
+                        LET c == Mod(h - 1 - i)
+                        IN Mod(x - 1 - c) < depth \/ \E r \in q : r.seq = c}]
 
 NewHs(c) == IF ~hasRx THEN c
             ELSE LET f == Mod(c - hs) IN IF f # 0 /\ f <= M THEN c ELSE hs
@@ -138,12 +137,7 @@ Deliver == /\ c2d # <<>> /\ ~fatal
                     /\ UNCHANGED <<e, queue, hs, hasRx, stream, collision>>
            /\ c2d' = Tail(c2d)
            /\ \/ acks' = acks
-              \/ acks' = Append(acks, [hs |-> IF hasRx' THEN hs' ELSE Mod(e' - 1),
-                                     mask |-> LET h8 == IF hasRx' THEN hs' ELSE Mod(e' - 1)
-                                                  dep == IF e' < M THEN e' ELSE M
-                                              IN {i \in 0..(M - 1) :
-                                                    LET c == Mod(h8 - 1 - i)
-                                                    IN Mod(Mod(e') - 1 - c) < dep \/ \E q \in queue' : q.seq = c}])
+              \/ acks' = Append(acks, AckOf(e', queue', IF hasRx' THEN hs' ELSE Mod(e' - 1)))
            /\ UNCHANGED <<base, next, acked, highest, sends>>
 
 \* A 7-byte plaintext 00 81 frame. Before the fix, device.go read gave it to the
