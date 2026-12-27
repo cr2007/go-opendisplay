@@ -156,11 +156,29 @@ func TestWriteConfigOnADisplayWithoutAUsableConfig(t *testing.T) {
 	}
 }
 
+func TestKeyWarningStandsOnItsOwnLine(t *testing.T) {
+	_, _, _, _, errOut := fakeShell(t)
+	old := st
+	st = &status{tty: true}
+	t.Cleanup(func() { st = old })
+	st.stage("Reading config")
+	c := fakeConfig()
+	c.Security = &config.SecurityConfig{EncryptionEnabled: 1, EncryptionKey: config.EncryptionKey{1}}
+	dev, err := opendisplay.Open(newFakeDisplay(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warnKey(dev, fakeConfig(), c)
+	if got := errOut.String(); !strings.Contains(got, "\rwarning: ") {
+		t.Errorf("the warning joins the status text: %q", got)
+	}
+}
+
 func TestWriteConfigDiscardNeedsNoRead(t *testing.T) {
 	for _, discard := range []bool{false, true} {
 		_, _, _, _, _ = fakeShell(t)
 		fd := newFakeDisplay(t)
-		fd.badRead = true
+		fd.refuse = protocol.CmdConfigRead
 		dev, err := opendisplay.Open(fd, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -191,17 +209,28 @@ func TestWriteConfigWarnsAboutTheKey(t *testing.T) {
 		c.Security = &config.SecurityConfig{EncryptionEnabled: 1, EncryptionKey: config.EncryptionKey{b}}
 		return c
 	}
+	keyOff := withKey(1)
+	keyOff.Security.EncryptionEnabled = 0
 	for _, c := range []struct {
 		name          string
 		major         byte
 		display, file *config.Config
 		want          string
+		discard       bool
+		damaged       bool
+		refuse, drop  uint16
 	}{
-		{"another key", 2, withKey(1), withKey(2), "the key file must hold"},
-		{"encryption on", 2, fakeConfig(), withKey(2), "the key file must hold"},
-		{"encryption off", 2, withKey(1), fakeConfig(), "delete the key file"},
-		{"the same key", 2, withKey(1), withKey(1), ""},
-		{"firmware 3 keeps its key", 3, withKey(1), fakeConfig(), ""},
+		{name: "another key", major: 2, display: withKey(1), file: withKey(2), want: "the key file must hold"},
+		{name: "encryption on", major: 2, display: fakeConfig(), file: withKey(2), want: "the key file must hold"},
+		{name: "encryption off", major: 2, display: withKey(1), file: fakeConfig(), want: "delete the key file"},
+		{name: "the same key", major: 2, display: withKey(1), file: withKey(1)},
+		{name: "firmware 3 keeps its key", major: 3, display: withKey(1), file: fakeConfig()},
+		{name: "a key that is off", major: 2, display: keyOff, file: fakeConfig()},
+		{name: "another key with -discard", major: 2, display: withKey(1), file: withKey(2), want: "the key file must hold", discard: true},
+		{name: "a damaged config that can hold a key", major: 2, display: withKey(1), file: fakeConfig(), want: "delete the key file", damaged: true},
+		{name: "a read that fails with -discard", major: 2, display: withKey(1), file: withKey(2), want: "the key file must hold", discard: true, refuse: protocol.CmdConfigRead},
+		{name: "no version", major: 2, display: withKey(1), file: withKey(2), want: "the key file must hold", refuse: protocol.CmdFirmwareVersion},
+		{name: "a link that drops at the write", major: 2, display: withKey(1), file: withKey(2), want: "the key file must hold", drop: protocol.CmdConfigWrite},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, _, _, _, errOut := fakeShell(t)
@@ -209,16 +238,17 @@ func TestWriteConfigWarnsAboutTheKey(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fd.major = c.major
+			fd.major, fd.refuse, fd.drop = c.major, c.refuse, c.drop
+			if c.damaged {
+				fd.cfg = fd.cfg[:len(fd.cfg)-3]
+			}
 			dev, err := opendisplay.Open(fd, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := writeConfig(dev, c.file, false, false); err != nil {
-				t.Fatal(err)
-			}
-			if fd.written == nil {
-				t.Error("nothing written")
+			err = writeConfig(dev, c.file, false, c.discard)
+			if written := c.drop == 0; (err == nil) != written || (fd.written != nil) != written {
+				t.Errorf("error %v, %d bytes written; want a write: %v", err, len(fd.written), written)
 			}
 			got := errOut.String()
 			warns := strings.Contains(got, "warning")

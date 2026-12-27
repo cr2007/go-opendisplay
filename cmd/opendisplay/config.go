@@ -146,27 +146,27 @@ func confirmWrite(ctx context.Context, f ble.Found) error {
 }
 
 // writeConfig writes c to the display. First it compares c with the config of
-// the display, or with an empty one when that has none or does not parse, or
-// when discard is set and the read fails: checkPackets, not with discard, and warnKey.
+// the display: checkPackets, but not with discard, and warnKey. A config that
+// does not parse does not stop it, and with discard no read error does.
 func writeConfig(dev *opendisplay.Device, c *config.Config, keep, discard bool) error {
-	// Step 1: compare c with the config of the display
+	// Step 1: compare c with the config of the display, nil when it is not known
 	st.stage("Reading config")
 	on, err := dev.Config()
-	noNeed := discard || errors.Is(err, opendisplay.ErrNoConfig) || errors.Is(err, config.ErrParse)
-	if err != nil && !noNeed {
+	canGoOn := discard || errors.Is(err, config.ErrParse)
+	switch {
+	case errors.Is(err, opendisplay.ErrNoConfig):
+		on = &config.Config{}
+	case err != nil && canGoOn:
+		on = nil
+	case err != nil:
 		return err
 	}
-	if err != nil {
-		on = &config.Config{}
-	}
-	if !discard {
+	if on != nil && !discard {
 		if err := checkPackets(on, c, keep); err != nil {
 			return err
 		}
 	}
-	if err := warnKey(dev, on, c); err != nil {
-		return err
-	}
+	warnKey(dev, on, c)
 	// Step 2: write c
 	raw, err := config.Serialize(c)
 	if err != nil {
@@ -182,23 +182,25 @@ func writeConfig(dev *opendisplay.Device, c *config.Config, keep, discard bool) 
 }
 
 // warnKey says before the write of c that a firmware 2.x display then needs
-// another key, or none. Firmware 3.x does not take a key from a config.
-func warnKey(dev *opendisplay.Device, on, c *config.Config) error {
-	next := activeKey(c)
-	if next == activeKey(on) {
-		return nil
+// another key, or none. It also says so when the config on the display, or the
+// version, is not known. Firmware 3.x does not take a key from a config.
+func warnKey(dev *opendisplay.Device, on, c *config.Config) {
+	next, changes := activeKey(c), "can change"
+	if on != nil {
+		if next == activeKey(on) {
+			return
+		}
+		changes = "changes"
 	}
-	v, err := dev.FirmwareVersion()
-	if err != nil || v.Major >= 3 {
-		return err
+	if v, err := dev.FirmwareVersion(); err == nil && v.Major >= 3 {
+		return
 	}
 	step := "the key file must hold the encryption_key of the config file"
 	if next == (config.EncryptionKey{}) {
 		step = "delete the key file"
 	}
-	fmt.Fprintf(stderr, "warning: this write changes the encryption of the display at once, also when the link drops before the reply. "+
-		"After it, %s, or no command opens the display\n", step)
-	return nil
+	st.println("warning: this write " + changes + " the encryption of the display at once, also when the link drops before the reply. " +
+		"After it, " + step + ", or no command opens the display")
 }
 
 // activeKey gives the key that c turns on, or the zero key without encryption.

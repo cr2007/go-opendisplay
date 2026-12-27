@@ -64,8 +64,8 @@ type fakeDisplay struct {
 	onClose     func()
 	direct      bool
 	hold, drop  uint16
+	refuse      uint16
 	major       byte
-	badRead     bool
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -100,12 +100,10 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		select {}
 	case f.drop:
 		close(f.notes)
+	case f.refuse:
+		f.notes <- []byte{0xFF, byte(f.refuse), 0x01, 0x00}
 	case protocol.CmdConfigRead:
 		f.configReads++
-		if f.badRead {
-			f.notes <- []byte{0xFF, 0x40, 0x01, 0x00}
-			return nil
-		}
 		if f.cfg == nil {
 			f.notes <- []byte{0xFF, 0x40, 0x00, 0x00}
 		}

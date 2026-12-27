@@ -51,6 +51,7 @@ A string that is longer than its field is also an error (2026-12-23): the Wi-Fi 
 13. **A write that changes the key says so first (2026-12-27).** Firmware 2.27.1 loads a saved config at once and ends the session before it answers (`communication.cpp:204-216`, `648-652`). After a config with another key, the key file is wrong, and each command fails, also the reboot that the CLI asks for. The CLI said nothing. Now `write-config` compares the key that is on in both configs. When they differ, it prints a warning before the write, so the person also sees it when the link drops before the reply (`warnKey`).
    - The CLI does not change the key file. The config file holds the key, so nothing is lost.
    - Firmware 3.x gets no warning. It refuses another key (0x11), and it keeps its key when the file has none (`shared/core/od_cfg_policy.h` in 3.4.0).
+   - A config that does not parse can still hold a key: the firmware keeps what it read before the damage (`config_parser.cpp:645-665`). Then, and when the version read fails, the warning also shows. It never stops the write.
    - Test: `TestWriteConfigWarnsAboutTheKey`.
    - With `-discard`, a read that fails does not stop the write. This flag is the way out when the display cannot give its config, for example when it loses parts of a long one (`TestWriteConfigDiscardNeedsNoRead`).
 
