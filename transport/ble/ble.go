@@ -283,6 +283,9 @@ func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Fou
 		return nil, f, err
 	}
 	o, err := OpenWith(ctx, f, OpenOptions{Target: target, KeyPath: keyPath})
+	if o.Conn != nil {
+		f = o.Found
+	}
 	return o.Device, f, err
 }
 
@@ -304,11 +307,14 @@ type OpenOptions struct {
 
 // Opened is the result of [OpenWith]. On an error Device is nil and the link
 // is closed. Promoted is true when the display used the staged key and the key
-// file was changed to it, also when that change failed.
+// file was changed to it, also when that change failed. Found is the scan
+// report before the connect. It is newer than the argument of OpenWith when the
+// connect had to scan again.
 type Opened struct {
 	Device   *opendisplay.Device
 	Conn     *Conn
 	Promoted bool
+	Found    Found
 }
 
 var (
@@ -350,7 +356,7 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 		_ = conn.Close()
 		d = nil
 	}
-	return Opened{Device: d, Conn: conn, Promoted: promoted}, err
+	return Opened{Device: d, Conn: conn, Promoted: promoted, Found: conn.found}, err
 }
 
 // OpenFound connects to a display that a scan found and opens it with its key file
@@ -366,6 +372,7 @@ type Conn struct {
 	char   bluetooth.DeviceCharacteristic
 	frame  int
 	reply  int
+	found  Found
 	notes  chan []byte
 	gone   chan struct{}
 	addr   string
@@ -459,14 +466,19 @@ func disconnectWithin(disconnect func() error) error {
 func Connect(f Found) (*Conn, error) { return connect(context.Background(), f) }
 
 // connect is [Connect], which the end of ctx stops. When BlueZ removed the
-// device object, it scans for f before the next attempt.
+// device object, it scans for f before the next attempt, and Conn.found is
+// then the new report, except when the report before had the reboot flag.
 func connect(ctx context.Context, f Found) (*Conn, error) {
 	listenDrops()
 	return connectRetry(func() (*Conn, error) {
 		c, err := connectOnce(ctx, f)
 		if err != nil && strings.Contains(err.Error(), objectGone) {
-			if _, serr := FindTarget(ctx, f.Address); serr != nil {
+			again, serr := FindTarget(ctx, f.Address)
+			if serr != nil {
 				return nil, serr
+			}
+			if !f.Rebooted() {
+				f = again
 			}
 		}
 		return c, err
@@ -490,7 +502,7 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
-	c := &Conn{dev: dev, notes: make(chan []byte, 1024), gone: make(chan struct{}), addr: f.addr.String(), shared: shared}
+	c := &Conn{dev: dev, notes: make(chan []byte, 1024), gone: make(chan struct{}), found: f, addr: f.addr.String(), shared: shared}
 	c.release = sync.OnceValue(c.disconnect)
 	// Step 1: Track the link before the setup, so that a drop in it closes c.
 	track(c)

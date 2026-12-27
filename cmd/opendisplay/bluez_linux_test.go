@@ -152,6 +152,46 @@ func TestUploadReadsTheStateAfterTheConnect(t *testing.T) {
 	}
 }
 
+func TestUploadAfterARestartDuringTheConnect(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		removed bool
+		flags   []string
+		want    string
+	}{
+		{"BlueZ removed the device, so the connect scans again", true, nil, "Done in"},
+		{"no second scan, with -verify", false, []string{"-verify"}, "Done in"},
+		{"no second scan: the known limit of ADR 7 item 11", false, nil, "No pixel changed since the last upload"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := bluezsim.Start(t, partialConfig())
+			cli, state, a := cliOn(t, s), filepath.Join(t.TempDir(), "state"), stripes(t, mono, "a.png")
+			upload := append(append([]string{"upload", "-d", bluezsim.Address, "-state", state}, c.flags...), a)
+			if code, out := output(t, cli(upload...)); code != 0 {
+				t.Fatalf("exit %d\n%s", code, out)
+			}
+			var once sync.Once
+			s.Hook(func(_ uint32, method string) (err *dbus.Error) {
+				if method == "Connect" {
+					once.Do(func() {
+						s.Reboot()
+						if c.removed {
+							s.Remove()
+							err = dbus.NewError("org.bluez.Error.Failed", []any{"br-connection-canceled"})
+						}
+					})
+				}
+				return err
+			})
+			if code, out := output(t, cli(upload...)); code != 0 || !strings.Contains(out, c.want) {
+				t.Errorf("exit %d, want 0 and %q\n%s", code, c.want, out)
+			}
+		})
+	}
+}
+
 func TestClaimKeepsAnExistingKeyFile(t *testing.T) {
 	t.Parallel()
 	s := bluezsim.Start(t, mono.config())

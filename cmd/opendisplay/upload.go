@@ -146,7 +146,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	st.stage("")
 	switch res {
 	case opendisplay.Unchanged:
-		fmt.Fprintln(stderr, "No pixel changed. Nothing sent.")
+		fmt.Fprintln(stderr, "No pixel changed since the last upload. Nothing sent.")
 		return nil
 	case opendisplay.UpdatedPartial:
 		fmt.Fprintf(stderr, "Partial refresh in %s.\n", secs(time.Since(start)))

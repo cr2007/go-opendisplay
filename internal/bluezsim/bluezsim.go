@@ -292,6 +292,18 @@ func (s *Sim) Remove() {
 	_ = s.conn.Emit("/", "org.freedesktop.DBus.ObjectManager.InterfacesRemoved", device, []string{"org.bluez.Device1"})
 }
 
+const rebootFlag = 0x02
+
+// Reboot restarts the display: the link drops, the etag is gone, and the advert
+// has the reboot flag until the next connect.
+func (s *Sim) Reboot() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drop()
+	_ = s.Display.Connect().Write(protocol.Frame(protocol.CmdReboot), true)
+	s.msd[13] |= rebootFlag
+}
+
 // missing gives the libdbus error of a call on path while the device is
 // removed, or nil. It takes s.mu.
 func (s *Sim) missing(path dbus.ObjectPath, method, sig, iface string) *dbus.Error {
@@ -403,6 +415,7 @@ func (d dev) Connect(from dbus.Sender) *dbus.Error {
 			d.s.link = d.s.Display.Connect()
 			go d.s.forward(d.s.link)
 		}
+		d.s.msd[13] &^= rebootFlag
 		d.s.changed(device, "org.bluez.Device1", map[string]dbus.Variant{"Connected": dbus.MakeVariant(true), "ServicesResolved": dbus.MakeVariant(true)})
 	})
 }

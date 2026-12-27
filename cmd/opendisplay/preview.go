@@ -537,7 +537,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.done(map[opendisplay.UpdateResult]string{
 			opendisplay.UpdatedFull:    "Full refresh in " + secs(msg.d) + ".",
 			opendisplay.UpdatedPartial: "Partial refresh in " + secs(msg.d) + ". No flash.",
-			opendisplay.Unchanged:      "No pixel changed. Nothing sent.",
+			opendisplay.Unchanged:      "No pixel changed since the last upload. Nothing sent.",
 		}[msg.res], nil))
 	case doneMsg:
 		m.acting = false
