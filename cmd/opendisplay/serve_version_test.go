@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -47,6 +48,16 @@ func TestForwardNamesAServeOfAnotherBuild(t *testing.T) {
 				t.Fatalf("code %d, ok %v, err %v, stderr %q; want code %d and stderr %q", code, ok, err, errOut, tc.code, usage+tc.want)
 			}
 		})
+	}
+}
+
+func TestForwardSaysThatAStartedCommandWasCut(t *testing.T) {
+	var b bytes.Buffer
+	_ = writeFrame(&b, frameVersion, []byte(clientVersion()))
+	_, ok, _, _, err := scriptedCall(t, b.Bytes())
+	wrongText := !ok || err == nil || !strings.Contains(err.Error(), "serve closed the link before the command ended")
+	if wrongText {
+		t.Fatalf("ok %v, err %v; want that the command did not end", ok, err)
 	}
 }
 

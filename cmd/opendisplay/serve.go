@@ -358,11 +358,12 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	missed := "started. Run the command again"
 	lost := func() error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.New("serve closed the link before the command ended")
+		return errors.New("serve closed the link before the command " + missed)
 	}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return 0, true, lost()
@@ -375,6 +376,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 		if err != nil {
 			return 0, true, lost()
 		}
+		missed = "ended"
 		switch typ {
 		case frameVersion:
 			serveVersion = string(p)
