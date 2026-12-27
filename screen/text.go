@@ -20,6 +20,7 @@ type Font struct {
 	file   string
 	load   func() *opentype.Font
 	caller bool
+	meter  *cffMeter
 }
 
 const maxEm = 16
@@ -178,7 +179,11 @@ func (st Style) fits(r rune) (ok bool) {
 	if err != nil {
 		return false
 	}
-	segs, err := f.LoadGlyph(&buf, g, ppem, nil)
+	load := f.LoadGlyph
+	if st.Font.meter != nil {
+		load = st.Font.meter.LoadGlyph
+	}
+	segs, err := load(&buf, g, ppem, nil)
 	if err != nil {
 		return false
 	}

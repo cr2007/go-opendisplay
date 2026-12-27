@@ -3,11 +3,14 @@ package screen
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"image"
 	"maps"
 	"os"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/image/font/opentype"
@@ -369,6 +372,104 @@ func TestNewFontsBoundsTableCopies(t *testing.T) {
 			t.Errorf("%s: %d byte file: %d bytes allocated", c.name, len(c.data), n)
 		}
 	}
+}
+
+// callFont gives a CFF font with a square as glyph 1, and in which r has glyph 2. Glyph 2 calls a
+// subroutine that calls the next one fan times, for depth levels; the last one draws 3 lines.
+func callFont(t testing.TB, r rune, fan, depth int) []byte {
+	index := func(items ...[]byte) []byte {
+		b, at := append(u16s(len(items)), 2, 0, 1), 1
+		for _, it := range items {
+			at += len(it)
+			b = append(b, u16s(at)...)
+		}
+		return append(b, bytes.Join(items, nil)...)
+	}
+	call := func(i int) []byte { return []byte{byte(32 + i), 29} }
+	const zero, hundred, minusHundred = 139, 239, 39
+	const hlineto, ret, endchar, hmoveto = 6, 11, 14, 22
+	lines := []byte{hundred, hundred, minusHundred, hlineto}
+	var subrs [][]byte
+	for i := range depth {
+		subrs = append(subrs, append(bytes.Repeat(call(i+1), fan), ret))
+	}
+	subrs = append(subrs, append(bytes.Clone(lines), ret))
+	head := append([]byte{1, 0, 4, 2}, index([]byte("A"))...)
+	tail := append([]byte{0, 0}, index(subrs...)...)
+	const topSize = 7 + 4
+	chars := len(head) + topSize + len(tail)
+	head = append(head, index(append([]byte{28}, append(u16s(chars), 17)...))...)
+	glyphs := index([]byte{endchar}, slices.Concat([]byte{zero, hmoveto}, lines, []byte{endchar}),
+		slices.Concat([]byte{zero, hmoveto}, call(0), []byte{endchar}))
+	m := sfntTables(loadFixture(t, "fixture.otf"))
+	m["CFF "] = slices.Concat(head, tail, glyphs)
+	m["cmap"] = u16s(0, 1, 3, 1, 0, 12, 6, 12, 0, int(r), 1, 2)
+	m["maxp"] = u16s(0, 0x5000, 3)
+	m["hmtx"] = u16s(600, 0)
+	m["post"] = append([]byte{0, 3, 0, 0}, make([]byte, 28)...)
+	binary.BigEndian.PutUint16(m["hhea"][34:], 1)
+	return sfntBuild([]byte("OTTO"), m)
+}
+
+// TestCFFGlyphBytes checks CFF glyphs whose subroutine calls grow with each level.
+func TestCFFGlyphBytes(t *testing.T) {
+	const maxAlloc = 32 << 20
+	withOS2 := func(r rune, os2 []byte) []byte {
+		m := sfntTables(callFont(t, r, 12, 6))
+		m["OS/2"] = os2
+		if os2 == nil {
+			delete(m, "OS/2")
+		}
+		return sfntBuild([]byte("OTTO"), m)
+	}
+	for name, data := range map[string][]byte{
+		"x, old OS/2":      withOS2('x', make([]byte, 78)),
+		"H, old OS/2":      withOS2('H', make([]byte, 78)),
+		"x, no OS/2":       withOS2('x', nil),
+		"no drawing glyph": bytes.Replace(callFont(t, 'A', 12, 6), []byte{139, 22, 239, 239, 39, 6, 14}, []byte{139, 22, 139, 139, 139, 139, 14}, 1),
+	} {
+		var err error
+		n := allocated(func() { _, err = NewFonts(data) })
+		if !errors.Is(err, errReads) || n > maxAlloc {
+			t.Errorf("%s: %d byte font: error %v, %d bytes allocated", name, len(data), err, n)
+		}
+	}
+	for _, c := range []struct {
+		fan, depth int
+		draws      bool
+	}{{2, 1, true}, {12, 6, false}} {
+		fs, err := NewFonts(collection(callFont(t, 'A', c.fan, c.depth), 2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := Style{Font: fs[1], Size: 40, LineHeight: 40}
+		var m *image.Alpha
+		n := allocated(func() { m, _ = st.mask(0, 0, "A") })
+		if draws := !m.Rect.Empty(); draws != c.draws || n > maxAlloc {
+			t.Errorf("%d calls for %d levels: draws %v, %d bytes allocated", c.fan, c.depth, draws, n)
+		}
+	}
+}
+
+// TestCFFTextInParallel draws one CFF font from several goroutines.
+func TestCFFTextInParallel(t *testing.T) {
+	f, err := NewFont(loadFixture(t, "fixture.otf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := Style{Font: f, Size: 10, LineHeight: 10}
+	want, _ := st.mask(0, 0, "A中")
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 50 {
+				if got, _ := st.mask(0, 0, "A中"); !bytes.Equal(got.Pix, want.Pix) {
+					t.Error("the ink changed")
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // TestGlyphDepthAsSfnt checks that NewFonts refuses a nested glyph when

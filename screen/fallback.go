@@ -8,7 +8,6 @@ import (
 
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
-	"golang.org/x/image/math/fixed"
 )
 
 // NewFont parses a font file that holds one font: TTF or OTF (TrueType or
@@ -29,6 +28,11 @@ func NewFont(data []byte) (*Font, error) {
 // NewFonts parses a TTF, OTF, TTC or OTC file and gives its fonts in file
 // order. It refuses a WOFF or WOFF2 file and a font with no glyph outlines,
 // such as a colour bitmap emoji font, because Text cannot draw them.
+//
+// The data can come from a source that you do not trust: a bad font gives an
+// error, not a panic. A TrueType glyph that needs too much memory gives an
+// error too. NewFonts does not run each glyph of a CFF font: Text runs them,
+// and does not draw such a glyph.
 func NewFonts(data []byte) (fs []*Font, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -46,9 +50,9 @@ func NewFonts(data []byte) (fs []*Font, err error) {
 		return nil, fmt.Errorf("screen: %w", err)
 	}
 	fs = make([]*Font, c.NumFonts())
-	left := maxCopies + 4*int64(len(data))
+	p := fontParser{c, data, maxCopies + 4*int64(len(data)), map[cffTables]*cffMeter{}}
 	for i := range fs {
-		f, err := callerFont(c, data, i, &left)
+		f, err := p.font(i)
 		if err != nil {
 			return nil, fmt.Errorf("screen: font %d: %w", i, err)
 		}
@@ -57,46 +61,45 @@ func NewFonts(data []byte) (fs []*Font, err error) {
 	return fs, nil
 }
 
-// callerFont parses font i of data. It fails for a font with no glyph outlines, with a TrueType
-// glyph that expands above the limits, or with more than left bytes of table copies, and lowers left.
-func callerFont(c *opentype.Collection, data []byte, i int, left *int64) (*Font, error) {
-	// Step 1: check the copies and the TrueType glyphs, because the parser can load some glyphs.
-	t, err := readTables(data, i)
+type fontParser struct {
+	c      *opentype.Collection
+	data   []byte
+	left   int64
+	meters map[cffTables]*cffMeter
+}
+
+// font parses font i. It fails for a font with no glyph outlines, with a glyph above the limits, or
+// with more than left bytes of table copies, and lowers left.
+func (p *fontParser) font(i int) (*Font, error) {
+	// Step 1: check the copies and the glyphs, because the parser can load some glyphs.
+	t, err := readTables(p.data, i)
 	if err != nil {
 		return nil, err
 	}
-	if *left -= t.copies(*left); *left < 0 {
+	if p.left -= t.copies(p.left); p.left < 0 {
 		return nil, errCopies
 	}
-	outline := false
-	if !t.cff {
-		if outline, err = t.glyphs().check(); err != nil {
-			return nil, err
+	var outline bool
+	var meter *cffMeter
+	if t.cff {
+		if meter, err = p.meter(t); err == nil {
+			outline = meter.outline
 		}
+	} else {
+		outline, err = t.glyphs().check()
 	}
-	// Step 2: parse the font.
-	f, err := c.Font(i)
 	if err != nil {
 		return nil, err
 	}
-	if t.cff {
-		outline = hasOutline(f)
+	// Step 2: parse the font.
+	f, err := p.c.Font(i)
+	if err != nil {
+		return nil, err
 	}
 	if !outline {
 		return nil, errors.New("no glyph outlines (a bitmap font)")
 	}
-	return &Font{load: func() *opentype.Font { return f }, caller: true}, nil
-}
-
-// hasOutline reports whether a glyph of f has outline segments.
-func hasOutline(f *opentype.Font) bool {
-	var buf sfnt.Buffer
-	for g := range f.NumGlyphs() {
-		if segs, err := f.LoadGlyph(&buf, sfnt.GlyphIndex(g), fixed.I(16), nil); err == nil && len(segs) > 0 {
-			return true
-		}
-	}
-	return false
+	return &Font{load: func() *opentype.Font { return f }, caller: true, meter: meter}, nil
 }
 
 // Has reports whether Text can draw r: Font or a fallback has a glyph for
