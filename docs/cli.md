@@ -194,7 +194,8 @@ opendisplay upload photo.png
 | A command for another display | Fails until `serve` stops. On Windows, it connects on its own |
 
 The output and the exit status come back to the call that you made. File names are relative to the folder of that call.
-Ctrl-C in the call stops only its command. A lost connection comes back before the next command.
+Ctrl-C in the call stops only its command. A lost connection comes back before the next command. `serve` uses its own key,
+so `-key-file` in the call has no effect.
 
 ### Where the socket is
 
