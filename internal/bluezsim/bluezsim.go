@@ -261,6 +261,12 @@ func (s *Sim) advert() dbus.Variant {
 	return dbus.MakeVariant(map[uint16]dbus.Variant{protocol.ManufacturerID: dbus.MakeVariant(s.msd)})
 }
 
+// StopScan reports the end of the discovery, as when BlueZ stops it while a
+// client still scans.
+func (s *Sim) StopScan() {
+	s.changed(hci, "org.bluez.Adapter1", map[string]dbus.Variant{"Discovering": dbus.MakeVariant(false)})
+}
+
 // Unresolved makes BlueZ never resolve the services of the display.
 func (s *Sim) Unresolved() {
 	s.mu.Lock()

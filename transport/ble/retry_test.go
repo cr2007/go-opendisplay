@@ -148,6 +148,18 @@ func TestScanRetry(t *testing.T) {
 	if err := scanRetry(ctx, func() error { calls++; cancel(); return stopped }); err == nil || calls != 1 {
 		t.Fatalf("ended context: %d calls, error %v", calls, err)
 	}
+	ctx, cancel = context.WithCancel(context.Background())
+	calls = 0
+	err = scanRetry(ctx, func() error {
+		if calls++; calls == 1 {
+			return busy
+		}
+		cancel()
+		return ctx.Err()
+	})
+	if err != busy || calls != 2 {
+		t.Fatalf("the time ended inside the second try: %d calls, error %v; want 2 calls and the error of the first", calls, err)
+	}
 }
 
 func TestEnableRetriesAfterFailure(t *testing.T) {

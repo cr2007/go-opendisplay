@@ -492,6 +492,7 @@ func (d *devFlags) userKeyFile() string {
 // $OPENDISPLAY_DEVICE, else for the only one in range. It fails with
 // errDeviceBusy, errNotFound, errBluetooth, or a usage error for several.
 func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
+	sharedLink = false
 	if err := holdDeviceLock(devicelock.Path()); err != nil {
 		if servedDisplay != "" {
 			err = serveHoldsError(servedDisplay)

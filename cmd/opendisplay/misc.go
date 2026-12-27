@@ -65,9 +65,10 @@ var sleepCmd = &command{
 
 var rawCmd = &command{
 	name: "raw", args: "[flags] -cmd HEX",
-	summary:  "Send one raw command frame and print the reply.",
-	link:     true,
-	details:  "HEX is the frame, opcode first. A session seals the frame. The reply is hex on stdout.",
+	summary: "Send one raw command frame and print the reply.",
+	link:    true,
+	details: "HEX is the frame, opcode first. A session seals the frame. The reply is hex on stdout.\n" +
+		"With no reply or a lost link, the display may have run the frame. Check that before you send it again.",
 	examples: []string{"opendisplay raw -cmd 0043", "opendisplay raw -d AA:BB:CC:DD:EE:FF -cmd 0044 -wait 2s"},
 	flags: func(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		cmd := fs.String("cmd", "", "the frame as `HEX`, opcode first (required)")

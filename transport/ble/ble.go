@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -61,36 +62,46 @@ type Found struct {
 
 // Scan reports OpenDisplay devices until ctx ends. fn runs for each report, so a
 // device can appear more than once. On Linux, only new advert data gives a
-// report. fn must not block: it runs on the goroutine that reads the scan.
+// report. fn must not block: it runs on the goroutine that reads the scan. An
+// error of BlueZ after a report does not count when ctx ended.
 func Scan(ctx context.Context, fn func(Found)) error {
 	if err := enable(); err != nil {
 		return fmt.Errorf("enable bluetooth adapter: %w", err)
 	}
-	if err := scanRetry(ctx, func() error { return scanOnce(ctx, fn) }); err != nil {
-		return fmt.Errorf("scan: %w", err)
+	var found atomic.Bool
+	report := func(f Found) {
+		found.Store(true)
+		fn(f)
 	}
-	return nil
+	err := scanRetry(ctx, func() error { return scanOnce(ctx, report) })
+	ranToTheEnd := err == nil || ctx.Err() != nil && found.Load()
+	if ranToTheEnd {
+		return nil
+	}
+	return fmt.Errorf("scan: %w", err)
 }
 
 var scanPause = 250 * time.Millisecond
 
 // scanRetry calls scan again after scanPause while it fails with a BlueZ
 // discovery race and ctx lives. It gives the last result of scan; the end of
-// ctx inside a BlueZ call is no error.
+// ctx inside a BlueZ call is no error, but the race before it is.
 func scanRetry(ctx context.Context, scan func() error) error {
+	var race error
 	for {
 		err := scan()
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-			return nil
+			return race
 		}
 		noRetry := err == nil || ctx.Err() != nil ||
 			!strings.Contains(err.Error(), "scan was stopped unexpectedly") && !strings.Contains(err.Error(), "already in progress")
 		if noRetry {
 			return err
 		}
+		race = err
 		select {
 		case <-ctx.Done():
-			return err
+			return race
 		case <-time.After(scanPause):
 		}
 	}

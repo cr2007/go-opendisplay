@@ -64,6 +64,16 @@ func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
 	return begin(t, cmd)()
 }
 
+func TestFindForgetsASharedLink(t *testing.T) {
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Cleanup(func() { sharedLink = false; freeDeviceLock() })
+	sharedLink = true
+	if _, err := (&devFlags{}).find(t.Context()); err == nil || sharedLink {
+		t.Errorf("error %v, shared link %v; want an error and no hint for the old link", err, sharedLink)
+	}
+}
+
 func TestCLIOnBlueZ(t *testing.T) {
 	if testing.Short() {
 		t.Skip("scans for 5 s")

@@ -104,6 +104,10 @@ Then run it again with one of these flags:
 `write-config` also prints a warning for each setting in the file that this version does not know. It does not write
 those settings.
 
+On firmware 2.x, a settings file with another encryption key changes the key of the display at once. Then `write-config`
+prints a warning before the write. After the write, put the new key into the [key file](#encryption-key-firmware-2x). If
+the settings file turns the encryption off, delete the key file.
+
 ### JSON output
 
 `scan -json` and `info -json` print JSON for scripts. `info -json` never holds the key or the Wi-Fi password.
@@ -120,7 +124,7 @@ about 0.1 s.
 | `x`, `X` | Reset this setting, reset all |
 | `c`, then `1` to `4` | Compare four dither modes, then pick one |
 | `z` | Show the dots of the panel 1:1. Shift with an arrow, or `H` `J` `K` `L`, moves the view |
-| `s` | Send the image |
+| `s` | Send the image. After a failed connect: connect again. Your settings stay |
 | `b` | Beep |
 | `enter` | Write a new buzzer volume. This restarts the display |
 | `q` | Quit |
@@ -204,6 +208,16 @@ Press Ctrl-C again to quit at once.
 
 SIGTERM (`kill`, `timeout`, `systemctl stop`) does the same, and it also ends a shell or `serve`. While `claim` waits
 for the button, Ctrl-C cancels the claim on the display too.
+
+### When the connection drops
+
+The CLI cannot always know then if the display ran the command. You can run it again: a melody starts again, and an
+image takes one more refresh. Two cases need a check first:
+
+- `raw`: check what your frame does.
+- `write-config` with another encryption key: correct the key file, or no command opens the display.
+
+[This table](adr/0017-safe-repeats-and-common-ideas.md) shows the second run of each command that changes something.
 
 ## Exit status
 

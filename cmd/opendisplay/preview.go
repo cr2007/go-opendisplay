@@ -88,8 +88,20 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		name := visible(filepath.Base(args[0]))
 		m := newPreview(ctx, name, src, useKitty, !*still)
 		var started atomic.Bool
-		connect := sync.OnceValue(func() linkMsg { started.Store(true); return connectPreview(ctx, d) })
-		m.connect = func() tea.Msg { return connect() }
+		var connecting sync.Mutex
+		var last linkMsg
+		m.connect = func() tea.Msg {
+			connecting.Lock()
+			defer connecting.Unlock()
+			started.Store(true)
+			last = connectPreview(ctx, d)
+			return last
+		}
+		lastConnect := func() linkMsg {
+			connecting.Lock()
+			defer connecting.Unlock()
+			return last
+		}
 		// Step 3: run the UI with no stderr output
 		oldErr, oldTTY := stderr, st.tty
 		stderr, st.tty = io.Discard, false
@@ -108,7 +120,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		if showClosing {
 			fmt.Fprint(oldErr, statusLine(closing, 0))
 		}
-		closePreviewLinks(m.sh, started.Load(), connect)
+		closePreviewLinks(m.sh, started.Load(), lastConnect)
 		if showClosing {
 			fmt.Fprint(oldErr, statusLine("", len(closing)))
 		}
@@ -120,10 +132,10 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 }
 
 // closePreviewLinks closes the link of the program and a link that a connect
-// started before the quit made too late. A connect that never started stays off.
-func closePreviewLinks(sh *shell, started bool, connect func() linkMsg) {
+// started before the quit made too late. last waits for that connect.
+func closePreviewLinks(sh *shell, started bool, last func() linkMsg) {
 	if started {
-		if late := connect(); late.sh != nil && late.sh != sh {
+		if late := last(); late.sh != nil && late.sh != sh {
 			late.sh.l.dev.Close()
 		}
 	}
@@ -384,6 +396,11 @@ func (m *previewModel) ctrl(name string) *control {
 	return m.ctrls[slices.IndexFunc(m.ctrls, func(c *control) bool { return c.name == name })]
 }
 
+// hasBuzzer reports whether the display is known and has a buzzer.
+func (m *previewModel) hasBuzzer() bool {
+	return slices.ContainsFunc(m.ctrls, func(c *control) bool { return c.name == "volume" })
+}
+
 func (m *previewModel) options() opendisplay.PrepareOptions {
 	o := opendisplay.PrepareOptions{Dither: dither.DefaultOptions()}
 	o.Dither.Mode, _ = dither.ParseMode(m.ctrl("dither").value())
@@ -479,12 +496,13 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
 	case linkMsg:
+		m.status = ""
 		if msg.err != nil {
 			m.linkErr = msg.err
 			break
 		}
 		m.sh, m.t, m.uo, m.zip, m.name, m.linkErr = msg.sh, msg.t, msg.uo, msg.zip, msg.name, nil
-		if msg.volume >= 0 && !slices.ContainsFunc(m.ctrls, func(c *control) bool { return c.name == "volume" }) {
+		if msg.volume >= 0 && !m.hasBuzzer() {
 			m.ctrls = append(m.ctrls, &control{name: "volume", key: "v", section: "♪ display", v: float64(msg.volume), def: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
 			m.ctrls[len(m.ctrls)-1].bar.x = m.ctrls[len(m.ctrls)-1].frac()
 		}
@@ -700,20 +718,18 @@ func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok
 	}
 }
 
-// send sends the current frame in the background. It shows why it cannot
-// when there is no link or no frame yet.
+// send sends the current frame in the background. After a failed connect it
+// connects again. It shows why it cannot send when there is no link or frame yet.
 func (m *previewModel) send() tea.Cmd {
 	// Step 1: refuse when not ready
 	switch {
 	case m.linkErr != nil:
-		m.warn("The preview does not connect again.", "quit with q, then start it again")
-		return nil
+		m.linkErr = nil
+		return m.connect
 	case m.sh == nil:
-		m.say("The display is not connected yet.", false)
-		return nil
+		return m.done("The display is not connected yet.", nil)
 	case m.cur == nil || !m.busy.IsZero():
-		m.say("Wait for the preview.", false)
-		return nil
+		return m.done("Wait for the preview.", nil)
 	case m.sending || m.acting:
 		return nil
 	}

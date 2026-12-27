@@ -229,17 +229,60 @@ func TestPreviewFailedConnectShowsTheHint(t *testing.T) {
 	}
 }
 
-func TestPreviewSendAfterAFailedConnect(t *testing.T) {
+func footer(m *previewModel) string { return strings.Split(plain(m), "\n")[m.h-1] }
+
+func TestPreviewFooterShowsBeepOnlyWithABuzzer(t *testing.T) {
+	m := testPreview(t)
+	if foot := footer(m); !strings.Contains(foot, "b beep") {
+		t.Errorf("footer with a buzzer: %q, want b beep", foot)
+	}
+	for name, msg := range map[string]linkMsg{
+		"no link":   {err: errors.New("no display in range")},
+		"no buzzer": {sh: m.sh, t: m.t, name: m.name, volume: -1},
+	} {
+		quiet := newPreview(t.Context(), "photo.png", m.src, false, false)
+		quiet.after = func(time.Duration, tea.Msg) tea.Cmd { return nil }
+		drive(quiet, tea.WindowSizeMsg{Width: 120, Height: 36})
+		drive(quiet, msg)
+		if foot := footer(quiet); strings.Contains(foot, "beep") {
+			t.Errorf("%s: footer %q, want no beep", name, foot)
+		}
+	}
+}
+
+func TestPreviewConnectsAgainAfterAFailedConnect(t *testing.T) {
+	// Step 1: Fail the first connect with a changed setting.
 	m := newPreview(t.Context(), "photo.png", image.NewGray(image.Rect(0, 0, 4, 4)), false, false)
 	m.after = func(time.Duration, tea.Msg) tea.Cmd { return nil }
+	calls := 0
+	m.connect = func() tea.Msg { calls++; return linkMsg{err: errors.New("no display in range")} }
 	drive(m, tea.WindowSizeMsg{Width: 120, Height: 36})
+	drive(m, press("right"))
 	drive(m, linkMsg{err: errors.New("no display in range")})
-	drive(m, press("s"))
-	if row := statusRow(m); !strings.Contains(row, "does not connect again") || !strings.Contains(row, "quit with q") {
-		t.Errorf("status after s with no link: %q, want that the preview does not try again", row)
+	if foot := footer(m); !strings.Contains(foot, "s connect") || strings.Contains(foot, "s send") {
+		t.Errorf("footer after a failed connect: %q, want s connect", foot)
 	}
-	drive(m, press("down"))
+	// Step 2: Press s. The preview connects one time, and a second s waits.
+	_, cmd := m.Update(press("s"))
+	if head := strings.Split(plain(m), "\n")[0]; !strings.Contains(head, "connecting") {
+		t.Errorf("header after s: %q, want connecting", head)
+	}
+	if row := statusRow(m); strings.Contains(row, "no display in range") {
+		t.Errorf("status after s: %q, want no old error", row)
+	}
+	drive(m, press("s"))
+	if calls != 0 {
+		t.Errorf("a second s started %d connects, want none", calls)
+	}
+	drive(m, cmd())
+	if calls != 1 {
+		t.Errorf("%d connects after one s, want 1", calls)
+	}
+	// Step 3: The new failure shows, and the setting is still there.
 	if row := statusRow(m); !strings.Contains(row, "no display in range") {
-		t.Errorf("status after the next key: %q, want the link error again", row)
+		t.Errorf("status after the second failure: %q, want the error", row)
+	}
+	if !m.ctrl("dither").changed() {
+		t.Error("the setting went back to its default")
 	}
 }

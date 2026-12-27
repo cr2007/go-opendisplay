@@ -2,6 +2,7 @@ package opendisplay
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -13,7 +14,7 @@ func TestPromoteKeyNeverLeavesNoKeyFile(t *testing.T) {
 	if err := SaveKey(path, bytes.Repeat([]byte{1}, 16)); err != nil {
 		t.Fatal(err)
 	}
-	var missing atomic.Int32
+	var missing, held atomic.Int32
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
@@ -24,8 +25,12 @@ func TestPromoteKeyNeverLeavesNoKeyFile(t *testing.T) {
 				return
 			default:
 			}
-			if _, err := os.Stat(path); err != nil {
+			_, err := os.Stat(path)
+			switch {
+			case errors.Is(err, os.ErrNotExist):
 				missing.Add(1)
+			case err != nil && held.Add(1) == 1:
+				t.Logf("the first other error of Stat: %v", err)
 			}
 		}
 	}()
@@ -40,7 +45,7 @@ func TestPromoteKeyNeverLeavesNoKeyFile(t *testing.T) {
 	close(stop)
 	<-done
 	if n := missing.Load(); n > 0 {
-		t.Fatalf("the key file was missing %d times during a promote", n)
+		t.Fatalf("the key file was missing %d times during a promote (%d other errors)", n, held.Load())
 	}
 	got, err := LoadKey(path, "")
 	if err != nil || !bytes.Equal(got, bytes.Repeat([]byte{byte(299 % 256)}, 16)) {
