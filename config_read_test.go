@@ -21,6 +21,9 @@ func TestReadConfigAfterLostPart(t *testing.T) {
 			return append(f[:1:1], f[2:]...)
 		}
 	}
+	other := func(f [][]byte) [][]byte {
+		return append(f[:2:2], append(bytes.Clone(f[1][:4]), 9, 9), f[2], f[3], f[4])
+	}
 	for _, c := range []struct {
 		name  string
 		link  func(int, [][]byte) [][]byte
@@ -40,8 +43,14 @@ func TestReadConfigAfterLostPart(t *testing.T) {
 			if read > 1 {
 				return f
 			}
-			return append(f[:2:2], append(bytes.Clone(f[1][:4]), 9, 9), f[2], f[3], f[4])
+			return other(f)
 		}, 2, nil, time.Second},
+		{"lost, then other data: the first error", func(read int, f [][]byte) [][]byte {
+			if read == 1 {
+				return lose(1)(read, f)
+			}
+			return other(f)
+		}, 3, ErrTimeout, 7 * time.Second},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -129,6 +138,15 @@ func TestReadConfigEndsOnRepeats(t *testing.T) {
 		}
 		close(stop)
 	})
+}
+
+func TestReadConfigDoesNotRepeatARefusedRead(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.cfg = []byte{1, 2, 3}
+	fw.cfgLink = func(int, [][]byte) [][]byte { return [][]byte{{0xFF, 0x40, 3, 0}} }
+	if _, err := openFake(t, fw).ReadConfig(); err == nil || fw.cfgReads != 1 {
+		t.Fatalf("error %v after %d reads, want the refusal after 1", err, fw.cfgReads)
+	}
 }
 
 func TestReadConfigDropsLatePartsBeforeTheNextRead(t *testing.T) {
