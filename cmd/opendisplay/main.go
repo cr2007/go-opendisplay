@@ -98,7 +98,7 @@ The file holds 32 hex characters. A display without encryption needs no key.
 Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
 Ctrl-C or SIGTERM stops the command and closes the link. A second one quits
 at once. After SIGTERM, serve exits 0, and each other command ends by that
-signal (a shell shows 143).
+signal (a shell shows 143). A closed terminal (SIGHUP) stops it as SIGTERM does.
 
 Run "opendisplay help COMMAND" to see the flags and examples of a command.
 Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
@@ -106,18 +106,28 @@ Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
 
 func main() { exit(run(stopContext(), os.Args[1:])) }
 
-// stopContext gives the context that the first Ctrl-C or SIGTERM ends. It
-// prints the stop line; a second signal ends the process.
+// stopSignals gives the signals that end each command: SIGTERM, and SIGHUP
+// when the parent did not ignore it (nohup).
+func stopSignals() []os.Signal {
+	if signal.Ignored(syscall.SIGHUP) {
+		return []os.Signal{syscall.SIGTERM}
+	}
+	return []os.Signal{syscall.SIGTERM, syscall.SIGHUP}
+}
+
+// stopContext gives the context that the first Ctrl-C or stop signal ends. It
+// prints the stop line; a second Ctrl-C or SIGTERM ends the process.
 func stopContext() context.Context {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
-	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	ends := stopSignals()
+	signal.Notify(sigs, append(ends, os.Interrupt)...)
+	signal.Notify(make(chan os.Signal, 1), append(ends[1:], syscall.SIGPIPE)...)
 	said := make(chan struct{})
 	go func() {
 		sig := <-sigs
 		signal.Stop(sigs)
-		if sig == syscall.SIGTERM {
+		if sig != os.Interrupt {
 			cancel(errTerminated)
 			fmt.Fprint(os.Stderr, "stopping (send SIGTERM again to quit at once)\n")
 		} else {

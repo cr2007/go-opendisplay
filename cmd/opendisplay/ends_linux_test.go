@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Gaurav-Gosain/tuitest"
 	"github.com/godbus/dbus/v5"
 
 	"github.com/cr2007/go-opendisplay/internal/bluezsim"
@@ -55,11 +56,7 @@ func startEndRun(t *testing.T, method string, args ...string) *endRun {
 			return dbus.NewError("org.bluez.Error.Failed", []any{"Not connected"})
 		}
 	})
-	s.Log(func(_ uint32, what string) {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.events = append(r.events, what)
-	})
+	r.watch(s)
 	r.cmd = cliOn(t, s)(append(args[:1:1], append([]string{"-d", bluezsim.Address}, args[1:]...)...)...)
 	pipe := func(b *lockedBuffer) (*os.File, *os.File) {
 		pr, pw, err := os.Pipe()
@@ -87,6 +84,15 @@ func startEndRun(t *testing.T, method string, args ...string) *endRun {
 	return r
 }
 
+// watch records the BlueZ events of s in r.
+func (r *endRun) watch(s *bluezsim.Sim) {
+	s.Log(func(_ uint32, what string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.events = append(r.events, what)
+	})
+}
+
 // linkLeft waits until the process left the D-Bus, and reports whether its
 // last link event is a connect.
 func (r *endRun) linkLeft() bool {
@@ -110,6 +116,11 @@ type ending struct {
 var endings = []ending{
 	{"SIGINT", func(r *endRun) { _ = r.cmd.Process.Signal(syscall.SIGINT) }},
 	{"SIGTERM", func(r *endRun) { _ = r.cmd.Process.Signal(syscall.SIGTERM) }},
+	{"SIGHUP twice", func(r *endRun) {
+		_ = r.cmd.Process.Signal(syscall.SIGHUP)
+		time.Sleep(20 * time.Millisecond)
+		_ = r.cmd.Process.Signal(syscall.SIGHUP)
+	}},
 	{"closed stdout", func(r *endRun) { _ = r.outR.Close(); r.free() }},
 	{"closed stderr", func(r *endRun) { _ = r.errR.Close(); r.free() }},
 }
@@ -125,7 +136,7 @@ func wantEnd(command, state, end string) string {
 		return "exit status 0"
 	case end == "SIGINT":
 		return "exit status 130"
-	case end == "SIGTERM":
+	case end == "SIGTERM" || end == "SIGHUP twice":
 		return "signal: terminated"
 	case end == "closed stdout" && command != "upload":
 		return "exit status 141"
@@ -205,6 +216,78 @@ func TestEachEndClosesAnIdleLink(t *testing.T) {
 				r.check(t, command, "idle", e.name)
 			})
 		}
+	}
+}
+
+func TestEachSignalEndsThePreview(t *testing.T) {
+	t.Parallel()
+	image := stripes(t, mono, "s.png")
+	for _, held := range []string{"", "StartNotify"} {
+		for _, sigs := range [][]syscall.Signal{{syscall.SIGINT}, {syscall.SIGTERM}, {syscall.SIGHUP, syscall.SIGHUP}} {
+			t.Run(fmt.Sprintf("held %q, %v", held, sigs), func(t *testing.T) {
+				t.Parallel()
+				// Step 1: Start the preview, and wait for the link or for the held call.
+				s, r := bluezsim.Start(t, mono.config()), &endRun{}
+				waits, gone := make(chan struct{}, 8), make(chan struct{})
+				drop := sync.OnceFunc(func() { close(gone) })
+				t.Cleanup(drop)
+				s.Hook(func(_ uint32, m string) *dbus.Error {
+					switch m {
+					case "Disconnect":
+						drop()
+					case held:
+						waits <- struct{}{}
+						<-gone
+						return dbus.NewError("org.bluez.Error.Failed", []any{"Not connected"})
+					}
+					return nil
+				})
+				r.watch(s)
+				cmd := cliOn(t, s)("preview", "-image", "blocks", "-no-motion", "-d", bluezsim.Address, image)
+				term := tuitest.StartT(t, cmd.Args, tuitest.WithSize(120, 36), tuitest.WithEnv(cmd.Env...))
+				if held == "" {
+					if err := term.WaitForText("to  "+bluezsim.Name, slow*20*time.Second); err != nil {
+						t.Fatalf("%v\n%s", err, term.Screen().Text())
+					}
+				} else {
+					<-waits
+				}
+				// Step 2: Send the signals. The preview must end in 5 s and close its link.
+				for _, sig := range sigs {
+					_ = syscall.Kill(term.Pid(), sig)
+				}
+				if _, err := term.WaitExit(slow * 5 * time.Second); err != nil {
+					t.Fatalf("%v\n%s", err, term.Screen().Text())
+				}
+				if r.linkLeft() {
+					end, _ := term.ExitStatus()
+					t.Errorf("%v: BlueZ got no Disconnect, so the display stays connected", end)
+				}
+			})
+		}
+	}
+}
+
+func TestNohupKeepsServe(t *testing.T) {
+	t.Parallel()
+	cmd := cliOn(t, bluezsim.Start(t, mono.config()))("serve", "-d", bluezsim.Address)
+	cmd.Path, cmd.Args = "/bin/sh", append([]string{"sh", "-c", `trap "" HUP; exec "$0" "$@"`}, cmd.Args...)
+	out := &lockedBuffer{}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kill := time.AfterFunc(slow*30*time.Second, func() { _ = cmd.Process.Kill() })
+	defer kill.Stop()
+	waitFor(t, out, "Serving")
+	_ = cmd.Process.Signal(syscall.SIGHUP)
+	time.Sleep(slow * 300 * time.Millisecond)
+	if got := out.String(); strings.Contains(got, "stopping") {
+		t.Errorf("an ignored SIGHUP stopped serve\n%s", got)
+	}
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("SIGTERM after an ignored SIGHUP: %v\n%s", err, out)
 	}
 }
 

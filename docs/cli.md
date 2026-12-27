@@ -213,7 +213,8 @@ and its callers refuse a folder that is a link, that belongs to another user, or
 Press Ctrl-C once. The CLI prints a line at once, stops the melody and closes the connection. This can take up to 5 s.
 Press Ctrl-C again to quit at once.
 
-SIGTERM (`kill`, `timeout`, `systemctl stop`) does the same, and it also ends a shell or `serve`. While `claim` waits
+SIGTERM (`kill`, `timeout`, `systemctl stop`) does the same, and it also ends a shell or `serve`. So does SIGHUP, which
+comes when you close the terminal window or lose the ssh connection. To keep `serve` then, start it with `nohup`. While `claim` waits
 for the button, Ctrl-C cancels the claim on the display too.
 
 ### When the connection drops
@@ -237,12 +238,12 @@ Results go to stdout. Status lines, such as the upload progress, and errors go t
 | 2 | Wrong use, for example a flag that does not exist |
 | 130 | Stopped with Ctrl-C |
 | 141 | The reader of the output ended first, for example `head -1` |
-| 143 | Stopped with SIGTERM |
+| 143 | Stopped with SIGTERM, or because the terminal closed |
 
-`serve` is different: after Ctrl-C or SIGTERM it closes the connection and exits with 0, so its systemd unit needs no
+`serve` is different: after Ctrl-C, SIGTERM or SIGHUP it closes the connection and exits with 0, so its systemd unit needs no
 extra setting.
 
-The other commands and the shell end by the signal itself. A shell shows this as 143, and systemd marks an unfinished
+The other commands and the shell end by the signal SIGTERM itself. A shell shows this as 143, and systemd marks an unfinished
 `Type=oneshot` unit as failed. On Windows, and as process 1 in a container, they exit with the status 143.
 
 ## Shell completion

@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
@@ -152,7 +151,7 @@ func (s *shell) run(in io.Reader) error {
 		ownCtrlC.Store(true)
 		defer ownCtrlC.Store(false)
 	}
-	term, stop := signal.NotifyContext(s.base, syscall.SIGTERM)
+	term, stop := signal.NotifyContext(s.base, stopSignals()...)
 	defer stop()
 	context.AfterFunc(term, func() {
 		signal.Stop(sigs)
