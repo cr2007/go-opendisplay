@@ -335,13 +335,13 @@ func TestShellRestartMarksLink(t *testing.T) {
 	}
 }
 
-func TestFakeDisplayACKsHaveFourBytes(t *testing.T) {
+func TestFakeDisplayRepliesHaveFourBytes(t *testing.T) {
 	fd := newFakeDisplay(t)
-	for _, op := range []uint16{protocol.CmdConfigWrite, protocol.CmdConfigChunk, protocol.CmdBuzzer} {
+	for op, status := range map[uint16]byte{protocol.CmdConfigWrite: 0x00, protocol.CmdConfigChunk: 0xFF, protocol.CmdBuzzer: 0x00} {
 		if err := fd.Write(protocol.Frame(op, []byte{0, 0, 0, 0, 0, 1}), true); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := <-fd.notes, []byte{0x00, byte(op), 0x00, 0x00}; !bytes.Equal(got, want) {
+		if got, want := <-fd.notes, []byte{status, byte(op), 0x00, 0x00}; !bytes.Equal(got, want) {
 			t.Errorf("reply to 0x%04x is % x, want % x", op, got, want)
 		}
 	}
