@@ -60,6 +60,10 @@
     - The limit is for a fault that no other limit ends. Then the line after a stopped send says that the result is not known.
     - `closeLink` gives the message of the last job, and `stopNote` makes the line from it. So the quit waits one time only.
     - Tests: `TestPreviewQuitWaitsForEachUseOfTheLink`, `TestPreviewQuitStartsNoJob`, `TestPreviewQuitWaitHasALimit`, and `TestPreviewQuitDuringAReconnectClosesTheLink` with the real program.
+23. **The write that the quit cuts can arrive (2026-12-28).** The line of item 17 counted only the data frames that BlueZ answered. The quit can cut the last write before its answer, and the display can still take it. The line then said "The display keeps its old image", and the display showed the new one.
+    - The old image is certain only when the display cannot have all the data. The sender counts the bytes that went out, and one frame less than all of them gives "Result not known" (`whole` in `sentMsg`).
+    - The status line after a link loss in the last data frame uses the same rule (`failText`). Before, it used the last progress message on the screen.
+    - Tests: `TestPreviewStopNote`, `TestPreviewStopNoteAtEachFrame`, and `TestPreviewQuitNoteMatchesTheDisplay`, which compares the line with the display of the fake BlueZ.
 
 ## Consequences
 

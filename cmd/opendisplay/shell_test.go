@@ -67,6 +67,7 @@ type fakeDisplay struct {
 	hold, drop  uint16
 	refuse      uint16
 	major       byte
+	dropData    int
 	gone        chan struct{}
 	end         func()
 }
@@ -145,6 +146,10 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.notes <- []byte{0x00, 0x70}
 	case protocol.CmdDirectWriteData:
 		f.image = append(f.image, frame[2:]...)
+		if f.dropData--; f.dropData == 0 {
+			close(f.notes)
+			return errors.New("link closed")
+		}
 		f.notes <- []byte{0x00, 0x71}
 	case protocol.CmdDirectWriteEnd:
 		if !f.direct {

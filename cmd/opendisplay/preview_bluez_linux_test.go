@@ -141,3 +141,70 @@ func TestPreviewQuitDuringAReconnectClosesTheLink(t *testing.T) {
 		})
 	}
 }
+
+// sendWrites gives the number of GATT writes of one full send on a new display.
+func sendWrites(t *testing.T) int32 {
+	t.Helper()
+	s := bluezsim.Start(t, mono.config())
+	term := previewOnBlueZ(t, s)
+	var writes atomic.Int32
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "WriteValue" {
+			writes.Add(1)
+		}
+		return nil
+	})
+	if err := term.SendKeys("s"); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.WaitForText("Full refresh in", slow*20*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	quit(t, term)
+	return writes.Load()
+}
+
+func TestPreviewQuitNoteMatchesTheDisplay(t *testing.T) {
+	t.Parallel()
+	last := sendWrites(t)
+	for _, c := range []struct {
+		name  string
+		write int32
+		delay time.Duration
+	}{
+		{"half of the data", last / 2, 0},
+		{"the frame before the last one", last - 1, 0},
+		{"the frame before the last one, late", last - 1, 20 * time.Millisecond},
+		{"the last frame", last, 0},
+		{"the last frame, late", last, 20 * time.Millisecond},
+		{"the last frame, after the end", last, time.Minute},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Step 1: Quit while BlueZ holds a write, and let it go after the delay.
+			s := bluezsim.Start(t, mono.config())
+			term := previewOnBlueZ(t, s)
+			held, free := holdCall(t, s, "WriteValue", c.write)
+			pressAt(t, term, "s", held)
+			time.AfterFunc(c.delay, free)
+			ended(t, term)
+			free()
+			time.Sleep(100 * time.Millisecond)
+			// Step 2: Compare the line after the quit with the display.
+			ups, text := s.Display.Uploads(), term.Screen().Text()
+			shown := len(ups) > 0 && ups[len(ups)-1].Shown
+			switch {
+			case strings.Contains(text, "keeps its old image"):
+				if shown {
+					t.Error("the display shows the new image, and the line says that it keeps the old one")
+				}
+			case strings.Contains(text, "shows the new image."):
+				if !shown {
+					t.Error("the display keeps its old image, and the line says that it shows the new one")
+				}
+			case !shown && !strings.Contains(text, "Result not known"):
+				t.Errorf("no word on a send that did not end:\n%s", text)
+			}
+		})
+	}
+}

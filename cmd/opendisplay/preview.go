@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -26,6 +25,7 @@ import (
 	"github.com/cr2007/go-opendisplay/imaging"
 	"github.com/cr2007/go-opendisplay/internal/termtext"
 	"github.com/cr2007/go-opendisplay/payload"
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 var previewCmd = &command{
@@ -218,9 +218,10 @@ type (
 	settleMsg struct{ gen int }
 	progMsg   struct{ n, total int }
 	sentMsg   struct {
-		res opendisplay.UpdateResult
-		d   time.Duration
-		err error
+		res   opendisplay.UpdateResult
+		d     time.Duration
+		whole bool
+		err   error
 	}
 	doneMsg struct {
 		text string
@@ -360,7 +361,6 @@ type previewModel struct {
 	state   imaging.PartialState
 
 	sending  bool
-	sentAll  atomic.Bool
 	stage    string
 	sendBar  spring
 	sendFrac float64
@@ -547,7 +547,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sentMsg:
 		m.sending = false
 		if msg.err != nil {
-			m.warn(m.failText(msg.err))
+			m.warn(msg.failText())
 			break
 		}
 		m.sendFrac = 1
@@ -763,10 +763,9 @@ func (m *previewModel) send() tea.Cmd {
 	if m.zip {
 		fr.Compressed = imaging.Compress(f.data)
 	}
-	sentAll := &m.sentAll
-	sentAll.Store(false)
+	left := len(f.data)
 	uo.Progress = func(n, total int) {
-		sentAll.Store(n >= total)
+		left = min(left, total-n)
 		post(progMsg{n, total})
 	}
 	// Step 3: send in the background
@@ -782,7 +781,7 @@ func (m *previewModel) send() tea.Cmd {
 		if err == nil {
 			l.rebooted = false
 		}
-		return sentMsg{res: res, d: time.Since(start), err: err}
+		return sentMsg{res: res, d: time.Since(start), whole: left <= protocol.DefaultMaxFrame, err: err}
 	})
 }
 
@@ -796,14 +795,14 @@ func (m *previewModel) progress(n, total int) {
 	}
 }
 
-// failText gives the status of a failed send and its hint. A lost link after
-// all data went out gives a result that is not known, with no hint.
-func (m *previewModel) failText(err error) (text, action string) {
-	lost := errors.Is(err, opendisplay.ErrDisconnected) || errors.Is(err, opendisplay.ErrTimeout) || errors.Is(err, opendisplay.ErrSessionLost)
-	if lost && m.stage == "refreshing" {
+// failText gives the status of a failed send and its hint. When the link was lost and the display
+// can have the whole image, the result is not known, and there is no hint.
+func (s sentMsg) failText() (text, action string) {
+	lost := errors.Is(s.err, opendisplay.ErrDisconnected) || errors.Is(s.err, opendisplay.ErrTimeout) || errors.Is(s.err, opendisplay.ErrSessionLost)
+	if lost && s.whole {
 		return resultUnknown, ""
 	}
-	return "send failed: " + errText(err), hint(err)
+	return "send failed: " + errText(s.err), hint(s.err)
 }
 
 // stopNote gives the line for a send that the quit stopped, or "" with no send.
@@ -813,10 +812,10 @@ func (m *previewModel) stopNote(last tea.Msg) string {
 		return ""
 	}
 	sent, ended := last.(sentMsg)
-	if ended && sent.err == nil {
+	switch {
+	case ended && sent.err == nil:
 		return "The display shows the new image.\n"
-	}
-	if last == (heldMsg{}) || m.sentAll.Load() {
+	case last == (heldMsg{}) || sent.whole:
 		return resultUnknown + "\n"
 	}
 	return "The send was stopped. The display keeps its old image.\n"
