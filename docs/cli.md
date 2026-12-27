@@ -233,9 +233,10 @@ Results go to stdout. Status lines, such as the upload progress, and errors go t
 | Status | Meaning |
 |---|---|
 | 0 | OK |
-| 1 | Error |
+| 1 | Error, also when the result cannot be written (a full disk) |
 | 2 | Wrong use, for example a flag that does not exist |
 | 130 | Stopped with Ctrl-C |
+| 141 | The reader of the output ended first, for example `head -1` |
 | 143 | Stopped with SIGTERM |
 
 `serve` is different: after Ctrl-C or SIGTERM it closes the connection and exits with 0, so its systemd unit needs no

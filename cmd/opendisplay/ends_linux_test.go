@@ -1,0 +1,271 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"github.com/cr2007/go-opendisplay/internal/bluezsim"
+)
+
+type endRun struct {
+	cmd        *exec.Cmd
+	in         io.WriteCloser
+	outR, errR *os.File
+	out, err   *lockedBuffer
+	held       chan struct{}
+	free       func()
+	mu         sync.Mutex
+	events     []string
+}
+
+// startEndRun starts the CLI on a fake BlueZ that holds the first call of method
+// until free or a Disconnect. stdout and stderr are two pipes, read into out and err.
+func startEndRun(t *testing.T, method string, args ...string) *endRun {
+	t.Helper()
+	s := bluezsim.Start(t, mono.config())
+	release, held := make(chan struct{}), make(chan struct{})
+	r := &endRun{out: &lockedBuffer{}, err: &lockedBuffer{}, held: held}
+	r.free = sync.OnceFunc(func() { close(release) })
+	gone := make(chan struct{})
+	drop := sync.OnceFunc(func() { close(gone) })
+	var calls atomic.Int32
+	s.Hook(func(_ uint32, m string) *dbus.Error {
+		if m == "Disconnect" {
+			drop()
+		}
+		if m != method || calls.Add(1) != 1 {
+			return nil
+		}
+		close(held)
+		select {
+		case <-release:
+			return nil
+		case <-gone:
+			return dbus.NewError("org.bluez.Error.Failed", []any{"Not connected"})
+		}
+	})
+	s.Log(func(_ uint32, what string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.events = append(r.events, what)
+	})
+	r.cmd = cliOn(t, s)(append(args[:1:1], append([]string{"-d", bluezsim.Address}, args[1:]...)...)...)
+	pipe := func(b *lockedBuffer) (*os.File, *os.File) {
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _, _ = io.Copy(b, pr) }()
+		t.Cleanup(func() { _ = pr.Close(); _ = pw.Close() })
+		return pr, pw
+	}
+	var outW, errW *os.File
+	r.outR, outW = pipe(r.out)
+	r.errR, errW = pipe(r.err)
+	r.cmd.Stdout, r.cmd.Stderr = outW, errW
+	var err error
+	if r.in, err = r.cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = outW.Close(), errW.Close()
+	kill := time.AfterFunc(slow*30*time.Second, func() { _ = r.cmd.Process.Kill() })
+	t.Cleanup(func() { kill.Stop(); r.free() })
+	return r
+}
+
+// linkLeft waits until the process left the D-Bus, and reports whether its
+// last link event is a connect.
+func (r *endRun) linkLeft() bool {
+	for deadline := time.Now().Add(slow * 5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		r.mu.Lock()
+		events := slices.Clone(r.events)
+		r.mu.Unlock()
+		if slices.Contains(events, "gone") {
+			links := slices.DeleteFunc(events, func(e string) bool { return e != "connect" && e != "disconnect" })
+			return len(links) == 0 || links[len(links)-1] == "connect"
+		}
+	}
+	return true
+}
+
+type ending struct {
+	name  string
+	apply func(r *endRun)
+}
+
+var endings = []ending{
+	{"SIGINT", func(r *endRun) { _ = r.cmd.Process.Signal(syscall.SIGINT) }},
+	{"SIGTERM", func(r *endRun) { _ = r.cmd.Process.Signal(syscall.SIGTERM) }},
+	{"closed stdout", func(r *endRun) { _ = r.outR.Close(); r.free() }},
+	{"closed stderr", func(r *endRun) { _ = r.errR.Close(); r.free() }},
+}
+
+// wantEnd gives the end of a command as ProcessState prints it. An upload has no
+// result on stdout. A drop at the write of reboot and sleep is success (ADR 4).
+func wantEnd(command, state, end string) string {
+	sent := state == "reply" && (command == "reboot" || command == "sleep")
+	switch {
+	case sent && end == "SIGINT":
+		return "exit status 0"
+	case command == "serve":
+		return "exit status 0"
+	case end == "SIGINT":
+		return "exit status 130"
+	case end == "SIGTERM":
+		return "signal: terminated"
+	case end == "closed stdout" && command != "upload":
+		return "exit status 141"
+	}
+	return "exit status 0"
+}
+
+// check waits for the end of the process and compares it with the rule: a
+// Disconnect before the end, the end in 5 s, the wanted status and no error text.
+func (r *endRun) check(t *testing.T, command, state, end string) {
+	t.Helper()
+	start := time.Now()
+	_ = r.cmd.Wait()
+	took, text := time.Since(start), r.err.String()
+	if left := r.linkLeft(); left {
+		t.Errorf("%v: BlueZ got no Disconnect, so the display stays connected\n%s", r.cmd.ProcessState, text)
+	}
+	if got, want := r.cmd.ProcessState.String(), wantEnd(command, state, end); got != want || took > slow*5*time.Second {
+		t.Errorf("%s after %v, want %s in 5 s\n%s", got, took, want, text)
+	}
+	if strings.Contains(text, "error:") {
+		t.Errorf("the end printed an error:\n%s", text)
+	}
+}
+
+func TestEachEndClosesTheLink(t *testing.T) {
+	t.Parallel()
+	image, dir := stripes(t, mono, "a.png"), t.TempDir()
+	for _, args := range [][]string{{"info"}, {"info", "-json"}, {"buzz"}, {"volume"}, {"raw", "-cmd", "0043"},
+		{"upload", image}, {"export-config"}, {"reboot"}, {"sleep", "-s", "60"}} {
+		for state, method := range map[string]string{"connect": "StartNotify", "reply": "WriteValue"} {
+			for _, e := range endings {
+				name := fmt.Sprintf("%s, %s, %s", strings.Join(args[:min(2, len(args))], " "), state, e.name)
+				name = strings.ReplaceAll(name, image, "")
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					args := slices.Clone(args)
+					if args[0] == "export-config" {
+						args = append(args, fmt.Sprintf("%s/%s %s.json", dir, state, e.name))
+					}
+					r := startEndRun(t, method, args...)
+					select {
+					case <-r.held:
+					case <-time.After(slow * 20 * time.Second):
+						t.Fatalf("no %s\n%s", method, r.err)
+					}
+					e.apply(r)
+					r.check(t, args[0], state, e.name)
+				})
+			}
+		}
+	}
+}
+
+func TestEachEndClosesAnIdleLink(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"serve", "shell"} {
+		for _, e := range endings {
+			t.Run(command+", "+e.name, func(t *testing.T) {
+				t.Parallel()
+				r := startEndRun(t, "", command)
+				if command == "serve" {
+					waitFor(t, r.err, "Serving")
+				} else {
+					_, _ = io.WriteString(r.in, "help\n")
+					waitFor(t, r.out, "exit  ")
+				}
+				e.apply(r)
+				closed := strings.HasPrefix(e.name, "closed")
+				switch {
+				case closed && command == "serve":
+					_ = r.cmd.Process.Signal(syscall.SIGINT)
+				case closed:
+					_, _ = io.WriteString(r.in, "help\n")
+					_ = r.in.Close()
+				}
+				r.check(t, command, "idle", e.name)
+			})
+		}
+	}
+}
+
+func TestALostResultIsAnError(t *testing.T) {
+	t.Parallel()
+	direct, served := cliOn(t, bluezsim.Start(t, mono.config())), serveOnSim(t)
+	for name, cmd := range map[string]*exec.Cmd{
+		"help":              direct("help"),
+		"help info":         direct("help", "info"),
+		"info":              direct("info", "-d", bluezsim.Address),
+		"volume":            served("volume"),
+		"info, serve":       served("info"),
+		"info -json, serve": served("info", "-json"),
+	} {
+		full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var text strings.Builder
+		cmd.Stdout, cmd.Stderr = full, &text
+		_ = cmd.Run()
+		_ = full.Close()
+		saysWhy := strings.Count(text.String(), "error:") == 1 && strings.Contains(text.String(), "no space left")
+		if code := cmd.ProcessState.ExitCode(); code != 1 || !saysWhy {
+			t.Errorf("%s: exit %d, want 1 and the reason\n%s", name, code, text.String())
+		}
+	}
+}
+
+func TestAClosedStdoutKeepsTheLinkOfServe(t *testing.T) {
+	t.Parallel()
+	s, out := bluezsim.Start(t, mono.config()), &lockedBuffer{}
+	cli := cliOn(t, s)
+	var connects atomic.Int32
+	s.Log(func(_ uint32, what string) {
+		if what == "connect" {
+			connects.Add(1)
+		}
+	})
+	srv := cli("serve", "-d", bluezsim.Address)
+	srv.Stderr = out
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Process.Kill(); _ = srv.Wait() }()
+	waitFor(t, out, "Serving")
+	for range 3 {
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = pr.Close()
+		cmd := cli("info")
+		cmd.Stdout = pw
+		_ = cmd.Run()
+		_ = pw.Close()
+		if code := cmd.ProcessState.ExitCode(); code != 141 {
+			t.Errorf("info through serve: %v, want exit 141", cmd.ProcessState)
+		}
+	}
+	if n := connects.Load(); n != 1 {
+		t.Errorf("serve connected %d times, want 1", n)
+	}
+}

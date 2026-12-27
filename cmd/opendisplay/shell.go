@@ -170,6 +170,8 @@ func (s *shell) run(in io.Reader) error {
 		switch {
 		case term.Err() != nil:
 			return cmp.Or(context.Cause(base), errTerminated)
+		case results.err != nil:
+			return results.err
 		case end:
 			return err
 		case err == nil:

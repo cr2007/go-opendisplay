@@ -67,7 +67,27 @@ func (l *link) config() (*config.Config, error) {
 	return l.cfg, nil
 }
 
-var stdout, stderr io.Writer = lineWriter{os.Stdout}, lineWriter{os.Stderr}
+var results = &resultWriter{w: os.Stdout}
+
+var stdout, stderr io.Writer = lineWriter{results}, lineWriter{os.Stderr}
+
+const pipeClosed = exitCode(141)
+
+type resultWriter struct {
+	w   io.Writer
+	err error
+}
+
+// Write writes p and keeps the first error for the end of the command. A
+// closed pipe gives pipeClosed, which ends the command with no text.
+func (r *resultWriter) Write(p []byte) (int, error) {
+	n, err := r.w.Write(p)
+	if isClosedPipe(err) {
+		err = pipeClosed
+	}
+	r.err = cmp.Or(r.err, err)
+	return n, err
+}
 
 const mainHelp = `
 The display: -d ADDRESS or NAME, else $OPENDISPLAY_DEVICE, else the only
@@ -92,6 +112,7 @@ func stopContext() context.Context {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	said := make(chan struct{})
 	go func() {
 		sig := <-sigs
@@ -131,7 +152,7 @@ func stoppingLine(tty bool) string {
 // run runs the command in args and gives its exit status: 130 after Ctrl-C,
 // 143 after SIGTERM, and 0 for serve after SIGTERM.
 func run(ctx context.Context, args []string) int {
-	err := dispatch(ctx, args)
+	err := cmp.Or(dispatch(ctx, args), results.err)
 	terminated := context.Cause(ctx) == errTerminated || errors.Is(err, errTerminated)
 	interrupted := err != nil && ctx.Err() != nil
 	if !terminated && !interrupted {
@@ -226,7 +247,10 @@ func (c *command) run(ctx context.Context, rest []string) error {
 	// Step 1: try to run through serve
 	if c.link {
 		if code, ok, err := forward(ctx, c, rest, stdout, stderr, st.tty); ok {
-			return cmp.Or(err, error(exitCode(code)))
+			if code != 0 {
+				err = cmp.Or(err, error(exitCode(code)))
+			}
+			return err
 		}
 	}
 	// Step 2: run it here
