@@ -69,7 +69,7 @@ type faults struct {
 }
 
 // start sets the faults of plan: pairs of a method and an action, 12 at
-// most, and 2 at most that hold a call. Only own BlueZ calls can hold.
+// most, and 2 at most that hold a call.
 func (fl *faults) start(plan []byte, cancel context.CancelFunc) {
 	fl.mu.Lock()
 	defer fl.mu.Unlock()
@@ -78,8 +78,7 @@ func (fl *faults) start(plan []byte, cancel context.CancelFunc) {
 	holds := 0
 	for i := 0; i+1 < len(plan) && i < 24; i += 2 {
 		m, a := faultMethods[int(plan[i])%len(faultMethods)], int(plan[i+1])%actCount
-		cannotHold := m == "WriteValue" || holds == 2
-		if a >= actHang && cannotHold {
+		if a >= actHang && holds == 2 {
 			a = actDelay
 		}
 		if a >= actHang {
@@ -164,6 +163,8 @@ func cost(c bzCall) time.Duration {
 		return connectTimeout
 	case c.act >= actHang && c.method == "Disconnect":
 		return disconnectGrace
+	case c.act >= actHang && c.method == "WriteValue":
+		return writeTimeout
 	case c.act >= actHang:
 		return busTimeout
 	}
@@ -301,10 +302,11 @@ func FuzzBlueZFaults(f *testing.F) {
 		f.Fatal("a scan with no bus gave no error")
 	}
 	f.Setenv("DBUS_SYSTEM_BUS_ADDRESS", s.Bus)
-	old := []time.Duration{busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace}
+	old := []time.Duration{busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace, writeTimeout}
 	busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace = 400*time.Millisecond, 5*time.Millisecond, 500*time.Millisecond, 5*time.Millisecond, 300*time.Millisecond, 100*time.Millisecond
+	writeTimeout = 400 * time.Millisecond
 	f.Cleanup(func() {
-		busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace = old[0], old[1], old[2], old[3], old[4], old[5]
+		busTimeout, scanPause, connectTimeout, connectBackoff, disconnectGrace, startGrace, writeTimeout = old[0], old[1], old[2], old[3], old[4], old[5], old[6]
 	})
 	want := replies(f, cfg)
 	other, err := dbus.Connect(s.Bus)
@@ -337,6 +339,8 @@ func FuzzBlueZFaults(f *testing.F) {
 	f.Add([]byte{5, actRefuse, 4, actHang}, []byte(nil), byte(0))
 	f.Add([]byte{4, actCancel}, []byte(nil), byte(0))
 	f.Add([]byte{4, actRefuse}, []byte{1}, byte(0))
+	f.Add([]byte{7, actOK, 7, actHang}, []byte{0, 1}, byte(0))
+	f.Add([]byte{7, actHang, 4, actHang}, []byte{0}, byte(0))
 	f.Fuzz(func(t *testing.T, plan, writes []byte, flags byte) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -408,15 +412,19 @@ func FuzzBlueZFaults(f *testing.F) {
 				time.Sleep(50 * time.Millisecond)
 			}
 			var exp [][]byte
+			heldWrite := false
 			for _, b := range writes[:min(len(writes), 8)] {
 				op := replyOps[int(b)%len(replyOps)]
-				if c.Write(protocol.Frame(op), true) != nil {
+				var werr error
+				fl.run(t, "Write", 0, func() { werr = c.Write(protocol.Frame(op), true) })
+				if werr != nil {
+					heldWrite = errors.Is(werr, errWriteHeld)
 					break
 				}
 				exp = append(exp, want[op]...)
 			}
-			if got, _ := readNotes(c, len(exp)); !slices.EqualFunc(got, exp, bytes.Equal) || c.Closed() {
-				t.Fatalf("notifications %x, closed %v; want %x on an open link", got, c.Closed(), exp)
+			if got, _ := readNotes(c, len(exp)); !slices.EqualFunc(got, exp, bytes.Equal) || c.Closed() != heldWrite {
+				t.Fatalf("notifications %x, closed %v; want %x, and a closed link only after a held write (%v)", got, c.Closed(), exp, heldWrite)
 			}
 			// Step 7: Drop the link on the BlueZ side, or close it.
 			if flags&2 != 0 {
@@ -443,7 +451,7 @@ func FuzzBlueZFaults(f *testing.F) {
 					disconnects, act = disconnects+1, call.act
 				}
 			}
-			dropped, held, refusedClose := flags&2 != 0, act >= actHang, act >= actBusy && act < actHang
+			dropped, held, refusedClose := flags&2 != 0 || heldWrite, act >= actHang, act >= actBusy && act < actHang
 			wantErr := !dropped && (held || refusedClose)
 			first := fmt.Sprint(errs[0])
 			sameErr := first == fmt.Sprint(errs[1]) && first == fmt.Sprint(errs[2])

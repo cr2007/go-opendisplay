@@ -529,3 +529,35 @@ func TestConnectFindsARemovedDevice(t *testing.T) {
 		})
 	}
 }
+
+func TestHeldWriteEnds(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		disconnectGrace = time.Second
+		time.AfterFunc(200*time.Millisecond, func() { _ = c.Close() })
+		done := make(chan error, 1)
+		go func() { done <- c.Write([]byte{0x00, 0x43}, true) }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Error("a write that BlueZ holds gave no error")
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("a held write still runs 10 s after Close")
+		}
+		return
+	}
+	s := startSim(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "WriteValue" || method == "Disconnect" {
+			<-release
+		}
+		return nil
+	})
+	inChild(t, s.Bus)
+}

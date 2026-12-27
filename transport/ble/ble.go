@@ -362,10 +362,12 @@ func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
 
 // Conn is a connected OpenDisplay GATT link. It implements opendisplay.Transport.
 type Conn struct {
-	dev    bluetooth.Device
-	char   bluetooth.DeviceCharacteristic
-	frame  int
+	dev   bluetooth.Device
+	char  bluetooth.DeviceCharacteristic
+	frame int
+
 	notes  chan []byte
+	gone   chan struct{}
 	addr   string
 	shared bool
 	stop   func()
@@ -488,7 +490,7 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
-	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String(), shared: shared}
+	c := &Conn{dev: dev, notes: make(chan []byte, 1024), gone: make(chan struct{}), addr: f.addr.String(), shared: shared}
 	c.release = sync.OnceValue(c.disconnect)
 	// Step 1: Track the link before the setup, so that a drop in it closes c.
 	track(c)
@@ -585,21 +587,51 @@ func discover(dev bluetooth.Device) (bluetooth.DeviceCharacteristic, error) {
 	return chars[0], nil
 }
 
-// Write sends one frame.
+var (
+	errLinkClosed = errors.New("ble: link closed")
+	errWriteHeld  = errors.New("no answer from the Bluetooth system")
+	writeTimeout  = 35 * time.Second
+	dropGrace     = 100 * time.Millisecond
+)
+
+// Write sends one frame. A write that gets no answer in 35 s fails and closes
+// c, because the frame can still go out later.
 func (c *Conn) Write(frame []byte, withResponse bool) error {
 	if c.Closed() {
-		return errors.New("ble: link closed")
+		return errLinkClosed
 	}
-	var err error
+	send := c.char.WriteWithoutResponse
 	if withResponse {
-		_, err = c.char.Write(frame)
-	} else {
-		_, err = c.char.WriteWithoutResponse(frame)
+		send = c.char.Write
 	}
-	if err != nil {
+	if err := c.writeWithin(func() error { _, err := send(frame); return err }); err != nil {
 		return fmt.Errorf("write to the display: %w", err)
 	}
 	return nil
+}
+
+// writeWithin gives the answer of write. It fails dropGrace after c closes,
+// and it closes c and fails after writeTimeout. A held write then goes on in
+// the background.
+func (c *Conn) writeWithin(write func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- write() }()
+	limit := time.NewTimer(writeTimeout)
+	defer limit.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-limit.C:
+		c.shut()
+		return errWriteHeld
+	case <-c.gone:
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(dropGrace):
+		return errLinkClosed
+	}
 }
 
 // Notifications delivers inbound frames; it is closed on disconnect.
@@ -676,5 +708,6 @@ func (c *Conn) shut() {
 	if !c.closed {
 		c.closed = true
 		close(c.notes)
+		close(c.gone)
 	}
 }
