@@ -440,8 +440,12 @@ func (d *Device) ReadConfig() ([]byte, error) {
 	return raw, nil
 }
 
-// useSessionTime takes the session time that the config raw holds, if any.
+// useSessionTime takes the session time that the config raw holds, if any. A SEC2 session has
+// the time that its handshake gave.
 func (d *Device) useSessionTime(raw []byte) {
+	if d.sec2 {
+		return
+	}
 	if c, err := config.Parse(raw, false); err == nil && c.Security != nil {
 		d.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
 	}

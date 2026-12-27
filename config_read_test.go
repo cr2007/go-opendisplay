@@ -157,3 +157,30 @@ func TestReadConfigDropsLatePartsBeforeTheNextRead(t *testing.T) {
 		}
 	})
 }
+
+func TestSec2SessionKeepsItsTimeAfterAConfigWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key := bytes.Repeat([]byte{7}, 16)
+		fw := sec2Fake(t, key, secClaimed)
+		d, err := Open(fw, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		life := d.sess.lifetime()
+		raw, err := config.Serialize(&config.Config{
+			System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1},
+			Security: &config.SecurityConfig{EncryptionEnabled: 1, SessionTimeoutSeconds: uint16(2 * life / time.Second)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.WriteConfig(raw); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(life + time.Second)
+		fw.sec2.sess = nil
+		if _, err := d.ReadConfig(); err != nil {
+			t.Errorf("a read after the life of the session: %v; want a new session first", err)
+		}
+	})
+}
