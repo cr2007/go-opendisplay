@@ -130,10 +130,10 @@ about 0.1 s.
 | `x`, `X` | Reset this setting, reset all |
 | `c`, then `1` to `4` | Compare four dither modes, then pick one |
 | `z` | Show the dots of the panel 1:1. Shift with an arrow, or `H` `J` `K` `L`, moves the view |
-| `s` | Send the image. After a failed connect: connect again. Your settings stay |
+| `s` | Send the image. After a failed connect: connect again. Your settings stay. When the link dropped and the panel settings changed meanwhile, `s` first shows the new image: press it again to send |
 | `b` | Beep |
 | `enter` | Write a new buzzer volume. This restarts the display |
-| `q` | Quit |
+| `q` | Quit. When a send or a volume write runs, a line then says how it ended |
 
 The settings are in four groups: ink (dither mode, palette), place (fit, rotation), light (exposure, saturation, tone,
 gamut) and display (buzzer volume). A line at the bottom explains the selected value. A dot marks a setting that you
