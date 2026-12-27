@@ -35,7 +35,7 @@ func TestMain(m *testing.M) {
 }
 
 // previewChild runs the CLI with a fake display that spec names: "fail:MSG", "late:MSG" (only the
-// first connect fails), "bt:MSG", "slow:FILE", "hold:start" or "hold:end", or a panel as "SCHEME WxH".
+// first connect fails), "bt:MSG", "slow:FILE", "late-slow:FILE" (both), "hold:start" or "hold:end", or a panel as "SCHEME WxH".
 func previewChild(spec string) int {
 	connects := 0
 	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) {
@@ -56,7 +56,14 @@ func previewChild(spec string) int {
 			previewHold = map[string]uint16{"start": protocol.CmdDirectWriteStart, "end": protocol.CmdDirectWriteEnd}[at]
 			return fakePreviewShell(ctx, mono, "")
 		}
-		if file, ok := strings.CutPrefix(spec, "slow:"); ok {
+		file, slowLater := strings.CutPrefix(spec, "late-slow:")
+		if slowLater && connects == 1 {
+			return nil, errors.New("no display in range")
+		}
+		if name, ok := strings.CutPrefix(spec, "slow:"); ok {
+			file = name
+		}
+		if slowLater || strings.HasPrefix(spec, "slow:") {
 			time.Sleep(time.Second)
 			previewClosed = func() { _ = os.WriteFile(file, nil, 0o600) }
 			return fakePreviewShell(ctx, mono, "")
@@ -282,7 +289,7 @@ func TestPreviewLinkHintBeforeQuit(t *testing.T) {
 
 func TestPreviewConnectsAgainInTheTerminal(t *testing.T) {
 	term := startPreview(t, "late:no display in range", 120, 36, stripes(t, mono, "s.png"))
-	if err := term.WaitForText("s connect", 10*time.Second); err != nil {
+	if err := term.WaitForText("s connect", slow*10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	if err := term.SendKeys("s"); err != nil {
@@ -296,14 +303,26 @@ func TestPreviewConnectsAgainInTheTerminal(t *testing.T) {
 }
 
 func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
-	closed := filepath.Join(t.TempDir(), "closed")
-	term := startPreview(t, "slow:"+closed, 120, 36, stripes(t, mono, "s.png"))
-	if err := term.WaitForText("waiting for the display", 10*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	quit(t, term)
-	if _, err := os.Stat(closed); err != nil {
-		t.Errorf("the link opened during the quit was not closed: %v", err)
+	for _, spec := range []string{"slow:", "late-slow:"} {
+		t.Run(spec, func(t *testing.T) {
+			closed := filepath.Join(t.TempDir(), "closed")
+			term := startPreview(t, spec+closed, 120, 36, stripes(t, mono, "s.png"))
+			if spec == "late-slow:" {
+				if err := term.WaitForText("s connect", slow*10*time.Second); err != nil {
+					t.Fatal(err)
+				}
+				if err := term.SendKeys("s"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := term.WaitForText("waiting for the display", slow*10*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			quit(t, term)
+			if _, err := os.Stat(closed); err != nil {
+				t.Errorf("the link opened during the quit was not closed: %v", err)
+			}
+		})
 	}
 }
 
