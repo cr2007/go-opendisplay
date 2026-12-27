@@ -90,7 +90,7 @@ var errStagedNotPrivate = errors.New("the key file with .new added is not privat
 
 // loadStaged gives the key of a rotation that FILE.new of the key file path holds.
 func loadStaged(path string) ([]byte, error) {
-	b, err := readStaged(path + ".new")
+	b, err := readStaged(path)
 	if err != nil {
 		return nil, err
 	}
