@@ -27,6 +27,7 @@ A key file holds the device key. Its default path holds the MAC address of the d
    - A power loss a few seconds after an upload brought the old `-state` file back: see ADR 7 item 8.
    - A folder that the system cannot sync is no error: a folder that the user cannot read (EACCES), or a file system that answers EINVAL or ENOTSUP. PostgreSQL does the same (`fsync_fname_ext`). The file is there, and only the short risk of item 7 stays. Before, `claim` said "the new key was not saved" and aborted, with the new key in the key file (`TestSaveKeyInAFolderThatDoesNotOpen`). Another error, such as EIO, still stops the claim, and the text says that the file is there (`TestFolderSync`).
    - An error names the file of the user, not the temporary file.
+   - `SaveKey` makes the key folder with `safefile.MkdirAll`, which syncs each new folder entry too. POSIX lets a power loss drop a new folder with the key file in it. A file system that writes earlier folder changes at each sync, as ext4 is expected to do, keeps it. The key file is the only copy of the key, so the code does not rely on that (`TestMkdirAllSurvivesAPowerLoss`).
    - A kill leaves the temporary file `.opendisplay-*` (mode 0600, it can hold a key). No cleanup removes it: the file can belong to another program that still writes. The user can delete it.
    - The PNG files of `-preview` and `render-demo` use `os.WriteFile`. A stop can cut them, but the same command makes them again, and the path can be a device such as `/dev/stdout`, which a rename would replace.
 

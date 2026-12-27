@@ -214,3 +214,23 @@ func TestFolderSync(t *testing.T) {
 		}
 	}
 }
+
+func TestMkdirAllSurvivesAPowerLoss(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no folder sync")
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "a", "b", "c", "file")
+	d := power(t, nil, func() {})
+	for range 2 {
+		if err := MkdirAll(filepath.Dir(path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Write(path, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.read(root, path); got != "x" {
+		t.Errorf("a power loss after the end leaves %q, want the file in its new folder", got)
+	}
+}

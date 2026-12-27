@@ -89,7 +89,7 @@ func SaveKey(path string, key []byte) error {
 	if len(key) != 16 {
 		return fmt.Errorf("a key must be 16 bytes, got %d", len(key))
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := safefile.MkdirAll(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("cannot make the key directory: %w", safefile.Bare(err))
 	}
 	// Step 2: write the file

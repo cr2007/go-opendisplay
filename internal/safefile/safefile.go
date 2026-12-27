@@ -134,3 +134,21 @@ func Bare(err error) error {
 	}
 	return err
 }
+
+// MkdirAll makes the folder dir and each parent that is missing, with mode 0700.
+// After a power loss they are still there.
+func MkdirAll(dir string) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	parent := filepath.Dir(dir)
+	if parent != dir {
+		if err := MkdirAll(parent); err != nil {
+			return err
+		}
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return syncDir(parent)
+}
