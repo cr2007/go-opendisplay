@@ -10,6 +10,8 @@ import (
 	"github.com/Gaurav-Gosain/tuitest"
 	"github.com/godbus/dbus/v5"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/internal/bluezsim"
 )
 
@@ -231,4 +233,51 @@ func TestPreviewQuitDuringAVolumeWriteSaysSo(t *testing.T) {
 	if _, out := output(t, cliOn(t, s)("volume", "-d", bluezsim.Address)); !strings.Contains(out, "49%") {
 		t.Errorf("the display has %q, want the new volume: the test held the wrong write", out)
 	}
+}
+
+func TestPreviewReadsTheConfigAgainAfterAReconnect(t *testing.T) {
+	t.Parallel()
+	// Step 1: Drop the link, and change the panel and the volume from another client.
+	s := bluezsim.Start(t, mono.config())
+	term := previewOnBlueZ(t, s)
+	s.Remove()
+	if err := term.WaitForText("link dropped", slow*10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	c := panel{3, 800, 480}.config()
+	c.Buzzers[0].DutyPercent = 10
+	raw, err := config.Serialize(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := opendisplay.Open(s.Display.Connect(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dev.WriteConfig(raw); err != nil {
+		t.Fatal(err)
+	}
+	_ = dev.Close()
+	// Step 2: The first s shows the new values and sends nothing.
+	if err := term.SendKeys("s"); err != nil {
+		t.Fatal(err)
+	}
+	err = term.WaitForStable(func(s tuitest.Screen) bool {
+		txt := s.Text()
+		return strings.Contains(txt, "Nothing sent:") && strings.Contains(txt, "4 inks") && strings.Contains(txt, "10%")
+	}, slow*20*time.Second)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, term.Screen().Text())
+	}
+	if n := len(s.Display.Uploads()); n != 0 {
+		t.Errorf("%d uploads before the second s, want none", n)
+	}
+	// Step 3: The second s sends the frame of the new panel.
+	if err := term.SendKeys("s"); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.WaitForText("Full refresh in", slow*20*time.Second); err != nil {
+		t.Fatalf("%v\n%s", err, term.Screen().Text())
+	}
+	quit(t, term)
 }

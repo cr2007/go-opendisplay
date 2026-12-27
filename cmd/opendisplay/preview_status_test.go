@@ -103,8 +103,8 @@ func TestPreviewLinkDropAtEndLeavesTheResultOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := testPreview(t)
-	m.sh, m.post = sh, func(msg tea.Msg) { m.Update(msg) }
+	m := onShell(t, sh)
+	m.post = func(msg tea.Msg) { m.Update(msg) }
 	drive(m, press("s"))
 	if want := "Result not known: the display may show the new image."; m.sending || m.status != want {
 		t.Fatalf("after a link drop at END: sending %v, status %q; want %q", m.sending, m.status, want)
@@ -218,8 +218,7 @@ func TestPreviewStopNoteAtEachFrame(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			m := testPreview(t)
-			m.sh, m.post = sh, func(tea.Msg) {}
+			m := onShell(t, sh)
 			// Step 2: Quit before the screen gets one message of the send.
 			m.send()()
 			if len(fd.image) != min(c.at*protocol.ChunkSize, 48000) {

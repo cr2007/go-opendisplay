@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -176,21 +177,34 @@ func kittyTerminal() bool {
 
 var previewShell = connectShell
 
-// connectPreview opens the link of preview and reads the values it needs. The error is in linkMsg.err.
-// The volume is -1 with no buzzer.
+// connectPreview opens the link of preview and reads its values. The error is in linkMsg.err.
 func connectPreview(ctx context.Context, d *devFlags) linkMsg {
 	sh, err := previewShell(ctx, d)
 	if err != nil {
 		return linkMsg{err: err}
 	}
-	c := sh.l.cfg
+	m := linkValues(sh.l)
+	if m.err != nil {
+		sh.l.dev.Close()
+		return m
+	}
+	m.sh = sh
+	return m
+}
+
+// linkValues gives the values that preview uses from the config of l, with no shell. The error is in
+// linkMsg.err. The volume is -1 with no buzzer.
+func linkValues(l *link) linkMsg {
+	c, err := l.config()
+	if err != nil {
+		return linkMsg{err: err}
+	}
 	caps, err := c.Capabilities()
 	if err != nil {
-		sh.l.dev.Close()
 		return linkMsg{err: err}
 	}
 	disp := c.Displays[0]
-	m := linkMsg{sh: sh, t: opendisplay.TargetFor(caps), name: cmp.Or(sh.l.f.Name, sh.l.f.Address), volume: -1,
+	m := linkMsg{t: opendisplay.TargetFor(caps), name: cmp.Or(l.f.Name, l.f.Address), volume: -1,
 		uo: opendisplay.UploadOptionsFor(disp), zip: disp.SupportsZlib()}
 	m.uo.FullAfter = defaultFullAfter
 	if len(c.Buzzers) > 0 {
@@ -218,12 +232,14 @@ type (
 	settleMsg struct{ gen int }
 	progMsg   struct{ n, total int }
 	sentMsg   struct {
+		now   *linkMsg
 		res   opendisplay.UpdateResult
 		d     time.Duration
 		whole bool
 		err   error
 	}
 	doneMsg struct {
+		now  *linkMsg
 		text string
 		err  error
 		ok   func()
@@ -344,8 +360,6 @@ type previewModel struct {
 	sh      *shell
 	job     *job
 	t       opendisplay.Target
-	uo      opendisplay.UploadOptions
-	zip     bool
 	name    string
 	linkErr error
 
@@ -519,12 +533,8 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.linkErr = msg.err
 			break
 		}
-		m.sh, m.t, m.uo, m.zip, m.name, m.linkErr = msg.sh, msg.t, msg.uo, msg.zip, msg.name, nil
-		if msg.volume >= 0 && !m.hasBuzzer() {
-			m.ctrls = append(m.ctrls, &control{name: "volume", key: "v", section: "♪ display", v: float64(msg.volume), def: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
-			m.ctrls[len(m.ctrls)-1].bar.x = m.ctrls[len(m.ctrls)-1].frac()
-		}
-		cmds = append(cmds, m.redither(), m.poll())
+		m.sh, m.linkErr = msg.sh, nil
+		cmds = append(cmds, m.adopt(&msg), m.poll())
 	case pollMsg:
 		cmds = append(cmds, m.poll())
 	case settleMsg:
@@ -547,6 +557,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.progress(msg.n, msg.total)
 	case sentMsg:
 		m.sending = false
+		cmds = append(cmds, m.adopt(msg.now))
 		if msg.err != nil {
 			m.warn(msg.failText())
 			break
@@ -559,6 +570,7 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}[msg.res], nil))
 	case doneMsg:
 		m.acting = false
+		cmds = append(cmds, m.adopt(msg.now))
 		if msg.err != nil {
 			m.warn(errText(msg.err), hint(msg.err))
 			break
@@ -579,6 +591,44 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, c)
 	}
 	return m, tea.Batch(cmds...)
+}
+
+// adopt takes the values of the link that a job used, or nothing for nil. It
+// gives the command for a new preview when the panel changed.
+func (m *previewModel) adopt(now *linkMsg) tea.Cmd {
+	if now == nil {
+		return nil
+	}
+	m.name = now.name
+	m.adoptVolume(float64(now.volume))
+	samePanel := m.cur != nil && reflect.DeepEqual(m.t, now.t)
+	if samePanel {
+		return nil
+	}
+	m.t = now.t
+	m.state.Invalidate()
+	return m.redither()
+}
+
+// adoptVolume shows the volume v of the display, and keeps a change that waits for enter. With v
+// below 0, the display has no buzzer and the control goes away.
+func (m *previewModel) adoptVolume(v float64) {
+	isVolume := func(c *control) bool { return c.name == "volume" }
+	switch {
+	case v < 0:
+		m.ctrls = slices.DeleteFunc(m.ctrls, isVolume)
+		m.focus = min(m.focus, len(m.ctrls)-1)
+	case !m.hasBuzzer():
+		c := &control{name: "volume", key: "v", section: "♪ display", v: v, def: v, lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"}
+		c.bar.x = c.frac()
+		m.ctrls = append(m.ctrls, c)
+	default:
+		c := m.ctrl("volume")
+		if !c.changed() {
+			c.v = v
+		}
+		c.def = v
+	}
 }
 
 // poll gives the next tick of the link check. Each tick draws the header
@@ -733,8 +783,12 @@ func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok
 			return doneMsg{err: err}
 		}
 		defer sh.stop()
+		now := linkValues(l)
+		if now.err != nil {
+			return doneMsg{err: now.err}
+		}
 		text, err := fn(l)
-		return doneMsg{text: text, err: cmp.Or(err, ctx.Err()), ok: ok}
+		return doneMsg{now: &now, text: text, err: cmp.Or(err, ctx.Err()), ok: ok}
 	})
 }
 
@@ -753,38 +807,47 @@ func (m *previewModel) send() tea.Cmd {
 	case m.sending || m.acting:
 		return nil
 	}
-	// Step 2: build the frame
+	// Step 2: show the first stage
 	m.sending, m.sendFrac, m.sendBar, m.stage = true, 0, spring{}, "sending"
 	if m.sh.stale() {
 		m.stage = "reconnecting"
 	}
 	m.say("", false)
-	sh, ctx, f, uo, post, state := m.sh, m.ctx, m.cur, m.uo, m.post, &m.state
-	fr := opendisplay.Frame{Data: f.data}
-	if m.zip {
-		fr.Compressed = imaging.Compress(f.data)
-	}
-	left := len(f.data)
-	uo.Progress = func(n, total int) {
-		left = min(left, total-n)
-		post(progMsg{n, total})
-	}
-	// Step 3: send in the background
+	sh, ctx, f, t, post, state := m.sh, m.ctx, m.cur, m.t, m.post, &m.state
 	return m.onLink(func() tea.Msg {
+		// Step 3: open the link, and send nothing when it has another panel than the preview
 		start := time.Now()
 		l, err := sh.open(ctx)
 		if err != nil {
 			return sentMsg{err: err}
 		}
 		defer sh.stop()
+		now := linkValues(l)
+		switch {
+		case now.err != nil:
+			return sentMsg{err: now.err}
+		case !reflect.DeepEqual(now.t, t):
+			return sentMsg{now: &now, err: errNewPanel}
+		}
+		// Step 4: build the frame and send it
+		fr, uo, left := opendisplay.Frame{Data: f.data}, now.uo, len(f.data)
+		if now.zip {
+			fr.Compressed = imaging.Compress(f.data)
+		}
 		uo.Rebooted = l.rebooted
+		uo.Progress = func(n, total int) {
+			left = min(left, total-n)
+			post(progMsg{n, total})
+		}
 		res, err := l.dev.Update(f.idx, fr, state, uo)
 		if err == nil {
 			l.rebooted = false
 		}
-		return sentMsg{res: res, d: time.Since(start), whole: left <= protocol.DefaultMaxFrame, err: err}
+		return sentMsg{now: &now, res: res, d: time.Since(start), whole: left <= protocol.DefaultMaxFrame, err: err}
 	})
 }
+
+var errNewPanel = errors.New("the panel settings of the display changed")
 
 const resultUnknown = "Result not known: the display may show the new image."
 
@@ -800,8 +863,11 @@ func (m *previewModel) progress(n, total int) {
 // can have the whole image, the result is not known, and there is no hint.
 func (s sentMsg) failText() (text, action string) {
 	lost := errors.Is(s.err, opendisplay.ErrDisconnected) || errors.Is(s.err, opendisplay.ErrTimeout) || errors.Is(s.err, opendisplay.ErrSessionLost)
-	if lost && s.whole {
+	switch {
+	case lost && s.whole:
 		return resultUnknown, ""
+	case s.err == errNewPanel:
+		return "Nothing sent: " + s.err.Error() + ".", "look at the new image, then press s"
 	}
 	return "send failed: " + errText(s.err), hint(s.err)
 }

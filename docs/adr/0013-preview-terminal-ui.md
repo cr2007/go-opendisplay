@@ -69,6 +69,15 @@
     - A write that ended before the quit prints its normal line. A stopped beep prints nothing, because it changes nothing.
     - Tests: `TestPreviewStopNoteOfAVolumeWrite`, and `TestPreviewQuitDuringAVolumeWriteSaysSo` with the real program.
 
+### Reconnect
+
+25. **The values come from the link in use (2026-12-28).** The preview read the panel, the upload options and the volume one time, at the first connect. After a link drop, another client can write a new config. The preview then sent a frame for the old panel and showed the old volume. Each job now gives the values of its link with its result (`linkValues`, `adopt`).
+    - Another panel: `s` sends nothing. The preview shows the image for the new panel and asks for `s` again, because the person did not see that image yet. The partial state is dropped.
+    - The same panel: the send goes on with the upload options of the new config, and the volume on the screen follows. A volume that waits for enter stays.
+    - A display that has no buzzer any more: the volume goes away.
+    - Not covered: a config that another client writes while the link of the preview stays open.
+    - Tests: `TestPreviewTakesThePanelOfAReconnect`, `TestPreviewTakesTheVolumeOfAReconnect`, and `TestPreviewReadsTheConfigAgainAfterAReconnect` with the real program.
+
 ## Consequences
 
 - A Bubble Tea upgrade needs a check of item 7 (`TestPreviewKittyFreesImages`).

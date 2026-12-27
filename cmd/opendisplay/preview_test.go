@@ -41,6 +41,19 @@ func testPreview(t *testing.T) *previewModel {
 	return m
 }
 
+// onShell gives testPreview with the link and the values of sh.
+func onShell(t *testing.T, sh *shell) *previewModel {
+	t.Helper()
+	m, now := testPreview(t), linkValues(sh.l)
+	if now.err != nil {
+		t.Fatal(now.err)
+	}
+	now.sh = sh
+	drive(m, now)
+	m.post = func(tea.Msg) {}
+	return m
+}
+
 // drive gives msg to m and runs the commands it makes, 200 messages at most.
 func drive(m *previewModel, msg tea.Msg) {
 	queue := []tea.Msg{msg}
