@@ -124,6 +124,18 @@ func TestPreviewSpinsDuringTheRefresh(t *testing.T) {
 	}
 }
 
+func TestPreviewAtRestDrawsNoFrames(t *testing.T) {
+	m := testPreview(t)
+	m.motion = true
+	for range 1000 {
+		m.animating, m.lastFrame = false, time.Time{}
+		if m.animate() == nil {
+			return
+		}
+	}
+	t.Error("the preview draws 60 frames a second with nothing that moves")
+}
+
 func TestPreviewStopNote(t *testing.T) {
 	if note := testPreview(t).stopNote(nil); note != "" {
 		t.Errorf("quit with no send: %q, want no line", note)
