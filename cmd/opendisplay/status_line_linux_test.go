@@ -18,7 +18,7 @@ func TestPrintsStandOnTheirOwnLine(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	state, key, img := filepath.Join(dir, "state"), filepath.Join(dir, "k"), stripes(t, mono, "a.png")
-	if err := os.WriteFile(state, []byte("junk"), 0o600); err != nil {
+	if err := os.WriteFile(state, []byte("PDST junk"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(key, []byte("30313233343536373839616263646566\n"), 0o644); err != nil {
