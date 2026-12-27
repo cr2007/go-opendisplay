@@ -119,6 +119,10 @@ func TestOpenWithChecksNamedTarget(t *testing.T) {
 	if _, err := OpenWith(t.Context(), f, OpenOptions{Target: "kitchen", KeyPath: "x.key"}); err == nil || !dialled {
 		t.Fatalf("name target with a key path: err %v, dialled %v; want the connect to run", err, dialled)
 	}
+	dialled = false
+	if _, err := OpenWith(t.Context(), f, OpenOptions{Target: "kitchen", Key: make([]byte, 16)}); err == nil || !dialled {
+		t.Fatalf("name target with a key: err %v, dialled %v; want the connect to run", err, dialled)
+	}
 }
 
 func TestOpenWithChecksEmptyTarget(t *testing.T) {

@@ -331,7 +331,7 @@ var (
 // [opendisplay.ErrUnclaimed] with KeepUnclaimed, and when ctx ends before it returns.
 func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 	// Step 1: Refuse a name match with no key file while other key files exist.
-	if opt.KeyPath == "" {
+	if opt.KeyPath == "" && opt.Key == nil {
 		if err := opendisplay.CheckNamed(opt.Target, f.Address); err != nil {
 			return Opened{}, err
 		}
