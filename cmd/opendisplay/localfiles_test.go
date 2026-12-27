@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -76,5 +77,29 @@ func TestWriteLimitedCopiesOneByteOverTheLimit(t *testing.T) {
 	}
 	if fi.Size() != maxImageBytes+1 {
 		t.Fatalf("copy of /dev/zero has %d bytes, want %d", fi.Size(), maxImageBytes+1)
+	}
+}
+
+func TestErrorOfALocalFileNamesThePathOfTheCaller(t *testing.T) {
+	run := t.TempDir()
+	if err := os.Chmod(run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() { os.Stdin = old; _ = r.Close() })
+	_ = w.Close()
+	err = withLocalFiles(t.Context(), []string{"-"}, func(a []string) error {
+		return usagef("decode %s: unknown format", a[len(a)-1])
+	})
+	var usage *usageError
+	named := err != nil && err.Error() == "decode stdin: unknown format"
+	if !named || !errors.As(err, &usage) {
+		t.Errorf("error %v, want the name stdin and a usage error", err)
 	}
 }

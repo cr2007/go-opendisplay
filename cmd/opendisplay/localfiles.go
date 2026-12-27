@@ -75,7 +75,8 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
 		_ = os.Remove(dir)
 	}()
 	defer func(w io.Writer) { stderr = w }(stderr)
-	stderr = renamed{stderr, strings.NewReplacer(temp("image"), sourceName(image), temp("preview.png"), preview)}
+	names := strings.NewReplacer(temp("image"), sourceName(image), temp("preview.png"), preview)
+	stderr = renamed{stderr, names}
 	out := slices.Clone(args[:len(args)-1])
 	if n := len(out); n > 0 && out[n-1] == "--" {
 		out = out[:n-1]
@@ -90,13 +91,26 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
 	if ownPreview {
 		out = append(out, "-preview="+temp("preview.png"))
 	}
-	err = run(append(out, "--", image))
+	if err = run(append(out, "--", image)); err != nil {
+		err = renamedError{err, names.Replace(err.Error())}
+	}
 	// Step 4: write the preview
 	if ownPreview {
 		return cmp.Or(unlessDone(ctx, func() error { return copyPreview(preview, temp("preview.png")) }), err)
 	}
 	return err
 }
+
+type renamedError struct {
+	error
+	text string
+}
+
+// Error gives the text with the names of the caller.
+func (e renamedError) Error() string { return e.text }
+
+// Unwrap gives the error with the temporary names.
+func (e renamedError) Unwrap() error { return e.error }
 
 type renamed struct {
 	w     io.Writer
