@@ -302,7 +302,7 @@ func readConfigFile(ctx context.Context, file string) (*config.Config, error) {
 		return nil, errors.New("config enables encryption with an all-zero key; check encryption_key")
 	}
 	if unknown := config.UnknownFields(js); len(unknown) > 0 {
-		fmt.Fprintf(stderr, "warning: this version does not know these settings of %s and does not write them: %s\n", file, termtext.Clean(strings.Join(unknown, ", ")))
+		fmt.Fprintf(stderr, "warning: this version does not write these settings of %s: %s\n", file, termtext.Clean(strings.Join(unknown, ", ")))
 	}
 	return c, nil
 }

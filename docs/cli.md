@@ -104,8 +104,8 @@ Then run it again with one of these flags:
 All other settings come from the file, also the encryption key. A file with no key turns the encryption of a 2.x display
 off, with `-keep` too.
 
-`write-config` also prints a warning for each setting in the file that this version does not know. It does not write
-those settings.
+`write-config` also prints a warning for each setting in the file that this version does not know, and for each part above
+the limit of the display, for example a fifth panel. It does not write those settings.
 
 On firmware 2.x, a settings file with another encryption key changes the key of the display at once. Then `write-config`
 prints a warning before the write. After the write, put the new key into the [key file](#encryption-key-firmware-2x). If

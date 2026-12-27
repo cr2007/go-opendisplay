@@ -351,3 +351,14 @@ func TestManufacturerNames(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownFieldsNamesPacketsAboveTheLimit(t *testing.T) {
+	const pkt = `{"id":"32","fields":{}}`
+	doc := func(n int) []byte { return []byte(`{"packets":[` + strings.TrimSuffix(strings.Repeat(pkt+",", n), ",") + `]}`) }
+	if got := UnknownFields(doc(maxInstances)); len(got) != 0 {
+		t.Errorf("4 displays: %q, want nothing", got)
+	}
+	if got := UnknownFields(doc(maxInstances + 2)); !slices.Equal(got, []string{"display 5", "display 6"}) {
+		t.Errorf("6 displays: %q, want the two that Serialize drops", got)
+	}
+}
