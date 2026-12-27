@@ -582,14 +582,15 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 		},
 	})
 	// Step 3: report the result
-	if o.Promoted {
-		st.println("The display has the key of the last rotation; the key file now holds it.")
-	}
 	switch {
 	case err != nil && !linked:
 		return nil, fmt.Errorf("%w: %w", errBluetooth, err)
+	case err != nil && o.Promoted:
+		return nil, fmt.Errorf("the display has the key of the last rotation, kept as the key file with .new added: %w", err)
 	case err != nil:
 		return nil, err
+	case o.Promoted:
+		st.println("The display has the key of the last rotation; the key file now holds it.")
 	}
 	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: f.Rebooted()}, nil
 }
