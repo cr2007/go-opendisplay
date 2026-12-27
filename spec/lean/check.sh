@@ -22,3 +22,4 @@ check() {
 check Pipe.lean ../../protocol/testdata/lean_acked.txt 3
 check Pitch.lean ../../payload/testdata/lean_pitch.txt 3
 check ConfigRead.lean ../../protocol/testdata/lean_config.txt 3
+check Nonce.lean ../../testdata/lean_nonce.txt 3
