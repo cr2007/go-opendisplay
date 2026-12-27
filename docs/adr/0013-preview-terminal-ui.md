@@ -14,7 +14,7 @@
 1. **Ink on paper.** The styles use greys and weight only. The one hue is the colour ink of the panel, when it has one.
 2. **What the cells show.** In the fit view, `cellPixels` scales the frame to the cell grid (one pixel per half cell) and dithers it again with its mode and palette. Each pixel is then a panel ink, and the tones of the dither stay. The most common ink per cell made a 50 % grey all one ink (`TestCellPixelsKeepTone`). In the 1:1 zoom the cells show the frame pixels.
 3. **No colour.** A terminal with no colour gets shade glyphs. `luma` is the Rec. 709 luma in integers, so it is exact on every CPU.
-4. **Rows never wrap.** Each line is cut to the window, because a wider line wraps and breaks the screen. `visible` shows a control character as "?", as `ls` does: a newline, tab or carriage return in a file name or an error would break a row. The header keeps the display and the panel before the file name, which the user typed. `middle` cuts a file name in the middle, because file names differ most at the end. An error keeps its start, which says what is wrong.
+4. **Rows never wrap.** Each line is cut to the window, because a wider line wraps and breaks the screen. `termtext.Clean` shows a control character as "?", as `ls` does: a newline, tab or carriage return in a file name or an error would break a row. The preview had its own rule, which let 15 direction and line characters pass, such as U+202E. Now it uses the rule for device text (`TestPreviewWorstCase`, 2026-12-28). The header keeps the display and the panel before the file name, which the user typed. `middle` cuts a file name in the middle, because file names differ most at the end. An error keeps its start, which says what is wrong.
 
 ### Kitty graphics
 

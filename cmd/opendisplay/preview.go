@@ -16,7 +16,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -26,6 +25,7 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/termtext"
 	"github.com/cr2007/go-opendisplay/payload"
 )
 
@@ -85,7 +85,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		useKitty := *mode == "kitty" || *mode == "auto" && kittyTerminal()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		name := visible(filepath.Base(args[0]))
+		name := termtext.Clean(filepath.Base(args[0]))
 		m := newPreview(ctx, name, src, useKitty, !*still)
 		var started atomic.Bool
 		var connecting sync.Mutex
@@ -143,16 +143,6 @@ func closePreviewLinks(sh *shell, started bool, last func() linkMsg) {
 	if sh != nil && sh.l != nil {
 		sh.l.dev.Close()
 	}
-}
-
-// visible gives s with each control character replaced by a question mark.
-func visible(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return '?'
-		}
-		return r
-	}, s)
 }
 
 func kittyTerminal() bool {
@@ -583,7 +573,9 @@ func (m *previewModel) warn(problem, action string) {
 }
 
 // errText gives the text of err for one screen line, with no package prefix.
-func errText(err error) string { return visible(strings.ReplaceAll(err.Error(), "opendisplay: ", "")) }
+func errText(err error) string {
+	return termtext.Clean(strings.ReplaceAll(err.Error(), "opendisplay: ", ""))
+}
 
 // done runs ok, if set, and shows text for 5 s. A later text is not cleared early.
 func (m *previewModel) done(text string, ok func()) tea.Cmd {

@@ -397,6 +397,8 @@ func TestPreviewWorstCase(t *testing.T) {
 			"OD000000", []string{"IMG_2", "v12.png", "800 × 480"}, nil},
 		{"control characters in the file name", mono.String(), "line one\nline\ttwo.png", 80, 24, nil,
 			"OD000000", []string{"line one?line?two.png"}, nil},
+		{"direction character in the file name", mono.String(), "photo\u202egnp.png", 80, 24, nil,
+			"OD000000", []string{"photo?gnp.png"}, nil},
 		{"long link error", "fail:" + blueZNotReady, "a.png", 64, 14, nil,
 			"not connected", []string{"not connected", "scan: no display"}, []string{"Resource Not Ready)"}},
 		{"panel of 0 x 0", panel{0, 0, 0}.String(), "a.png", 120, 36, nil,
