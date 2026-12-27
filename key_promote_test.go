@@ -113,8 +113,10 @@ func TestPromoteKeyWithNoKeyFile(t *testing.T) {
 	if got, err := LoadKey(path, ""); err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("key file: %x, %v", got, err)
 	}
-	if _, err := os.Lstat(path + ".old"); !os.IsNotExist(err) {
-		t.Fatalf("FILE.old made with no old key: %v", err)
+	for _, end := range []string{".old", ".new"} {
+		if _, err := os.Lstat(path + end); !os.IsNotExist(err) {
+			t.Fatalf("FILE%s is there after the promote of a first key: %v", end, err)
+		}
 	}
 }
 
