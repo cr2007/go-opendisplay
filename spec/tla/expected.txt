@@ -26,6 +26,7 @@ Pipe pass 5320511
 PipeForge AckedTrue
 PipeReorder AckedTrue
 SessionFix pass 68
+SessionReflect NoReflection
 SessionToday NoNonceReuse
 State ShowsAsked
 StateCrash ShowsAsked

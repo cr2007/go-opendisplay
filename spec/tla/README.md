@@ -5,7 +5,8 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | Model | Config | Result |
 |---|---|---|
 | `Session.tla`: nonce and replay counter (firmware 2.x) | `SessionToday.cfg` | Fails: command 0 and reply 0 share a CCM nonce (firmware finding H4). This is the client before the fix. Go test: `TestCommandAndReplyNoncesDiffer`. |
-| | `SessionFix.cfg` | Passes: the client counter starts at 2^63, as in `session.go`. |
+| | `SessionReflect.cfg` | Fails: both directions have one key, so the tag of a command that somebody sends back to the client is good, and the client took it as a reply. Go test: `FuzzSessionReflectedCommand`. |
+| | `SessionFix.cfg` | Passes: the client counter starts at 2^63, and the client refuses a counter of 2^63 or more, as in `session.go`. |
 | `Pipe.tla`: pipe selective repeat and chunk join | `Pipe.cfg` | Passes: chunks reach the panel in order, once each; an ACKed chunk is on the device; no fatal NACK. Data frames and ACKs can get lost, and the client can send each chunk with no ACK again. |
 | | `PipeReorder.cfg` | Fails: an ACK that comes back late by half the sequence space is placed one lap ahead. At real sizes it must be more than 192 chunks late. A session refuses a late ACK by its counter: SEC2 drops it, and a 2.x session ends the upload with an error. Without a key, Linux keeps the order (`notify` in bluez_linux.go). On other systems the client relies on the order of the system. |
 | | `PipeForge.cfg` | Fails: `read` took a plaintext ACK in a session. Go test: `TestPlaintextPipeACKDropped`. Fixed: `read` drops it. |
