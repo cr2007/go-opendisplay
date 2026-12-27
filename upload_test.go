@@ -638,3 +638,23 @@ func silentPipeStart(t *testing.T, worked bool) {
 		t.Errorf("pipe worked before %v: pipe off %v", worked, d.noPipe)
 	}
 }
+
+func TestPipeTailSurvivesAStall(t *testing.T) {
+	for _, stall := range []time.Duration{1600 * time.Millisecond, 4 * time.Second} {
+		synctest.Test(t, func(t *testing.T) {
+			fw := newFakeFW(t)
+			var lost time.Time
+			fw.drop = func(idx, attempt int) bool {
+				if idx == 5 && attempt == 1 {
+					lost = time.Now()
+					return true
+				}
+				return attempt > 1 && time.Since(lost) < stall
+			}
+			data := panel()[:8*241]
+			if _, err := pipeRunWait(t, fw, data, len(data), true, pipeDataCompr); err != nil || !bytes.Equal(fw.raw, data) {
+				t.Errorf("a link that stalls for %v: %v, %d of %d bytes", stall, err, len(fw.raw), len(data))
+			}
+		})
+	}
+}

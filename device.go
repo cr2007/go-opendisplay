@@ -42,6 +42,7 @@ const (
 	pipeDataCompr    = 5 * time.Second
 	pipeDataRaw      = 90 * time.Second
 	pipeTailFlush    = 500 * time.Millisecond
+	pipeTailPTO      = 5
 
 	uploadSessionMargin = 2 * time.Minute
 
