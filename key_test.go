@@ -137,6 +137,13 @@ func TestUnknownHomeDoesNotReadAsNoKey(t *testing.T) {
 	}
 }
 
+func TestErrUnclaimedKeepsTheKeyFile(t *testing.T) {
+	msg := ErrUnclaimed.Error()
+	if strings.Contains(msg, "delete") || !strings.Contains(msg, "not yours can also say this") {
+		t.Errorf("%q: any device in range can report unclaimed with no proof, and the key file can be the only copy", msg)
+	}
+}
+
 func isWrongKey(err error) bool {
 	se, ok := errors.AsType[*Sec2Error](err)
 	return ok && se.Code == 0x07

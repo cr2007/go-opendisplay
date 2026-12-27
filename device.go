@@ -62,7 +62,7 @@ var (
 	ErrNoConfig       = errors.New("opendisplay: the display holds no config")
 	ErrNeedsMigration = errors.New("opendisplay: device needs a firmware 3.0 config migration")
 	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
-	ErrUnclaimed      = errors.New("opendisplay: display is unclaimed, so the key is not in use; claim it again or delete the key file")
+	ErrUnclaimed      = errors.New("opendisplay: the display says that it is unclaimed, so the key is not in use. Keep the key file: a display that is not yours can also say this. After a factory reset, claim the display again")
 	ErrClaimMode      = errors.New("opendisplay: the display is in claim mode and refuses this command; claim it or leave claim mode")
 	ErrClaimFirst     = errors.New("opendisplay: the display is not claimed and refuses this command; claim it first")
 	ErrQuarantined    = errors.New("opendisplay: a claim failed less than 10 minutes ago and the display refuses this command; wait, power-cycle it, or claim it")
