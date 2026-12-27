@@ -6,7 +6,6 @@ import (
 	"errors"
 	"image"
 	"maps"
-	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -92,7 +91,7 @@ func wrapLoca(d []byte) []byte {
 
 // compoundFont gives a font in which each glyph below depth holds fan copies of the next one. The
 // last glyph has points on-curve points, or no data for 0.
-func compoundFont(t *testing.T, fan, depth, points int) []byte {
+func compoundFont(t testing.TB, fan, depth, points int) []byte {
 	be := binary.BigEndian
 	d := loadFixture(t, "fixture.ttf")
 	m := sfntTables(d)
@@ -190,15 +189,34 @@ func TestTextBoundsGlyphSize(t *testing.T) {
 	}
 }
 
-// FuzzNewFonts checks that the glyf walk of a parsed font does not panic.
+// FuzzNewFonts checks that a font gives an error or draws text, with no panic and with little memory.
 func FuzzNewFonts(f *testing.F) {
 	for _, name := range []string{"fixture.ttf", "fixture.otf", "fixture.ttc", "blank.ttf"} {
-		if b, err := os.ReadFile("testdata/fonts/" + name); err == nil {
-			f.Add(b)
-		}
+		f.Add(loadFixture(f, name))
+	}
+	d := loadFixture(f, "fixture.ttf")
+	bomb := compoundFont(f, 4, 2, 65535)
+	for _, data := range [][]byte{
+		bomb, oldOS2(bomb, 1), wrapLoca(bomb), wrapLoca(compoundFont(f, 4, 3, 100)), compoundFont(f, maxGlyphParts+1, 1, 1010),
+		kernFont(d, 1, 0, 1, cutPairs()), kernFont(d, 0, 1, 1, cutPairs()), kernFont(d, 0, 0, 1, cutPairs()),
+		kernFont(d, 0, 0, 1, classPairs(200)), kernFont(d, 0, 0, 1, wrapClasses()), sharedParts(f, 100), kernFont(d, 0, 0, 4000, classPairs(10000)),
+		callFont(f, 'x', 12, 6), callFont(f, 'A', 12, 6), callFont(f, 'A', 2, 1),
+	} {
+		f.Add(data)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		NewFonts(data)
+		n := allocated(func() {
+			fs, _ := NewFonts(data)
+			for _, font := range fs[:min(len(fs), 2)] {
+				st := Style{Font: font, Size: 12, LineHeight: 12}
+				st.Has(0x1F600)
+				st.Width("AxA中A")
+				New(false).Text(0, 0, st, "AH中")
+			}
+		})
+		if n > uint64(256<<20+64*len(data)) {
+			t.Errorf("%d byte file: %d bytes allocated", len(data), n)
+		}
 	})
 }
 
