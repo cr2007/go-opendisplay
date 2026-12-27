@@ -20,11 +20,17 @@ SessionFix pass 68
 SessionToday NoNonceReuse
 State ShowsAsked
 StateCrash ShowsAsked
-StateFix pass 518
+StateFix pass 566
 StateFixIdle ShowsAsked
 StateFixOthers ShowsAsked
 StateFixRace ShowsAsked
 StateFlagOnly ShowsAsked
+StateNoEnd NoMix
+StateNoEndFix pass 1004
 StateOthers ShowsAsked
-StateSafety pass 31538
+StatePower ShowsAsked
+StatePowerFix pass 566
+StateSafety pass 76642
+StateScan ShowsAsked
 StateTimeout NoMix
+StateVerify pass 20612
