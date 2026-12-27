@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -61,15 +62,23 @@ type Found struct {
 
 // Scan reports OpenDisplay devices until ctx ends. fn runs for each report, so a
 // device can appear more than once. On Linux, only new advert data gives a
-// report. fn must not block: it runs on the goroutine that reads the scan.
+// report. fn must not block: it runs on the goroutine that reads the scan. An
+// error of BlueZ after a report does not count when ctx ended.
 func Scan(ctx context.Context, fn func(Found)) error {
 	if err := enable(); err != nil {
 		return fmt.Errorf("enable bluetooth adapter: %w", err)
 	}
-	if err := scanRetry(ctx, func() error { return scanOnce(ctx, fn) }); err != nil {
-		return fmt.Errorf("scan: %w", err)
+	var found atomic.Bool
+	report := func(f Found) {
+		found.Store(true)
+		fn(f)
 	}
-	return nil
+	err := scanRetry(ctx, func() error { return scanOnce(ctx, report) })
+	ranToTheEnd := err == nil || ctx.Err() != nil && found.Load()
+	if ranToTheEnd {
+		return nil
+	}
+	return fmt.Errorf("scan: %w", err)
 }
 
 var scanPause = 250 * time.Millisecond

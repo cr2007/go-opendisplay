@@ -65,6 +65,29 @@ func TestScanFaultGetsAHint(t *testing.T) {
 	}
 }
 
+func TestScanKeepsItsDisplaysWhenBlueZStopsIt(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	held := make(chan struct{})
+	t.Cleanup(func() { close(held) })
+	var starts atomic.Int32
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method != "StartDiscovery" {
+			return nil
+		}
+		if starts.Add(1) > 1 {
+			<-held
+		}
+		time.AfterFunc(slow*500*time.Millisecond, s.StopScan)
+		return nil
+	})
+	code, out := output(t, cliOn(t, s)("scan", "-t", fmt.Sprint(3*slow, "s")))
+	displayLost := code != 0 || !strings.Contains(out, bluezsim.Address) || starts.Load() < 2
+	if displayLost {
+		t.Errorf("exit %d after %d starts\n%s\nwant exit 0 and the display of the first try", code, starts.Load(), out)
+	}
+}
+
 func TestFileFaultsGiveAClearError(t *testing.T) {
 	t.Parallel()
 	s := bluezsim.Start(t, mono.config())
