@@ -106,6 +106,31 @@ func TestServeRefusesAFifoFromAnOlderCaller(t *testing.T) {
 	}
 }
 
+func TestServeGivesAPreviewTheUmaskOfTheCaller(t *testing.T) {
+	t.Parallel()
+	cli := serveOnSim(t)
+	img, dir := stripes(t, mono, "a.png"), t.TempDir()
+	for _, c := range []struct {
+		umask string
+		want  os.FileMode
+	}{{"077", 0o600}, {"022", 0o644}, {"027", 0o640}} {
+		file := filepath.Join(dir, c.umask+".png")
+		up := cli("upload", "-d", bluezsim.Address, "-dry-run", "-preview", file, img)
+		cmd := exec.Command("sh", append([]string{"-c", "umask " + c.umask + `; exec "$@"`, "sh"}, up.Args...)...)
+		cmd.Env = up.Env
+		if code, out := output(t, cmd); code != 0 {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		fi, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fi.Mode().Perm(); got != c.want {
+			t.Errorf("umask %s: mode %o, want %o", c.umask, got, c.want)
+		}
+	}
+}
+
 func TestServeAnswersAfterAStatePipe(t *testing.T) {
 	t.Parallel()
 	cli := serveOnSim(t)

@@ -221,6 +221,7 @@ type request struct {
 	Cwd    string
 	TTY    bool
 	Target string
+	Umask  *int `json:",omitempty"`
 }
 
 const (
@@ -296,7 +297,8 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	if clientGone(c) {
 		return
 	}
-	// Step 1: Run it with the output on c; a close of c is Ctrl-C.
+	// Step 1: Run it with the output on c and the umask of the caller; a close of c is Ctrl-C.
+	defer setUmask(req.Umask)()
 	oldOut, oldErr, oldTTY := stdout, stderr, st.tty
 	w := timedConn{c}
 	_ = writeFrame(w, frameVersion, []byte(clientVersion()))
@@ -341,7 +343,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 		return 0, false, nil
 	}
 	// Step 2: build the request
-	req := request{Args: []string{c.name}, TTY: tty, Target: cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))}
+	req := request{Args: []string{c.name}, TTY: tty, Target: cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE")), Umask: umask()}
 	fs.Visit(func(f *flag.Flag) {
 		forwarded := f.Name != "d" && f.Name != "device" && f.Name != "key-file"
 		if forwarded {
