@@ -130,3 +130,28 @@ func TestReadConfigEndsOnRepeats(t *testing.T) {
 		close(stop)
 	})
 }
+
+func TestReadConfigDropsLatePartsBeforeTheNextRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fw := newFakeFW(t)
+		fw.cfg = bytes.Repeat([]byte{1, 2, 3, 4, 5}, 80)
+		fw.cfgLink = func(read int, f [][]byte) [][]byte {
+			if read == 1 {
+				bad := append(bytes.Clone(f[1][:4]), 9, 9)
+				time.AfterFunc(300*time.Millisecond, func() { fw.notes <- bad })
+				return append(f[:2:2], bad)
+			}
+			time.AfterFunc(400*time.Millisecond, func() {
+				for _, c := range f {
+					fw.notes <- c
+				}
+			})
+			return nil
+		}
+		got, err := openFake(t, fw).ReadConfig()
+		wrongRead := err != nil || !bytes.Equal(got, fw.cfg) || fw.cfgReads != 2
+		if wrongRead {
+			t.Fatalf("error %v after %d reads, %d bytes; want the config after 2 reads", err, fw.cfgReads, len(got))
+		}
+	})
+}

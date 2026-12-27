@@ -153,3 +153,18 @@ func TestTooLargeConfigWriteKeepsTheSession(t *testing.T) {
 		t.Fatalf("write on a small link: %v, session lost %v; want an error and the session kept: no frame went out", err, d.lost)
 	}
 }
+
+func TestConfigWriteKeepsASec2Session(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	d, err := Open(sec2Fake(t, key, secClaimed), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := d.sess
+	if err := d.WriteConfig(make([]byte, 10)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ReadMSD(); err != nil || d.sess != old {
+		t.Fatalf("read after a config write: %v, new session %v; want the reply in the old session", err, d.sess != old)
+	}
+}
