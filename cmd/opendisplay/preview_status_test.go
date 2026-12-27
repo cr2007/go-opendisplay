@@ -126,24 +126,24 @@ func TestPreviewSpinsDuringTheRefresh(t *testing.T) {
 }
 
 func TestPreviewStopNote(t *testing.T) {
-	if note := testPreview(t).stopNote(); note != "" {
+	if note := testPreview(t).stopNote(nil); note != "" {
 		t.Errorf("quit with no send: %q, want no line", note)
 	}
 	m := sendingPreview(t, &link{conn: &ble.Conn{}})
 	for _, c := range []struct {
 		name    string
-		err     error
+		last    tea.Msg
 		sentAll bool
 		want    string
 	}{
-		{"during the data", opendisplay.ErrDisconnected, false, "The send was stopped. The display keeps its old image.\n"},
-		{"after the data", opendisplay.ErrDisconnected, true, "Result not known: the display may show the new image.\n"},
-		{"after the refresh", nil, true, "The display shows the new image.\n"},
+		{"before the send started", nil, false, "The send was stopped. The display keeps its old image.\n"},
+		{"with a send that does not end", heldMsg{}, false, "Result not known: the display may show the new image.\n"},
+		{"during the data", sentMsg{err: opendisplay.ErrDisconnected}, false, "The send was stopped. The display keeps its old image.\n"},
+		{"after the data", sentMsg{err: opendisplay.ErrDisconnected}, true, "Result not known: the display may show the new image.\n"},
+		{"after the refresh", sentMsg{}, true, "The display shows the new image.\n"},
 	} {
-		m.result = make(chan error, 1)
-		m.result <- c.err
 		m.sentAll.Store(c.sentAll)
-		if note := m.stopNote(); note != c.want {
+		if note := m.stopNote(c.last); note != c.want {
 			t.Errorf("quit %s: %q, want %q", c.name, note, c.want)
 		}
 	}

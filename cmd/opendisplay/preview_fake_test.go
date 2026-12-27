@@ -18,6 +18,8 @@ import (
 
 type panel struct{ scheme, w, h int }
 
+var mono = panel{0, 800, 480}
+
 func (p panel) String() string { return fmt.Sprintf("%d %dx%d", p.scheme, p.w, p.h) }
 
 func (p panel) config() *config.Config {
@@ -36,26 +38,25 @@ func (p panel) target(t *testing.T) opendisplay.Target {
 }
 
 var (
-	previewClosed  func()
-	previewHold    uint16
-	previewDrop    uint16
-	previewRelease chan struct{}
+	previewClosed func()
+	previewHold   uint16
+	previewDrop   uint16
 )
 
 // fakePreviewShell gives a shell on a fake display of panel p that writes the
 // last image to the file out. Each close of the link calls previewClosed. A
-// write of previewHold waits for previewRelease, and previewDrop drops the link.
+// write of previewHold waits for the close, and previewDrop drops the link.
 func fakePreviewShell(ctx context.Context, p panel, out string) (*shell, error) {
 	fd, err := fakeDisplayWith(p.config())
 	if err != nil {
 		return nil, err
 	}
-	fd.out, fd.onClose, fd.hold = out, previewClosed, previewHold
-	fd.drop, fd.release = previewDrop, previewRelease
+	fd.out, fd.onClose, fd.hold, fd.drop = out, previewClosed, previewHold, previewDrop
 	return shellOn(ctx, fd)
 }
 
-// shellOn gives a shell on the display behind tr, with its config read.
+// shellOn gives a shell on the display behind tr, with its config read. The
+// end of the context of an open closes tr, as it does in reopen.
 func shellOn(ctx context.Context, tr opendisplay.Transport) (*shell, error) {
 	dev, err := opendisplay.Open(tr, nil)
 	if err != nil {
@@ -66,8 +67,8 @@ func shellOn(ctx context.Context, tr opendisplay.Transport) (*shell, error) {
 		return nil, err
 	}
 	s := &shell{base: ctx, l: l}
-	s.open = func(context.Context) (*link, error) {
-		s.stop = func() bool { return true }
+	s.open = func(ctx context.Context) (*link, error) {
+		s.stop = context.AfterFunc(ctx, func() { _ = tr.Close() })
 		return l, nil
 	}
 	return s, nil

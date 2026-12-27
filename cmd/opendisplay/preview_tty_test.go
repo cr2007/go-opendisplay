@@ -56,8 +56,7 @@ func previewChild(spec string) int {
 		if at, ok := strings.CutPrefix(spec, "hold:"); ok {
 			previewHold = map[string]uint16{"start": protocol.CmdDirectWriteStart, "end": protocol.CmdDirectWriteEnd}[at]
 			if at == "close" {
-				previewHold, previewDrop, previewRelease = protocol.CmdDirectWriteData, protocol.CmdDirectWriteEnd, make(chan struct{})
-				previewClosed = sync.OnceFunc(func() { close(previewRelease) })
+				previewHold, previewDrop = protocol.CmdDirectWriteData, protocol.CmdDirectWriteEnd
 			}
 			return fakePreviewShell(ctx, mono, "")
 		}
@@ -157,8 +156,6 @@ func quit(t *testing.T, term *tuitest.Terminal) {
 	t.Helper()
 	quitWith(t, term, 0, "")
 }
-
-var mono = panel{0, 800, 480}
 
 var levels = []struct {
 	name string

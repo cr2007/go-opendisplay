@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -64,9 +65,10 @@ type fakeDisplay struct {
 	onClose     func()
 	direct      bool
 	hold, drop  uint16
-	release     chan struct{}
 	refuse      uint16
 	major       byte
+	gone        chan struct{}
+	end         func()
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -91,14 +93,20 @@ func fakeDisplayWith(c *config.Config) (*fakeDisplay, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw, msd: fwsim.MSD()}, nil
+	gone := make(chan struct{})
+	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw, msd: fwsim.MSD(), gone: gone, end: sync.OnceFunc(func() { close(gone) })}, nil
 }
 
-// Write answers frame as the firmware does, and records what it changes.
+// Write answers frame as the firmware does, and records what it changes. A write of f.hold
+// waits for Close and then fails. With f.drop set, the display takes frames until f.drop.
 func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 	op := protocol.Code(frame)
 	if op == f.hold {
-		<-f.release
+		<-f.gone
+		if f.drop == 0 {
+			close(f.notes)
+			return errors.New("link closed")
+		}
 	}
 	switch op {
 	case f.drop:
@@ -161,6 +169,7 @@ func (f *fakeDisplay) Close() error {
 	if f.onClose != nil {
 		f.onClose()
 	}
+	f.end()
 	return nil
 }
 
