@@ -1,7 +1,6 @@
-package opendisplay
+package safefile
 
 import (
-	"bytes"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -22,18 +21,17 @@ func holdFile(t *testing.T, path string, d time.Duration) {
 	time.AfterFunc(d, func() { _ = syscall.CloseHandle(h) })
 }
 
-func TestKeyFileHeldByAnotherProgram(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
-	key := bytes.Repeat([]byte{1}, 16)
-	if err := SaveKey(path, key); err != nil {
+func TestFileHeldByAnotherProgram(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	if err := Write(path, []byte("one")); err != nil {
 		t.Fatal(err)
 	}
 	holdFile(t, path, 200*time.Millisecond)
-	if got, err := LoadKey(path, ""); err != nil || !bytes.Equal(got, key) {
-		t.Fatalf("read of a held key file: %x, %v", got, err)
+	if got, err := Read(path); err != nil || string(got) != "one" {
+		t.Fatalf("read of a held file: %q, %v", got, err)
 	}
 	holdFile(t, path, 200*time.Millisecond)
-	if err := SaveKey(path, bytes.Repeat([]byte{2}, 16)); err != nil {
-		t.Fatalf("write of a held key file: %v", err)
+	if err := Write(path, []byte("two")); err != nil {
+		t.Fatalf("write of a held file: %v", err)
 	}
 }

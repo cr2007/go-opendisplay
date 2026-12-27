@@ -285,3 +285,20 @@ func (l *secondAuthFails) Write(frame []byte, withResponse bool) error {
 	}
 	return l.fakeFW.Write(frame, withResponse)
 }
+
+func TestSaveKeyInAFolderThatDoesNotOpen(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("the folder mode stops no one here")
+	}
+	dir := t.TempDir()
+	path, key := filepath.Join(dir, "AABBCCDDEEFF.key"), bytes.Repeat([]byte{1}, 16)
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	err := SaveKey(path, key)
+	got, _ := LoadKey(path, "")
+	if saved := bytes.Equal(got, key); saved != (err == nil) {
+		t.Fatalf("the key is in the file: %v, and SaveKey says %v", saved, err)
+	}
+}

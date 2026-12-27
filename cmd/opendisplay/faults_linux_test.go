@@ -100,7 +100,7 @@ func TestFileFaultsGiveAClearError(t *testing.T) {
 		want string
 	}{
 		{cli("upload", "-d", bluezsim.Address, "-state", dir, png), "is a directory"},
-		{cli("upload", "-d", bluezsim.Address, "-state", dir+"/none/state", png), "no such file or directory"},
+		{cli("upload", "-d", bluezsim.Address, "-state", dir+"/none/state", png), "none/state: no such file or directory"},
 		{stdin, "stdin"},
 	} {
 		if code, out := output(t, c.cmd); code != 1 || !strings.Contains(out, c.want) {

@@ -233,27 +233,6 @@ func TestInfoJSONHidesSecrets(t *testing.T) {
 	}
 }
 
-func TestWritePrivateKeepsOldFileUntilDone(t *testing.T) {
-	dir := t.TempDir()
-	file, link := filepath.Join(dir, "config.json"), filepath.Join(dir, "backup.json")
-	if err := os.WriteFile(file, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Link(file, link); err != nil {
-		t.Skip(err)
-	}
-	if err := writePrivate(file, []byte("{}")); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(link)
-	if err != nil || string(got) != "old" {
-		t.Fatalf("old file holds %q, %v; want it kept, with the new data in a new file", got, err)
-	}
-	if got, _ := os.ReadFile(file); string(got) != "{}" {
-		t.Fatalf("file holds %q", got)
-	}
-}
-
 func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 	js, err := os.ReadFile("../../config/testdata/full.export.json")
 	if err != nil {

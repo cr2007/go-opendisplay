@@ -7,11 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
+	"github.com/cr2007/go-opendisplay/internal/safefile"
 	"github.com/cr2007/go-opendisplay/internal/termtext"
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
@@ -56,7 +56,7 @@ var writeCmd = &command{
 // exportFlags gives the body of export-config: it saves the config as JSON.
 func exportFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 	return func(ctx context.Context, args []string, open opener) error {
-		return saveConfig(ctx, args[0], open, writePrivate)
+		return saveConfig(ctx, args[0], open, safefile.Write)
 	}
 }
 
@@ -315,29 +315,6 @@ func writeNew(file string, b []byte) error {
 	}
 	if err != nil {
 		_ = os.Remove(file)
-	}
-	return err
-}
-
-// writePrivate writes b to file with mode 0600. It writes a temporary file
-// and renames it, so a failed write keeps the old file.
-func writePrivate(file string, b []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(file), ".export-*")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), file)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
 	}
 	return err
 }

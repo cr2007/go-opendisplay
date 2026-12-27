@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"time"
+
+	"github.com/cr2007/go-opendisplay/internal/safefile"
 )
 
 var errNoHome = errors.New("the home directory is unknown, so the key files cannot be read; set HOME or name a key file")
@@ -44,7 +44,7 @@ func CheckNamed(target, mac string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("cannot read the key folder: %w", bareErr(err))
+		return fmt.Errorf("cannot read the key folder: %w", safefile.Bare(err))
 	}
 	if !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".key") }) {
 		return nil
@@ -67,16 +67,12 @@ func LoadKey(path, mac string) ([]byte, error) {
 			return nil, errNoHome
 		}
 	}
-	var b []byte
-	err := untilFree(fileHeld, func() (err error) {
-		b, err = os.ReadFile(path)
-		return err
-	})
+	b, err := safefile.Read(path)
 	if errors.Is(err, os.ErrNotExist) && !explicit {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the key file: %w", bareErr(err))
+		return nil, fmt.Errorf("cannot read the key file: %w", safefile.Bare(err))
 	}
 	key, err := hex.DecodeString(strings.TrimSpace(string(b)))
 	if err != nil || len(key) != 16 {
@@ -85,79 +81,22 @@ func LoadKey(path, mac string) ([]byte, error) {
 	return key, nil
 }
 
-// SaveKey writes a 16-byte key as 32 hex characters, mode 0600. It writes a
-// temporary file and renames it, so the file holds the old key or the new
-// key, never a part. Errors do not name the file.
+// SaveKey writes a 16-byte key as 32 hex characters, mode 0600. After a stop or
+// a power loss the file holds the old key or the new key, never a part. Errors
+// do not name the file.
 func SaveKey(path string, key []byte) error {
 	// Step 1: check the key and make the directory
 	if len(key) != 16 {
 		return fmt.Errorf("a key must be 16 bytes, got %d", len(key))
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("cannot make the key directory: %w", bareErr(err))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("cannot make the key directory: %w", safefile.Bare(err))
 	}
-	// Step 2: write and sync a temporary file
-	f, err := os.CreateTemp(dir, ".key-*")
-	if err != nil {
-		return fmt.Errorf("cannot write the key file: %w", bareErr(err))
-	}
-	_, err = f.WriteString(hex.EncodeToString(key) + "\n")
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	// Step 3: replace the old file
-	if err == nil {
-		err = untilFree(fileHeld, func() error { return os.Rename(f.Name(), path) })
-	}
-	if err == nil && runtime.GOOS != "windows" {
-		err = syncDir(dir)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-		return fmt.Errorf("cannot write the key file: %w", bareErr(err))
+	// Step 2: write the file
+	if err := safefile.Write(path, []byte(hex.EncodeToString(key)+"\n")); err != nil {
+		return fmt.Errorf("cannot write the key file: %w", safefile.Bare(err))
 	}
 	return nil
-}
-
-// untilFree calls f again while it fails with an error that held reports, for
-// about 2 s. It gives the last error of f.
-func untilFree(held func(error) bool, f func() error) error {
-	err := f()
-	for wait, start := time.Millisecond, time.Now(); err != nil && held(err) && time.Since(start) < 2*time.Second; wait *= 2 {
-		time.Sleep(wait)
-		err = f()
-	}
-	return err
-}
-
-// syncDir writes the entries of dir to disk, so that a rename in it stays
-// after a power loss.
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
-}
-
-// bareErr removes the path from an [os.PathError] or [os.LinkError], so that
-// an error does not name the key file.
-func bareErr(err error) error {
-	if pe, ok := errors.AsType[*os.PathError](err); ok {
-		return pe.Err
-	}
-	if le, ok := errors.AsType[*os.LinkError](err); ok {
-		return le.Err
-	}
-	return err
 }
 
 // OpenKeyFile loads the key of mac from path ("" means KeyPath(mac)) and

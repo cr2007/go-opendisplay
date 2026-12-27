@@ -64,7 +64,7 @@ func (d *Device) RotateKey(save func(key []byte) error) error {
 	kConf := sec2KDF(kNew, "OD2/k-conf", s.uid)
 	tag := sec2KDF(kConf, "OD2/rotate-c", append(append([]byte(nil), s.uid...), s.sid...))
 	if err := save(bytes.Clone(kNew)); err != nil {
-		return fmt.Errorf("the new key was not saved, so the rotation stopped: %w", err)
+		return fmt.Errorf("the new key is not safe on the disk, so the rotation stopped: %w", err)
 	}
 	if _, err := d.secKey(keyRotateConfirm, tag...); err != nil {
 		return err

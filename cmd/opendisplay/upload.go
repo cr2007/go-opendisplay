@@ -21,6 +21,7 @@ import (
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/icc"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/safefile"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -395,7 +396,7 @@ const defaultFullAfter = 5
 // state, which sends a full frame.
 func loadState(file string) (imaging.PartialState, error) {
 	var s imaging.PartialState
-	b, err := os.ReadFile(file)
+	b, err := safefile.Read(file)
 	if os.IsNotExist(err) {
 		return s, nil
 	}
@@ -415,5 +416,5 @@ func saveState(file string, s imaging.PartialState) error {
 	if err != nil {
 		return err
 	}
-	return writePrivate(file, b)
+	return safefile.Write(file, b)
 }
