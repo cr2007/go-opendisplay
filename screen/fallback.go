@@ -42,34 +42,41 @@ func NewFonts(data []byte) ([]*Font, error) {
 	}
 	fs := make([]*Font, c.NumFonts())
 	for i := range fs {
-		f, err := c.Font(i)
+		f, err := callerFont(c, data, i)
 		if err != nil {
 			return nil, fmt.Errorf("screen: font %d: %w", i, err)
 		}
-		if err := checkOutlines(data, i, f); err != nil {
-			return nil, fmt.Errorf("screen: font %d: %w", i, err)
-		}
-		fs[i] = &Font{load: func() *opentype.Font { return f }, caller: true}
+		fs[i] = f
 	}
 	return fs, nil
 }
 
-// checkOutlines fails for font i of data when it has no glyph outlines, or a TrueType glyph that
-// expands above the limits. It does not load the TrueType glyphs.
-func checkOutlines(data []byte, i int, f *opentype.Font) error {
-	var outline bool
-	if w, ok := trueType(data, i); ok {
-		var err error
-		if outline, err = w.check(); err != nil {
-			return err
+// callerFont parses font i of data. It fails for a font with no glyph outlines, or with a TrueType
+// glyph that expands above the limits.
+func callerFont(c *opentype.Collection, data []byte, i int) (*Font, error) {
+	// Step 1: check the TrueType glyphs, because the parser can load some of them.
+	t, err := readTables(data, i)
+	if err != nil {
+		return nil, err
+	}
+	outline := false
+	if !t.cff {
+		if outline, err = t.glyphs().check(); err != nil {
+			return nil, err
 		}
-	} else {
+	}
+	// Step 2: parse the font.
+	f, err := c.Font(i)
+	if err != nil {
+		return nil, err
+	}
+	if t.cff {
 		outline = hasOutline(f)
 	}
 	if !outline {
-		return errors.New("no glyph outlines (a bitmap font)")
+		return nil, errors.New("no glyph outlines (a bitmap font)")
 	}
-	return nil
+	return &Font{load: func() *opentype.Font { return f }, caller: true}, nil
 }
 
 // hasOutline reports whether a glyph of f has outline segments.

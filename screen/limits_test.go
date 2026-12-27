@@ -1,9 +1,12 @@
 package screen
 
 import (
+	"bytes"
 	"encoding/binary"
+	"maps"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,21 +27,64 @@ func sfntTables(d []byte) map[string][]byte {
 	return m
 }
 
-// sfntBuild writes d again with the tables m.
+// sfntBuild writes a font of the kind of d with the tables m.
 func sfntBuild(d []byte, m map[string][]byte) []byte {
 	be := binary.BigEndian
-	n := int(be.Uint16(d[4:]))
-	out := append([]byte(nil), d[:12+16*n]...)
-	for i := range n {
-		tag := string(out[12+16*i:][:4])
+	tags := slices.Sorted(maps.Keys(m))
+	out := append(be.AppendUint16(bytes.Clone(d[:4]), uint16(len(tags))), make([]byte, 6+16*len(tags))...)
+	for i, tag := range tags {
 		for len(out)%4 != 0 {
 			out = append(out, 0)
 		}
-		be.PutUint32(out[12+16*i+8:], uint32(len(out)))
-		be.PutUint32(out[12+16*i+12:], uint32(len(m[tag])))
+		e := out[12+16*i:]
+		copy(e, tag)
+		be.PutUint32(e[8:], uint32(len(out)))
+		be.PutUint32(e[12:], uint32(len(m[tag])))
 		out = append(out, m[tag]...)
 	}
 	return out
+}
+
+// tableAt gives the offset of a table of the single font d.
+func tableAt(d []byte, tag string) uint32 {
+	for e := d[12:]; ; e = e[16:] {
+		if string(e[:4]) == tag {
+			return binary.BigEndian.Uint32(e[8:])
+		}
+	}
+}
+
+// u16s gives vs as 16-bit big-endian numbers.
+func u16s(vs ...int) []byte {
+	var b []byte
+	for _, v := range vs {
+		b = binary.BigEndian.AppendUint16(b, uint16(v))
+	}
+	return b
+}
+
+// oldOS2 gives d with an OS/2 table of version 0, for which x/image loads the glyph of 'x', and with
+// 'x' as glyph g.
+func oldOS2(d []byte, g int) []byte {
+	m := sfntTables(d)
+	m["OS/2"] = make([]byte, 78)
+	m["cmap"] = u16s(0, 1, 3, 1, 0, 12, 6, 12, 0, 'x', 1, g)
+	return sfntBuild(d, m)
+}
+
+// wrapLoca gives d with its glyphs before the glyf table. Each loca offset is then above 2^31, and
+// the sum with the start of glyf wraps in 32 bits.
+func wrapLoca(d []byte) []byte {
+	be := binary.BigEndian
+	m := sfntTables(d)
+	old := (len(m["OS/2"]) + 3) &^ 3
+	m["OS/2"] = append(append(m["OS/2"], make([]byte, old-len(m["OS/2"]))...), m["glyf"]...)
+	m["glyf"] = nil
+	d = sfntBuild(d, m)
+	for loca := d[tableAt(d, "loca"):][:len(m["loca"])]; len(loca) > 0; loca = loca[4:] {
+		be.PutUint32(loca, be.Uint32(loca)+tableAt(d, "OS/2")+uint32(old)-tableAt(d, "glyf"))
+	}
+	return d
 }
 
 // compoundFont gives a font in which each glyph below depth holds fan copies of the next one. The
@@ -94,15 +140,18 @@ func allocated(f func()) uint64 {
 // TestNewFontsBoundsCompoundGlyphs checks small fonts whose glyphs expand far above their size.
 func TestNewFontsBoundsCompoundGlyphs(t *testing.T) {
 	for _, c := range []struct {
-		name               string
-		fan, depth, points int
-		want               string
+		name string
+		data []byte
+		want string
 	}{
-		{"many points", 4, 1, 65535, "expands"},
-		{"many loads", 9, 7, 0, "expands"},
-		{"deep", 1, 20, 3, "nests"},
+		{"many points", compoundFont(t, 4, 1, 65535), "expands"},
+		{"many loads", compoundFont(t, 9, 7, 0), "expands"},
+		{"deep", compoundFont(t, 1, 20, 3), "nests"},
+		{"many points with an old OS/2 table", oldOS2(compoundFont(t, 4, 2, 65535), 1), "expands"},
+		{"many points at offsets that wrap", wrapLoca(compoundFont(t, 4, 2, 65535)), "expands"},
+		{"deep at offsets that wrap", wrapLoca(compoundFont(t, 1, 20, 3)), "nests"},
 	} {
-		data := compoundFont(t, c.fan, c.depth, c.points)
+		data := c.data
 		var err error
 		n := allocated(func() { _, err = NewFonts(data) })
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -112,8 +161,11 @@ func TestNewFontsBoundsCompoundGlyphs(t *testing.T) {
 			t.Errorf("%s: %d bytes allocated", c.name, n)
 		}
 	}
-	if _, err := NewFonts(compoundFont(t, 4, 3, 100)); err != nil {
-		t.Errorf("a small compound font: %v", err)
+	small := compoundFont(t, 4, 3, 100)
+	for name, data := range map[string][]byte{"": small, " with an old OS/2 table": oldOS2(small, 1), " at offsets that wrap": wrapLoca(small)} {
+		if _, err := NewFonts(data); err != nil {
+			t.Errorf("a small compound font%s: %v", name, err)
+		}
 	}
 }
 
@@ -184,12 +236,7 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 		}
 		return sfntBuild(d, m)
 	}
-	one, glyfAt := glyphFont(t, leaf), uint32(0)
-	for i := range int(binary.BigEndian.Uint16(one[4:])) {
-		if e := one[12+16*i:]; string(e[:4]) == "glyf" {
-			glyfAt = binary.BigEndian.Uint32(e[8:])
-		}
-	}
+	one := glyphFont(t, leaf)
 	for _, c := range []struct {
 		name string
 		data []byte
@@ -210,7 +257,7 @@ func TestNewFontsGlyphEdges(t *testing.T) {
 		{"a part scaled in x and y", glyphFont(t, scaled(0x40, 4), leaf, simple(1, 0xFF, 0xFF)), "expands"},
 		{"a part with a 2x2 transform", glyphFont(t, scaled(0x80, 8), leaf, simple(1, 0xFF, 0xFF)), "expands"},
 		{"a glyph that ends before it starts", withLoca(glyphFont(t, leaf, leaf), 0, 16, 8), ""},
-		{"a glyph that ends at the end of the file", withLoca(one, 0, uint32(len(one))-glyfAt), ""},
+		{"a glyph that ends at the end of the file", withLoca(one, 0, uint32(len(one))-tableAt(one, "glyf")), ""},
 	} {
 		_, err := NewFonts(c.data)
 		wrongResult := (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want)
