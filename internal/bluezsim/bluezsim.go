@@ -466,3 +466,17 @@ func (g gatt) WriteValue(from dbus.Sender, frame []byte, _ map[string]dbus.Varia
 	}
 	return nil
 }
+
+// HoldMTU makes BlueZ give no answer to a property read of the characteristic
+// until release closes.
+func (s *Sim) HoldMTU(release <-chan struct{}) error {
+	return s.conn.Export(heldProps(release), char, "org.freedesktop.DBus.Properties")
+}
+
+type heldProps <-chan struct{}
+
+// Get waits until h closes.
+func (h heldProps) Get(string, string) (dbus.Variant, *dbus.Error) {
+	<-h
+	return dbus.MakeVariant(uint16(256)), nil
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"tinygo.org/x/bluetooth"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/internal/bluezsim"
 )
@@ -558,6 +559,40 @@ func TestHeldWriteEnds(t *testing.T) {
 			<-release
 		}
 		return nil
+	})
+	inChild(t, s.Bus)
+}
+
+func TestOpenOnAHeldMTU(t *testing.T) {
+	key := make([]byte, 16)
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		done := make(chan error, 1)
+		go func() { _, err := opendisplay.Open(c, key); done <- err }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("open: %v", err)
+			}
+		case <-time.After(15 * time.Second):
+			t.Error("Open still waits after 15 s")
+		}
+		return
+	}
+	s := startSim(t)
+	if err := s.Display.SetKey(key); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	s.Log(func(_ uint32, event string) {
+		if event == "notify" {
+			_ = s.HoldMTU(release)
+		}
 	})
 	inChild(t, s.Bus)
 }

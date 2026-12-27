@@ -362,10 +362,10 @@ func OpenFound(f Found, keyPath string) (*opendisplay.Device, error) {
 
 // Conn is a connected OpenDisplay GATT link. It implements opendisplay.Transport.
 type Conn struct {
-	dev   bluetooth.Device
-	char  bluetooth.DeviceCharacteristic
-	frame int
-
+	dev    bluetooth.Device
+	char   bluetooth.DeviceCharacteristic
+	frame  int
+	reply  int
 	notes  chan []byte
 	gone   chan struct{}
 	addr   string
@@ -554,7 +554,7 @@ func (c *Conn) setup(ctx context.Context) error {
 	}
 	c.char = char
 	mtu, err := connectWithin(ctx, c.char.GetMTU, func() {}, func(uint16) {})
-	c.frame = linkFrame(mtu, err, runtime.GOOS)
+	c.frame, c.reply = linkFrame(mtu, err, runtime.GOOS), notifyPayload(mtu, err, runtime.GOOS)
 	// Step 2: Subscribe. A value that does not fit c.notes is lost.
 	c.quiet, err = notify(ctx, c, func(b []byte) {
 		c.mu.Lock()
@@ -650,11 +650,9 @@ func linkFrame(mtu uint16, err error, goos string) int {
 }
 
 // NotifyPayload is the largest notification that the link carries, from the
-// ATT MTU. It is 20, the size at the minimum MTU 23, when the stack does not say.
-func (c *Conn) NotifyPayload() int {
-	mtu, err := c.char.GetMTU()
-	return notifyPayload(mtu, err, runtime.GOOS)
-}
+// ATT MTU at connect. It is 20, the size at the minimum MTU 23, when the stack
+// does not say.
+func (c *Conn) NotifyPayload() int { return max(c.reply, 20) }
 
 // notifyPayload gives the notification size for the ATT MTU mtu: mtu minus 3,
 // or mtu itself on darwin, and at least 20. It gives 20 when err is set.
