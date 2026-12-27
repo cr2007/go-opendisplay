@@ -127,6 +127,11 @@ Done(s) == /\ pc[s] = "cmd"
                                                    ELSE link' = link \ {s} /\ cut' = cut \cup {s}
            /\ UNCHANGED <<lock, sock, up, queue, left, sentBy, ghost, untrue>>
 
+\* The radio link of serve drops, or a write that BlueZ holds for 35 s closes it
+\* (ADR 8 item 34). The next call connects again.
+Drop(s) == /\ pc[s] \in {"serve", "cmd"} /\ s \in link /\ link' = link \ {s}
+           /\ UNCHANGED <<pc, lock, sock, up, queue, left, cut, sentBy, ghost, untrue>>
+
 \* The connect of serve failed: free the lock, then send the queue on its way.
 Fail(s) == /\ pc[s] = "fail" /\ Go(s, "refuse")
            /\ lock' = IF FreeOnFail /\ lock = s THEN None ELSE lock
@@ -164,7 +169,7 @@ Work == \/ \E s \in Servers : ServeStart(s) \/ Bind(s) \/ Probe(s) \/ Unlink(s) 
         \/ \E c \in Clients : Dial(c)
         \/ \E p \in Procs : Lock(p) \/ Scan(p) \/ Connect(p) \/ End(p)
 
-Next == Work \/ (\E s \in Servers : Stop(s)) \/ (\E p \in Procs : Kill(p))
+Next == Work \/ (\E s \in Servers : Stop(s) \/ Drop(s)) \/ (\E p \in Procs : Kill(p))
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Work)
 
