@@ -185,8 +185,9 @@ func TestFailedWriteKeepsTheOldFile(t *testing.T) {
 	fsync = func(*os.File) error { return syscall.ENOSPC }
 	t.Cleanup(func() { fsync = real })
 	for name, do := range map[string]func() error{
-		"write":  func() error { return Write(path, []byte("new")) },
-		"create": func() error { return Create(path+"2", []byte("new")) },
+		"write":   func() error { return Write(path, []byte("new")) },
+		"create":  func() error { return Create(path+"2", []byte("new")) },
+		"replace": func() error { return Replace(path, []byte("new")) },
 	} {
 		err := do()
 		if !errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), ".opendisplay-") {

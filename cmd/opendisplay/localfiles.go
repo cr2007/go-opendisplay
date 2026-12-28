@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/cr2007/go-opendisplay/internal/safefile"
 )
 
 // ownPath reports whether only this process can use path: "-", a path in /dev
@@ -149,10 +151,17 @@ func copyPreview(to, from string) error {
 	return writeOutput(to, b)
 }
 
-// writeOutput writes the -preview file path. A closed pipe, such as /dev/stdout,
+// writeOutput writes the picture file path. A failed write keeps the old picture,
+// except in a folder that takes no new file. A closed pipe, such as /dev/stdout,
 // gives pipeClosed, as for a print.
 func writeOutput(path string, b []byte) error {
-	err := os.WriteFile(path, b, 0o644)
+	old, err := filepath.EvalSymlinks(path)
+	if err == nil && !ownPath(path) {
+		if err = safefile.Replace(old, b); !errors.Is(err, os.ErrPermission) {
+			return err
+		}
+	}
+	err = os.WriteFile(path, b, 0o644)
 	if isClosedPipe(err) {
 		return pipeClosed
 	}

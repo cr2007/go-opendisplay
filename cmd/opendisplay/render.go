@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"image/png"
-	"os"
 
 	"github.com/cr2007/go-opendisplay/screen"
 )
@@ -25,7 +24,7 @@ with no browser. Send it unchanged with "upload -exact".`,
 			if err := png.Encode(&b, screen.Demo(*dark).Paletted); err != nil {
 				return err
 			}
-			if err := os.WriteFile(args[0], b.Bytes(), 0o644); err != nil {
+			if err := writeOutput(args[0], b.Bytes()); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "Wrote %s.\n", args[0])

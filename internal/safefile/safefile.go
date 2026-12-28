@@ -34,6 +34,25 @@ func Write(path string, b []byte) error {
 	return put(path, b, os.Rename)
 }
 
+// Replace is Write for a file that exists. It keeps the mode of that file, and
+// it fails when the user cannot write to it.
+func Replace(path string, b []byte) error {
+	old, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	fi, err := old.Stat()
+	if err = errors.Join(err, old.Close()); err != nil {
+		return err
+	}
+	return put(path, b, func(temp, path string) error {
+		if err := os.Chmod(temp, fi.Mode().Perm()); err != nil {
+			return err
+		}
+		return os.Rename(temp, path)
+	})
+}
+
 // Create is Write for a new file: when path exists, it changes nothing and
 // fails with [fs.ErrExist].
 func Create(path string, b []byte) error {
