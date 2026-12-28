@@ -354,7 +354,9 @@ func TestManufacturerNames(t *testing.T) {
 
 func TestUnknownFieldsNamesPacketsAboveTheLimit(t *testing.T) {
 	const pkt = `{"id":"32","fields":{}}`
-	doc := func(n int) []byte { return []byte(`{"packets":[` + strings.TrimSuffix(strings.Repeat(pkt+",", n), ",") + `]}`) }
+	doc := func(n int) []byte {
+		return []byte(`{"packets":[` + strings.TrimSuffix(strings.Repeat(pkt+",", n), ",") + `]}`)
+	}
 	if got := UnknownFields(doc(maxInstances)); len(got) != 0 {
 		t.Errorf("4 displays: %q, want nothing", got)
 	}
