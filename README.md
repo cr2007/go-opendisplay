@@ -48,6 +48,10 @@ Each [release](https://github.com/cr2007/go-opendisplay/releases) has binaries f
 Windows (amd64 and arm64), with `checksums.txt` and a build provenance attestation.
 To check a download, run `gh attestation verify <file> --repo cr2007/go-opendisplay`.
 
+To uninstall, remove the program file (for `go install`: `opendisplay` in `$(go env GOPATH)/bin`), the
+[completion file](docs/cli.md#shell-completion) and the folder `~/.config/go-opendisplay`. **This folder holds your keys.**
+Keep a copy: without its key, no command opens an encrypted display until a factory reset.
+
 ## Quick start: CLI
 
 1. Find your display.
