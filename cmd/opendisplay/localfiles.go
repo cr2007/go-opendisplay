@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/cr2007/go-opendisplay/internal/safefile"
 )
@@ -152,12 +153,14 @@ func copyPreview(to, from string) error {
 }
 
 // writeOutput writes the picture file path. A failed write keeps the old picture,
-// except in a folder that takes no new file. A closed pipe, such as /dev/stdout,
-// gives pipeClosed, as for a print.
+// except where a rename is not possible: a folder that takes no new file, or a
+// mounted file. A closed pipe, such as /dev/stdout, gives pipeClosed, as for a print.
 func writeOutput(path string, b []byte) error {
 	old, err := filepath.EvalSymlinks(path)
 	if err == nil && !ownPath(path) {
-		if err = safefile.Replace(old, b); !errors.Is(err, os.ErrPermission) {
+		err = safefile.Replace(old, b)
+		noRename := errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EROFS)
+		if !noRename {
 			return err
 		}
 	}
