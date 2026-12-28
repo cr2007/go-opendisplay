@@ -3,6 +3,7 @@ package opendisplay
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -82,6 +83,24 @@ func TestDirectWriteCompressed(t *testing.T) {
 	checkImage(t, fw, data)
 	if !fw.compressed {
 		t.Fatal("upload was not compressed")
+	}
+}
+
+func TestDirectWriteReportsDataThatFitsTheStart(t *testing.T) {
+	fw := newFakeFW(t)
+	d := openFake(t, fw)
+	data := make([]byte, 800*480/8)
+	f := Frame{Data: data, Compressed: imaging.Compress(data)}
+	if len(f.Compressed) > protocol.MaxStartPayload/2 {
+		t.Fatalf("the blank frame has %d compressed bytes, too many for the START", len(f.Compressed))
+	}
+	var got [][2]int
+	if err := d.Send(f, UploadOptions{Progress: func(n, total int) { got = append(got, [2]int{n, total}) }}); err != nil {
+		t.Fatal(err)
+	}
+	checkImage(t, fw, data)
+	if n := len(f.Compressed); !slices.Equal(got, [][2]int{{n, n}}) {
+		t.Fatalf("progress %v, want one report of all %d bytes", got, n)
 	}
 }
 
@@ -248,7 +267,7 @@ func TestPipeTailProbeNoIdleWait(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	for i := range 8 {
 		fw := newFakeFW(t)
-		fw.pipe = true
+		fw.pipe, fw.panel = true, fwsim.Panel{}
 		d := openFake(t, fw)
 		data := make([]byte, 4000+i*231)
 		for j := range data {
@@ -262,10 +281,18 @@ func TestPipeTailProbeNoIdleWait(t *testing.T) {
 			t.Fatalf("size %d: send took %v; the tail waited for the idle timer", len(data), el)
 		}
 		checkImage(t, fw, data)
+		if fw.directStarts != 0 {
+			t.Fatalf("size %d: the upload did not use the pipe", len(data))
+		}
 	}
 }
 
 func pipeRun(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool) (bool, error) {
+	t.Helper()
+	return pipeRunWait(t, fw, data, total, explicitEnd, 20*time.Millisecond)
+}
+
+func pipeRunWait(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool, wait time.Duration) (bool, error) {
 	t.Helper()
 	fw.pipe, fw.panel = true, fwsim.Panel{}
 	d := openFake(t, fw)
@@ -277,7 +304,7 @@ func pipeRun(t *testing.T, fw *fakeFW, data []byte, total int, explicitEnd bool)
 	for size := p.frame - protocol.PipeFrameOverhead; len(data) > 0; data = data[min(size, len(data)):] {
 		chunks = append(chunks, data[:min(size, len(data))])
 	}
-	return d.sendPipe(chunks, *p, explicitEnd, 20*time.Millisecond, total, nil)
+	return d.sendPipe(chunks, *p, explicitEnd, wait, total, nil)
 }
 
 func TestPipeProbesAfterSilence(t *testing.T) {
@@ -294,17 +321,61 @@ func TestPipeGivesUpAfterProbes(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.drop = func(idx, _ int) bool { return idx == 0 }
 	_, err := pipeRun(t, fw, panel()[:1000], 1000, false)
-	if err == nil || err.Error() != "pipe: no ACK progress after 3 probes" {
+	if err == nil || err.Error() != imageCanShow+": pipe: no ACK progress after 3 probes" {
 		t.Fatalf("error %v", err)
 	}
-	if fw.attempts[0] != 4 {
-		t.Fatalf("chunk 0 sent %d times, want 4: the first send, one selective resend, two probes", fw.attempts[0])
+	if fw.attempts[0] != 6 {
+		t.Fatalf("chunk 0 sent %d times, want 6: the first send, one selective resend, two probes, then an ACK and two probes", fw.attempts[0])
+	}
+}
+
+// TestPipeTailRecoversFromEachLoss sends short tails with each set of lost first sends, also with
+// the first ACK lost. The tail must not wait for the data timeout: 5 s, or 90 s for a raw partial.
+func TestPipeTailRecoversFromEachLoss(t *testing.T) {
+	for n := 1; n <= 7; n++ {
+		for lost := range 1 << n {
+			for _, loseACKs := range []int{0, 1} {
+				t.Run(fmt.Sprintf("%d chunks, lost %0*b, %d ACKs lost", n, n, lost, loseACKs), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) { tailLoss(t, n, lost, loseACKs) })
+				})
+			}
+		}
+	}
+}
+
+// tailLoss sends n chunks. Bit i of lost says that the first send of chunk i gets lost.
+func tailLoss(t *testing.T, n, lost, loseACKs int) {
+	fw := newFakeFW(t)
+	fw.loseACKs = loseACKs
+	fw.drop = func(idx, attempt int) bool { return attempt == 1 && lost>>idx&1 == 1 }
+	data := panel()[:n*241]
+	began := time.Now()
+	if _, err := pipeRunWait(t, fw, data, len(data), true, pipeDataRaw); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took >= pipeDataCompr || !bytes.Equal(fw.raw, data) {
+		t.Fatalf("took %v, %d of %d bytes on the display; want all of them in less than %v", took, len(fw.raw), len(data), pipeDataCompr)
+	}
+}
+
+func TestSendStopsAtAFrameSizeRefusal(t *testing.T) {
+	for _, compress := range []bool{false, true} {
+		fw := newFakeFW(t)
+		fw.pipe, fw.autoEnd = true, true
+		d := openFake(t, fw)
+		f := Frame{Data: panel()[:47000]}
+		if compress {
+			f.Compressed = imaging.Compress(f.Data)
+		}
+		if err := d.Send(f, UploadOptions{Pipe: true}); err == nil || fw.image != nil {
+			t.Errorf("compressed %v: Send of 47000 bytes to a panel of 48000: %v, %d bytes shown; want an error and no refresh: the display refused the size", compress, err, len(fw.image))
+		}
 	}
 }
 
 func TestPipeMissingAutoCompleteEnd(t *testing.T) {
 	_, err := pipeRun(t, newFakeFW(t), panel()[:1000], 1001, false)
-	if err == nil || err.Error() != "pipe: auto-complete END ACK never arrived" {
+	if err == nil || err.Error() != imageCanShow+": pipe: auto-complete END ACK never arrived" {
 		t.Fatalf("error %v", err)
 	}
 }
@@ -468,16 +539,16 @@ func (l *scriptLink) Notifications() <-chan []byte { return l.notes }
 func (l *scriptLink) MaxFrame() int                { return protocol.DefaultMaxFrame }
 func (l *scriptLink) Close() error                 { return nil }
 
-func TestRoundTripSkipsTwoStrayChallenges(t *testing.T) {
+func TestRoundTripSkipsStrayChallenges(t *testing.T) {
 	challenge := append([]byte{0x00, 0x50, protocol.AuthOK}, make([]byte, 20)...)
-	for strays, ok := range map[int]bool{2: true, 3: false} {
+	for _, strays := range []int{1, 2, 3, 20} {
 		_, d := newScriptLink(t, func([]byte) [][]byte {
 			out := slices.Repeat([][]byte{challenge}, strays)
 			return append(out, []byte{0x00, 0x44, 1})
 		})
 		got, err := d.Raw([]byte{0x00, 0x44}, time.Second)
-		if err != nil || bytes.Equal(got, []byte{0x00, 0x44, 1}) != ok {
-			t.Errorf("%d stray challenges: reply % x, %v; want the real reply: %v", strays, got, err, ok)
+		if err != nil || !bytes.Equal(got, []byte{0x00, 0x44, 1}) {
+			t.Errorf("%d stray challenges: reply % x, %v; want the real reply", strays, got, err)
 		}
 	}
 }
@@ -565,5 +636,25 @@ func silentPipeStart(t *testing.T, worked bool) {
 	send(false)
 	if d.noPipe == worked {
 		t.Errorf("pipe worked before %v: pipe off %v", worked, d.noPipe)
+	}
+}
+
+func TestPipeTailSurvivesAStall(t *testing.T) {
+	for _, stall := range []time.Duration{1600 * time.Millisecond, 4 * time.Second} {
+		synctest.Test(t, func(t *testing.T) {
+			fw := newFakeFW(t)
+			var lost time.Time
+			fw.drop = func(idx, attempt int) bool {
+				if idx == 5 && attempt == 1 {
+					lost = time.Now()
+					return true
+				}
+				return attempt > 1 && time.Since(lost) < stall
+			}
+			data := panel()[:8*241]
+			if _, err := pipeRunWait(t, fw, data, len(data), true, pipeDataCompr); err != nil || !bytes.Equal(fw.raw, data) {
+				t.Errorf("a link that stalls for %v: %v, %d of %d bytes", stall, err, len(fw.raw), len(data))
+			}
+		})
 	}
 }

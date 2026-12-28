@@ -9,6 +9,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
@@ -32,6 +33,7 @@ type fakeFW struct {
 	pipeBusy         int
 	authFails        int
 	authError        bool
+	loseACKs         int
 	gate             byte
 	refreshNACK      bool
 	deviceNACK       byte
@@ -52,6 +54,7 @@ type fakeFW struct {
 
 	compressed   bool
 	partial      bool
+	pipeOpen     bool
 	total        int
 	raw          []byte
 	refresh      int
@@ -120,18 +123,19 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	}
 	op := protocol.Code(frame)
 	clearOp := op == protocol.CmdAuthenticate || op == protocol.CmdFirmwareVersion
+	encrypted := !f.notConfig && !clearOp
 	if f.sec2 != nil {
 		if frame = f.sec2.write(f.t, f.notes, frame); frame == nil {
 			return nil
 		}
-	} else if f.sess != nil && !clearOp {
+	} else if f.sess != nil && encrypted {
 		pt, err := f.sess.open(frame)
 		if err != nil {
 			f.notes <- []byte{0x00, byte(op), 0xFF}
 			return nil
 		}
 		frame = pt
-	} else if f.key != nil && !clearOp {
+	} else if f.key != nil && encrypted {
 		f.plain++
 		f.notes <- []byte{0x00, byte(op), protocol.StatusAuthRequired}
 		return nil
@@ -158,17 +162,17 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	case protocol.CmdDirectWriteStart:
 		f.directStarts++
 		if f.startNACK != nil {
-			f.notes <- f.startNACK
+			f.reply(f.startNACK)
 			return nil
 		}
 		if !f.panel.DirectStartOK(p) {
 			f.reply([]byte{0xFF, 0x70})
 			return nil
 		}
-		f.raw, f.compressed, f.directActive = nil, len(p) > 0, true
+		f.raw, f.compressed, f.directActive, f.pipeOpen = nil, len(p) > 0, true, false
 		if f.compressed {
 			if f.refuseCompressed {
-				f.notes <- []byte{0xFF, 0x70}
+				f.reply([]byte{0xFF, 0x70})
 				return nil
 			}
 			f.total = int(binary.LittleEndian.Uint32(p))
@@ -176,6 +180,9 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		}
 		f.reply([]byte{0x00, 0x70})
 	case protocol.CmdDirectWriteData:
+		if !f.directActive {
+			return nil
+		}
 		f.raw = append(f.raw, p...)
 		size := f.panel.Bytes()
 		complete := f.autoEnd && size > 0 && !f.compressed && len(f.raw) >= size
@@ -194,8 +201,7 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 	case protocol.CmdPipeWriteData:
 		f.pipeData(p)
 	case protocol.CmdPipeWriteEnd:
-		f.ack()
-		f.finish(p, 0x82)
+		f.pipeEnd(p)
 	case protocol.CmdConfigRead:
 		f.cfgReads++
 		frames := fwsim.ConfigRead(f.cfg)
@@ -207,16 +213,20 @@ func (f *fakeFW) Write(frame []byte, _ bool) error {
 		}
 	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
 		f.cfgFrames = append(f.cfgFrames, append([]byte(nil), frame...))
-		if _, saved := f.cfgW.Add(op, p); saved {
+		reply, cfg, saved := f.cfgW.Add(op, p)
+		if saved {
 			f.saves++
-			f.sess = nil
+			f.cfg, f.sess = cfg, nil
+			c, err := config.Parse(cfg, false)
+			f.notConfig = f.sec2 == nil && err == nil && c.Security == nil
 		}
-		f.reply(fwsim.ACK(op))
+		f.reply(reply)
 	case protocol.CmdReboot:
 		f.reboots++
 	case protocol.CmdReadMSD:
 		f.reply(append([]byte{0x00, 0x44}, bytes.Repeat([]byte{0x5A}, 16)...))
 	case protocol.CmdConfigClear:
+		f.cfg, f.notConfig = nil, f.sec2 == nil
 		f.reply(fwsim.ACK(op))
 	case protocol.CmdPowerOff:
 		f.reply([]byte{0xFF, byte(op), 0x00, 0x00})
@@ -311,6 +321,7 @@ func (f *fakeFW) pipeStart(p []byte) {
 		f.reply([]byte{0xFF, 0x80, protocol.StartNACKPanelBusy, 0x00})
 		return
 	}
+	f.directActive, f.pipeOpen = false, false
 	flags, w, n := p[1], p[2], p[3]
 	f.compressed, f.partial = flags&protocol.PipeFlagCompressed != 0, flags&protocol.PipeFlagPartial != 0
 	if f.compressed && f.refuseCompressed {
@@ -333,14 +344,14 @@ func (f *fakeFW) pipeStart(p []byte) {
 	}
 	weff := max(1, min(int(w), int(f.maxWindow), 32))
 	f.nEff = max(1, min(int(n), int(f.maxACK), weff))
-	f.window, f.dead = weff, false
+	f.window, f.dead, f.pipeOpen = weff, false, true
 	f.raw, f.got, f.sinceACK, f.ooo, f.nextIdx, f.highest, f.gapOpen = nil, map[int][]byte{}, 0, 0, 0, -1, false
 	f.attempts = map[int]int{}
 	f.reply(fwsim.PipeStartACK(f.maxWindow, f.maxACK, f.maxFrame, f.selective, f.partial))
 }
 
 func (f *fakeFW) pipeData(p []byte) {
-	if f.dead {
+	if f.dead || !f.pipeOpen {
 		return
 	}
 	data := p[1:]
@@ -357,7 +368,7 @@ func (f *fakeFW) pipeData(p []byte) {
 		f.nack(fwsim.DataNACKWindow)
 		return
 	case v == fwsim.Duplicate:
-		f.ack()
+		f.gapACK()
 		return
 	}
 	// Step 1: Drop a chunk as drop says; keep or ACK one that is out of order.
@@ -370,12 +381,8 @@ func (f *fakeFW) pipeData(p []byte) {
 			f.got[idx] = append([]byte(nil), data...)
 		}
 		f.highest = max(f.highest, idx)
-		if !f.gapOpen {
-			f.gapOpen = true
-			f.ack()
-		} else if f.ooo++; f.ooo >= f.nEff {
-			f.ack()
-		}
+		f.gapACK()
+		f.gapOpen = true
 		return
 	}
 	f.got[idx] = append([]byte(nil), data...)
@@ -395,6 +402,7 @@ func (f *fakeFW) pipeData(p []byte) {
 	}
 	rawComplete := !f.compressed && !f.partial && len(f.raw) >= f.total
 	if rawComplete {
+		f.pipeOpen = false
 		f.ack()
 		f.image, f.refresh = f.raw, -1
 		f.etag = fwsim.EndEtag(f.etag, nil, f.refreshFails == 0)
@@ -407,11 +415,46 @@ func (f *fakeFW) pipeData(p []byte) {
 	}
 }
 
+// pipeEnd answers a pipe END: a NACK with no open pipe, after a data NACK and
+// for missing chunks. A partial END drops the old etag in each case.
+func (f *fakeFW) pipeEnd(end []byte) {
+	open := f.pipeOpen && !f.dead
+	f.pipeOpen = false
+	if !open {
+		f.reply([]byte{0xFF, 0x82})
+		return
+	}
+	f.ack()
+	if f.partial {
+		f.etag = nil
+	}
+	incomplete := len(f.got) > 0 || !f.compressed && len(f.raw) < f.total
+	if incomplete {
+		f.reply([]byte{0xFF, 0x82})
+		return
+	}
+	f.finish(end, 0x82)
+}
+
+// gapACK sends an ACK for a chunk that is out of order or old: at once with no
+// open gap, else only for each nEff of them.
+func (f *fakeFW) gapACK() {
+	f.ooo++
+	if !f.gapOpen || f.ooo >= f.nEff {
+		f.ack()
+	}
+}
+
+// ack sends the position, after the first chunk. loseACKs of them get lost.
 func (f *fakeFW) ack() {
 	if f.highest < 0 {
 		return
 	}
 	f.sinceACK, f.ooo = 0, 0
+	if f.loseACKs > 0 {
+		f.loseACKs--
+		return
+	}
 	f.reply(fwsim.DataACK(f.position()))
 }
 

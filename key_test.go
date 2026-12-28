@@ -75,7 +75,9 @@ func TestSaveKey(t *testing.T) {
 }
 
 func TestOpenKeyFilePromotesStagedKey(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "AABBCCDDEEFF.key")
+	tempHome(t)
+	const mac = "AA:BB:CC:DD:EE:FF"
+	path := KeyPath(mac)
 	oldKey, newKey := bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)
 	if err := SaveKey(path, oldKey); err != nil {
 		t.Fatal(err)
@@ -87,7 +89,7 @@ func TestOpenKeyFilePromotesStagedKey(t *testing.T) {
 	if err := SaveKey(path+".new", newKey); err != nil {
 		t.Fatal(err)
 	}
-	d, promoted, err := OpenKeyFile(fw, path, "")
+	d, promoted, err := OpenKeyFile(fw, "", mac)
 	notPromoted := err != nil || !promoted || !d.Encrypted()
 	if notPromoted {
 		t.Fatalf("with FILE.new: promoted %v, err %v", promoted, err)
@@ -110,6 +112,37 @@ func TestOpenKeyFileRightKey(t *testing.T) {
 	wrongOpen := err != nil || promoted || !d.Encrypted()
 	if wrongOpen {
 		t.Fatalf("promoted %v, err %v", promoted, err)
+	}
+}
+
+func TestUnknownHomeDoesNotReadAsNoKey(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	const mac = "AA:BB:CC:DD:EE:FF"
+	if KeyPath(mac) != "" {
+		t.Skip("this system gives a home directory with no variable")
+	}
+	for _, target := range []string{"panel", ""} {
+		if err := CheckNamed(target, mac); err == nil {
+			t.Errorf("CheckNamed(%q): no error, but nobody can see if other displays have a key", target)
+		}
+	}
+	if err := CheckNamed(mac, mac); err != nil {
+		t.Errorf("CheckNamed of an address: %v", err)
+	}
+	if _, err := LoadKey("", mac); err == nil {
+		t.Error("LoadKey: no error, so Open goes on in plaintext")
+	}
+	fw := newFakeFW(t)
+	if _, _, err := OpenKeyFile(fw, "", mac); err == nil {
+		t.Error("OpenKeyFile opened the display with no key")
+	}
+}
+
+func TestErrUnclaimedKeepsTheKeyFile(t *testing.T) {
+	msg := ErrUnclaimed.Error()
+	if strings.Contains(msg, "delete") || !strings.Contains(msg, "not yours can also say this") {
+		t.Errorf("%q: any device in range can report unclaimed with no proof, and the key file can be the only copy", msg)
 	}
 }
 
@@ -145,7 +178,7 @@ func TestOpenKeyFileKeepsKeyWithoutSession(t *testing.T) {
 	fw := &flipFW{fakeFW: sec2Fake(t, bytes.Repeat([]byte{3}, 16), secClaimed)}
 	d, promoted, err := OpenKeyFile(fw, path, "")
 	se, ok := errors.AsType[*Sec2Error](err)
-	unexpected := !ok || se.Code != 0x07 || promoted || d != nil
+	unexpected := !ok || se.Code != 0x07 || promoted || d != nil || errors.Is(err, ErrUnclaimed)
 	if unexpected {
 		t.Fatalf("device %v, promoted %v, error %v; want the wrong-key error and no promotion", d != nil, promoted, err)
 	}
@@ -176,6 +209,15 @@ func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
 	if err := CheckNamed("panel", other); err != nil {
 		t.Fatalf("no key files: %v", err)
 	}
+	if err := os.MkdirAll(filepath.Dir(KeyPath(own)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(KeyPath(own)+".old", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckNamed("panel", other); err != nil {
+		t.Fatalf("a key folder with only an old key: %v", err)
+	}
 	if err := SaveKey(KeyPath(own), bytes.Repeat([]byte{7}, 16)); err != nil {
 		t.Fatal(err)
 	}
@@ -198,8 +240,43 @@ func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
 	}
 }
 
-func TestOpenKeyFileNoDefaultKeyFile(t *testing.T) {
+func TestCheckNamedRefusesAnUnreadableKeyFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a file in place of the folder as a missing folder")
+	}
 	tempHome(t)
+	const mac = "AA:BB:CC:DD:EE:02"
+	folder := filepath.Dir(KeyPath(mac))
+	if err := os.MkdirAll(filepath.Dir(folder), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(folder, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckNamed("panel", mac); err == nil {
+		t.Fatal("a display passed, but nobody can see if other displays have a key")
+	}
+}
+
+func TestFailedSaveKeyLeavesNoCopy(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AABBCCDDEEFF.key")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveKey(path, bytes.Repeat([]byte{1}, 16)); err == nil || strings.Contains(err.Error(), "AABBCC") {
+		t.Fatalf("save over a folder: %v; want an error without the file name", err)
+	}
+	if ents, err := os.ReadDir(dir); err != nil || len(ents) != 1 {
+		t.Fatalf("%d files, %v; want no file with the key left", len(ents), err)
+	}
+}
+
+func TestOpenKeyFileNoDefaultKeyFile(t *testing.T) {
+	home := tempHome(t)
+	if _, _, err := OpenKeyFile(newFakeFW(t), filepath.Join(home, "missing.key"), ""); err == nil {
+		t.Fatal("a missing key file that the caller names opened a plain session")
+	}
 	d, promoted, err := OpenKeyFile(newFakeFW(t), "", "aa:bb:cc:dd:ee:ff")
 	notPlain := err != nil || d == nil || promoted
 	if notPlain {
@@ -253,4 +330,21 @@ func (l *secondAuthFails) Write(frame []byte, withResponse bool) error {
 		return errSecondAuth
 	}
 	return l.fakeFW.Write(frame, withResponse)
+}
+
+func TestSaveKeyInAFolderThatDoesNotOpen(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("the folder mode stops no one here")
+	}
+	dir := t.TempDir()
+	path, key := filepath.Join(dir, "AABBCCDDEEFF.key"), bytes.Repeat([]byte{1}, 16)
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	err := SaveKey(path, key)
+	got, _ := LoadKey(path, "")
+	if saved := bytes.Equal(got, key); saved != (err == nil) {
+		t.Fatalf("the key is in the file: %v, and SaveKey says %v", saved, err)
+	}
 }

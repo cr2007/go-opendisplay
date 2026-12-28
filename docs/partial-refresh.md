@@ -7,7 +7,7 @@ different, with no flash. Use it for a screen that changes often, such as a cloc
 
 ## Use it
 
-Add `-state FILE` to each upload. FILE can have any name.
+Add `-state FILE` to each upload. FILE can have any name, but `upload` refuses a file with other content.
 
 ```sh
 opendisplay upload -state screen.state dashboard.png

@@ -524,8 +524,8 @@ var oldKeys = map[string]string{
 }
 
 // UnknownFields gives the fields and packets of a JSON document that
-// [ImportJSON] skips, for example "display.new_field" or "packet 45". It gives
-// names only, never a value.
+// [ImportJSON] skips, for example "display.new_field" or "packet 45", and the packets above
+// the limit of [Serialize], as "display 5". It gives names only, never a value.
 func UnknownFields(data []byte) []string {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(data, &top) != nil {
@@ -533,15 +533,21 @@ func UnknownFields(data []byte) []string {
 	}
 	packets, _ := decodeAny(top["packets"]).([]any)
 	var out []string
+	count := map[int64]int{}
 	for _, item := range packets {
 		pkt, _ := item.(map[string]any)
 		id, err := pyIntID(pkt["id"])
 		if err != nil {
 			continue
 		}
-		if !new(Config).packetField(byte(id)).IsValid() || id != int64(byte(id)) {
+		field := new(Config).packetField(byte(id))
+		if !field.IsValid() || id != int64(byte(id)) {
 			out = append(out, fmt.Sprintf("packet %d", id))
 			continue
+		}
+		count[id]++
+		if field.Kind() == reflect.Slice && count[id] > maxInstances {
+			out = append(out, fmt.Sprintf("%s %d", packetSpecs[id].name, count[id]))
 		}
 		fields, _ := pkt["fields"].(map[string]any)
 		for key := range fields {

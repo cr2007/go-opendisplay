@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -21,6 +22,7 @@ import (
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/icc"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/safefile"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
@@ -78,16 +80,16 @@ func uploadFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 // prepares it for -dry-run. It prints the times on stderr.
 func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error {
 	start := time.Now()
-	o, mirrored, err := a.options(args[0])
+	o, err := a.options()
 	if err != nil {
 		return err
 	}
-	src, err := decodeImage(args[0])
+	src, orient, err := decodeImage(ctx, args[0])
 	if err != nil {
 		return err
 	}
-	if mirrored {
-		src = mirror(src)
+	if a.exif {
+		src, o.Rotate = turnUpright(src, o.Rotate, orient)
 	}
 	l, err := open(ctx)
 	if err != nil {
@@ -111,7 +113,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	st.stage("Preparing")
 	target := opendisplay.TargetFor(caps)
 	disp := c.Displays[0]
-	f, idx, err := a.frame(src, target, o, disp)
+	f, idx, err := a.frame(ctx, src, target, o, disp)
 	if err != nil {
 		return err
 	}
@@ -145,7 +147,7 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	st.stage("")
 	switch res {
 	case opendisplay.Unchanged:
-		fmt.Fprintln(stderr, "No pixel changed. Nothing sent.")
+		fmt.Fprintln(stderr, "No pixel changed since the last upload. Nothing sent.")
 		return nil
 	case opendisplay.UpdatedPartial:
 		fmt.Fprintf(stderr, "Partial refresh in %s.\n", secs(time.Since(start)))
@@ -158,48 +160,56 @@ func (a *uploadArgs) run(ctx context.Context, args []string, open opener) error 
 	return nil
 }
 
-// options gives the prepare options of the flags, with the EXIF turn of file
-// for -exif. It fails with a usage error for a wrong flag.
-func (a *uploadArgs) options(file string) (o opendisplay.PrepareOptions, mirrored bool, err error) {
+// options gives the prepare options of the flags. It fails with a usage error
+// for a wrong flag.
+func (a *uploadArgs) options() (o opendisplay.PrepareOptions, err error) {
 	fit, ok := fitModes[a.fitName]
 	mode, derr := dither.ParseMode(a.ditherName)
 	switch {
 	case !ok:
-		err = usagef("unknown -fit mode %q", a.fitName)
+		err = modeError("fit", a.fitName)
 	case a.rotate%90 != 0:
 		err = usagef("-rotate must be a multiple of 90")
 	case derr != nil:
-		err = usagef("%v", derr)
+		err = modeError("dither", a.ditherName)
 	case !slices.Contains(refreshModes, a.refresh):
-		err = usagef("-refresh must be full or fast")
+		err = modeError("refresh", a.refresh)
 	case a.fullAfter < 0:
 		err = usagef("-full-after must be 0 or more")
 	case a.fullAfterSet && a.stateFile == "":
 		err = usagef("-full-after works only with -state")
 	case a.verify && a.stateFile == "":
 		err = usagef("-verify works only with -state")
-	case a.exif && file == "-":
-		err = usagef("-exif cannot read the orientation from stdin; pass a file")
+	case a.preview == "-":
+		err = usagef("-preview writes to a file, not to stdout; pass a file")
+	case a.stateFile != "" && ownPath(a.stateFile):
+		err = usagef("-state needs a normal file, not a pipe or a device")
 	case a.stateFile != "" && a.noCompress:
 		err = usagef("-state cannot go with -no-compress: a raw frame ends without its etag")
 	}
 	if err != nil {
-		return o, false, err
+		return o, err
 	}
-	r := a.rotate
-	if a.exif {
-		var er int
-		er, mirrored = exifRotation(file)
-		r += er
-	}
-	o = opendisplay.PrepareOptions{Fit: fit, Rotate: ((r % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: a.ideal}
+	o = opendisplay.PrepareOptions{Fit: fit, Rotate: ((a.rotate % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: a.ideal}
 	o.Dither.Mode, o.Dither.Tone, o.Dither.Gamut = mode, a.tone, a.gamut
-	return o, mirrored, nil
+	return o, nil
+}
+
+// modeError gives the usage error for a wrong value of the flag name, with its
+// valid values, and the near one as the hint.
+func modeError(name, value string) error {
+	modes := flagValues[name]
+	last := len(modes) - 1
+	e := &usageError{msg: fmt.Sprintf("-%s must be %s or %s, got %q", name, strings.Join(modes[:last], ", "), modes[last], value)}
+	if s := suggest(value, modes); s != "" {
+		e.hint = "did you mean " + s + "?"
+	}
+	return e
 }
 
 // frame prepares src for target and gives the frame to send and its index
 // image. It writes the -preview file. It fails for -exact on a wrong image.
-func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendisplay.PrepareOptions, disp config.DisplayConfig) (opendisplay.Frame, *image.Paletted, error) {
+func (a *uploadArgs) frame(ctx context.Context, src image.Image, target opendisplay.Target, o opendisplay.PrepareOptions, disp config.DisplayConfig) (opendisplay.Frame, *image.Paletted, error) {
 	var data []byte
 	var idx *image.Paletted
 	var err error
@@ -221,7 +231,7 @@ func (a *uploadArgs) frame(src image.Image, target opendisplay.Target, o opendis
 		f.Compressed = imaging.Compress(data)
 	}
 	if a.preview != "" {
-		if err := writePreview(a.preview, idx, target, a.rotate); err != nil {
+		if err := writePreview(ctx, a.preview, idx, target, a.rotate); err != nil {
 			return opendisplay.Frame{}, nil, err
 		}
 	}
@@ -241,8 +251,8 @@ func (a *uploadArgs) send(l *link, f opendisplay.Frame, idx *image.Paletted, sta
 	if err == nil {
 		l.rebooted = false
 	}
-	if werr := saveState(a.stateFile, *state); err == nil {
-		err = werr
+	if werr := saveState(a.stateFile, *state); err == nil && werr != nil {
+		err = fmt.Errorf("the display shows the image, but the state file is not saved, so the next upload sends the whole image: %w", werr)
 	}
 	return res, err
 }
@@ -264,7 +274,7 @@ func doneText(total, connect, prepare, send, refresh time.Duration) string {
 	return fmt.Sprintf("Done in %s (connect %s, prepare %s, send %s, refresh %s)", secs(total), secs(connect), secs(prepare), secs(send), secs(refresh))
 }
 
-func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate int) error {
+func writePreview(ctx context.Context, file string, idx *image.Paletted, t opendisplay.Target, rotate int) error {
 	img, err := opendisplay.Preview(idx, t, rotate)
 	if err != nil {
 		return err
@@ -273,7 +283,7 @@ func writePreview(file string, idx *image.Paletted, t opendisplay.Target, rotate
 	if err := png.Encode(&b, img); err != nil {
 		return err
 	}
-	return os.WriteFile(file, b.Bytes(), 0o644)
+	return unlessDone(ctx, func() error { return writeOutput(file, b.Bytes()) })
 }
 
 const (
@@ -283,41 +293,73 @@ const (
 
 var profileHeadBytes = 32 << 20
 
-// decodeImage decodes the image file, or stdin for "-", in sRGB. It fails
-// above maxImageBytes or maxImagePixels.
-func decodeImage(file string) (image.Image, error) {
-	if file != "-" {
-		f, err := os.Open(file)
+// decodeImage decodes the image file, or stdin for "-", in sRGB, and gives its
+// EXIF orientation, or 0. It fails above maxImageBytes or maxImagePixels, and
+// when ctx ends while it waits for a pipe.
+func decodeImage(ctx context.Context, file string) (image.Image, uint16, error) {
+	// Step 1: read stdin, a pipe or a device to its end
+	if ownPath(file) {
+		var data []byte
+		err := unlessDone(ctx, func() (err error) {
+			data, err = readPipe(file)
+			return err
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		img, err := decodeFrom(bytes.NewReader(data), data, sourceName(file))
+		return img, orientation(data), err
+	}
+	// Step 2: read only the start of a file; the decoder reads the rest
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	if fi.Size() > maxImageBytes {
+		return nil, 0, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
+	}
+	head := make([]byte, min(fi.Size(), int64(profileHeadBytes)))
+	if _, err := io.ReadFull(f, head); err != nil {
+		return nil, 0, err
+	}
+	img, err := decodeFrom(f, head, file)
+	return img, orientation(head), err
+}
+
+// readPipe reads all of path, or of stdin for "-". It fails above maxImageBytes.
+func readPipe(path string) ([]byte, error) {
+	in := os.Stdin
+	if path != "-" {
+		f, err := os.Open(path)
 		if err != nil {
 			return nil, err
 		}
 		defer f.Close()
-		if fi, err := f.Stat(); err == nil && fi.Mode().IsRegular() {
-			if fi.Size() > maxImageBytes {
-				return nil, fmt.Errorf("%s holds more than the %d MiB limit", file, maxImageBytes>>20)
-			}
-			head := make([]byte, min(fi.Size(), int64(profileHeadBytes)))
-			if _, err := io.ReadFull(f, head); err != nil {
-				return nil, err
-			}
-			return decodeFrom(f, head, file)
-		}
-		return readAndDecode(f, file)
+		in = f
 	}
-	return readAndDecode(os.Stdin, "stdin")
+	return readLimited(in, sourceName(path))
 }
 
-// readAndDecode reads all of in and decodes it. It fails when in holds more
-// than maxImageBytes.
-func readAndDecode(in io.Reader, name string) (image.Image, error) {
-	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
-	if err != nil {
-		return nil, err
+// sourceName gives the name of path in an error text: "stdin" for "-".
+func sourceName(path string) string {
+	if path == "-" {
+		return "stdin"
 	}
-	if len(data) > maxImageBytes {
+	return path
+}
+
+// readLimited reads all of in. It fails when in holds more than maxImageBytes.
+func readLimited(in io.Reader, name string) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(in, maxImageBytes+1))
+	if err == nil && len(data) > maxImageBytes {
 		return nil, fmt.Errorf("%s holds more than the %d MiB limit", name, maxImageBytes>>20)
 	}
-	return decodeFrom(bytes.NewReader(data), data, name)
+	return data, err
 }
 
 // decodeFrom decodes the image in r and converts it to sRGB with the ICC
@@ -391,16 +433,25 @@ func applyProfile(img image.Image, file []byte, name string) image.Image {
 
 const defaultFullAfter = 5
 
+const maxStateBytes = opendisplay.MaxPanelPixels + 1<<20
+
 // loadState reads the state file. A missing or damaged file gives an empty
-// state, which sends a full frame.
+// state, which sends a full frame. It refuses a file that is no state file.
 func loadState(file string) (imaging.PartialState, error) {
 	var s imaging.PartialState
-	b, err := os.ReadFile(file)
+	other := usagef("-state: %s is not a state file, and upload would replace it; choose another name", file)
+	if fi, err := os.Stat(file); err == nil && fi.Size() > maxStateBytes {
+		return s, other
+	}
+	b, err := safefile.Read(file)
 	if os.IsNotExist(err) {
 		return s, nil
 	}
 	if err != nil {
 		return s, err
+	}
+	if !strings.HasPrefix("PDST", string(b[:min(len(b), 4)])) {
+		return s, other
 	}
 	if err := s.UnmarshalBinary(b); err != nil {
 		fmt.Fprintf(stderr, "State file %s is damaged (%v); this upload sends a full frame.\n", file, err)
@@ -415,5 +466,5 @@ func saveState(file string, s imaging.PartialState) error {
 	if err != nil {
 		return err
 	}
-	return writePrivate(file, b)
+	return safefile.Write(file, b)
 }

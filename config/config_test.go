@@ -262,6 +262,16 @@ func TestSerializeRefusesConfigAboveFirmwareChunks(t *testing.T) {
 	}
 }
 
+func TestSerializeKeepsAtMostFourOfAType(t *testing.T) {
+	c, err := Parse(readGolden(t, "five_displays_truncated.input.bin"), true)
+	if err != nil || len(c.Displays) != maxInstances {
+		t.Fatalf("%d displays, %v; want the 4 that Python kept", len(c.Displays), err)
+	}
+	c.Displays = append(c.Displays, c.Displays[0])
+	got, err := Serialize(c)
+	checkBytes(t, "serialize", got, err, readGolden(t, "five_displays_truncated.serialized.bin"))
+}
+
 func TestRotationDegreesReadsDegrees(t *testing.T) {
 	for raw, want := range map[uint8]int{0: 0, 1: 90, 2: 180, 3: 270, 90: 90, 180: 180} {
 		if got, ok := (DisplayConfig{Rotation: raw}).RotationDegrees(); !ok || got != want {
@@ -331,5 +341,26 @@ func TestUnknownFields(t *testing.T) {
 		if got := UnknownFields(readGolden(t, name)); len(got) != 0 {
 			t.Errorf("%s: unknown fields %q", name, got)
 		}
+	}
+}
+
+func TestManufacturerNames(t *testing.T) {
+	for id, want := range []string{"DIY", "Seeed Studio", "Waveshare", "Solum", "OpenDisplay", "Soldered Electronics", "Good Display", "RockBase IoT", "paperlesspaper"} {
+		if got, ok := ManufacturerName(uint16(id)); got != want || !ok {
+			t.Errorf("manufacturer %d: %q, want %q as py-opendisplay 8.16.0", id, got, want)
+		}
+	}
+}
+
+func TestUnknownFieldsNamesPacketsAboveTheLimit(t *testing.T) {
+	const pkt = `{"id":"32","fields":{}}`
+	doc := func(n int) []byte {
+		return []byte(`{"packets":[` + strings.TrimSuffix(strings.Repeat(pkt+",", n), ",") + `]}`)
+	}
+	if got := UnknownFields(doc(maxInstances)); len(got) != 0 {
+		t.Errorf("4 displays: %q, want nothing", got)
+	}
+	if got := UnknownFields(doc(maxInstances + 2)); !slices.Equal(got, []string{"display 5", "display 6"}) {
+		t.Errorf("6 displays: %q, want the two that Serialize drops", got)
 	}
 }

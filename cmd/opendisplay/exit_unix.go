@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/signal"
 	"syscall"
@@ -20,3 +21,6 @@ func exit(code int) {
 	}
 	os.Exit(code)
 }
+
+// isClosedPipe reports whether err is a write to a pipe whose reader ended.
+func isClosedPipe(err error) bool { return errors.Is(err, syscall.EPIPE) }

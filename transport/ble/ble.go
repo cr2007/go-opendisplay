@@ -283,6 +283,9 @@ func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Fou
 		return nil, f, err
 	}
 	o, err := OpenWith(ctx, f, OpenOptions{Target: target, KeyPath: keyPath})
+	if o.Conn != nil {
+		f = o.Conn.Found()
+	}
 	return o.Device, f, err
 }
 
@@ -292,6 +295,9 @@ type OpenOptions struct {
 	// argument of [opendisplay.CheckNamed], which runs when KeyPath is "".
 	Target  string
 	KeyPath string
+	// Key, if set, opens the display in place of the key file, for a key that
+	// the caller can read only one time. It never promotes a staged key.
+	Key []byte
 	// KeepUnclaimed keeps the link of a display that is not claimed and
 	// returns no error: [opendisplay.Device.Unclaimed] is true then. Use
 	// such a device only to claim it. KeyPath can then name a file that
@@ -318,11 +324,11 @@ var (
 )
 
 // OpenWith connects to a display that a scan found and opens it with its key
-// file ([opendisplay.OpenKeyFile]). On any error it closes the link, except
-// for [opendisplay.ErrUnclaimed] with KeepUnclaimed.
+// file ([opendisplay.OpenKeyFile]). It closes the link on any error, except
+// [opendisplay.ErrUnclaimed] with KeepUnclaimed, and when ctx ends before it returns.
 func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 	// Step 1: Refuse a name match with no key file while other key files exist.
-	if opt.KeyPath == "" {
+	if opt.KeyPath == "" && opt.Key == nil {
 		if err := opendisplay.CheckNamed(opt.Target, f.Address); err != nil {
 			return Opened{}, err
 		}
@@ -334,12 +340,24 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 	if opt.Connected != nil {
 		opt.Connected(conn)
 	}
-	d, promoted, err := openKeyFile(conn, opt.KeyPath, f.Address)
+	// Step 2: Open the key. The end of ctx closes the link until then.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	open := openKeyFile
+	if opt.Key != nil {
+		open = func(t opendisplay.Transport, _, _ string) (*opendisplay.Device, bool, error) {
+			d, err := openPlain(t, opt.Key)
+			return d, false, err
+		}
+	}
+	d, promoted, err := open(conn, opt.KeyPath, f.Address)
 	if opt.KeepUnclaimed && errors.Is(err, os.ErrNotExist) {
 		d, err = openPlain(conn, nil)
 	}
 	if errors.Is(err, opendisplay.ErrUnclaimed) && opt.KeepUnclaimed {
 		err = nil
+	}
+	if !stop() {
+		err = errors.Join(ctx.Err(), err)
 	}
 	if err != nil {
 		_ = conn.Close()
@@ -360,7 +378,10 @@ type Conn struct {
 	dev    bluetooth.Device
 	char   bluetooth.DeviceCharacteristic
 	frame  int
+	reply  int
+	found  Found
 	notes  chan []byte
+	gone   chan struct{}
 	addr   string
 	shared bool
 	stop   func()
@@ -374,6 +395,10 @@ type Conn struct {
 // Shared reports that BlueZ had the link before Connect. Another program can
 // then use the same link, and each one reads the replies of the other.
 func (c *Conn) Shared() bool { return c.shared }
+
+// Found gives the scan report before the connect. It is newer than the argument
+// of [OpenWith] when the connect had to scan again.
+func (c *Conn) Found() Found { return c.found }
 
 var (
 	connectAttempts = 4
@@ -452,14 +477,19 @@ func disconnectWithin(disconnect func() error) error {
 func Connect(f Found) (*Conn, error) { return connect(context.Background(), f) }
 
 // connect is [Connect], which the end of ctx stops. When BlueZ removed the
-// device object, it scans for f before the next attempt.
+// device object, it scans for f before the next attempt, and Conn.found is
+// then the new report, except when the report before had the reboot flag.
 func connect(ctx context.Context, f Found) (*Conn, error) {
 	listenDrops()
 	return connectRetry(func() (*Conn, error) {
 		c, err := connectOnce(ctx, f)
 		if err != nil && strings.Contains(err.Error(), objectGone) {
-			if _, serr := FindTarget(ctx, f.Address); serr != nil {
+			again, serr := FindTarget(ctx, f.Address)
+			if serr != nil {
 				return nil, serr
+			}
+			if !f.Rebooted() {
+				f = again
 			}
 		}
 		return c, err
@@ -478,12 +508,12 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 				return bluetooth.Device{}, err
 			}
 		}
-		return adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+		return linked(adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)}))
 	}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
-	c := &Conn{dev: dev, notes: make(chan []byte, 1024), addr: f.addr.String(), shared: shared}
+	c := &Conn{dev: dev, notes: make(chan []byte, 1024), gone: make(chan struct{}), found: f, addr: f.addr.String(), shared: shared}
 	c.release = sync.OnceValue(c.disconnect)
 	// Step 1: Track the link before the setup, so that a drop in it closes c.
 	track(c)
@@ -494,6 +524,15 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	}
 	c.stop = watch(c)
 	return c, nil
+}
+
+// linked gives dev, or an error when a connect gave neither a device nor an
+// error, as tinygo does on macOS after a failed connect.
+func linked(dev bluetooth.Device, err error) (bluetooth.Device, error) {
+	if err == nil && dev.Address == (bluetooth.Address{}) {
+		err = errors.New("the Bluetooth system gave no link")
+	}
+	return dev, err
 }
 
 var (
@@ -547,7 +586,7 @@ func (c *Conn) setup(ctx context.Context) error {
 	}
 	c.char = char
 	mtu, err := connectWithin(ctx, c.char.GetMTU, func() {}, func(uint16) {})
-	c.frame = linkFrame(mtu, err, runtime.GOOS)
+	c.frame, c.reply = linkFrame(mtu, err, runtime.GOOS), notifyPayload(mtu, err, runtime.GOOS)
 	// Step 2: Subscribe. A value that does not fit c.notes is lost.
 	c.quiet, err = notify(ctx, c, func(b []byte) {
 		c.mu.Lock()
@@ -580,21 +619,51 @@ func discover(dev bluetooth.Device) (bluetooth.DeviceCharacteristic, error) {
 	return chars[0], nil
 }
 
-// Write sends one frame.
+var (
+	errLinkClosed = errors.New("ble: link closed")
+	errWriteHeld  = errors.New("no answer from the Bluetooth system")
+	writeTimeout  = 35 * time.Second
+	dropGrace     = 100 * time.Millisecond
+)
+
+// Write sends one frame. A write that gets no answer in 35 s fails and closes
+// c, because the frame can still go out later.
 func (c *Conn) Write(frame []byte, withResponse bool) error {
 	if c.Closed() {
-		return errors.New("ble: link closed")
+		return errLinkClosed
 	}
-	var err error
+	send := c.char.WriteWithoutResponse
 	if withResponse {
-		_, err = c.char.Write(frame)
-	} else {
-		_, err = c.char.WriteWithoutResponse(frame)
+		send = c.char.Write
 	}
-	if err != nil {
+	if err := c.writeWithin(func() error { _, err := send(frame); return err }); err != nil {
 		return fmt.Errorf("write to the display: %w", err)
 	}
 	return nil
+}
+
+// writeWithin gives the answer of write. It fails dropGrace after c closes,
+// and it closes c and fails after writeTimeout. A held write then goes on in
+// the background.
+func (c *Conn) writeWithin(write func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- write() }()
+	limit := time.NewTimer(writeTimeout)
+	defer limit.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-limit.C:
+		c.shut()
+		return errWriteHeld
+	case <-c.gone:
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(dropGrace):
+		return errLinkClosed
+	}
 }
 
 // Notifications delivers inbound frames; it is closed on disconnect.
@@ -613,11 +682,9 @@ func linkFrame(mtu uint16, err error, goos string) int {
 }
 
 // NotifyPayload is the largest notification that the link carries, from the
-// ATT MTU. It is 20, the size at the minimum MTU 23, when the stack does not say.
-func (c *Conn) NotifyPayload() int {
-	mtu, err := c.char.GetMTU()
-	return notifyPayload(mtu, err, runtime.GOOS)
-}
+// ATT MTU at connect. It is 20, the size at the minimum MTU 23, when the stack
+// does not say.
+func (c *Conn) NotifyPayload() int { return max(c.reply, 20) }
 
 // notifyPayload gives the notification size for the ATT MTU mtu: mtu minus 3,
 // or mtu itself on darwin, and at least 20. It gives 20 when err is set.
@@ -671,5 +738,6 @@ func (c *Conn) shut() {
 	if !c.closed {
 		c.closed = true
 		close(c.notes)
+		close(c.gone)
 	}
 }

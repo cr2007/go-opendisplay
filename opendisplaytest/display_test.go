@@ -194,11 +194,11 @@ func TestFailedRefreshClearsEtag(t *testing.T) {
 	}
 }
 
-func TestCommandACKsHaveFourBytes(t *testing.T) {
+func TestCommandRepliesHaveFourBytes(t *testing.T) {
 	fd := newPanel(t)
 	l := fd.Connect()
-	for _, op := range []uint16{protocol.CmdConfigWrite, protocol.CmdConfigChunk, protocol.CmdConfigClear, protocol.CmdBuzzer} {
-		want := []byte{0x00, byte(op), 0x00, 0x00}
+	for op, status := range map[uint16]byte{protocol.CmdConfigWrite: 0x00, protocol.CmdConfigChunk: 0xFF, protocol.CmdConfigClear: 0x00, protocol.CmdBuzzer: 0x00} {
+		want := []byte{status, byte(op), 0x00, 0x00}
 		if got := exchange(t, l, protocol.Frame(op, []byte{1, 2, 3})); len(got) != 1 || !bytes.Equal(got[0], want) {
 			t.Errorf("reply to 0x%04x is % x, want % x", op, got, want)
 		}

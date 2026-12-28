@@ -440,3 +440,90 @@ func TestUpdateNeverSendsAStartTheFirmwareRefuses(t *testing.T) {
 		}
 	}
 }
+
+// rawFrame gives frameOf(p) with no compressed data, so the display ends its upload with no END.
+func rawFrame(t *testing.T, p *image.Paletted) Frame {
+	t.Helper()
+	f := frameOf(t, p)
+	f.Compressed = nil
+	return f
+}
+
+func TestTimedOutRawUploadLeavesNoOldEtag(t *testing.T) {
+	a, b, c := monoFrame(image.Rect(10, 10, 50, 50)), monoFrame(image.Rect(400, 200, 500, 300)), monoFrame(image.Rect(10, 10, 60, 50))
+	for name, upload := range map[string]func(*Device) error{
+		"send": func(d *Device) error { return d.Send(rawFrame(t, b), monoOpts) },
+		"update with another state": func(d *Device) error {
+			_, err := d.Update(b, rawFrame(t, b), &imaging.PartialState{}, monoOpts)
+			return err
+		},
+	} {
+		for _, next := range []struct {
+			name   string
+			p      *image.Paletted
+			verify bool
+		}{{"changed", c, false}, {"verify unchanged", a, true}} {
+			t.Run(name+", "+next.name, func(t *testing.T) {
+				// Step 1: Show a, then b in an upload with no END whose refresh times out.
+				fw, d := pipeFake(t)
+				var s imaging.PartialState
+				if _, err := d.Update(a, frameOf(t, a), &s, monoOpts); err != nil {
+					t.Fatal(err)
+				}
+				fw.refreshFails = 1
+				if err := upload(d); !errors.Is(err, ErrRefreshTimeout) {
+					t.Fatalf("raw upload: %v, want ErrRefreshTimeout", err)
+				}
+				fw.refreshFails = 0
+				// Step 2: Update on a new link with the state of a.
+				o := monoOpts
+				o.Verify = next.verify
+				res, err := openFake(t, fw).Update(next.p, frameOf(t, next.p), &s, o)
+				if err != nil || res != UpdatedFull {
+					t.Fatalf("update from a new link: %v, %v; want full, because the panel shows another frame", res, err)
+				}
+			})
+		}
+	}
+}
+
+func TestFailedSendKeepsTheLostEtag(t *testing.T) {
+	a, b, c := monoFrame(image.Rect(10, 10, 50, 50)), monoFrame(image.Rect(200, 200, 300, 300)), monoFrame(image.Rect(10, 10, 58, 50))
+	noPartial := monoOpts
+	noPartial.Partial = imaging.PartialNone
+	for name, send2 := range map[string]struct {
+		o     UploadOptions
+		busy  int
+		alone bool
+	}{
+		"busy panel":                {monoOpts, 1, false},
+		"timeout, no etag":          {noPartial, 0, false},
+		"timeout, no etag, no send": {noPartial, 0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Step 1: Show a, then b in a raw send that times out. The display keeps the etag of a.
+			fw, d := pipeFake(t)
+			var s imaging.PartialState
+			if _, err := d.Update(a, frameOf(t, a), &s, monoOpts); err != nil {
+				t.Fatal(err)
+			}
+			old := bytes.Clone(fw.etag)
+			fw.refreshFails = 1
+			if !send2.alone {
+				if err := d.Send(rawFrame(t, b), monoOpts); !errors.Is(err, ErrRefreshTimeout) {
+					t.Fatalf("send 1: %v, want ErrRefreshTimeout", err)
+				}
+				fw.etag = old
+			}
+			// Step 2: Send again with a fault, then update.
+			fw.pipeBusy = send2.busy
+			if err := d.Send(rawFrame(t, b), send2.o); err == nil {
+				t.Fatal("send 2 gave no error")
+			}
+			fw.refreshFails = 0
+			if res, err := d.Update(c, frameOf(t, c), &s, monoOpts); err != nil || res != UpdatedFull {
+				t.Fatalf("update: %v, %v; want full, because the panel shows another frame", res, err)
+			}
+		})
+	}
+}

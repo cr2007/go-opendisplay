@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -179,8 +180,18 @@ func words(line string) []string {
 
 func TestCompletionFish(t *testing.T) {
 	fish := shellOrSkip(t, "fish")
-	for _, tc := range append(compCases, compCase{"opendisplay upload -d AA:BB", []string{"AA:BB:CC:DD:EE:FF"}, ""}) {
+	for _, tc := range append(compCases,
+		compCase{"opendisplay upload -d AA:BB", []string{"AA:BB:CC:DD:EE:FF"}, ""},
+		compCase{"opendisplay upload ~/pics/", []string{"~/pics/a.png"}, "~/pics/a.txt"},
+		compCase{`opendisplay upload my\ pics/`, []string{"pics/b.png"}, ""},
+		compCase{`opendisplay upload "my pics/`, []string{"pics/b.png"}, ""},
+	) {
 		dir, home, file := compDirs(t, "fish")
+		for _, name := range []string{filepath.Join(home, "pics", "a.png"), filepath.Join(home, "pics", "a.txt"), filepath.Join(dir, "my pics", "b.png")} {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, nil, 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		cmd := exec.Command(fish, "--no-config", "-c", `source $argv[1]; complete -C $argv[2]`, file, tc.line)
 		cmd.Dir = dir
 		checkCompletion(t, tc, cmd, home)

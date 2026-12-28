@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/sec2wire"
 	"github.com/cr2007/go-opendisplay/payload"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
@@ -80,8 +81,8 @@ func TestConfigRead(t *testing.T) {
 	if !bytes.Equal(r.Bytes(), cfg) {
 		t.Fatal("the reader does not give the config back")
 	}
-	if len(ConfigRead(nil)) != 0 {
-		t.Fatal("an empty config gets a reply; the firmware sends none")
+	if got := ConfigRead(nil); len(got) != 1 || !bytes.Equal(got[0], []byte{0xFF, 0x40, 0x00, 0x00}) {
+		t.Fatalf("a read with no config gives % x, want the refusal ff 40 00 00", got)
 	}
 }
 
@@ -124,7 +125,7 @@ func TestPipeStartNACK(t *testing.T) {
 		want byte
 	}{
 		"full":                             {pn, start(0, 48000, nil), nil, 0},
-		"full, wrong size":                 {pn, start(0, 47999, nil), nil, NACKSize},
+		"full, wrong size":                 {pn, start(0, 47999, nil), nil, protocol.PipeStartNACKSize},
 		"full, unknown panel":              {Panel{}, start(0, 5, nil), nil, 0},
 		"partial":                          {pn, start(0, 40, good), etag, 0},
 		"partial, bad etag":                {pn, start(0, 40, good), []byte{9, 9, 9, 9}, protocol.PipeStartNACKEtag},
@@ -134,7 +135,7 @@ func TestPipeStartNACK(t *testing.T) {
 		"partial, empty":                   {pn, start(0, 0, with(func(g *protocol.PipePartial) { g.H = 0 })), etag, protocol.PipeStartNACKRect},
 		"partial, past right":              {pn, start(0, 40, with(func(g *protocol.PipePartial) { g.X = 792 })), etag, protocol.PipeStartNACKRect},
 		"partial, past bottom":             {pn, start(0, 40, with(func(g *protocol.PipePartial) { g.Y = 475 })), etag, protocol.PipeStartNACKRect},
-		"partial, wrong size":              {pn, start(0, 41, good), etag, NACKSize},
+		"partial, wrong size":              {pn, start(0, 41, good), etag, protocol.PipeStartNACKSize},
 		"partial, colour":                  {Panel{W: 800, H: 480, Scheme: imaging.SchemeBWR}, start(0, 40, good), etag, protocol.PipeStartNACKPartial},
 		"partial, unknown panel, not by 8": {Panel{}, start(0, 40, with(func(g *protocol.PipePartial) { g.X = 9 })), etag, protocol.PipeStartNACKRect},
 	} {
@@ -169,5 +170,16 @@ func TestStartNACKClearsEtag(t *testing.T) {
 		if got := StartNACKClearsEtag(code); got != want {
 			t.Errorf("START NACK 0x%02x clears the etag: %v, want %v (firmware 2.27.1 display_service.cpp:2837-2903)", code, got, want)
 		}
+	}
+}
+
+func TestAbortWithNoHello(t *testing.T) {
+	notes := make(chan []byte, 1)
+	abort := []byte{0x00, sec2wire.CmdClaim, 0x04, sec2wire.FragLast}
+	if _, err := (&SEC2{State: sec2wire.StateClaimed}).Write(notes, abort); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-notes; !bytes.Equal(got, abort) {
+		t.Errorf("reply % x, want % x", got, abort)
 	}
 }

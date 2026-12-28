@@ -47,3 +47,25 @@ func FuzzSec2Exchange(f *testing.F) {
 		}
 	})
 }
+
+func TestSec2SplitAtEachSize(t *testing.T) {
+	const cmd, sub = byte(cmdSecAuth), byte(0x01)
+	body := make([]byte, 200)
+	for i := range body {
+		body[i] = byte(i + 1)
+	}
+	for fragMax := sec2FragMin; fragMax <= sec2FragMax; fragMax++ {
+		for size := range len(body) + 1 {
+			frames := sec2Fragments(cmd, sub, body[:size], fragMax)
+			for _, f := range frames {
+				if len(f) > fragMax {
+					t.Fatalf("%d bytes, fragment size %d: a frame of %d bytes", size, fragMax, len(f))
+				}
+			}
+			got, err := sec2Exchange(&queueRW{frames: frames}, cmd, sub, nil, size, fragMax)
+			if err != nil || !bytes.Equal(got, body[:size]) {
+				t.Fatalf("%d bytes, fragment size %d: got %d bytes, %v", size, fragMax, len(got), err)
+			}
+		}
+	}
+}

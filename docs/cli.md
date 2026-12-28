@@ -1,7 +1,7 @@
 # Command line
 
 `opendisplay COMMAND` does one thing with a display. `opendisplay help COMMAND` shows the flags and examples of a
-command.
+command, and so does `-h` at the end of a command. `opendisplay --version` shows the version, as `opendisplay version` does.
 
 - [Find the command](#find-the-command)
 - [Select the display](#select-the-display)
@@ -101,12 +101,18 @@ Then run it again with one of these flags:
 | `-keep` | Copies the missing data from the display into the write. Use this when you are not sure. |
 | `-discard` | Deletes the data from the display. |
 
-`write-config` also prints a warning for each setting in the file that this version does not know. It does not write
-those settings.
+All other settings come from the file, also the encryption key. A file with no key turns the encryption of a 2.x display
+off, with `-keep` too.
+
+`write-config` also prints a warning for each setting in the file that this version does not know, and for each part above
+the limit of the display, for example a fifth panel. It does not write those settings.
 
 On firmware 2.x, a settings file with another encryption key changes the key of the display at once. Then `write-config`
 prints a warning before the write. After the write, put the new key into the [key file](#encryption-key-firmware-2x). If
 the settings file turns the encryption off, delete the key file.
+
+The first key of a 2.x display goes over the air without encryption, together with the Wi-Fi password in the file. Do
+this in a place where no other person can listen.
 
 ### JSON output
 
@@ -124,10 +130,10 @@ about 0.1 s.
 | `x`, `X` | Reset this setting, reset all |
 | `c`, then `1` to `4` | Compare four dither modes, then pick one |
 | `z` | Show the dots of the panel 1:1. Shift with an arrow, or `H` `J` `K` `L`, moves the view |
-| `s` | Send the image. After a failed connect: connect again. Your settings stay |
+| `s` | Send the image. After a failed connect: connect again. Your settings stay. When the link dropped and the panel settings changed meanwhile, `s` first shows the new image: press it again to send |
 | `b` | Beep |
 | `enter` | Write a new buzzer volume. This restarts the display |
-| `q` | Quit |
+| `q` | Quit. When a send or a volume write runs, a line then says how it ended |
 
 The settings are in four groups: ink (dither mode, palette), place (fit, rotation), light (exposure, saturation, tone,
 gamut) and display (buzzer volume). A line at the bottom explains the selected value. A dot marks a setting that you
@@ -165,7 +171,7 @@ OD123456> exit
   the display.
 
 **In a script**, send the commands through a pipe, one on each line. The shell then shows no prompt and stops at the first
-error:
+error or at Ctrl-C:
 
 ```sh
 printf 'buzz\ninfo\nupload photo.png\n' | opendisplay shell
@@ -188,7 +194,8 @@ opendisplay upload photo.png
 | A command for another display | Fails until `serve` stops. On Windows, it connects on its own |
 
 The output and the exit status come back to the call that you made. File names are relative to the folder of that call.
-Ctrl-C in the call stops only its command. A lost connection comes back before the next command.
+Ctrl-C in the call stops only its command. A lost connection comes back before the next command. `serve` uses its own key,
+so `-key-file` in the call has no effect.
 
 ### Where the socket is
 
@@ -201,12 +208,16 @@ Ctrl-C in the call stops only its command. A lost connection comes back before t
 So a cron job, which has no `XDG_RUNTIME_DIR`, finds the same `serve`. Only you can use the socket (mode 0600). `serve`
 and its callers refuse a folder that is a link, that belongs to another user, or that is open to other users.
 
+A system service often has no `HOME`. Then name the key file with `-key-file` or `OPENDISPLAY_KEY_FILE`, or set `HOME`: without
+it, a command cannot look for a key and stops with an error.
+
 ## Stop a command
 
-Press Ctrl-C once. The CLI prints a line at once, stops the melody and closes the connection. This can take up to 5 s.
+Press Ctrl-C once. The CLI prints a line at once, stops the melody and closes the connection. This can take up to 7 s.
 Press Ctrl-C again to quit at once.
 
-SIGTERM (`kill`, `timeout`, `systemctl stop`) does the same, and it also ends a shell or `serve`. While `claim` waits
+SIGTERM (`kill`, `timeout`, `systemctl stop`) does the same, and it also ends a shell or `serve`. So does SIGHUP, which
+comes when you close the terminal window or lose the ssh connection. To keep `serve` then, start it with `nohup`. While `claim` waits
 for the button, Ctrl-C cancels the claim on the display too.
 
 ### When the connection drops
@@ -226,15 +237,16 @@ Results go to stdout. Status lines, such as the upload progress, and errors go t
 | Status | Meaning |
 |---|---|
 | 0 | OK |
-| 1 | Error |
-| 2 | Wrong use, for example a flag that does not exist |
+| 1 | Error, also when the result cannot be written (a full disk) |
+| 2 | Wrong use, for example a flag that does not exist, or `-` as the name of an output file |
 | 130 | Stopped with Ctrl-C |
-| 143 | Stopped with SIGTERM |
+| 141 | The reader of the output ended first, for example `head -1` |
+| 143 | Stopped with SIGTERM, or because the terminal closed |
 
-`serve` is different: after Ctrl-C or SIGTERM it closes the connection and exits with 0, so its systemd unit needs no
+`serve` is different: after Ctrl-C, SIGTERM or SIGHUP it closes the connection and exits with 0, so its systemd unit needs no
 extra setting.
 
-The other commands and the shell end by the signal itself. A shell shows this as 143, and systemd marks an unfinished
+The other commands and the shell end by the signal SIGTERM itself. A shell shows this as 143, and systemd marks an unfinished
 `Type=oneshot` unit as failed. On Windows, and as process 1 in a container, they exit with the status 143.
 
 ## Shell completion

@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,20 +39,26 @@ func startStopRun(t *testing.T, held string, args ...string) *stopRun {
 		ready = "StartNotify"
 	}
 	gone := make(chan struct{})
-	var once sync.Once
+	var mu sync.Mutex
 	s.Hook(func(_ uint32, method string) *dbus.Error {
+		mu.Lock()
+		link := gone
+		if method == "Disconnect" {
+			gone = make(chan struct{})
+		}
+		mu.Unlock()
 		switch method {
 		case ready:
 			r.writing <- struct{}{}
 		case "Disconnect":
 			r.disconnected <- struct{}{}
-			once.Do(func() { close(gone) })
+			close(link)
 		}
 		if r.hold.Load() && strings.Contains(held, method) {
 			if method == "WriteValue" {
 				select {
 				case <-r.release:
-				case <-gone:
+				case <-link:
 				}
 			} else {
 				<-r.release
@@ -95,17 +102,49 @@ func (r *stopRun) await(t *testing.T, c chan struct{}, text string) {
 	}
 }
 
+func TestAStopEndsAWaitForAFile(t *testing.T) {
+	t.Parallel()
+	img, dir := stripes(t, mono, "a.png"), t.TempDir()
+	for name, args := range map[string][]string{
+		"stdin":   {"upload", "-d", bluezsim.Address, "-"},
+		"image":   {"upload", "-d", bluezsim.Address, filepath.Join(dir, "image")},
+		"preview": {"upload", "-d", bluezsim.Address, "-dry-run", "-preview", filepath.Join(dir, "preview"), img},
+		"key":     {"info", "-d", bluezsim.Address, "-key-file", filepath.Join(dir, "key")},
+		"config":  {"write-config", "-d", bluezsim.Address, "-y", filepath.Join(dir, "config")},
+	} {
+		if name != "stdin" {
+			if err := syscall.Mkfifo(filepath.Join(dir, name), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cmd := cliOn(t, bluezsim.Start(t, mono.config()))(args...)
+			if _, err := cmd.StdinPipe(); err != nil {
+				t.Fatal(err)
+			}
+			end := begin(t, cmd)
+			time.Sleep(slow * time.Second)
+			start := time.Now()
+			_ = cmd.Process.Signal(os.Interrupt)
+			if code, out := end(); code != 130 || time.Since(start) > slow*5*time.Second {
+				t.Errorf("exit %d %v after Ctrl-C, want 130 in 5 s\n%s", code, time.Since(start), out)
+			}
+		})
+	}
+}
+
 func TestSIGTERMClosesTheLink(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name, command, held, input, ready, then string
-		ctrlCFirst                              bool
 	}{
 		{name: "one-shot", command: "buzz", held: "WriteValue"},
 		{name: "serve", command: "serve", ready: "Serving"},
 		{name: "serve while it connects", command: "serve", held: "StartNotify"},
+		{name: "serve while it reads the config", command: "serve", held: "WriteValue"},
+		{name: "shell while it reads the config", command: "shell", held: "WriteValue"},
 		{name: "idle shell", command: "shell", input: "help\n", ready: "Commands:"},
-		{name: "idle shell after Ctrl-C", command: "shell", input: "help\n", ready: "Commands:", ctrlCFirst: true},
 		{name: "shell command", command: "shell", held: "WriteValue", input: "help\n", ready: "Commands:", then: "buzz\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -127,10 +166,6 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 				_, _ = io.WriteString(r.in, c.then)
 				r.await(t, r.writing, "write")
 			}
-			if c.ctrlCFirst {
-				_ = r.cmd.Process.Signal(os.Interrupt)
-				time.Sleep(200 * time.Millisecond)
-			}
 			start := time.Now()
 			_ = r.cmd.Process.Signal(syscall.SIGTERM)
 			_ = r.cmd.Wait()
@@ -150,6 +185,28 @@ func TestSIGTERMClosesTheLink(t *testing.T) {
 				t.Errorf("SIGTERM printed the Ctrl-C stop line\n%s", got)
 			}
 		})
+	}
+}
+
+func TestSIGTERMEndsAShellAfterCtrlC(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	disconnects := make(chan struct{}, 8)
+	s.Log(func(_ uint32, what string) {
+		if what == "disconnect" {
+			disconnects <- struct{}{}
+		}
+	})
+	term := shellOnTerminal(t, s)
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		_ = syscall.Kill(term.Pid(), sig)
+		time.Sleep(slow * 200 * time.Millisecond)
+	}
+	if _, err := term.WaitExit(slow * 20 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if end, _ := term.ExitStatus(); end.Signal != syscall.SIGTERM || len(disconnects) == 0 {
+		t.Errorf("%v and %d disconnects, want the end by SIGTERM and a disconnect\n%s", end, len(disconnects), term.Screen().Text())
 	}
 }
 
@@ -205,5 +262,30 @@ func TestSecondSignalAfterSIGTERMQuitsAtOnce(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCtrlCStopsAReconnect(t *testing.T) {
+	t.Parallel()
+	r := startStopRun(t, "WriteValue", "shell")
+	defer close(r.release)
+	r.hold.Store(false)
+	_, _ = io.WriteString(r.in, "reboot\n")
+	r.await(t, nil, "Reboot sent.")
+	for len(r.writing) > 0 {
+		<-r.writing
+	}
+	r.hold.Store(true)
+	_, _ = io.WriteString(r.in, "buzz\n")
+	r.await(t, r.writing, "write")
+	for len(r.disconnected) > 0 {
+		<-r.disconnected
+	}
+	start := time.Now()
+	_ = r.cmd.Process.Signal(os.Interrupt)
+	_ = r.cmd.Wait()
+	stopped := r.cmd.ProcessState.ExitCode() == 130 && time.Since(start) < slow*15*time.Second
+	if !stopped || len(r.disconnected) == 0 {
+		t.Errorf("%v after %v, want exit 130 and a Disconnect\n%s", r.cmd.ProcessState, time.Since(start), r.out.String())
 	}
 }

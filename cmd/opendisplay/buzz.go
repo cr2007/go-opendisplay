@@ -68,32 +68,47 @@ func buzzFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		if *inst < 0 || *inst >= maxBuzzers {
 			return usagef("-instance must be 0 to %d", maxBuzzers-1)
 		}
-		// Step 2: connect and check the buzzer
-		l, err := open(ctx)
-		if err != nil {
-			return err
-		}
-		dev := l.dev
-		c, err := l.config()
-		if err != nil {
-			return err
-		}
-		if err := checkBuzzer(c, *inst); err != nil {
-			return err
-		}
-		// Step 3: split into frames and play them
-		fs, err := frames(cfg, dev.BuzzerSteps())
-		if err != nil {
-			return err
-		}
-		st.stage("Buzzing")
-		if err := play(ctx, dev, byte(*inst), fs); err != nil {
+		// Step 2: play and say what plays
+		if err := playOn(ctx, open, *inst, cfg); err != nil {
 			return err
 		}
 		st.stage("")
 		fmt.Fprintf(stdout, "Buzzer %d plays %s.\n", *inst, describe(cfg, *melody != ""))
 		return nil
 	}
+}
+
+// playOn connects, checks buzzer inst and plays cfg on it. Ctrl-C closes the
+// link, but during the melody only after play stopped the buzzer.
+func playOn(ctx context.Context, open opener, inst int, cfg payload.BuzzerActivateConfig) error {
+	// Step 1: connect on a link that the end of ctx closes, and check the buzzer
+	life, closeLink := context.WithCancel(context.WithoutCancel(ctx))
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(stopGrace, closeLink) })()
+	closeNow := context.AfterFunc(ctx, closeLink)
+	l, err := open(life)
+	if err != nil {
+		return err
+	}
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	if err := checkBuzzer(c, inst); err != nil {
+		return err
+	}
+	// Step 2: split into frames
+	fs, err := frames(cfg, l.dev.BuzzerSteps())
+	if err != nil {
+		return err
+	}
+	// Step 3: play, with the link open after a Ctrl-C so that play can stop the melody
+	closeNow()
+	st.stage("Buzzing")
+	err = play(ctx, l.dev, byte(inst), fs)
+	if ctx.Err() != nil {
+		closeLink()
+	}
+	return err
 }
 
 // buzzConfig gives the buzzer pattern for the flag values. A melody replaces the tone.
@@ -192,6 +207,8 @@ func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConf
 }
 
 var wait = sleepCtx
+
+const stopGrace = 2 * time.Second
 
 // play sends the frames fs to buzzer inst, each when the one before ends. It
 // does not wait for the last one. When ctx ends or a wait fails, it stops the

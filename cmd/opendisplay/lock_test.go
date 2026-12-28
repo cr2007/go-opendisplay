@@ -119,6 +119,29 @@ func TestHoldDeviceLockGoesOnWithNoFolder(t *testing.T) {
 	}
 }
 
+func TestHoldDeviceLockInAnOpenFolder(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs file modes that hold for this user")
+	}
+	dir := t.TempDir()
+	resetDeviceLock(t)
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	foreign := filepath.Join(dir, "foreign.lock")
+	if err := os.WriteFile(foreign, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := holdDeviceLock(foreign); err != nil || deviceLock.release != nil {
+		t.Errorf("a lock file that this user cannot open: %v, held %t; want no lock and no error", err, deviceLock.release != nil)
+	}
+	p := filepath.Join(dir, "device.lock")
+	holdInOtherProcess(t, p)
+	if err := holdDeviceLock(p); !errors.Is(err, errDeviceBusy) {
+		t.Errorf("a program holds the lock in a folder open to all: %v, want errDeviceBusy", err)
+	}
+}
+
 func TestFindRefusesBusyBeforeTheScan(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", dir)

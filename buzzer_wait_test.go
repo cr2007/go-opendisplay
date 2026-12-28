@@ -65,3 +65,21 @@ func TestBuzzerWaitEndsOnADrop(t *testing.T) {
 		}
 	})
 }
+
+func TestRefusedStopKeepsTheWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fw := newFakeFW(t)
+		d := openFake(t, fw)
+		note := oneNote(1275)
+		if err := d.Buzzer(0, note); err != nil {
+			t.Fatal(err)
+		}
+		fw.deviceNACK = 2
+		if err := d.StopBuzzer(0); err == nil {
+			t.Fatal("a refused stop gave no error")
+		}
+		if got, err := sendTime(d); err != nil || got < note.MaxPlayTime() {
+			t.Errorf("Send after a refused stop took %v, %v; want %v or more", got, err, note.MaxPlayTime())
+		}
+	})
+}

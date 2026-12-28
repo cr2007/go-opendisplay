@@ -292,6 +292,18 @@ func (s *Sim) Remove() {
 	_ = s.conn.Emit("/", "org.freedesktop.DBus.ObjectManager.InterfacesRemoved", device, []string{"org.bluez.Device1"})
 }
 
+const rebootFlag = 0x02
+
+// Reboot restarts the display: the link drops, the etag is gone, and the advert
+// has the reboot flag until the next connect.
+func (s *Sim) Reboot() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drop()
+	_ = s.Display.Connect().Write(protocol.Frame(protocol.CmdReboot), true)
+	s.msd[13] |= rebootFlag
+}
+
 // missing gives the libdbus error of a call on path while the device is
 // removed, or nil. It takes s.mu.
 func (s *Sim) missing(path dbus.ObjectPath, method, sig, iface string) *dbus.Error {
@@ -403,6 +415,7 @@ func (d dev) Connect(from dbus.Sender) *dbus.Error {
 			d.s.link = d.s.Display.Connect()
 			go d.s.forward(d.s.link)
 		}
+		d.s.msd[13] &^= rebootFlag
 		d.s.changed(device, "org.bluez.Device1", map[string]dbus.Variant{"Connected": dbus.MakeVariant(true), "ServicesResolved": dbus.MakeVariant(true)})
 	})
 }
@@ -466,3 +479,20 @@ func (g gatt) WriteValue(from dbus.Sender, frame []byte, _ map[string]dbus.Varia
 	}
 	return nil
 }
+
+// HoldMTU makes BlueZ give no answer to a property read of the characteristic
+// until release closes.
+func (s *Sim) HoldMTU(release <-chan struct{}) error {
+	return s.conn.Export(heldProps(release), char, "org.freedesktop.DBus.Properties")
+}
+
+type heldProps <-chan struct{}
+
+// Get waits until h closes.
+func (h heldProps) Get(string, string) (dbus.Variant, *dbus.Error) {
+	<-h
+	return dbus.MakeVariant(uint16(256)), nil
+}
+
+// Quit ends BlueZ with no signal for its devices, as a killed bluetoothd does.
+func (s *Sim) Quit() { _ = s.conn.Close() }

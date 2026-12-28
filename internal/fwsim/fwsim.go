@@ -75,8 +75,11 @@ func DataNACK(code, highest byte, mask uint32) []byte {
 
 // ConfigRead gives the reply frames to a config read: [00 40][chunk:2 LE]
 // [total:2 LE on chunk 0] and the data, 100 bytes at most in each frame. A
-// config with no bytes gets no frame.
+// display with no config refuses the read: [FF 40 00 00].
 func ConfigRead(cfg []byte) [][]byte {
+	if len(cfg) == 0 {
+		return [][]byte{{0xFF, 0x40, 0x00, 0x00}}
+	}
 	var frames [][]byte
 	for n := 0; len(cfg) > 0; n++ {
 		head := binary.LittleEndian.AppendUint16([]byte{0x00, 0x40}, uint16(n))
@@ -93,29 +96,38 @@ func ConfigRead(cfg []byte) [][]byte {
 // ConfigWrite joins the frames of a config write (0x41, then 0x42 chunks). The
 // zero value has no open write.
 type ConfigWrite struct {
-	total int
-	data  []byte
+	total, chunks int
+	data          []byte
 }
 
-// Add takes the body p of a 0x41 or 0x42 frame. It gives the config and true
-// when p ends the write: there the display saves it. It ignores a chunk with no open write.
-func (w *ConfigWrite) Add(op uint16, p []byte) ([]byte, bool) {
-	switch {
-	case op == protocol.CmdConfigWrite && len(p) <= protocol.ConfigChunkSize:
-		w.total = 0
-		return slices.Clone(p), true
-	case op == protocol.CmdConfigWrite:
-		w.total, w.data = int(binary.LittleEndian.Uint16(p)), slices.Clone(p[2:])
-	case w.total > 0:
-		w.data = append(w.data, p...)
-	default:
-		return nil, false
+const maxConfigChunks = 20
+
+// Add takes the body p of a 0x41 or 0x42 frame and gives the reply: the ACK, or a NACK for a chunk
+// that no open write takes. saved is true when p ends the write: there the display saves cfg.
+func (w *ConfigWrite) Add(op uint16, p []byte) (reply, cfg []byte, saved bool) {
+	// Step 1: Start a write; a short one is complete.
+	if op == protocol.CmdConfigWrite {
+		*w = ConfigWrite{}
+		if len(p) <= protocol.ConfigChunkSize {
+			return ACK(op), slices.Clone(p), true
+		}
+		w.total, w.chunks, w.data = int(binary.LittleEndian.Uint16(p)), 1, slices.Clone(p[2:])
+		return ACK(op), nil, false
 	}
+	// Step 2: Refuse a chunk that does not fit; that ends the write.
+	notTaken := w.total == 0 || len(p) == 0 || len(p) > protocol.ConfigChunkSize || w.chunks >= maxConfigChunks
+	if notTaken {
+		*w = ConfigWrite{}
+		return []byte{0xFF, byte(op), 0x00, 0x00}, nil, false
+	}
+	// Step 3: Take the chunk; the last one saves the config.
+	w.chunks, w.data = w.chunks+1, append(w.data, p...)
 	if len(w.data) < w.total {
-		return nil, false
+		return ACK(op), nil, false
 	}
-	w.total = 0
-	return w.data, true
+	cfg = w.data
+	*w = ConfigWrite{}
+	return ACK(op), cfg, true
 }
 
 // Panel is the pixel size and colour scheme of a fake display. The zero Panel
@@ -156,9 +168,6 @@ func StartNACK(code byte) []byte { return []byte{0xFF, 0x80, code, 0x00} }
 // the shown etag: the partial checks do, a bad header or an unknown flag does not.
 func StartNACKClearsEtag(code byte) bool { return code != nackHeader && code != nackFlags }
 
-// NACKSize is the code of a 0x80 START whose total size is wrong.
-const NACKSize = 0x03
-
 const (
 	nackHeader = 0x01
 	nackFlags  = 0x02
@@ -180,7 +189,7 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	// Step 2: check the size of a full upload.
 	if flags&protocol.PipeFlagPartial == 0 {
 		if size := pn.Bytes(); size > 0 && total != size {
-			return NACKSize
+			return protocol.PipeStartNACKSize
 		}
 		return 0
 	}
@@ -199,7 +208,7 @@ func (pn Panel) PipeStartNACK(p, etag []byte) byte {
 	case badRect:
 		return protocol.PipeStartNACKRect
 	case total != 2*(w/8)*h:
-		return NACKSize
+		return protocol.PipeStartNACKSize
 	}
 	return 0
 }

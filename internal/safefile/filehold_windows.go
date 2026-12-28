@@ -1,4 +1,4 @@
-package opendisplay
+package safefile
 
 import (
 	"errors"

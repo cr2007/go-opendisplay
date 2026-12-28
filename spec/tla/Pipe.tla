@@ -10,10 +10,12 @@
    wraps the sequence space.
 
    Client: upload.go pipeSender (fill, repair, wait, probe, ack) and
-   protocol.AckedIndexes. It sends new chunks inside the window, resends a
-   chunk below the highest ACKed one, and probes with the window base on a
-   timeout or at a short tail. The rewind is not here: it is only for a device
-   with no selective repeat, and both firmwares always have it.
+   protocol.AckedIndexes. It sends new chunks inside the window. It sends a
+   chunk with no ACK again when a later one has its ACK (repair), on a timeout
+   and at a short tail (probe). Again allows this for each such chunk at any
+   time, so it covers all three. The rewind is not here: it is only for a device
+   with no selective repeat, and both firmwares always have it. An upload that
+   gives up after 2 timeouts with no progress (stallLimit) only stops early.
 
    Links: data frames keep their order but can get lost. ACKs can get lost.
    With AckFIFO FALSE they also come back repeated and in any order. The
@@ -32,13 +34,13 @@ CONSTANTS K,      \* chunks in the transfer
 Slots == W + 1   \* PIPE_REORDER_SLOTS
 Mod(x) == ((x % S) + S) % S
 
-VARIABLES base, next, acked, highest, sends, \* client
+VARIABLES base, next, acked, sends, \* client
           c2d, acks,                         \* links
           e, queue, hasRx, hs, stream, fatal, collision \* device
 
-vars == <<base, next, acked, highest, sends, c2d, acks, e, queue, hasRx, hs, stream, fatal, collision>>
+vars == <<base, next, acked, sends, c2d, acks, e, queue, hasRx, hs, stream, fatal, collision>>
 
-Init == /\ base = 0 /\ next = 0 /\ acked = {} /\ highest = -1 /\ sends = 0
+Init == /\ base = 0 /\ next = 0 /\ acked = {} /\ sends = 0
         /\ c2d = <<>> /\ acks = <<>>
         /\ e = 0 /\ queue = {} /\ hasRx = FALSE /\ hs = 0 /\ stream = <<>>
         /\ fatal = FALSE /\ collision = FALSE
@@ -52,14 +54,11 @@ Put(i) == /\ sends < Budget
 
 SendNew == /\ next < K /\ next - base < W /\ Put(next)
            /\ next' = next + 1
-           /\ UNCHANGED <<base, acked, highest, acks, e, queue, hasRx, hs, stream, fatal, collision>>
+           /\ UNCHANGED <<base, acked, acks, e, queue, hasRx, hs, stream, fatal, collision>>
 
-Resend == \E m \in base..(next - 1) :
-            /\ m < highest /\ m \notin acked /\ Put(m)
-            /\ UNCHANGED <<base, next, acked, highest, acks, e, queue, hasRx, hs, stream, fatal, collision>>
-
-Probe == /\ base < K /\ base < next /\ Put(base)
-         /\ UNCHANGED <<base, next, acked, highest, acks, e, queue, hasRx, hs, stream, fatal, collision>>
+Again == \E m \in base..(next - 1) :
+         /\ m \notin acked /\ Put(m)
+         /\ UNCHANGED <<base, next, acked, acks, e, queue, hasRx, hs, stream, fatal, collision>>
 
 \* protocol.AckedIndexes: place the 8-bit highest_seen near the window base.
 Place(h8) == LET d0 == Mod(h8 - base)
@@ -77,27 +76,22 @@ TakeAck == \E k \in 1..Len(acks) :
                     named == ({h} \cup {h - 1 - i : i \in a.mask}) \cap 0..(next - 1)
                     a2    == acked \cup named
                 IN /\ acked' = a2
-                   /\ highest' = IF named = {} THEN highest
-                                 ELSE LET mx == CHOOSE x \in named : \A y \in named : y <= x
-                                      IN IF mx > highest THEN mx ELSE highest
                    /\ base' = FirstGap(base, a2)
              /\ acks' = IF AckFIFO THEN Tail(acks) ELSE acks
              /\ UNCHANGED <<next, sends, c2d, e, queue, hasRx, hs, stream, fatal, collision>>
 
 LoseAck == /\ AckFIFO /\ acks # <<>> /\ acks' = Tail(acks)
-           /\ UNCHANGED <<base, next, acked, highest, sends, c2d, e, queue, hasRx, hs, stream, fatal, collision>>
+           /\ UNCHANGED <<base, next, acked, sends, c2d, e, queue, hasRx, hs, stream, fatal, collision>>
 
 ----------------------------------------------------------------------------
 \* Device
 
-InQueue(c) == \E q \in queue : q.seq = c
-\* pipeChunkReceived: below expected within the accepted depth, or queued.
-Received(c) == LET below == Mod(Mod(e) - 1 - c)
-                   depth == IF e < M THEN e ELSE M
-               IN below < depth \/ InQueue(c)
-
-AckNow == [hs |-> IF hasRx THEN hs ELSE Mod(e - 1),
-           mask |-> {i \in 0..(M - 1) : Received(Mod((IF hasRx THEN hs ELSE Mod(e - 1)) - 1 - i))}]
+\* The ACK for the next chunk x, the queue q and the highest number h. A bit is
+\* set for a chunk below x within the accepted depth, or queued (pipeChunkReceived).
+AckOf(x, q, h) == LET depth == IF x < M THEN x ELSE M
+                  IN [hs |-> h, mask |-> {i \in 0..(M - 1) :
+                        LET c == Mod(h - 1 - i)
+                        IN Mod(x - 1 - c) < depth \/ \E r \in q : r.seq = c}]
 
 NewHs(c) == IF ~hasRx THEN c
             ELSE LET f == Mod(c - hs) IN IF f # 0 /\ f <= M THEN c ELSE hs
@@ -110,7 +104,7 @@ Drain(x, q, st) == IF \E r \in q : r.seq = Mod(x)
                    ELSE [e |-> x, q |-> q, st |-> st]
 
 Lose == /\ c2d # <<>> /\ c2d' = Tail(c2d)
-        /\ UNCHANGED <<base, next, acked, highest, sends, acks, e, queue, hasRx, hs, stream, fatal, collision>>
+        /\ UNCHANGED <<base, next, acked, sends, acks, e, queue, hasRx, hs, stream, fatal, collision>>
 
 \* Process the head frame; then send an ACK or not.
 Deliver == /\ c2d # <<>> /\ ~fatal
@@ -137,22 +131,17 @@ Deliver == /\ c2d # <<>> /\ ~fatal
                     /\ UNCHANGED <<e, queue, hs, hasRx, stream, collision>>
            /\ c2d' = Tail(c2d)
            /\ \/ acks' = acks
-              \/ acks' = Append(acks, [hs |-> IF hasRx' THEN hs' ELSE Mod(e' - 1),
-                                     mask |-> LET h8 == IF hasRx' THEN hs' ELSE Mod(e' - 1)
-                                                  dep == IF e' < M THEN e' ELSE M
-                                              IN {i \in 0..(M - 1) :
-                                                    LET c == Mod(h8 - 1 - i)
-                                                    IN Mod(Mod(e') - 1 - c) < dep \/ \E q \in queue' : q.seq = c}])
-           /\ UNCHANGED <<base, next, acked, highest, sends>>
+              \/ acks' = Append(acks, AckOf(e', queue', IF hasRx' THEN hs' ELSE Mod(e' - 1)))
+           /\ UNCHANGED <<base, next, acked, sends>>
 
 \* A 7-byte plaintext 00 81 frame. Before the fix, device.go read gave it to the
 \* pipe also in a session. Now acceptPlain (session.go, sec2.go) refuses it.
 ForgeAck == /\ Forge /\ Len(acks) < 3
             /\ \E h8 \in 0..(S - 1), m \in SUBSET (0..(M - 1)) :
                  acks' = Append(acks, [hs |-> h8, mask |-> m])
-            /\ UNCHANGED <<base, next, acked, highest, sends, c2d, e, queue, hasRx, hs, stream, fatal, collision>>
+            /\ UNCHANGED <<base, next, acked, sends, c2d, e, queue, hasRx, hs, stream, fatal, collision>>
 
-Next == ForgeAck \/ SendNew \/ Resend \/ Probe \/ TakeAck \/ LoseAck \/ Lose \/ Deliver
+Next == ForgeAck \/ SendNew \/ Again \/ TakeAck \/ LoseAck \/ Lose \/ Deliver
 
 Spec == Init /\ [][Next]_vars
 

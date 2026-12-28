@@ -15,6 +15,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"tinygo.org/x/bluetooth"
 
+	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/internal/bluezsim"
 )
@@ -40,6 +41,9 @@ func TestDropped(t *testing.T) {
 		{"other signal", sig(path, "org.freedesktop.DBus.ObjectManager.InterfacesAdded", "org.bluez.Device1", off), false},
 		{"short body", &dbus.Signal{Sender: bluez, Path: path, Name: pc, Body: []any{"org.bluez.Device1"}}, false},
 		{"nil", nil, false},
+		{"BlueZ left", &dbus.Signal{Sender: "org.freedesktop.DBus", Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{"org.bluez", bluez, ""}}, true},
+		{"forged end of BlueZ", &dbus.Signal{Sender: ":1.99", Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{"org.bluez", bluez, ""}}, false},
+		{"another client left", &dbus.Signal{Sender: "org.freedesktop.DBus", Name: "org.freedesktop.DBus.NameOwnerChanged", Body: []any{":1.7", ":1.7", ""}}, false},
 		{"other sender", &dbus.Signal{Sender: ":1.99", Path: path, Name: pc, Body: []any{"org.bluez.Device1", off, []string{}}}, false},
 	} {
 		if got := dropped(tc.s, path, bluez); got != tc.want {
@@ -527,5 +531,128 @@ func TestConnectFindsARemovedDevice(t *testing.T) {
 				t.Error("the device was not removed")
 			}
 		})
+	}
+}
+
+func TestHeldWriteEnds(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		disconnectGrace = time.Second
+		time.AfterFunc(200*time.Millisecond, func() { _ = c.Close() })
+		done := make(chan error, 1)
+		go func() { done <- c.Write([]byte{0x00, 0x43}, true) }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Error("a write that BlueZ holds gave no error")
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("a held write still runs 10 s after Close")
+		}
+		return
+	}
+	s := startSim(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "WriteValue" || method == "Disconnect" {
+			<-release
+		}
+		return nil
+	})
+	inChild(t, s.Bus)
+}
+
+func TestOpenOnAHeldMTU(t *testing.T) {
+	key := make([]byte, 16)
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		done := make(chan error, 1)
+		go func() { _, err := opendisplay.Open(c, key); done <- err }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("open: %v", err)
+			}
+		case <-time.After(15 * time.Second):
+			t.Error("Open still waits after 15 s")
+		}
+		return
+	}
+	s := startSim(t)
+	if err := s.Display.SetKey(key); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	s.Log(func(_ uint32, event string) {
+		if event == "notify" {
+			_ = s.HoldMTU(release)
+		}
+	})
+	inChild(t, s.Bus)
+}
+
+func TestLinkClosesWhenBlueZRestarts(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		c, err := Connect(findSim(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := opendisplay.Open(c, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closed := time.After(5 * time.Second)
+		for open := true; open; {
+			select {
+			case _, open = <-c.Notifications():
+			case <-closed:
+				t.Fatal("the link is open 4 s after BlueZ restarted")
+			}
+		}
+		if _, err := d.FirmwareVersion(); !errors.Is(err, opendisplay.ErrDisconnected) {
+			t.Errorf("a command after the restart gave %v, want ErrDisconnected", err)
+		}
+		return
+	}
+	s := startSim(t)
+	s.Log(func(_ uint32, event string) {
+		if event != "notify" {
+			return
+		}
+		time.AfterFunc(time.Second, func() {
+			s.Quit()
+			if b, err := dbus.Connect(s.Bus); err == nil {
+				_, _ = b.RequestName("org.bluez", dbus.NameFlagDoNotQueue)
+			}
+		})
+	})
+	inChild(t, s.Bus)
+}
+
+func TestScanFindsADisplayThatConnectsDuringIt(t *testing.T) {
+	s := startSim(t)
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", s.Bus)
+	other := busConn(t, s.Bus)
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "StartDiscovery" {
+			_ = other.Object("org.bluez", macPath(bluezsim.Address)).Call("org.bluez.Device1.Connect", 0).Err
+		}
+		return nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var got Found
+	_ = scanOnce(ctx, func(f Found) { got = f; cancel() })
+	if got.Address != bluezsim.Address || !got.Cached {
+		t.Fatalf("another program connected during the scan: got %+v, want a cached report", got)
 	}
 }

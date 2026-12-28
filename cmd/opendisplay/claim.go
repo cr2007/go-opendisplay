@@ -54,8 +54,20 @@ var claimCmd = &command{
 			c.OnAcceptPending = func() { fmt.Fprintln(stdout, "Hold the button on the display for about 5 seconds.") }
 			// Step 3: confirm; the link stays open so that a Ctrl-C can send ABORT
 			keepLink()
-			if _, err := c.ConfirmContext(ctx, typed, func(key []byte) error { return opendisplay.SaveKey(path, key) }); err != nil {
-				return claimError(err, path)
+			saved := false
+			_, err = c.ConfirmContext(ctx, typed, func(key []byte) error {
+				if err := d.checkNewKeyFile(); err != nil {
+					return err
+				}
+				err := opendisplay.SaveClaimedKey(path, key)
+				saved = err == nil
+				return err
+			})
+			if saved && err != nil {
+				return d.claimError(err, path)
+			}
+			if err != nil {
+				return err
 			}
 			st.stage("")
 			fmt.Fprintln(stdout, "Claimed. The new key is in the key file of the display.")
@@ -80,12 +92,12 @@ var rotateCmd = &command{
 			st.stage("Rotating the key")
 			if err := l.dev.RotateKey(stageKey(path)); err != nil {
 				if _, serr := os.Stat(path + ".new"); serr == nil {
-					return fmt.Errorf("%w (the new key is kept as the key file with .new added; the next connect tries it)", err)
+					return mustTell{fmt.Errorf("%w (the new key is kept as the key file with .new added; the next connect tries it)", err)}
 				}
 				return err
 			}
 			if err := opendisplay.PromoteKey(path); err != nil {
-				return fmt.Errorf("the display has the new key, kept as the key file with .new added: %w", err)
+				return mustTell{fmt.Errorf("the display has the new key, kept as the key file with .new added: %w", err)}
 			}
 			st.stage("")
 			fmt.Fprintln(stdout, "Key rotated. The new key is in the key file of the display.")
@@ -171,19 +183,19 @@ func (d *devFlags) checkNewKeyFile() error {
 		"pass -key-file with a new file name, or unset OPENDISPLAY_KEY_FILE to use the default file of this display"}
 }
 
-// forgetKey removes the key file path of an unclaimed display. A file that the
-// user named stays, because another display can use it; note then says so.
+// forgetKey removes the key file path of an unclaimed display, with its .new and .old files. A
+// file that the user named stays, because another display can use it; note then says so.
 func (d *devFlags) forgetKey(path string) (note string, err error) {
 	if d.userKeyFile() != "" {
 		return " The key file stays: delete it when no other display uses it.", nil
 	}
-	return "", removeKeyFile(path)
+	return "", errors.Join(removeKeyFile(path+".new"), removeKeyFile(path+".old"), removeKeyFile(path))
 }
 
 // removeKeyFile deletes the key file of an unclaimed display. A missing file is no error.
 func removeKeyFile(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("the display is unclaimed, but removing %s failed: %w", path, err)
+		return mustTell{fmt.Errorf("the display is unclaimed, but removing %s failed: %w", path, err)}
 	}
 	return nil
 }
@@ -193,19 +205,27 @@ func stageKey(path string) func([]byte) error {
 }
 
 // unclaimError gives the error of a failed Unclaim. For [opendisplay.ErrUnclaimed]
-// it names the key file path, which stays.
+// it names the key file path, which stays. With no refusal the display can be unclaimed.
 func unclaimError(err error, path string) error {
-	if !errors.Is(err, opendisplay.ErrUnclaimed) {
+	if _, refused := errors.AsType[*opendisplay.Sec2Error](err); refused {
 		return err
+	}
+	if !errors.Is(err, opendisplay.ErrUnclaimed) {
+		return mustTell{fmt.Errorf("the display can be unclaimed now, and then it is open to all; run unclaim again to see: %w", err)}
 	}
 	return fmt.Errorf("the display already reports that it is unclaimed, so unclaim made no change. The key file %s stays, because a display that is not yours can also say this. Delete it to finish, but only when no display uses its key", path)
 }
 
-// claimError gives the error of a failed Confirm. For [opendisplay.ErrClaimUnknown]
-// it names the key file path that holds the saved key.
-func claimError(err error, path string) error {
-	if errors.Is(err, opendisplay.ErrClaimUnknown) {
-		return fmt.Errorf("%w. The key is saved in %s", err, path)
+// claimError gives the error of a Confirm that failed after the save. It names the key file path,
+// says that a new claim needs another file of the user, and after a clean stop that the key is not in use.
+func (d *devFlags) claimError(err error, path string) error {
+	again := ""
+	if d.userKeyFile() != "" {
+		again = ". To claim again, name a new key file"
 	}
-	return err
+	if err == context.Canceled {
+		again = cmp.Or(again, ". Run claim again to finish")
+		return mustTell{fmt.Errorf("the claim stopped, and the display stays unclaimed. The key in %s is not in use%s", path, again)}
+	}
+	return mustTell{fmt.Errorf("%w. The key is saved in %s%s", err, path, again)}
 }

@@ -47,10 +47,10 @@ func isASCII(s string) bool {
 
 func TestStoppingLine(t *testing.T) {
 	const line = "stopping (press Ctrl-C again to quit at once)\n"
-	if got := stoppingLine(false); got != line {
+	if got := stoppingLine(false, "press Ctrl-C"); got != line {
 		t.Errorf("no terminal: %q, want %q", got, line)
 	}
-	if got := stoppingLine(true); got != "\n"+line {
+	if got := stoppingLine(true, "press Ctrl-C"); got != "\n"+line {
 		t.Errorf("terminal: %q, want the line below the echoed ^C", got)
 	}
 }
@@ -109,6 +109,60 @@ func TestHelpEveryCommand(t *testing.T) {
 	}
 }
 
+func TestHelpFlagAfterAnArgument(t *testing.T) {
+	for _, args := range [][]string{
+		{"upload", "photo.png", "-h"},
+		{"upload", "photo.png", "-help"},
+		{"upload", "photo.png", "--help"},
+		{"upload", "-", "-h"},
+		{"upload", "photo.png", "-fit", "cover", "-h"},
+		{"upload", "photo.png", "other.png", "-h"},
+		{"info", "extra", "-h"},
+		{"serve", "extra", "-h"},
+		{"shell", "extra", "-h"},
+		{"write-config", "config.json", "-h"},
+		{"completion", "bash", "-h"},
+	} {
+		_, want, _ := runCLI(t, "help", args[0])
+		code, out, errOut := runCLI(t, args...)
+		onlyHelp := code == 0 && out == want && errOut == ""
+		if !onlyHelp {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q; want the help of %s", args, code, out, errOut, args[0])
+		}
+	}
+	for _, args := range [][]string{
+		{"upload", "photo.png", "--", "-h"},
+		{"upload", "--", "photo.png", "-h"},
+		{"upload", "photo.png", "-d", "-h"},
+		{"upload", "photo.png", "-nosuch", "-h"},
+	} {
+		code, out, errOut := runCLI(t, args...)
+		onlyUsageError := code == 2 && out == "" && strings.Contains(errOut, "upload takes 1 argument")
+		if !onlyUsageError {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q; want a usage error", args, code, out, errOut)
+		}
+	}
+	if run, err := uploadCmd.parse([]string{"-d", "-h", "photo.png"}, nil); err != nil || run == nil {
+		t.Errorf("-d -h: %v; want -h as the value of -d", err)
+	}
+}
+
+func TestWrongModeNamesTheValues(t *testing.T) {
+	for _, tc := range []struct{ flag, value, msg, hint string }{
+		{"-dither", "burke", `-dither must be burkes, none, `, "did you mean burkes?"},
+		{"-dither", "zzzzzz", ` or dizzy, got "zzzzzz"`, `run "opendisplay help upload"`},
+		{"-fit", "covr", `-fit must be contain, cover, crop or stretch, got "covr"`, "did you mean cover?"},
+		{"-fit", "wrong", `-fit must be contain, cover, crop or stretch, got "wrong"`, `run "opendisplay help upload"`},
+		{"-refresh", "fats", `-refresh must be full or fast, got "fats"`, "did you mean fast?"},
+	} {
+		code, _, errOut := runCLI(t, "upload", tc.flag, tc.value, "none.png")
+		namesValues := code == 2 && strings.Contains(errOut, tc.msg) && strings.Contains(errOut, "hint: "+tc.hint+"\n")
+		if !namesValues {
+			t.Errorf("%s %s: exit %d, stderr %q; want %q and the hint %q", tc.flag, tc.value, code, errOut, tc.msg, tc.hint)
+		}
+	}
+}
+
 func TestSuggest(t *testing.T) {
 	for in, want := range map[string]string{
 		"uplod": "upload", "scna": "scan", "buz": "buzz", "inf": "info",
@@ -117,6 +171,13 @@ func TestSuggest(t *testing.T) {
 		if got := suggest(in, cmdNames(false)); got != want {
 			t.Errorf("suggest(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestSuggestSkipsALongName(t *testing.T) {
+	long := strings.Repeat("a", 1<<20)
+	if n := testing.AllocsPerRun(1, func() { suggest(long, cmdNames(false)) }); n > 1000 {
+		t.Errorf("%.0f allocations for a name of 1 MiB; want no distance for a name that is too long", n)
 	}
 }
 
@@ -233,27 +294,6 @@ func TestInfoJSONHidesSecrets(t *testing.T) {
 	}
 }
 
-func TestWritePrivateKeepsOldFileUntilDone(t *testing.T) {
-	dir := t.TempDir()
-	file, link := filepath.Join(dir, "config.json"), filepath.Join(dir, "backup.json")
-	if err := os.WriteFile(file, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Link(file, link); err != nil {
-		t.Skip(err)
-	}
-	if err := writePrivate(file, []byte("{}")); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(link)
-	if err != nil || string(got) != "old" {
-		t.Fatalf("old file holds %q, %v; want it kept, with the new data in a new file", got, err)
-	}
-	if got, _ := os.ReadFile(file); string(got) != "{}" {
-		t.Fatalf("file holds %q", got)
-	}
-}
-
 func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 	js, err := os.ReadFile("../../config/testdata/full.export.json")
 	if err != nil {
@@ -272,10 +312,10 @@ func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 	if err := os.WriteFile(bad, []byte(zero), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readConfigFile(good); err != nil {
+	if _, err := readConfigFile(t.Context(), good); err != nil {
 		t.Fatalf("good config: %v", err)
 	}
-	if _, err := readConfigFile(bad); err == nil {
+	if _, err := readConfigFile(t.Context(), bad); err == nil {
 		t.Fatal("config with a typo in the key accepted")
 	} else if !strings.Contains(err.Error(), "encryption_key") {
 		t.Fatalf("wrong error: %v", err)
@@ -284,7 +324,7 @@ func TestReadConfigFileRefusesZeroKey(t *testing.T) {
 	if err := os.WriteFile(empty, []byte(strings.Replace(string(js), "000102030405060708090a0b0c0d0e0f", "", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readConfigFile(empty); err == nil || !strings.Contains(err.Error(), "all-zero key") {
+	if _, err := readConfigFile(t.Context(), empty); err == nil || !strings.Contains(err.Error(), "all-zero key") {
 		t.Fatalf("empty key with encryption on: got %v, want the all-zero key error", err)
 	}
 }
@@ -295,7 +335,7 @@ func TestDecodeImageRejectsHugeSize(t *testing.T) {
 	if err := os.WriteFile(file, gif, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decodeImage(file); err == nil || !strings.Contains(err.Error(), "limit") {
+	if _, _, err := decodeImage(t.Context(), file); err == nil || !strings.Contains(err.Error(), "limit") {
 		t.Fatalf("got %v, want the pixel limit error", err)
 	}
 }
@@ -355,6 +395,28 @@ func TestSharedLinkHint(t *testing.T) {
 	sharedLink = true
 	if h := hint(err); !strings.Contains(h, "another program") {
 		t.Errorf("shared link: hint %q", h)
+	}
+}
+
+// TestSharedLinkHintNeedsALinkFault checks that a fault of another cause on a
+// shared link does not blame another program.
+func TestSharedLinkHintNeedsALinkFault(t *testing.T) {
+	t.Cleanup(func() { sharedLink = false })
+	sharedLink = true
+	const other = "another program"
+	_, noFolder := os.CreateTemp(filepath.Join(t.TempDir(), "none"), "x")
+	for _, err := range []error{noFolder, opendisplay.ErrPanelBusy, opendisplay.ErrNoConfig, opendisplay.ErrUnclaimed, opendisplay.ErrRefreshTimeout,
+		errors.New("this display has no buzzer"), errors.New("unexpected end of JSON input")} {
+		if h := hint(err); strings.Contains(h, other) {
+			t.Errorf("%v: hint %q blames another program", err, h)
+		}
+	}
+	for _, err := range []error{opendisplay.ErrTimeout, opendisplay.ErrDisconnected, opendisplay.ErrSessionLost, opendisplay.ErrIntegrity,
+		&protocol.AuthError{Status: protocol.AuthGeneric}, errors.New("waiting for refresh: unexpected reply 00 40"),
+		errors.New("pipe END: unexpected frame 00 40"), errors.New("SEC2: fragment 00 55 02 01 out of order")} {
+		if h := hint(fmt.Errorf("upload: %w", err)); !strings.Contains(h, other) {
+			t.Errorf("%v: hint %q, want another program", err, h)
+		}
 	}
 }
 

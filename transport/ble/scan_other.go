@@ -4,7 +4,6 @@ package ble
 
 import (
 	"context"
-	"sync"
 
 	"tinygo.org/x/bluetooth"
 
@@ -26,21 +25,13 @@ func isOpenDisplay(r bluetooth.ScanResult) ([]byte, bool) {
 // scanOnce scans until ctx ends and calls fn for each OpenDisplay advert. The
 // name in the report is safe to print. No call of fn runs after it returns.
 func scanOnce(ctx context.Context, fn func(Found)) error {
-	var (
-		mu      sync.Mutex
-		stopped bool
-	)
-	stop := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		stopped = stopped || adapter.StopScan() == nil
-	}
+	stop, ended := stopper(adapter.StopScan)
 	defer stopOnDone(ctx, stop)()
+	defer ended()
 	report, end := joined(fn)
 	defer end()
 	err := adapter.Scan(func(_ *bluetooth.Adapter, r bluetooth.ScanResult) {
 		if ctx.Err() != nil {
-			stop()
 			return
 		}
 		if msd, ok := isOpenDisplay(r); ok {

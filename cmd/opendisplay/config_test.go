@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,45 @@ import (
 )
 
 var exportedAt = regexp.MustCompile(`"exported_at": "[^"]*"`)
+
+// TestLostLastReplySaysWhatCanBe drops the link at the last frame of each
+// command that changes the display: the text says what can be true, and the hint
+// says to run the command again.
+func TestLostLastReplySaysWhatCanBe(t *testing.T) {
+	const saved, shows = "it can hold the new config", "it can show the new image"
+	p := panel{0, 400, 300}
+	img := stripes(t, p, "a.png")
+	for _, c := range []struct {
+		name string
+		drop uint16
+		run  func(*shell, *fakeDisplay) error
+		want string
+	}{
+		{"upload", protocol.CmdDirectWriteEnd, func(s *shell, _ *fakeDisplay) error { _, err := s.exec("upload "+img, nil); return err }, shows},
+		{"volume -set", protocol.CmdConfigWrite, func(s *shell, _ *fakeDisplay) error { _, err := s.exec("volume -set 10", nil); return err }, saved},
+		{"write-config", protocol.CmdConfigWrite, func(_ *shell, fd *fakeDisplay) error {
+			dev, err := opendisplay.Open(fd, nil)
+			if err != nil {
+				return err
+			}
+			return writeConfig(dev, fakeConfig(), false, true)
+		}, saved},
+	} {
+		s, fd, _ := uploadShell(t, p)
+		cfg := p.config()
+		cfg.Buzzers = fakeConfig().Buzzers
+		raw, err := config.Serialize(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fd.cfg, fd.drop = raw, c.drop
+		err = c.run(s, fd)
+		wrongText := !errors.Is(err, opendisplay.ErrDisconnected) || !strings.Contains(err.Error(), c.want) || !strings.Contains(hint(err), "run the command again")
+		if wrongText {
+			t.Errorf("%s: error %v, hint %q; want %q and to run it again", c.name, err, hint(err), c.want)
+		}
+	}
+}
 
 func TestKeepPackets(t *testing.T) {
 	on := func() *config.Config {
@@ -48,19 +88,6 @@ func TestKeepPackets(t *testing.T) {
 	}
 }
 
-func TestWriteNew(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "backup.json")
-	if err := writeNew(file, []byte("one")); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeNew(file, []byte("two")); err == nil {
-		t.Fatal("a second backup replaced the first one")
-	}
-	if got, err := os.ReadFile(file); err != nil || string(got) != "one" {
-		t.Fatalf("the file holds %q, %v; want the first backup", got, err)
-	}
-}
-
 func TestShellBackupConfig(t *testing.T) {
 	s, fd, opens, out, _ := fakeShell(t)
 	file := filepath.Join(t.TempDir(), "backup.json")
@@ -91,6 +118,21 @@ func TestShellBackupConfig(t *testing.T) {
 	}
 	if *opens != before {
 		t.Error("the second backup opened the link before it looked for the file")
+	}
+}
+
+func TestFailedExportSavesNothing(t *testing.T) {
+	dir := t.TempDir()
+	for name, refuse := range map[string]uint16{"none/a.json": 0, "b.json": protocol.CmdConfigRead} {
+		s, fd, _, out, _ := fakeShell(t)
+		fd.refuse = refuse
+		file := filepath.Join(dir, name)
+		if _, err := s.exec("export-config "+file, nil); err == nil || strings.Contains(out.String(), "Saved") {
+			t.Errorf("%s: error %v, output %q; want an error and no success message", name, err, out)
+		}
+		if _, err := os.Stat(file); err == nil {
+			t.Errorf("%s: a file with no config is there", name)
+		}
 	}
 }
 
@@ -139,7 +181,7 @@ func TestWriteConfigKeepsPackets(t *testing.T) {
 func TestWriteConfigOnADisplayWithoutAUsableConfig(t *testing.T) {
 	for name, cfg := range map[string][]byte{"no config": nil, "a config that does not parse": {1, 2, 3}} {
 		t.Run(name, func(t *testing.T) {
-			_, _, _, out, _ := fakeShell(t)
+			_, _, _, out, errOut := fakeShell(t)
 			fd := newFakeDisplay(t)
 			fd.cfg = cfg
 			dev, err := opendisplay.Open(fd, nil)
@@ -151,6 +193,9 @@ func TestWriteConfigOnADisplayWithoutAUsableConfig(t *testing.T) {
 			}
 			if _, err := config.Parse(fd.written, false); err != nil || !strings.Contains(out.String(), "Config written.") {
 				t.Errorf("written config: %v, output %q", err, out)
+			}
+			if warned := strings.Contains(errOut.String(), "can change the encryption"); warned != (cfg != nil) {
+				t.Errorf("a key warning: %v; want one only when the display can hold a key", warned)
 			}
 		})
 	}
@@ -271,7 +316,7 @@ func TestReadConfigFileWarnsAboutUnknownNames(t *testing.T) {
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readConfigFile(file); err != nil {
+		if _, err := readConfigFile(t.Context(), file); err != nil {
 			t.Fatal(err)
 		}
 		if got := errOut.String(); !strings.Contains(got, want) || (want == "") != (got == "") {

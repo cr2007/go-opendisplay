@@ -7,7 +7,9 @@ import (
 
 const (
 	maxGlyphCost  = 1 << 16
-	maxGlyphDepth = 8
+	maxGlyphDepth = 7
+	maxGlyphParts = 64
+	partSize      = 8
 )
 
 var (
@@ -18,48 +20,36 @@ var (
 type glyfWalk struct {
 	glyphs [][]byte
 	cost   []int
+	levels []int
+	parts  int64
 	ink    bool
 }
 
-// trueType gives the glyph data of font i of data, and false for a CFF font (version "OTTO").
-// data must have passed opentype.ParseCollection and Font, which check the tables.
-func trueType(data []byte, i int) (*glyfWalk, bool) {
-	be := binary.BigEndian
-	off := 0
-	if string(data[:4]) == "ttcf" {
-		off = int(be.Uint32(data[12+4*i:]))
+// glyphs gives the glyph data of a TrueType font at the places where x/image reads it: a long loca
+// offset wraps in 32 bits. It gives no glyphs for tables that x/image refuses.
+func (t fontTables) glyphs() *glyfWalk {
+	be, w := binary.BigEndian, &glyfWalk{}
+	head, maxp, loca := t.table("head"), t.table("maxp"), t.table("loca")
+	if len(head) != 54 || len(maxp) != 32 {
+		return w
 	}
-	if string(data[off:off+4]) == "OTTO" {
-		return nil, false
+	n, start := int(be.Uint16(maxp[4:])), uint32(t.at["glyf"].start)
+	at, entry := func(g int) uint32 { return start + 2*uint32(be.Uint16(loca[2*g:])) }, 2
+	if be.Uint16(head[50:]) != 0 {
+		at, entry = func(g int) uint32 { return start + be.Uint32(loca[4*g:]) }, 4
 	}
-	tables, starts := map[string][]byte{}, map[string]int64{}
-	for t := range int(be.Uint16(data[off+4:])) {
-		e := data[off+12+16*t:]
-		tag, at, n := string(e[:4]), int64(be.Uint32(e[8:])), int64(be.Uint32(e[12:]))
-		tables[tag], starts[tag] = data[at:at+n], at
+	if len(loca) != entry*(n+1) {
+		return w
 	}
-	w := &glyfWalk{}
-	loca := tables["loca"]
-	if len(loca) == 0 {
-		return w, true
-	}
-	long := be.Uint16(tables["head"][50:]) != 0
-	at := func(g int) int64 {
-		if long {
-			return starts["glyf"] + int64(be.Uint32(loca[4*g:]))
-		}
-		return starts["glyf"] + 2*int64(be.Uint16(loca[2*g:]))
-	}
-	w.glyphs = make([][]byte, be.Uint16(tables["maxp"][4:]))
+	w.glyphs, w.cost, w.levels = make([][]byte, n), make([]int, n), make([]int, n)
 	for g := range w.glyphs {
 		from, to := at(g), at(g+1)
-		inFile := from <= to && to <= int64(len(data))
+		inFile := from <= to && uint64(to) <= uint64(len(t.data))
 		if inFile {
-			w.glyphs[g] = data[from:to]
+			w.glyphs[g] = t.data[from:to]
 		}
 	}
-	w.cost = make([]int, len(w.glyphs))
-	return w, true
+	return w
 }
 
 // check fails when a glyph of the font expands above the limits, and reports whether a glyph has
@@ -82,6 +72,9 @@ func (w *glyfWalk) expand(g, depth int) (int, error) {
 		return 0, nil
 	}
 	if c := w.cost[g]; c > 0 {
+		if depth+w.levels[g] > maxGlyphDepth {
+			return 0, errGlyphDepth
+		}
 		return c - 1, nil
 	}
 	d := w.glyphs[g]
@@ -90,7 +83,7 @@ func (w *glyfWalk) expand(g, depth int) (int, error) {
 	var err error
 	switch {
 	case contours < 0:
-		n, err = w.components(d[10:], depth)
+		n, err = w.components(g, depth)
 	case contours > 0 && len(d) >= 10+2*contours:
 		n = 1 + int(binary.BigEndian.Uint16(d[8+2*contours:]))
 		w.ink = true
@@ -102,15 +95,25 @@ func (w *glyfWalk) expand(g, depth int) (int, error) {
 	return n, nil
 }
 
-// components gives the cost of the component records d of a compound glyph at depth.
-func (w *glyfWalk) components(d []byte, depth int) (int, error) {
+// components gives the cost of the parts of compound glyph g at depth, and
+// keeps in levels how deep they nest. The cost is 0 above maxGlyphParts,
+// because x/image then loads none of the parts.
+func (w *glyfWalk) components(g, depth int) (int, error) {
 	const words, scale, more, xyScale, twoByTwo = 1 << 0, 1 << 3, 1 << 5, 1 << 6, 1 << 7
-	total, flags := 0, uint16(more)
-	for flags&more != 0 && len(d) >= 4 {
+	d, total, flags := w.glyphs[g][10:], 0, uint16(more)
+	for parts := 0; flags&more != 0 && len(d) >= 4; parts++ {
+		if parts == maxGlyphParts {
+			return 0, nil
+		}
+		w.parts++
 		flags = binary.BigEndian.Uint16(d)
-		n, err := w.expand(int(binary.BigEndian.Uint16(d[2:])), depth+1)
+		part := int(binary.BigEndian.Uint16(d[2:]))
+		n, err := w.expand(part, depth+1)
 		if err != nil {
 			return 0, err
+		}
+		if part < len(w.levels) {
+			w.levels[g] = max(w.levels[g], 1+w.levels[part])
 		}
 		if total += 1 + n; total > maxGlyphCost {
 			return 0, errGlyphCost

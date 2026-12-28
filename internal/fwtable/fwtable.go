@@ -18,21 +18,22 @@ import (
 const (
 	r1  = "R1: An opcode that the firmware does not route gets no reply and changes nothing. [ADR 15 item 4b (docs/adr/0015-test-strategy.md:30, communication.cpp:923); the routed opcodes of 2.x and 3.x are docs/research.md:97-123]"
 	r2  = "R2: A config read gives frames [00 40][chunk:2 LE][size:2 LE, chunk 0 only][data] of at most 100 bytes; the data joins to the config. [ADR 15 item 4b (0015-test-strategy.md:28, communication.cpp:504-540)]"
-	r3  = "R3: Each config write and config chunk frame gets the 4-byte ACK [00 op 00 00]. [ADR 15 item 4b (0015-test-strategy.md:27, communication.cpp:587)]"
-	r4  = "R4: An uncompressed direct START gets [00 70] and each DATA frame before the last gets [00 71]. [no ADR line gives these bytes; the handlers are docs/research.md:109-110 (display_service.cpp:2261, 2405)]"
+	r3  = "R3: Each good config write and config chunk frame gets the 4-byte ACK [00 op 00 00]; a chunk with no open write gets [FF 42 00 00]. [ADR 15 item 4b (0015-test-strategy.md:27, communication.cpp:587, 620-624, 636-641)]"
+	r4  = "R4: An uncompressed direct START gets [00 70] and each DATA frame before the last gets [00 71]. [no ADR line gives these bytes; display_service.cpp:2298-2299, 2459-2460]"
 	r5  = "R5: The DATA frame that fills the panel ends an uncompressed direct write: [00 72], then the refresh reply; the frame has no etag. [ADR 15 item 4b (0015-test-strategy.md:31, display_service.cpp:2457); ADR 6 item 2 (0006-upload-direct-write-and-pipe.md:15)]"
-	r6  = "R6: END of a direct write gets [00 72], then [00 73], or [00 74] when the refresh times out; an uncompressed write has no byte count check. [docs/research.md:291 (display_service.cpp:2503-2504); ADR 6 item 13 (0006-upload-direct-write-and-pipe.md:29)]"
+	r6  = "R6: END of a direct write gets [00 72], then [00 73], or [00 74] when the refresh times out; an uncompressed write to a panel with one plane has no byte count check. [display_service.cpp:2503-2605; panels with two planes check it (2520-2530)]"
 	r7  = "R7: An END 0x72 with no direct upload gets no reply and changes nothing. [ADR 15 item 4b (0015-test-strategy.md:30, display_service.cpp:2503)]"
-	r8  = "R8: After a refresh the display holds the etag of the END; an END with no etag clears it; a refresh that times out clears it when the END has one and keeps the old one when it has none. [ADR 7 items 2b and 3 (0007-partial-refresh-and-frame-state.md:14-15); ADR 15 item 4b (0015-test-strategy.md:26, display_service.cpp:2590-2603)]"
-	r9  = "R9: A display without the pipe does not answer 0x80. [ADR 6 item 3 (0006-upload-direct-write-and-pipe.md:19)]"
+	r8  = "R8: After a refresh the display holds the etag of the END; an END with no etag clears it; a refresh that times out clears it when the END has one or the upload is partial, else it keeps the old one. [ADR 7 items 2b and 3 (0007-partial-refresh-and-frame-state.md:14-15); ADR 15 item 4b (0015-test-strategy.md:26, display_service.cpp:2590-2603, 3139-3148)]"
+	r9  = "R9: A display without the pipe does not answer 0x80. [ADR 6 item 3 (0006-upload-direct-write-and-pipe.md:19); firmware before the pipe: an opcode that is not routed (R1)]"
 	r10 = "R10: A good 0x80 START gets [00 80][01][max window][max ACK every][max frame:2 LE][flags]: bit 0 (selective repeat) always, bit 1 for a partial START. The limits are the setup of the display (32, 8, 244), not a firmware fact. [ADR 15 item 4b (0015-test-strategy.md:25, display_service.cpp:2973)]"
 	r11 = "R11: A refused 0x80 START gets [FF 80][code][00]: 03 for a wrong total size, 05 for a wrong etag, 07 for a rectangle that is empty, off the 8-pixel grid or out of the panel. A refused partial START clears the etag. [ADR 15 item 4b (0015-test-strategy.md:29, display_service.cpp:2849-2907); the form [FF][op][code][00] is ADR 11 item 14 (0011-device-commands.md:37)]"
-	r12 = "R12: A partial START with a short header (01) or an unknown flag bit (02) is refused and keeps the etag. [no ADR line: fix 6601b6e (display_service.cpp:2837-2903). ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15) says that every NACK clears the etag]"
-	r13 = "R13: A partial needs a mono panel and x and width on the 8-pixel grid; its stream is two planes of width/8 x height bytes. [ADR 7 items 1 and 2 (0007-partial-refresh-and-frame-state.md:12-13); 800 x 480 mono is 48000 bytes (docs/research-tinygo.md:143)]"
-	r14 = "R14: Pipe DATA in order gets an ACK [00 81][highest][mask:4 LE] after each nEff chunks (nEff: the ACK interval of the START, at most the window); a duplicate gets an ACK at once; mask bit i is chunk highest-1-i. [ADR 6 item 6 (0006-upload-direct-write-and-pipe.md:22)]"
+	r12 = "R12: A partial START with a short header (01) or an unknown flag bit (02) is refused and keeps the etag. [ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15, display_service.cpp:2837-2858)]"
+	r13 = "R13: A partial needs a mono panel and x and width on the 8-pixel grid; its stream is two planes of width/8 x height bytes. [ADR 7 items 1 and 2 (0007-partial-refresh-and-frame-state.md:12-13); display_service.cpp:2880-2903, 3544-3546; 800 x 480 mono is 48000 bytes (2187-2198)]"
+	r14 = "R14: Pipe DATA in order gets an ACK [00 81][highest][mask:4 LE] after each nEff chunks (nEff: the ACK interval of the START, at most the window); with no gap a duplicate gets an ACK at once; mask bit i is chunk highest-1-i. [ADR 6 item 6 (0006-upload-direct-write-and-pipe.md:22, display_service.cpp:2685-2707, 3076-3087)]"
 	r15 = "R15: Pipe DATA over 248 bytes gets NACK 03, a sequence number out of the window on both sides NACK 04: [FF 81][code][highest][mask:4 LE]. The NACK ends the upload, and a partial upload loses the etag. [ADR 15 item 4b (0015-test-strategy.md:27 and :29, display_service.cpp:2735, 3001-3090); ADR 7 item 3 (0007-partial-refresh-and-frame-state.md:15)]"
 	r16 = "R16: The last byte of an uncompressed full pipe frame ends it, and a partial pipe ends on its END: [00 82], then the refresh reply. A flush ACK can come before [00 82]. [ADR 6 items 5 and 10 (0006-upload-direct-write-and-pipe.md:21, :26); ADR 7 item 9 (0007-partial-refresh-and-frame-state.md:26)]"
 	r17 = "R17: A manufacturer data read 0x0044 on a display without encryption gets [00 44] and the 16-byte record, and changes nothing. [ADR 15 item 4b (0015-test-strategy.md:32, communication.cpp:428-437); docs/research.md:102; ADR 11 item 11 (0011-device-commands.md:34)]"
+	r19 = "R19: A config clear gets [00 45 00 00] and removes the config: the next config read gets [FF 40 00 00]. The etag stays. [ADR 15 item 4b (0015-test-strategy.md:27, communication.cpp:549-552, 606-617; config_parser.cpp:204-227)]"
 	r18 = "R18: The last frame of a config write saves the config. The save ends a 2.x session before the ACK, so that ACK is plaintext. The table plays no session, so a fake counts its saves. [ADR 10 item 3 (0010-config-format-and-json.md:16-17, communication.cpp:204-217, 379, 593-597, 648-652)]"
 )
 
@@ -157,6 +158,10 @@ func (g *gen) op(k byte) {
 	case 8:
 		g.pipeEnd()
 	default:
+		if g.up == nil {
+			g.clearConfig()
+			return
+		}
 		g.fill()
 	}
 }
@@ -172,14 +177,14 @@ func (g *gen) add(s Step) {
 
 // end adds the frame that ends the upload in progress with tag; the refresh
 // reply follows the replies of s. A refresh that works keeps tag (nil clears
-// the etag). One that times out clears the etag only when tag is set.
+// the etag). One that times out clears the etag when tag is set or the upload is partial.
 func (g *gen) end(s Step, tag []byte) {
 	s.Fail = g.up.fail
 	reply := []byte{0x00, 0x73}
 	switch {
 	case s.Fail:
 		reply[1] = 0x74
-		if tag != nil {
+		if tag != nil || g.up.partial {
 			g.etag = nil
 		}
 	default:
@@ -210,6 +215,15 @@ func (g *gen) unknown() {
 func routed(op uint16) bool {
 	hi, lo := op>>4, op&0xF
 	return op == 0x000F || hi == 4 && lo <= 0xD || hi == 5 && lo <= 7 || hi == 7 && lo <= 7 || hi == 8 && lo <= 5
+}
+
+// clearConfig clears the config, reads it, writes it back and sends one chunk too many.
+func (g *gen) clearConfig() {
+	g.add(Step{Frame: protocol.Frame(protocol.CmdConfigClear), want: [][]byte{{0x00, 0x45, 0x00, 0x00}}, rules: []string{r19}})
+	g.add(Step{Frame: protocol.Frame(protocol.CmdConfigRead), want: [][]byte{{0xFF, 0x40, 0x00, 0x00}}, rules: []string{r19}})
+	g.configWrite()
+	g.add(Step{Frame: protocol.Frame(protocol.CmdConfigRead), config: g.cfg, rules: []string{r2}})
+	g.add(Step{Frame: protocol.Frame(protocol.CmdConfigChunk, []byte{1, 2, 3}), want: [][]byte{{0xFF, 0x42, 0x00, 0x00}}, rules: []string{r3}})
 }
 
 // configWrite writes back the config that a config read gives, as the client does.
@@ -638,7 +652,7 @@ func trace(steps []Step) string {
 
 // Seeds gives one input for each fixed fake bug of the class (926f0a9, e7fde8b,
 // c975a65, 0a9cd35, a2578f7, 6601b6e, in this order, so seed#N stays the same
-// input), then two inputs that reach the partial pipe rules.
+// input), then two inputs that reach the partial pipe rules and one that clears the config.
 func Seeds() [][]byte {
 	tag := []byte{1, 0x11, 0x22, 0x33, 0x44}
 	setEtag := append([]byte{0, 3, 0, 5}, tag...)
@@ -651,5 +665,6 @@ func Seeds() [][]byte {
 		append(bytes.Clone(setEtag), 6, 6, 0, 31, 7, 1, 9, 3, 4, 11),
 		{0, 6, 2, 0, 31, 0, 5, 6, 7, 1, 9, 3, 4, 7, 0, 9, 7, 2, 0},
 		{0, 6, 2, 1, 31, 1, 5, 6, 7, 1, 9, 3, 4, 7, 0, 9, 7, 1, 0, 9, 8, 1, 0xA1, 0xB2, 0xC3, 0xD4},
+		{64, 9},
 	}
 }

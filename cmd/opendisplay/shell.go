@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/cr2007/go-opendisplay/transport/ble"
 )
@@ -52,6 +51,8 @@ func shellFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 		defer func() { s.l.dev.Close() }()
 		if s.tty = isTerminal(os.Stdin); s.tty {
 			s.prompt = cmp.Or(s.l.f.Name, s.l.f.Address) + "> "
+		} else {
+			s.base = ctx
 		}
 		return s.run(os.Stdin)
 	}
@@ -69,7 +70,8 @@ func connectShell(ctx context.Context, d *devFlags) (*shell, error) {
 	if s.l, err = d.open(ctx, s.base, f); err != nil {
 		return nil, err
 	}
-	if _, err = s.l.config(); err == nil {
+	stop := context.AfterFunc(ctx, func() { _ = s.l.conn.Close() })
+	if _, err = s.l.config(); !stop() {
 		err = ctx.Err()
 	}
 	if err != nil {
@@ -102,7 +104,8 @@ func (s *shell) stale() bool { return s.planned || s.l.closing || s.l.conn.Close
 // reopen gives the link for the next command. It connects again after a drop,
 // a cancel or a restart of the display, and closes the link when ctx ends.
 func (s *shell) reopen(ctx context.Context) (*link, error) {
-	if s.stale() {
+	stale := s.stale()
+	if stale {
 		if !s.planned && !s.l.closing {
 			st.println("Link lost. Reconnecting.")
 		}
@@ -111,22 +114,24 @@ func (s *shell) reopen(ctx context.Context) (*link, error) {
 		if err != nil {
 			return nil, err
 		}
-		l, err := s.d.open(ctx, s.base, f)
+		l, err := s.d.open(ctx, context.WithoutCancel(s.base), f)
 		if err != nil {
 			return nil, err
 		}
 		s.l, s.planned = l, false
+	}
+	l := s.l
+	s.stop = context.AfterFunc(ctx, func() { _ = l.conn.Close() })
+	if stale {
 		if _, err := l.config(); err != nil {
 			return nil, err
 		}
 	}
-	l := s.l
-	s.stop = context.AfterFunc(ctx, func() { _ = l.conn.Close() })
 	return l, nil
 }
 
-// run runs the commands of in until exit or the end of in. With no terminal
-// it stops at the first error and gives it.
+// run runs the commands of in until exit, the end of in or the end of s.base.
+// With no terminal it stops at the first error and gives it.
 func (s *shell) run(in io.Reader) error {
 	// Step 1: read lines in the background
 	lines, readErr := make(chan string), make(chan error, 1)
@@ -138,33 +143,36 @@ func (s *shell) run(in io.Reader) error {
 		readErr <- sc.Err()
 		close(lines)
 	}()
-	// Step 2: catch Ctrl-C
+	// Step 2: catch Ctrl-C on a terminal
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt)
-	defer signal.Stop(sigs)
-	ownCtrlC.Store(true)
-	defer ownCtrlC.Store(false)
-	term, stop := signal.NotifyContext(s.base, syscall.SIGTERM)
+	if s.tty {
+		signal.Notify(sigs, os.Interrupt)
+		defer signal.Stop(sigs)
+		ownCtrlC.Store(true)
+		defer ownCtrlC.Store(false)
+	}
+	term, stop := signal.NotifyContext(s.base, stopSignals()...)
 	defer stop()
 	context.AfterFunc(term, func() {
 		signal.Stop(sigs)
 		stop()
 	})
-	defer func(base context.Context) { s.base = base }(s.base)
+	base := s.base
+	defer func() { s.base = base }()
 	s.base = term
 	// Step 3: run each line
 	for {
 		line, end, err := s.next(lines, readErr, sigs)
-		if end {
-			return err
-		}
-		done, err := s.exec(line, sigs)
-		if term.Err() != nil {
-			return errTerminated
+		if !end && term.Err() == nil {
+			end, err = s.exec(line, sigs)
 		}
 		switch {
-		case done:
-			return nil
+		case term.Err() != nil:
+			return cmp.Or(context.Cause(base), errTerminated)
+		case results.err != nil:
+			return results.err
+		case end:
+			return err
 		case err == nil:
 		case !s.tty:
 			return err
@@ -200,7 +208,7 @@ func (s *shell) next(lines <-chan string, readErr <-chan error, sigs <-chan os.S
 		fmt.Fprintln(stderr)
 		return "", false, nil
 	case <-s.base.Done():
-		return "", true, errTerminated
+		return "", true, nil
 	}
 }
 
@@ -243,10 +251,9 @@ func (s *shell) execArgs(args []string, sigs <-chan os.Signal) (done bool, err e
 		return false, &usageError{fmt.Sprintf("unknown command %q", name), h}
 	}
 	c := commands[i]
-	// Step 3: refuse an image that would block the shell or serve
-	blocks := c.name == "upload" && len(rest) > 0 && ownPath(rest[len(rest)-1])
-	if blocks {
-		return false, usagef("upload cannot read the image from stdin or a pipe in the shell or through serve; pass a file")
+	// Step 3: refuse a path that would block the shell or serve
+	if err := s.checkPaths(c.name, rest); err != nil {
+		return false, err
 	}
 	// Step 4: run it and add a hint
 	body, err := c.parse(rest, s.open)

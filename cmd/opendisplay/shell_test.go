@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,7 +56,7 @@ type fakeDisplay struct {
 	buzzes      int
 	steps       []int
 	written     []byte
-	wantWrite   int
+	cfgW        fwsim.ConfigWrite
 	reboots     int
 	image       []byte
 	out         string
@@ -66,6 +67,9 @@ type fakeDisplay struct {
 	hold, drop  uint16
 	refuse      uint16
 	major       byte
+	dropData    int
+	gone        chan struct{}
+	end         func()
 }
 
 func newFakeDisplay(t *testing.T) *fakeDisplay {
@@ -90,39 +94,42 @@ func fakeDisplayWith(c *config.Config) (*fakeDisplay, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw, msd: fwsim.MSD()}, nil
+	gone := make(chan struct{})
+	return &fakeDisplay{notes: make(chan []byte, 16), cfg: raw, msd: fwsim.MSD(), gone: gone, end: sync.OnceFunc(func() { close(gone) })}, nil
 }
 
-// Write answers frame as the firmware does, and records what it changes.
+// Write answers frame as the firmware does, and records what it changes. A write of f.hold
+// waits for Close and then fails. With f.drop set, the display takes frames until f.drop.
 func (f *fakeDisplay) Write(frame []byte, _ bool) error {
-	switch protocol.Code(frame) {
-	case f.hold:
-		select {}
+	op := protocol.Code(frame)
+	if op == f.hold {
+		<-f.gone
+		if f.drop == 0 {
+			close(f.notes)
+			return errors.New("link closed")
+		}
+	}
+	switch op {
 	case f.drop:
 		close(f.notes)
 	case f.refuse:
 		f.notes <- []byte{0xFF, byte(f.refuse), 0x01, 0x00}
 	case protocol.CmdConfigRead:
 		f.configReads++
-		if f.cfg == nil {
-			f.notes <- []byte{0xFF, 0x40, 0x00, 0x00}
-		}
 		for _, c := range fwsim.ConfigRead(f.cfg) {
 			f.notes <- c
 		}
 	case protocol.CmdFirmwareVersion:
 		f.notes <- fwsim.FirmwareVersion(cmp.Or(f.major, 2), 27, 1)
-	case protocol.CmdConfigWrite:
-		p := frame[2:]
-		if n := int(binary.LittleEndian.Uint16(p)); len(p) >= 2 && n > len(p)-2 {
-			f.wantWrite, f.written = n, append([]byte(nil), p[2:]...)
-		} else {
-			f.wantWrite, f.written = len(p), append([]byte(nil), p...)
+	case protocol.CmdConfigWrite, protocol.CmdConfigChunk:
+		reply, cfg, saved := f.cfgW.Add(protocol.Code(frame), frame[2:])
+		if saved {
+			f.cfg, f.written = cfg, cfg
 		}
-		f.notes <- fwsim.ACK(protocol.CmdConfigWrite)
-	case protocol.CmdConfigChunk:
-		f.written = append(f.written, frame[2:]...)
-		f.notes <- fwsim.ACK(protocol.CmdConfigChunk)
+		f.notes <- reply
+	case protocol.CmdConfigClear:
+		f.cfg = nil
+		f.notes <- fwsim.ACK(protocol.CmdConfigClear)
 	case protocol.CmdReadMSD:
 		f.notes <- append([]byte{0x00, 0x44}, f.msd...)
 	case protocol.CmdReboot:
@@ -139,6 +146,10 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.notes <- []byte{0x00, 0x70}
 	case protocol.CmdDirectWriteData:
 		f.image = append(f.image, frame[2:]...)
+		if f.dropData--; f.dropData == 0 {
+			close(f.notes)
+			return errors.New("link closed")
+		}
 		f.notes <- []byte{0x00, 0x71}
 	case protocol.CmdDirectWriteEnd:
 		if !f.direct {
@@ -163,6 +174,7 @@ func (f *fakeDisplay) Close() error {
 	if f.onClose != nil {
 		f.onClose()
 	}
+	f.end()
 	return nil
 }
 
@@ -262,6 +274,19 @@ func TestShellExec(t *testing.T) {
 	}
 }
 
+func TestShellHelpFlagAfterAnArgument(t *testing.T) {
+	s, _, opens, out, _ := fakeShell(t)
+	for _, line := range []string{"upload photo.png -h", "upload - --help", "buzz extra -help"} {
+		out.Reset()
+		if _, err := s.exec(line, nil); err != nil || !strings.HasPrefix(out.String(), "Usage: opendisplay ") {
+			t.Errorf("%q: error %v, stdout %q; want the help", line, err, out.String())
+		}
+	}
+	if *opens != 0 {
+		t.Errorf("%d opens, want 0: the help needs no display", *opens)
+	}
+}
+
 func TestShellUnknownCommand(t *testing.T) {
 	s, _, _, _, _ := fakeShell(t)
 	for line, hint := range map[string]string{
@@ -306,13 +331,62 @@ func TestShellVolume(t *testing.T) {
 		t.Errorf("output %q, want the old 50%% and the new 10%%", out)
 	}
 	c, err := config.Parse(fd.written, false)
-	if err != nil || len(fd.written) != fd.wantWrite {
-		t.Fatalf("written config: %v (%d of %d bytes)", err, len(fd.written), fd.wantWrite)
+	if err != nil {
+		t.Fatalf("written config: %v (%d bytes)", err, len(fd.written))
 	}
 	d := c.Buzzers[0].DutyPercent
 	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1
 	if wrongWrite {
 		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 1", d, c.Buzzers[0].DrivePin, fd.reboots)
+	}
+}
+
+// TestShellVolumeAfterARawConfigWrite checks that volume -set keeps a config
+// that raw wrote on the same link.
+func TestShellVolumeAfterARawConfigWrite(t *testing.T) {
+	s, fd, _, _, errOut := fakeShell(t)
+	next := fakeConfig()
+	next.Buzzers[0].DrivePin = 9
+	raw, err := config.Serialize(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, rest := protocol.ConfigWrite(raw)
+	if len(rest) != 0 {
+		t.Fatalf("the config needs %d chunks, want one frame", len(rest))
+	}
+	for _, line := range []string{"volume", fmt.Sprintf("raw -cmd %x", frame), "volume -set 10"} {
+		if _, err := s.exec(line, nil); err != nil {
+			t.Fatalf("%s: %v\n%s", line, err, errOut)
+		}
+		if fd.written != nil {
+			fd.cfg = fd.written
+		}
+	}
+	got, err := config.Parse(fd.written, false)
+	if err != nil || got.Buzzers[0].DrivePin != 9 {
+		t.Fatalf("the display holds drive pin %d, %v; want 9, the value that raw wrote", got.Buzzers[0].DrivePin, err)
+	}
+}
+
+// TestShellReadsTheConfigAgainAfterAnUnansweredWrite checks that volume shows
+// the value of the display after a config write whose reply did not come.
+func TestShellReadsTheConfigAgainAfterAnUnansweredWrite(t *testing.T) {
+	s, fd, _, out, _ := fakeShell(t)
+	next := fakeConfig()
+	next.Buzzers[0].DutyPercent = 10
+	raw, err := config.Serialize(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd.refuse = protocol.CmdConfigWrite
+	if _, err := s.exec("volume -set 10", nil); err == nil {
+		t.Fatal("no error for a write with a wrong reply")
+	}
+	fd.refuse, fd.cfg = 0, raw
+	out.Reset()
+	if _, err := s.exec("volume", nil); err != nil || !strings.Contains(out.String(), "volume: 10%") {
+		t.Fatalf("output %q, %v; want the 10%% of the display", out, err)
 	}
 }
 
@@ -341,13 +415,13 @@ func TestShellRestartMarksLink(t *testing.T) {
 	}
 }
 
-func TestFakeDisplayACKsHaveFourBytes(t *testing.T) {
+func TestFakeDisplayRepliesHaveFourBytes(t *testing.T) {
 	fd := newFakeDisplay(t)
-	for _, op := range []uint16{protocol.CmdConfigWrite, protocol.CmdConfigChunk, protocol.CmdBuzzer} {
+	for op, status := range map[uint16]byte{protocol.CmdConfigWrite: 0x00, protocol.CmdConfigChunk: 0xFF, protocol.CmdBuzzer: 0x00} {
 		if err := fd.Write(protocol.Frame(op, []byte{0, 0, 0, 0, 0, 1}), true); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := <-fd.notes, []byte{0x00, byte(op), 0x00, 0x00}; !bytes.Equal(got, want) {
+		if got, want := <-fd.notes, []byte{status, byte(op), 0x00, 0x00}; !bytes.Equal(got, want) {
 			t.Errorf("reply to 0x%04x is % x, want % x", op, got, want)
 		}
 	}

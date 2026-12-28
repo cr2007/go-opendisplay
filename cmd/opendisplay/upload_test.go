@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -123,14 +124,22 @@ func TestUploadSendsPreparedFrame(t *testing.T) {
 	}
 }
 
-func TestUploadExifStdinRefused(t *testing.T) {
-	code, _, errOut := runCLI(t, "upload", "-exif", "-")
-	if code == 0 || !strings.Contains(errOut, "-exif cannot read") {
-		t.Fatalf("exit %d, stderr %q; want the -exif usage error", code, errOut)
+func TestADashIsNoOutputFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	img := stripes(t, panel{0, 400, 300}, "a.png")
+	for _, line := range []string{"export-config -", "backup-config -", "upload -preview - " + img, "upload -state - " + img} {
+		s, _, _ := uploadShell(t, panel{0, 400, 300})
+		_, err := s.exec(line, nil)
+		if _, ok := errors.AsType[*usageError](err); !ok {
+			t.Errorf("%s: %v, want a usage error", line, err)
+		}
+		if _, err := os.Lstat("-"); err == nil {
+			t.Fatalf("%s made a file with the name -", line)
+		}
 	}
 }
 
-func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
+func TestReadLimitedReadsAllOfItsInput(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads 256 MiB")
 	}
@@ -138,11 +147,11 @@ func TestReadAndDecodeReadsAllOfItsInput(t *testing.T) {
 	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 32, 32))); err != nil {
 		t.Fatal(err)
 	}
-	if img, err := readAndDecode(iotest.OneByteReader(bytes.NewReader(b.Bytes())), "in"); err != nil || img.Bounds().Dx() != 32 {
+	if data, err := readLimited(iotest.OneByteReader(bytes.NewReader(b.Bytes())), "in"); err != nil || !bytes.Equal(data, b.Bytes()) {
 		t.Fatalf("an image that comes byte by byte: %v", err)
 	}
 	big := io.MultiReader(bytes.NewReader(b.Bytes()), bytes.NewReader(make([]byte, maxImageBytes)))
-	if _, err := readAndDecode(big, "in"); err == nil || !strings.Contains(err.Error(), "MiB limit") {
+	if _, err := readLimited(big, "in"); err == nil || !strings.Contains(err.Error(), "MiB limit") {
 		t.Fatalf("an image above the limit: %v", err)
 	}
 }
@@ -157,7 +166,7 @@ func TestDecodeImageTakesASideAtMaxSide(t *testing.T) {
 		if err := os.WriteFile(file, b.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := decodeImage(file); err != nil {
+		if _, _, err := decodeImage(t.Context(), file); err != nil {
 			t.Errorf("a %dx%d image: %v", r.Dx(), r.Dy(), err)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -49,6 +50,22 @@ func TestFrameWriterSplitsBigWrites(t *testing.T) {
 	if !bytes.Equal(got, data) {
 		t.Fatalf("got %d bytes back, want %d", len(got), len(data))
 	}
+}
+
+func TestCallerThatDoesNotReadCostsOneTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server, client := net.Pipe()
+		defer client.Close()
+		start := time.Now()
+		for i := range 3 {
+			if _, err := (timedConn{server}).Write([]byte("x")); err == nil {
+				t.Errorf("write %d gave no error", i)
+			}
+		}
+		if took := time.Since(start); took != writeTimeout {
+			t.Errorf("3 writes took %v, want %v: serve waits again at each write", took, writeTimeout)
+		}
+	})
 }
 
 func TestServeRefusesHugeRequest(t *testing.T) {

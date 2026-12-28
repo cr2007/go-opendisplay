@@ -2,6 +2,7 @@ package ble
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -13,11 +14,17 @@ import (
 
 var busTimeout = 30 * time.Second
 
-// call runs a BlueZ method. It stops after busTimeout or when ctx ends.
+// call runs a BlueZ method. It stops after busTimeout, with an error that says
+// so, or when ctx ends.
 func call(ctx context.Context, o dbus.BusObject, method string, args ...any) *dbus.Call {
-	ctx, cancel := context.WithTimeout(ctx, busTimeout)
+	limit := busTimeout
+	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	return o.CallWithContext(ctx, method, 0, args...)
+	c := o.CallWithContext(limited, method, 0, args...)
+	if ctx.Err() == nil && errors.Is(c.Err, context.DeadlineExceeded) {
+		c.Err = fmt.Errorf("BlueZ gave no answer in %s", limit)
+	}
+	return c
 }
 
 // watch closes c when BlueZ says that its device lost the link, or when the
@@ -31,15 +38,22 @@ func watch(c *Conn) func() {
 	path, owner := devicePath(c), bluezOwner(bus)
 	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path),
 		dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")}
+	restart := []dbus.MatchOption{dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchInterface("org.freedesktop.DBus"),
+		dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, "org.bluez")}
 	if bus.AddMatchSignal(match...) != nil {
 		return func() {}
 	}
-	// Step 2: close c at a drop, or end at stop.
+	_ = bus.AddMatchSignal(restart...)
+	// Step 2: close c at a drop or a restart of BlueZ, or end at stop.
 	ch := make(chan *dbus.Signal, 16)
 	bus.Signal(ch)
 	stop := make(chan struct{})
 	go func() {
-		defer func() { bus.RemoveSignal(ch); _ = bus.RemoveMatchSignal(match...) }()
+		defer func() {
+			bus.RemoveSignal(ch)
+			_ = bus.RemoveMatchSignal(match...)
+			_ = bus.RemoveMatchSignal(restart...)
+		}()
 		if ok, err := c.dev.Connected(); err == nil && !ok {
 			c.shut()
 			return
@@ -73,8 +87,14 @@ func changed(s *dbus.Signal, path dbus.ObjectPath, owner, iface string) (map[str
 	return m, ok
 }
 
-// dropped reports whether s says that the device at path is not connected.
+// dropped reports whether s says that the device at path is not connected, or
+// that the BlueZ of the link left the bus.
 func dropped(s *dbus.Signal, path dbus.ObjectPath, owner string) bool {
+	bluezLeft := s != nil && s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" &&
+		len(s.Body) > 0 && s.Body[0] == "org.bluez"
+	if bluezLeft {
+		return true
+	}
 	props, _ := changed(s, path, owner, "org.bluez.Device1")
 	v, ok := props["Connected"]
 	up, isBool := v.Value().(bool)

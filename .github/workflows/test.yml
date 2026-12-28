@@ -113,6 +113,10 @@ jobs:
         run: |
           go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
           APIDIFF="$(go env GOPATH)/bin/apidiff" scripts/apidiff.sh
+      - name: the version that this change releases
+        run: |
+          go install github.com/caarlos0/svu/v3@v3.4.4
+          SVU="$(go env GOPATH)/bin/svu" scripts/release-version.sh
 
   race:
     runs-on: ubuntu-latest

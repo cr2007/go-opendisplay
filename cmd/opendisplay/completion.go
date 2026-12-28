@@ -334,11 +334,8 @@ end
 # __opendisplay_files prints the directories and the files with the
 # extensions in $argv that start with the current token.
 function __opendisplay_files
-    set -l tok (commandline -ct)
-    for f in $tok*
-        if test -d $f
-            echo $f/
-        else if string match -qr -- '\.('(string join '|' $argv)')$' $f
+    for f in (complete -C "__opendisplay_none "(commandline -ct))
+        if string match -qr -- '/$|\.('(string join '|' $argv)')$' $f
             echo $f
         end
     end

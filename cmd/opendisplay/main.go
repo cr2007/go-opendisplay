@@ -67,7 +67,27 @@ func (l *link) config() (*config.Config, error) {
 	return l.cfg, nil
 }
 
-var stdout, stderr io.Writer = os.Stdout, os.Stderr
+var results = &resultWriter{w: os.Stdout}
+
+var stdout, stderr io.Writer = lineWriter{results}, lineWriter{os.Stderr}
+
+const pipeClosed = exitCode(141)
+
+type resultWriter struct {
+	w   io.Writer
+	err error
+}
+
+// Write writes p and keeps the first error for the end of the command. A
+// closed pipe gives pipeClosed, which ends the command with no text.
+func (r *resultWriter) Write(p []byte) (int, error) {
+	n, err := r.w.Write(p)
+	if isClosedPipe(err) {
+		err = pipeClosed
+	}
+	r.err = cmp.Or(r.err, err)
+	return n, err
+}
 
 const mainHelp = `
 The display: -d ADDRESS or NAME, else $OPENDISPLAY_DEVICE, else the only
@@ -75,10 +95,11 @@ display in range.
 The key: -key-file FILE, else $OPENDISPLAY_KEY_FILE, else
 ~/.config/go-opendisplay/keys/AABBCCDDEEFF.key (the MAC without colons).
 The file holds 32 hex characters. A display without encryption needs no key.
-Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C).
+Exit status: 0 ok, 1 error, 2 usage error, 130 interrupted (Ctrl-C), 141
+the reader of the output ended first.
 Ctrl-C or SIGTERM stops the command and closes the link. A second one quits
 at once. After SIGTERM, serve exits 0, and each other command ends by that
-signal (a shell shows 143).
+signal (a shell shows 143). A closed terminal (SIGHUP) stops it as SIGTERM does.
 
 Run "opendisplay help COMMAND" to see the flags and examples of a command.
 Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
@@ -86,23 +107,34 @@ Run "opendisplay completion bash|zsh|fish" to print a shell completion script.
 
 func main() { exit(run(stopContext(), os.Args[1:])) }
 
-// stopContext gives the context that the first Ctrl-C or SIGTERM ends. It
-// prints the stop line; a second signal ends the process.
+// stopSignals gives the signals that end each command: SIGTERM, and SIGHUP
+// when the parent did not ignore it (nohup).
+func stopSignals() []os.Signal {
+	if signal.Ignored(syscall.SIGHUP) {
+		return []os.Signal{syscall.SIGTERM}
+	}
+	return []os.Signal{syscall.SIGTERM, syscall.SIGHUP}
+}
+
+// stopContext gives the context that the first Ctrl-C or stop signal ends. It
+// prints the stop line; a second Ctrl-C or SIGTERM ends the process.
 func stopContext() context.Context {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	ends := stopSignals()
+	signal.Notify(sigs, append(ends, os.Interrupt)...)
+	signal.Notify(make(chan os.Signal, 1), append(ends[1:], syscall.SIGPIPE)...)
 	said := make(chan struct{})
 	go func() {
 		sig := <-sigs
 		signal.Stop(sigs)
-		if sig == syscall.SIGTERM {
+		if sig != os.Interrupt {
 			cancel(errTerminated)
-			fmt.Fprint(os.Stderr, "stopping (send SIGTERM again to quit at once)\n")
+			fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr), "send SIGTERM"))
 		} else {
 			cancel(nil)
 			if !ownCtrlC.Load() {
-				fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr)))
+				fmt.Fprint(os.Stderr, stoppingLine(isTerminal(os.Stderr), "press Ctrl-C"))
 			}
 		}
 		close(said)
@@ -118,10 +150,10 @@ var (
 	waitStopping = func() {}
 )
 
-// stoppingLine gives the line that the first Ctrl-C prints at once: the stop
-// starts, and a second Ctrl-C quits. On a terminal it starts below the ^C.
-func stoppingLine(tty bool) string {
-	line := "stopping (press Ctrl-C again to quit at once)\n"
+// stoppingLine gives the line that the first Ctrl-C or stop signal prints at once: the stop
+// starts, and again quits. On a terminal it starts below the ^C or the status line.
+func stoppingLine(tty bool, again string) string {
+	line := "stopping (" + again + " again to quit at once)\n"
 	if tty {
 		return "\n" + line
 	}
@@ -132,6 +164,7 @@ func stoppingLine(tty bool) string {
 // 143 after SIGTERM, and 0 for serve after SIGTERM.
 func run(ctx context.Context, args []string) int {
 	err := dispatch(ctx, args)
+	err = cmp.Or(err, results.err)
 	terminated := context.Cause(ctx) == errTerminated || errors.Is(err, errTerminated)
 	interrupted := err != nil && ctx.Err() != nil
 	if !terminated && !interrupted {
@@ -145,6 +178,9 @@ func run(ctx context.Context, args []string) int {
 	if terminated {
 		code, word = 143, "terminated"
 	}
+	if _, ok := errors.AsType[mustTell](err); ok {
+		report(err)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, word)
 	}
@@ -154,6 +190,11 @@ func run(ctx context.Context, args []string) int {
 	}
 	return code
 }
+
+type mustTell struct{ error }
+
+// Unwrap gives the error that the user needs also after Ctrl-C.
+func (e mustTell) Unwrap() error { return e.error }
 
 // report prints err and its hint to stderr and gives the exit status: 0, 1,
 // 2 for a usage error, or the code of an [exitCode].
@@ -196,6 +237,9 @@ func dispatch(ctx context.Context, args []string) error {
 	if isHelp(name) {
 		name, rest = args[1], []string{"-h"}
 	}
+	if name == "-version" || name == "--version" {
+		name = versionCmd.name
+	}
 	all := append(slices.Clip(commands), completionCmd)
 	i := slices.IndexFunc(all, func(c *command) bool { return c.name == name })
 	if i < 0 {
@@ -218,7 +262,10 @@ func (c *command) run(ctx context.Context, rest []string) error {
 	// Step 1: try to run through serve
 	if c.link {
 		if code, ok, err := forward(ctx, c, rest, stdout, stderr, st.tty); ok {
-			return cmp.Or(err, error(exitCode(code)))
+			if code != 0 {
+				err = cmp.Or(err, error(exitCode(code)))
+			}
+			return err
 		}
 	}
 	// Step 2: run it here
@@ -233,7 +280,7 @@ func (c *command) run(ctx context.Context, rest []string) error {
 }
 
 // parse reads the flags and arguments of c and gives the body to run, or nil
-// after -h. A link command with a nil open connects when the body asks, and
+// after a help flag. A link command with a nil open connects when the body asks, and
 // closes the link at the end.
 func (c *command) parse(args []string, open opener) (func(context.Context) error, error) {
 	// Step 1: add the flags and parse them
@@ -244,30 +291,26 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 		d = deviceFlags(fs)
 	}
 	body := c.flags(fs)
-	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
-		// Step 2: print the help for -h
-		fmt.Fprintf(stdout, "Usage: opendisplay %s %s\n\n%s\n", c.name, c.args, c.summary)
-		if c.details != "" {
-			fmt.Fprintf(stdout, "\n%s\n", c.details)
-		}
-		fmt.Fprintln(stdout, "\nFlags:")
-		fs.SetOutput(stdout)
-		fs.PrintDefaults()
-		fmt.Fprintln(stdout, "\nExamples:")
-		for _, e := range c.examples {
-			fmt.Fprintln(stdout, "  "+e)
-		}
+	err := fs.Parse(args)
+	rest := fs.Args()
+	wrongCount := err == nil && len(rest) != c.nargs
+	if wrongCount && helpAfter(fs, args) {
+		err = flag.ErrHelp
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		// Step 2: print the help
+		c.printHelp(fs)
 		return nil, nil
 	} else if err != nil {
 		return nil, &usageError{msg: err.Error()}
 	}
 	// Step 3: check the argument count
-	if n := fs.NArg(); n != c.nargs {
+	if n := len(rest); wrongCount {
 		e := &usageError{msg: fmt.Sprintf("%s takes %d argument, got %d", c.name, c.nargs, n)}
 		if c.nargs == 0 {
 			e.msg = fmt.Sprintf("%s takes no arguments, got %d", c.name, n)
 		}
-		if n > c.nargs && strings.HasPrefix(fs.Arg(c.nargs), "-") {
+		if n > c.nargs && strings.HasPrefix(rest[c.nargs], "-") {
 			e.hint = "put the flags before the other arguments"
 		}
 		return nil, e
@@ -290,6 +333,37 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 	}, nil
 }
 
+// printHelp prints the usage, the flags in fs and the examples of c.
+func (c *command) printHelp(fs *flag.FlagSet) {
+	fmt.Fprintf(stdout, "Usage: opendisplay %s %s\n\n%s\n", c.name, c.args, c.summary)
+	if c.details != "" {
+		fmt.Fprintf(stdout, "\n%s\n", c.details)
+	}
+	fmt.Fprintln(stdout, "\nFlags:")
+	fs.SetOutput(stdout)
+	fs.PrintDefaults()
+	fmt.Fprintln(stdout, "\nExamples:")
+	for _, e := range c.examples {
+		fmt.Fprintln(stdout, "  "+e)
+	}
+}
+
+// helpAfter reports whether args asks for help after an argument and before "--".
+// fs parsed args with no error; helpAfter parses the rest and changes its values.
+func helpAfter(fs *flag.FlagSet, args []string) bool {
+	for fs.NArg() > 0 {
+		read := args[:len(args)-fs.NArg()]
+		if len(read) > 0 && read[len(read)-1] == "--" {
+			return false
+		}
+		args = fs.Args()[1:]
+		if err := fs.Parse(args); err != nil {
+			return errors.Is(err, flag.ErrHelp)
+		}
+	}
+	return false
+}
+
 // cmdNames gives the command names, or only those of link commands if linkOnly is true.
 func cmdNames(linkOnly bool) []string {
 	var names []string
@@ -306,6 +380,9 @@ func cmdNames(linkOnly bool) []string {
 func suggest(name string, names []string) string {
 	best, bestD, n := "", 3, 0
 	for _, c := range names {
+		if len(name) > len(c)+2 {
+			continue
+		}
 		switch d := distance(name, c); {
 		case d < bestD:
 			best, bestD, n = c, d, 1
@@ -380,7 +457,9 @@ func hint(err error) string {
 		return "this display needs its key. Put 32 hex characters in ~/.config/go-opendisplay/keys/" + mac + ".key, or pass -key-file"
 	case keyRefused:
 		return wrongKeyHint
-	case sharedLink:
+	case errors.Is(err, opendisplay.ErrClaimUnknown):
+		return `run "opendisplay info" with the same flags. It opens the display only when the claim went through. When it reports unclaimed, run "opendisplay claim" again`
+	case sharedLink && linkFault(err):
 		return "the display was connected before this command: another program, such as serve, may use the link. Stop it, or run the command through it"
 	case errors.Is(err, opendisplay.ErrSessionLost):
 		return "the display ended the encrypted session. Run the command again"
@@ -392,8 +471,6 @@ func hint(err error) string {
 		return bluetoothHint(runtime.GOOS, err.Error())
 	case errors.Is(err, errNotFound):
 		return `run "opendisplay scan" to list the displays in range`
-	case errors.Is(err, opendisplay.ErrClaimUnknown):
-		return `run "opendisplay info" with the same flags. It opens the display only when the claim went through. When it reports unclaimed, run "opendisplay claim" again`
 	case errors.Is(err, opendisplay.ErrTimeout):
 		return "move closer, or the display may be asleep (press its button)"
 	case errors.Is(err, opendisplay.ErrPanelBusy):
@@ -404,6 +481,18 @@ func hint(err error) string {
 		return "this display needs a firmware 3.0 config migration. This tool cannot do it yet"
 	}
 	return ""
+}
+
+// linkFault reports whether another program on the same link can cause err: a
+// lost link or session, no reply, or a reply that does not fit the command.
+func linkFault(err error) bool {
+	if _, refused := errors.AsType[*protocol.AuthError](err); refused {
+		return true
+	}
+	lost := []error{opendisplay.ErrTimeout, opendisplay.ErrDisconnected, opendisplay.ErrSessionLost, opendisplay.ErrIntegrity}
+	texts := []string{"decrypt response", "unexpected reply", "unexpected frame", "SEC2: fragment", "write to the display"}
+	return slices.ContainsFunc(lost, func(e error) bool { return errors.Is(err, e) }) ||
+		slices.ContainsFunc(texts, func(t string) bool { return strings.Contains(err.Error(), t) })
 }
 
 // bluetoothHint gives one step for the cause that the Bluetooth error text msg
@@ -446,9 +535,19 @@ var st = &status{tty: isTerminal(os.Stderr)}
 // stage shows text on the status line of a terminal. An empty text clears the line.
 func (s *status) stage(text string) {
 	if s.tty && text != s.text {
-		fmt.Fprint(stderr, statusLine(text, len(s.text)))
+		prev := len(s.text)
+		s.text = ""
+		fmt.Fprint(stderr, statusLine(text, prev))
 		s.text = text
 	}
+}
+
+type lineWriter struct{ io.Writer }
+
+// Write clears the status line, then writes p, so that no print joins a status text.
+func (w lineWriter) Write(p []byte) (int, error) {
+	st.stage("")
+	return w.Writer.Write(p)
 }
 
 // println prints line on stderr above the status line.
@@ -471,6 +570,7 @@ func statusLine(text string, prev int) string {
 
 type devFlags struct {
 	target, keyFile string
+	key             []byte
 	claiming        bool
 }
 
@@ -550,6 +650,24 @@ func warnOpenKey(path string) {
 	}
 }
 
+// readKeyPipe keeps the key of path in d.key when path is a pipe or a device: it
+// gives the key one time, and shell and serve can connect again.
+func (d *devFlags) readKeyPipe(ctx context.Context, path string) error {
+	fileOrDone := path == "" || d.key != nil || !ownPath(path)
+	if fileOrDone {
+		return nil
+	}
+	var key []byte
+	err := unlessDone(ctx, func() (err error) {
+		key, err = opendisplay.LoadKey(path, "")
+		return err
+	})
+	if err == nil {
+		d.key = key
+	}
+	return err
+}
+
 // open connects to f and opens it with its key file. The end of ctx stops the
 // connect, the end of life closes the link. The key commands (d.claiming) also
 // keep the link of an unclaimed display.
@@ -566,12 +684,16 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 			return nil, err
 		}
 	}
+	if err := d.readKeyPipe(ctx, explicit); err != nil {
+		return nil, err
+	}
 	// Step 2: connect and authenticate
 	st.stage("Connecting")
 	linked := false
 	o, err := ble.OpenWith(ctx, f, ble.OpenOptions{
 		Target:        target,
 		KeyPath:       explicit,
+		Key:           d.key,
 		KeepUnclaimed: d.claiming,
 		Connected: func(c *ble.Conn) {
 			linked, sharedLink = true, c.Shared()
@@ -582,16 +704,17 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 		},
 	})
 	// Step 3: report the result
-	if o.Promoted {
-		st.println("The display has the key of the last rotation; the key file now holds it.")
-	}
 	switch {
 	case err != nil && !linked:
 		return nil, fmt.Errorf("%w: %w", errBluetooth, err)
+	case err != nil && o.Promoted:
+		return nil, fmt.Errorf("the display has the key of the last rotation, kept as the key file with .new added: %w", err)
 	case err != nil:
 		return nil, err
+	case o.Promoted:
+		st.println("The display has the key of the last rotation; the key file now holds it.")
 	}
-	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: f.Rebooted()}, nil
+	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: o.Conn.Found().Rebooted()}, nil
 }
 
 // connect finds the display and opens it. The end of ctx closes the link.

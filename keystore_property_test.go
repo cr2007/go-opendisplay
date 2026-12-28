@@ -199,6 +199,9 @@ func (k *keyFiles) step(t *testing.T, r *keyRig, d *Device, op byte) error {
 		if err != nil {
 			return err
 		}
+		if c.code == "" {
+			t.Fatal("BeginClaim gave no error and no code")
+		}
 		code := []byte(c.code)
 		if wrongCode {
 			code[0] = '0' + (code[0]-'0'+1)%10

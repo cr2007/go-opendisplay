@@ -86,6 +86,7 @@ func FuzzUpdateShowsTarget(f *testing.F) {
 	f.Add(byte(0), []byte{0, 1, 0, 0xC0, 0, 0, 0, 1, 0, 0x41, 2, 0})
 	f.Add(byte(0), []byte{0, 1, 0, 0, 3, 3, 0, 2, 0})
 	f.Add(byte(8), []byte{0, 1, 8, 0, 2, 0x18})
+	f.Add(byte(0), []byte{0, 1, 0, 0, 3, 7})
 	f.Fuzz(func(t *testing.T, opt byte, ops []byte) {
 		if len(ops) > 48 {
 			return
@@ -154,7 +155,7 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 	refusedFull := fault == 1 && !fw.refuse && fw.partials == partials
 	fw.refuse, fw.drop, fw.refreshFails = false, nil, 0
 	// Step 3: Record what the panel shows.
-	timedOutSend := send && errors.Is(err, ErrRefreshTimeout) && flags&2 != 0
+	timedOut := errors.Is(err, ErrRefreshTimeout) && flags&2 != 0
 	switch {
 	case errors.Is(err, ErrDisconnected):
 		r.fw, r.d = reconnect(t, fw.fakeFW)
@@ -165,8 +166,8 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 			r.shown = p
 		}
 		r.rebooted = false
-	case err == nil, timedOutSend:
-		if !bytes.Equal(fw.image, frame.Data) {
+	case err == nil, timedOut:
+		if send && !bytes.Equal(fw.image, frame.Data) {
 			t.Fatalf("send: %v, but the display does not hold the frame", err)
 		}
 		r.shown, r.rebooted = p, r.rebooted && err != nil
@@ -178,7 +179,7 @@ func (r *panelRun) step(t *testing.T, o UploadOptions, op []byte, shift bool) (U
 	takes := r.s.Etag != 0 && len(r.fw.etag) == 4 && binary.BigEndian.Uint32(r.fw.etag) == r.s.Etag
 	gone := r.s.Etag != 0 && !r.stale && !takes
 	wrongFrame := takes && !samePixels(r.s.Last(), r.shown, image.Rectangle{})
-	etagWrong := gone || wrongFrame && !r.d.etagLost
+	etagWrong := gone || wrongFrame
 	if etagWrong {
 		t.Fatalf("step (fault %d, flags %#x, %v, %v): the display takes the state etag, but it shows another frame, or the state etag is gone", fault, flags, res, err)
 	}

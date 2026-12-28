@@ -1,6 +1,7 @@
 package ble
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -90,7 +91,8 @@ func (st *scanState) handle(s *dbus.Signal) (Found, bool, error) {
 }
 
 // deviceChanged merges changes into a known device.
-// It gives a report when the advert data or the RSSI changed.
+// It gives a report when the advert data or the RSSI changed, and a cached report
+// when the device connected: it then sends no more adverts.
 func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[string]dbus.Variant) (Found, bool, error) {
 	props, ok := st.devices[p]
 	if iface != "org.bluez.Device1" || !ok {
@@ -101,10 +103,12 @@ func (st *scanState) deviceChanged(p dbus.ObjectPath, iface string, changes map[
 	}
 	_, md := changes["ManufacturerData"]
 	_, rssi := changes["RSSI"]
-	if !md && !rssi {
+	connected, _ := changes["Connected"].Value().(bool)
+	advert := md || rssi
+	if !advert && !connected {
 		return Found{}, false, nil
 	}
-	f, ok := foundFrom(props, false)
+	f, ok := foundFrom(props, !advert)
 	return f, ok, nil
 }
 
@@ -188,16 +192,14 @@ func scanOnce(ctx context.Context, fn func(Found)) error {
 
 var startGrace = 2 * time.Second
 
-// startDiscovery starts the discovery. When ctx ends first, it waits startGrace
+// startDiscovery starts the discovery, also when ctx has ended. It then waits startGrace
 // more for the answer, so that the scan can stop what BlueZ started. A start
 // that fails after the end of ctx gives the error of ctx.
 func startDiscovery(ctx context.Context, a dbus.BusObject) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
+	grace := startGrace
 	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	defer context.AfterFunc(ctx, func() { time.AfterFunc(startGrace, cancel) })()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancel) })()
 	err := call(late, a, "org.bluez.Adapter1.StartDiscovery").Err
 	if err != nil && ctx.Err() != nil {
 		return ctx.Err()
@@ -226,11 +228,28 @@ func scanBus(ctx context.Context, bus *dbus.Conn, fn func(Found)) error {
 	for _, f := range st.start(objs) {
 		fn(f)
 	}
-	if err := startDiscovery(ctx, a); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	defer call(context.Background(), a, "org.bluez.Adapter1.StopDiscovery")
-	return st.report(ctx, ch, fn)
+	// Step 2: read the signals while BlueZ starts the discovery.
+	reading, end := context.WithCancel(ctx)
+	defer end()
+	started := make(chan error, 1)
+	go func() {
+		err := startDiscovery(reading, a)
+		started <- err
+		if err != nil {
+			end()
+		}
+	}()
+	err = st.report(reading, ch, fn)
+	end()
+	// Step 3: stop a discovery that started.
+	if startErr := <-started; startErr != nil {
+		return cmp.Or(err, startErr)
+	}
+	_ = call(context.Background(), a, "org.bluez.Adapter1.StopDiscovery")
+	return err
 }
 
 // report calls fn for each signal that gives a report. It gives nil when ctx ends.

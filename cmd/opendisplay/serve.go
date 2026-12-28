@@ -221,6 +221,7 @@ type request struct {
 	Cwd    string
 	TTY    bool
 	Target string
+	Umask  *int `json:",omitempty"`
 }
 
 const (
@@ -296,11 +297,13 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	if clientGone(c) {
 		return
 	}
-	// Step 1: Run it with the output on c; a close of c is Ctrl-C.
+	// Step 1: Run it with the output on c and the umask of the caller; a close of c is Ctrl-C.
+	defer setUmask(req.Umask)()
 	oldOut, oldErr, oldTTY := stdout, stderr, st.tty
 	w := timedConn{c}
 	_ = writeFrame(w, frameVersion, []byte(clientVersion()))
-	stdout, stderr, st.tty, st.text = frameWriter{w, frameOut}, frameWriter{w, frameErr}, req.TTY, ""
+	stdout, stderr = lineWriter{frameWriter{w, frameOut}}, lineWriter{frameWriter{w, frameErr}}
+	st.tty, st.text = req.TTY, ""
 	err := os.Chdir(req.Cwd)
 	if err == nil {
 		sigs := make(chan os.Signal, 1)
@@ -340,7 +343,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 		return 0, false, nil
 	}
 	// Step 2: build the request
-	req := request{Args: []string{c.name}, TTY: tty, Target: cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))}
+	req := request{Args: []string{c.name}, TTY: tty, Target: cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE")), Umask: umask()}
 	fs.Visit(func(f *flag.Flag) {
 		forwarded := f.Name != "d" && f.Name != "device" && f.Name != "key-file"
 		if forwarded {
@@ -358,11 +361,12 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	missed := "started. Run the command again"
 	lost := func() error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.New("serve closed the link before the command ended")
+		return errors.New("serve closed the link before the command " + missed)
 	}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return 0, true, lost()
@@ -375,6 +379,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 		if err != nil {
 			return 0, true, lost()
 		}
+		missed = "ended"
 		switch typ {
 		case frameVersion:
 			serveVersion = string(p)
@@ -388,9 +393,17 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 		case frameExit:
 			if len(p) == 1 {
 				hintOtherBuild(errOut, p[0], serveVersion)
+				noteKeyFile(errOut, d.keyFile)
 				return int(p[0]), true, nil
 			}
 		}
+	}
+}
+
+// noteKeyFile says that serve did not use the -key-file of the call.
+func noteKeyFile(errOut io.Writer, file string) {
+	if file != "" {
+		fmt.Fprintln(errOut, "note: serve opened the display with its own key and did not use -key-file")
 	}
 }
 

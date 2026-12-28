@@ -11,12 +11,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
-	"unicode"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -26,7 +24,9 @@ import (
 	opendisplay "github.com/cr2007/go-opendisplay"
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/termtext"
 	"github.com/cr2007/go-opendisplay/payload"
+	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 var previewCmd = &command{
@@ -77,7 +77,7 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		if err := checkPreviewStart(*mode, args[0]); err != nil {
 			return err
 		}
-		src, err := decodeImage(args[0])
+		src, _, err := decodeImage(ctx, args[0])
 		if err != nil {
 			return err
 		}
@@ -85,23 +85,9 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		useKitty := *mode == "kitty" || *mode == "auto" && kittyTerminal()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		name := visible(filepath.Base(args[0]))
+		name := termtext.Clean(filepath.Base(args[0]))
 		m := newPreview(ctx, name, src, useKitty, !*still)
-		var started atomic.Bool
-		var connecting sync.Mutex
-		var last linkMsg
-		m.connect = func() tea.Msg {
-			connecting.Lock()
-			defer connecting.Unlock()
-			started.Store(true)
-			last = connectPreview(ctx, d)
-			return last
-		}
-		lastConnect := func() linkMsg {
-			connecting.Lock()
-			defer connecting.Unlock()
-			return last
-		}
+		m.connect = func() tea.Msg { return connectPreview(ctx, d) }
 		// Step 3: run the UI with no stderr output
 		oldErr, oldTTY := stderr, st.tty
 		stderr, st.tty = io.Discard, false
@@ -111,19 +97,18 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 		ownCtrlC.Store(true)
 		_, err = p.Run()
 		ownCtrlC.Store(false)
-		// Step 4: free images, say how a stopped send ends, then close the links under a status line
+		// Step 4: free images, close the link under a status line, then say how a stopped send ended
 		fmt.Fprint(os.Stdout, m.freeAll())
-		fmt.Fprint(oldErr, m.stopNote())
 		cancel()
 		const closing = "closing the link to the display"
-		showClosing := oldTTY && started.Load()
-		if showClosing {
+		if oldTTY {
 			fmt.Fprint(oldErr, statusLine(closing, 0))
 		}
-		closePreviewLinks(m.sh, started.Load(), lastConnect)
-		if showClosing {
+		last := m.closeLink()
+		if oldTTY {
 			fmt.Fprint(oldErr, statusLine("", len(closing)))
 		}
+		fmt.Fprint(oldErr, m.stopNote(last))
 		if err == nil {
 			err = m.linkErr
 		}
@@ -131,27 +116,58 @@ func previewFlags(fs *flag.FlagSet) func(context.Context, []string, opener) erro
 	}
 }
 
-// closePreviewLinks closes the link of the program and a link that a connect
-// started before the quit made too late. last waits for that connect.
-func closePreviewLinks(sh *shell, started bool, last func() linkMsg) {
-	if started {
-		if late := last(); late.sh != nil && late.sh != sh {
-			late.sh.l.dev.Close()
-		}
-	}
-	if sh != nil && sh.l != nil {
-		sh.l.dev.Close()
+type job struct {
+	busy chan struct{}
+	msg  tea.Msg
+}
+
+func newJob() *job { return &job{busy: make(chan struct{}, 1)} }
+
+const jobWait = 10 * time.Second
+
+type heldMsg struct{}
+
+// result waits for the end of j, one use of the link, and gives its message. It gives
+// nil for a job that did not start, and heldMsg for one that goes on after jobWait.
+func (j *job) result() tea.Msg {
+	select {
+	case j.busy <- struct{}{}:
+		defer func() { <-j.busy }()
+		return j.msg
+	case <-time.After(jobWait):
+		return heldMsg{}
 	}
 }
 
-// visible gives s with each control character replaced by a question mark.
-func visible(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return '?'
+// onLink gives the command that runs fn as the job of the link. Each use of
+// the link goes through it, one at a time. After the end of m.ctx, fn does not start.
+func (m *previewModel) onLink(fn func() tea.Msg) tea.Cmd {
+	j, ctx := newJob(), m.ctx
+	m.job = j
+	return func() tea.Msg {
+		j.busy <- struct{}{}
+		defer func() { <-j.busy }()
+		if ctx.Err() == nil {
+			j.msg = fn()
 		}
-		return r
-	}, s)
+		return j.msg
+	}
+}
+
+// closeLink waits for the last job and gives its message. It closes the link, also one that
+// the job opened after the quit. Call it after the end of m.ctx.
+func (m *previewModel) closeLink() tea.Msg {
+	last := m.job.result()
+	if last == (heldMsg{}) {
+		return last
+	}
+	if late, ok := last.(linkMsg); ok && late.sh != nil {
+		m.sh = late.sh
+	}
+	if m.sh != nil && m.sh.l != nil {
+		m.sh.l.dev.Close()
+	}
+	return last
 }
 
 func kittyTerminal() bool {
@@ -161,21 +177,34 @@ func kittyTerminal() bool {
 
 var previewShell = connectShell
 
-// connectPreview opens the link of preview and reads the values it needs. The error is in linkMsg.err.
-// The volume is -1 with no buzzer.
+// connectPreview opens the link of preview and reads its values. The error is in linkMsg.err.
 func connectPreview(ctx context.Context, d *devFlags) linkMsg {
 	sh, err := previewShell(ctx, d)
 	if err != nil {
 		return linkMsg{err: err}
 	}
-	c := sh.l.cfg
+	m := linkValues(sh.l)
+	if m.err != nil {
+		sh.l.dev.Close()
+		return m
+	}
+	m.sh = sh
+	return m
+}
+
+// linkValues gives the values that preview uses from the config of l, with no shell. The error is in
+// linkMsg.err. The volume is -1 with no buzzer.
+func linkValues(l *link) linkMsg {
+	c, err := l.config()
+	if err != nil {
+		return linkMsg{err: err}
+	}
 	caps, err := c.Capabilities()
 	if err != nil {
-		sh.l.dev.Close()
 		return linkMsg{err: err}
 	}
 	disp := c.Displays[0]
-	m := linkMsg{sh: sh, t: opendisplay.TargetFor(caps), name: cmp.Or(sh.l.f.Name, sh.l.f.Address), volume: -1,
+	m := linkMsg{t: opendisplay.TargetFor(caps), name: cmp.Or(l.f.Name, l.f.Address), volume: -1,
 		uo: opendisplay.UploadOptionsFor(disp), zip: disp.SupportsZlib()}
 	m.uo.FullAfter = defaultFullAfter
 	if len(c.Buzzers) > 0 {
@@ -203,11 +232,14 @@ type (
 	settleMsg struct{ gen int }
 	progMsg   struct{ n, total int }
 	sentMsg   struct {
-		res opendisplay.UpdateResult
-		d   time.Duration
-		err error
+		now   *linkMsg
+		res   opendisplay.UpdateResult
+		d     time.Duration
+		whole bool
+		err   error
 	}
 	doneMsg struct {
+		now  *linkMsg
 		text string
 		err  error
 		ok   func()
@@ -326,9 +358,8 @@ type previewModel struct {
 	after   func(time.Duration, tea.Msg) tea.Cmd
 
 	sh      *shell
+	job     *job
 	t       opendisplay.Target
-	uo      opendisplay.UploadOptions
-	zip     bool
 	name    string
 	linkErr error
 
@@ -348,6 +379,7 @@ type previewModel struct {
 	sendBar  spring
 	sendFrac float64
 	acting   bool
+	stopped  string
 	status   string
 	bad      bool
 	action   string
@@ -366,7 +398,7 @@ type previewModel struct {
 
 // newPreview gives the model of preview with each setting at its default.
 func newPreview(ctx context.Context, file string, src image.Image, kitty, motion bool) *previewModel {
-	m := &previewModel{ctx: ctx, file: file, src: src, kitty: kitty, motion: motion, aspect: 2, profile: colorprofile.TrueColor,
+	m := &previewModel{ctx: ctx, job: newJob(), file: file, src: src, kitty: kitty, motion: motion, aspect: 2, profile: colorprofile.TrueColor,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd { return tea.Tick(d, func(time.Time) tea.Msg { return msg }) }}
 	m.ctrls = []*control{
 		{name: "dither", key: "d", section: "● ink", opts: ditherModes()},
@@ -388,7 +420,7 @@ func newPreview(ctx context.Context, file string, src image.Image, kitty, motion
 
 // Init starts the connect and asks the terminal for its cell size and background colour.
 func (m *previewModel) Init() tea.Cmd {
-	return tea.Batch(m.connect, tea.Raw("\x1b[16t"), tea.RequestBackgroundColor)
+	return tea.Batch(m.onLink(m.connect), tea.Raw("\x1b[16t"), tea.RequestBackgroundColor)
 }
 
 // ctrl gives the control with this name. It panics when there is none.
@@ -501,12 +533,8 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.linkErr = msg.err
 			break
 		}
-		m.sh, m.t, m.uo, m.zip, m.name, m.linkErr = msg.sh, msg.t, msg.uo, msg.zip, msg.name, nil
-		if msg.volume >= 0 && !m.hasBuzzer() {
-			m.ctrls = append(m.ctrls, &control{name: "volume", key: "v", section: "♪ display", v: float64(msg.volume), def: float64(msg.volume), lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"})
-			m.ctrls[len(m.ctrls)-1].bar.x = m.ctrls[len(m.ctrls)-1].frac()
-		}
-		cmds = append(cmds, m.redither(), m.poll())
+		m.sh, m.linkErr = msg.sh, nil
+		cmds = append(cmds, m.adopt(&msg), m.poll())
 	case pollMsg:
 		cmds = append(cmds, m.poll())
 	case settleMsg:
@@ -529,18 +557,20 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.progress(msg.n, msg.total)
 	case sentMsg:
 		m.sending = false
+		cmds = append(cmds, m.adopt(msg.now))
 		if msg.err != nil {
-			m.warn(m.failText(msg.err))
+			m.warn(msg.failText())
 			break
 		}
 		m.sendFrac = 1
 		cmds = append(cmds, m.done(map[opendisplay.UpdateResult]string{
 			opendisplay.UpdatedFull:    "Full refresh in " + secs(msg.d) + ".",
 			opendisplay.UpdatedPartial: "Partial refresh in " + secs(msg.d) + ". No flash.",
-			opendisplay.Unchanged:      "No pixel changed. Nothing sent.",
+			opendisplay.Unchanged:      "No pixel changed since the last upload. Nothing sent.",
 		}[msg.res], nil))
 	case doneMsg:
 		m.acting = false
+		cmds = append(cmds, m.adopt(msg.now))
 		if msg.err != nil {
 			m.warn(errText(msg.err), hint(msg.err))
 			break
@@ -563,6 +593,44 @@ func (m *previewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
+// adopt takes the values of the link that a job used, or nothing for nil. It
+// gives the command for a new preview when the panel changed.
+func (m *previewModel) adopt(now *linkMsg) tea.Cmd {
+	if now == nil {
+		return nil
+	}
+	m.name = now.name
+	m.adoptVolume(float64(now.volume))
+	samePanel := m.cur != nil && reflect.DeepEqual(m.t, now.t)
+	if samePanel {
+		return nil
+	}
+	m.t = now.t
+	m.state.Invalidate()
+	return m.redither()
+}
+
+// adoptVolume shows the volume v of the display, and keeps a change that waits for enter. With v
+// below 0, the display has no buzzer and the control goes away.
+func (m *previewModel) adoptVolume(v float64) {
+	isVolume := func(c *control) bool { return c.name == "volume" }
+	switch {
+	case v < 0:
+		m.ctrls = slices.DeleteFunc(m.ctrls, isVolume)
+		m.focus = min(m.focus, len(m.ctrls)-1)
+	case !m.hasBuzzer():
+		c := &control{name: "volume", key: "v", section: "♪ display", v: v, def: v, lo: 1, hi: opendisplay.MaxBuzzerVolume, step: 1, unit: "%"}
+		c.bar.x = c.frac()
+		m.ctrls = append(m.ctrls, c)
+	default:
+		c := m.ctrl("volume")
+		if !c.changed() {
+			c.v = v
+		}
+		c.def = v
+	}
+}
+
 // poll gives the next tick of the link check. Each tick draws the header
 // again, so that it shows a link that dropped with no send.
 func (m *previewModel) poll() tea.Cmd { return m.after(time.Second, pollMsg{}) }
@@ -580,7 +648,9 @@ func (m *previewModel) warn(problem, action string) {
 }
 
 // errText gives the text of err for one screen line, with no package prefix.
-func errText(err error) string { return visible(strings.ReplaceAll(err.Error(), "opendisplay: ", "")) }
+func errText(err error) string {
+	return termtext.Clean(strings.ReplaceAll(err.Error(), "opendisplay: ", ""))
+}
 
 // done runs ok, if set, and shows text for 5 s. A later text is not cleared early.
 func (m *previewModel) done(text string, ok func()) tea.Cmd {
@@ -652,7 +722,7 @@ func (m *previewModel) key(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, keys.beep):
 		return m.withLink("Beeping", func(l *link) (string, error) {
 			return "Beep.", l.dev.Buzzer(0, payload.BuzzerSingleTone(2700, 80, 1))
-		}, nil)
+		}, nil, "")
 	case key.Matches(k, keys.send):
 		return m.send()
 	}
@@ -693,29 +763,33 @@ func (m *previewModel) writeVolume(c *control) tea.Cmd {
 	v := c.v
 	return m.withLink("Writing the volume", func(l *link) (string, error) {
 		return fmt.Sprintf("Volume %.0f%%. The display restarts.", v), setVolume(l, int(v))
-	}, func() { c.def = v })
+	}, func() { c.def = v }, fmt.Sprintf("Volume not known: the write was stopped. To set it, run \"opendisplay volume -set %.0f\".\n", v))
 }
 
 // withLink runs fn on the link in the background and shows doing meanwhile;
-// ok, if set, runs after a success. It does nothing with no link, or while an
-// action or a send runs.
-func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok func()) tea.Cmd {
+// ok, if set, runs after a success. stopped is the line for a quit that cuts fn.
+// It does nothing with no link, or while an action or a send runs.
+func (m *previewModel) withLink(doing string, fn func(*link) (string, error), ok func(), stopped string) tea.Cmd {
 	noFreeLink := m.sh == nil || m.acting || m.sending
 	if noFreeLink {
 		return nil
 	}
-	m.acting = true
+	m.acting, m.stopped = true, stopped
 	m.say(doing, false)
 	sh, ctx := m.sh, m.ctx
-	return func() tea.Msg {
+	return m.onLink(func() tea.Msg {
 		l, err := sh.open(ctx)
 		if err != nil {
 			return doneMsg{err: err}
 		}
 		defer sh.stop()
+		now := linkValues(l)
+		if now.err != nil {
+			return doneMsg{err: now.err}
+		}
 		text, err := fn(l)
-		return doneMsg{text: text, err: err, ok: ok}
-	}
+		return doneMsg{now: &now, text: text, err: cmp.Or(err, ctx.Err()), ok: ok}
+	})
 }
 
 // send sends the current frame in the background. After a failed connect it
@@ -725,7 +799,7 @@ func (m *previewModel) send() tea.Cmd {
 	switch {
 	case m.linkErr != nil:
 		m.linkErr = nil
-		return m.connect
+		return m.onLink(m.connect)
 	case m.sh == nil:
 		return m.done("The display is not connected yet.", nil)
 	case m.cur == nil || !m.busy.IsZero():
@@ -733,34 +807,47 @@ func (m *previewModel) send() tea.Cmd {
 	case m.sending || m.acting:
 		return nil
 	}
-	// Step 2: build the frame
+	// Step 2: show the first stage
 	m.sending, m.sendFrac, m.sendBar, m.stage = true, 0, spring{}, "sending"
 	if m.sh.stale() {
 		m.stage = "reconnecting"
 	}
 	m.say("", false)
-	sh, ctx, f, uo, post, state := m.sh, m.ctx, m.cur, m.uo, m.post, &m.state
-	fr := opendisplay.Frame{Data: f.data}
-	if m.zip {
-		fr.Compressed = imaging.Compress(f.data)
-	}
-	uo.Progress = func(n, total int) { post(progMsg{n, total}) }
-	// Step 3: send in the background
-	return func() tea.Msg {
+	sh, ctx, f, t, post, state := m.sh, m.ctx, m.cur, m.t, m.post, &m.state
+	return m.onLink(func() tea.Msg {
+		// Step 3: open the link, and send nothing when it has another panel than the preview
 		start := time.Now()
 		l, err := sh.open(ctx)
 		if err != nil {
 			return sentMsg{err: err}
 		}
 		defer sh.stop()
+		now := linkValues(l)
+		switch {
+		case now.err != nil:
+			return sentMsg{err: now.err}
+		case !reflect.DeepEqual(now.t, t):
+			return sentMsg{now: &now, err: errNewPanel}
+		}
+		// Step 4: build the frame and send it
+		fr, uo, left := opendisplay.Frame{Data: f.data}, now.uo, len(f.data)
+		if now.zip {
+			fr.Compressed = imaging.Compress(f.data)
+		}
 		uo.Rebooted = l.rebooted
+		uo.Progress = func(n, total int) {
+			left = min(left, total-n)
+			post(progMsg{n, total})
+		}
 		res, err := l.dev.Update(f.idx, fr, state, uo)
 		if err == nil {
 			l.rebooted = false
 		}
-		return sentMsg{res: res, d: time.Since(start), err: err}
-	}
+		return sentMsg{now: &now, res: res, d: time.Since(start), whole: left <= protocol.DefaultMaxFrame, err: err}
+	})
 }
+
+var errNewPanel = errors.New("the panel settings of the display changed")
 
 const resultUnknown = "Result not known: the display may show the new image."
 
@@ -772,25 +859,44 @@ func (m *previewModel) progress(n, total int) {
 	}
 }
 
-// failText gives the status of a failed send and its hint. A lost link after
-// all data went out gives a result that is not known, with no hint.
-func (m *previewModel) failText(err error) (text, action string) {
-	lost := errors.Is(err, opendisplay.ErrDisconnected) || errors.Is(err, opendisplay.ErrTimeout) || errors.Is(err, opendisplay.ErrSessionLost)
-	if lost && m.stage == "refreshing" {
+// failText gives the status of a failed send and its hint. When the link was lost and the display
+// can have the whole image, the result is not known, and there is no hint.
+func (s sentMsg) failText() (text, action string) {
+	lost := errors.Is(s.err, opendisplay.ErrDisconnected) || errors.Is(s.err, opendisplay.ErrTimeout) || errors.Is(s.err, opendisplay.ErrSessionLost)
+	switch {
+	case lost && s.whole:
 		return resultUnknown, ""
+	case s.err == errNewPanel:
+		return "Nothing sent: " + s.err.Error() + ".", "look at the new image, then press s"
 	}
-	return "send failed: " + errText(err), hint(err)
+	return "send failed: " + errText(s.err), hint(s.err)
 }
 
-// stopNote gives the line for a send that the quit stopped, or "" with no send.
-func (m *previewModel) stopNote() string {
-	switch {
-	case !m.sending:
+// stopNote gives the line for a send or an action that ran at the quit, or "" with none.
+// last is the result of closeLink: until then the job goes on.
+func (m *previewModel) stopNote(last tea.Msg) string {
+	if m.acting {
+		return m.actionNote(last)
+	}
+	if !m.sending {
 		return ""
-	case m.stage == "refreshing":
+	}
+	sent, ended := last.(sentMsg)
+	switch {
+	case ended && sent.err == nil:
+		return "The display shows the new image.\n"
+	case last == (heldMsg{}) || sent.whole:
 		return resultUnknown + "\n"
 	}
 	return "The send was stopped. The display keeps its old image.\n"
+}
+
+// actionNote is [previewModel.stopNote] for an action: its text when it worked, else m.stopped.
+func (m *previewModel) actionNote(last tea.Msg) string {
+	if act, ended := last.(doneMsg); ended && act.err == nil {
+		return act.text + "\n"
+	}
+	return m.stopped
 }
 
 // animate moves the bars and the spinner one step and gives the next frame

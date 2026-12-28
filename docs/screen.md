@@ -83,6 +83,7 @@ lists every function.
 
 **Other letters.** A `Style` can have more than one font: when the first font does not have a letter, the next one draws
 it. `screen.NewFont` loads TTF and OTF files, and `screen.NewFonts` loads TTC and OTC files.
+A bad font file gives an error, not a panic.
 [ADR 16](adr/0016-font-fallback.md) has the rules.
 
 ## Where the look comes from

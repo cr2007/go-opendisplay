@@ -132,3 +132,16 @@ func TestFoundNameHasNoTerminalControl(t *testing.T) {
 		t.Errorf("name %q, want the control characters replaced by ?", f.Name)
 	}
 }
+
+func TestScanStateDeviceConnects(t *testing.T) {
+	st := newScanState(testBlueZ)
+	st.devices[testDev] = testProps([]byte{1}, false)
+	up := map[string]dbus.Variant{"Connected": dbus.MakeVariant(true)}
+	if f, ok, _ := st.handle(propsChanged(testDev, "org.bluez.Device1", up)); !ok || !f.Cached {
+		t.Errorf("a new link: %v %+v; want a cached report", ok, f)
+	}
+	up["ManufacturerData"] = dbus.MakeVariant(map[uint16]dbus.Variant{0x2446: dbus.MakeVariant([]byte{2})})
+	if f, ok, _ := st.handle(propsChanged(testDev, "org.bluez.Device1", up)); !ok || f.Cached {
+		t.Errorf("a new link and an advert in one signal: %v %+v; want a live report", ok, f)
+	}
+}

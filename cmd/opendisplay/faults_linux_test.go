@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Gaurav-Gosain/tuitest"
 	"github.com/godbus/dbus/v5"
 
 	"github.com/cr2007/go-opendisplay/internal/bluezsim"
@@ -100,7 +101,7 @@ func TestFileFaultsGiveAClearError(t *testing.T) {
 		want string
 	}{
 		{cli("upload", "-d", bluezsim.Address, "-state", dir, png), "is a directory"},
-		{cli("upload", "-d", bluezsim.Address, "-state", dir+"/none/state", png), "no such file or directory"},
+		{cli("upload", "-d", bluezsim.Address, "-state", dir+"/none/state", png), "none/state: no such file or directory"},
 		{stdin, "stdin"},
 	} {
 		if code, out := output(t, c.cmd); code != 1 || !strings.Contains(out, c.want) {
@@ -234,30 +235,68 @@ func TestCtrlCSaysStoppingAtOnce(t *testing.T) {
 
 func TestShellCtrlCSaysNoStopping(t *testing.T) {
 	t.Parallel()
-	// Step 1: Run one command in a shell, so that its loop runs, then press Ctrl-C between commands.
-	s := bluezsim.Start(t, mono.config())
-	cmd, out := cliOn(t, s)("shell", "-d", bluezsim.Address), &lockedBuffer{}
-	cmd.Stdout, cmd.Stderr = out, out
-	in, err := cmd.StdinPipe()
-	if err != nil {
+	// Step 1: Press Ctrl-C at the prompt of a shell on a terminal.
+	term := shellOnTerminal(t, bluezsim.Start(t, mono.config()))
+	if err := syscall.Kill(term.Pid(), syscall.SIGINT); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Start(); err != nil {
+	time.Sleep(slow * 200 * time.Millisecond)
+	// Step 2: The shell goes on, so it says nothing about a stop, and ends at exit.
+	if err := term.SendKeys("exit", tuitest.Enter); err != nil {
 		t.Fatal(err)
 	}
-	kill := time.AfterFunc(slow*30*time.Second, func() { _ = cmd.Process.Signal(syscall.SIGQUIT) })
-	defer kill.Stop()
-	_, _ = io.WriteString(in, "help\n")
-	for deadline := time.Now().Add(slow * 10 * time.Second); out.String() == "" && time.Now().Before(deadline); {
-		time.Sleep(10 * time.Millisecond)
+	code, err := term.WaitExit(slow * 20 * time.Second)
+	got := term.Screen().Text()
+	quietExit := err == nil && code == 0 && !strings.Contains(got, "stopping")
+	if !quietExit {
+		t.Errorf("exit %d, %v\n%s\nwant exit 0 and no stop line", code, err, got)
 	}
-	_ = cmd.Process.Signal(os.Interrupt)
-	time.Sleep(200 * time.Millisecond)
-	// Step 2: The shell goes on, so it says nothing about a stop, and ends at the end of its input.
-	_ = in.Close()
-	_ = cmd.Wait()
-	if code, got := cmd.ProcessState.ExitCode(), out.String(); code != 0 || strings.Contains(got, "stopping") {
-		t.Errorf("exit %d\n%s\nwant exit 0 and no stop line", code, got)
+}
+
+// shellOnTerminal starts the shell on a terminal and waits until its loop ran one command.
+func shellOnTerminal(t *testing.T, s *bluezsim.Sim) *tuitest.Terminal {
+	t.Helper()
+	cmd := cliOn(t, s)("shell", "-d", bluezsim.Address)
+	term := tuitest.StartT(t, cmd.Args, tuitest.WithSize(100, 40), tuitest.WithEnv(cmd.Env...))
+	for _, step := range []struct{ want, keys string }{{bluezsim.Name + ">", "help"}, {"End the shell", ""}} {
+		if err := term.WaitForText(step.want, slow*20*time.Second); err != nil {
+			t.Fatalf("%v\n%s", err, term.Screen().Text())
+		}
+		if err := term.SendKeys(step.keys, tuitest.Enter); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return term
+}
+
+func TestAPipedShellEndsAtCtrlC(t *testing.T) {
+	t.Parallel()
+	for _, then := range []string{"", "buzz\n"} {
+		// Step 1: Press Ctrl-C between two lines.
+		cmd, out := cliOn(t, bluezsim.Start(t, mono.config()))("shell", "-d", bluezsim.Address), &lockedBuffer{}
+		cmd.Stdout, cmd.Stderr = out, out
+		in, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		kill := time.AfterFunc(slow*30*time.Second, func() { _ = cmd.Process.Kill() })
+		defer kill.Stop()
+		_, _ = io.WriteString(in, "help\n")
+		waitFor(t, out, "End the shell")
+		_ = cmd.Process.Signal(os.Interrupt)
+		waitFor(t, out, "stopping (press Ctrl-C again to quit at once)")
+		// Step 2: The next line does not run, and the end of the input does not hide the stop.
+		_, _ = io.WriteString(in, then)
+		_ = in.Close()
+		_ = cmd.Wait()
+		got := out.String()
+		stopped := cmd.ProcessState.ExitCode() == 130 && strings.HasSuffix(got, "\ninterrupted\n")
+		if !stopped || strings.Contains(got, "Buzzer 0 plays") {
+			t.Errorf("then %q: %v, want exit 130 and no buzz\n%s", then, cmd.ProcessState, got)
+		}
 	}
 }
 
@@ -363,5 +402,87 @@ func TestScanTimeForANameAndForTheOnlyDisplay(t *testing.T) {
 				t.Errorf("%v took %v, want about %v\n%s", c.args, d, c.wait, out)
 			}
 		})
+	}
+}
+
+func TestCtrlCStopsTheMelody(t *testing.T) {
+	melody := strings.TrimSpace(strings.Repeat("A5:1000 ", 60))
+	for _, c := range []struct {
+		name  string
+		inACK bool
+	}{{"during the ACK of a frame", true}, {"between two frames", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := bluezsim.Start(t, mono.config())
+			var writes, atClose atomic.Int32
+			// Step 1: Write 1 reads the config and write 2 is the first melody frame. Send Ctrl-C at it.
+			s.Hook(func(who uint32, method string) *dbus.Error {
+				switch method {
+				case "WriteValue":
+					if writes.Add(1) != 2 {
+						return nil
+					}
+					stop := func() { _ = syscall.Kill(int(who), syscall.SIGINT) }
+					if !c.inACK {
+						time.AfterFunc(slow*300*time.Millisecond, stop)
+						return nil
+					}
+					stop()
+					time.Sleep(slow * 200 * time.Millisecond)
+				case "Disconnect":
+					// Step 2: BlueZ keeps the link for 2 s after Disconnect (ADR 8 item 9).
+					atClose.CompareAndSwap(0, writes.Load())
+					time.Sleep(2 * time.Second)
+				}
+				return nil
+			})
+			code, out := output(t, cliOn(t, s)("buzz", "-d", bluezsim.Address, "-melody", melody))
+			if code != 130 || atClose.Load() != 3 {
+				t.Errorf("exit %d, %d writes before the Disconnect, %d in all; want 130 and 3: the config read, the melody, the stop frame\n%s",
+					code, atClose.Load(), writes.Load(), out)
+			}
+		})
+	}
+}
+
+func TestAStopEndsTheMelodyOfANewLink(t *testing.T) {
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		s := bluezsim.Start(t, mono.config())
+		var writes, atClose atomic.Int32
+		// Step 1: The config read, reboot, a new link with a config read, then the melody. Stop there.
+		s.Hook(func(who uint32, method string) *dbus.Error {
+			switch {
+			case method == "WriteValue" && writes.Add(1) == 4:
+				_ = syscall.Kill(int(who), sig)
+				time.Sleep(slow * 200 * time.Millisecond)
+			case method == "Disconnect" && writes.Load() >= 4:
+				atClose.CompareAndSwap(0, writes.Load())
+			}
+			return nil
+		})
+		cmd := cliOn(t, s)("shell", "-d", bluezsim.Address)
+		cmd.Stdin = strings.NewReader("reboot\nbuzz -melody \"" + strings.TrimSpace(strings.Repeat("A5:1000 ", 60)) + "\"\n")
+		if _, out := output(t, cmd); atClose.Load() != 5 {
+			t.Errorf("%v: %d writes before the Disconnect, want 5: the stop frame follows the melody\n%s", sig, atClose.Load(), out)
+		}
+	}
+}
+
+func TestPreviewToAClosedPipeExitsLikeStdout(t *testing.T) {
+	t.Parallel()
+	s := bluezsim.Start(t, mono.config())
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeReader(r)
+	cmd := cliOn(t, s)("upload", "-d", bluezsim.Address, "-dry-run", "-preview", "/dev/stdout", stripes(t, mono, "a.png"))
+	var e strings.Builder
+	cmd.Stdout, cmd.Stderr = w, &e
+	_ = cmd.Run()
+	_ = w.Close()
+	if code := cmd.ProcessState.ExitCode(); code != 141 || strings.Contains(e.String(), "error") {
+		t.Errorf("exit %d, stderr %q; want 141 and no error", code, e.String())
 	}
 }

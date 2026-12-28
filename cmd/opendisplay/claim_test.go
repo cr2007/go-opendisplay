@@ -71,7 +71,7 @@ func TestClaimLostConfirmNamesTheKeyFile(t *testing.T) {
 	var e bytes.Buffer
 	stderr = &e
 	t.Cleanup(func() { stderr = os.Stderr })
-	code := report(claimError(fmt.Errorf("%w: %w", opendisplay.ErrClaimUnknown, opendisplay.ErrTimeout), path))
+	code := report((&devFlags{}).claimError(fmt.Errorf("%w: %w", opendisplay.ErrClaimUnknown, opendisplay.ErrTimeout), path))
 	out := e.String()
 	noNextStep := code != 1 || !strings.Contains(out, "not known") || !strings.Contains(out, path) || !strings.Contains(out, "opendisplay info") || strings.Contains(out, "move closer")
 	if noNextStep {

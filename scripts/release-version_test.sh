@@ -33,7 +33,11 @@ repo breaking; t v0.0.1; c "feat!: a";         expect "feat! after v0.0.1: patch
 repo patches;  t v0.0.1; c "fix: a"; t v0.0.2; c "test: b"; expect "second push: next patch" v0.0.3
 repo minor;    t v0.0.3; c "feat: a" "Release-As: 0.1.0"; expect "Release-As 0.1.0" v0.1.0
 repo vprefix;  t v0.0.3; c "feat: a" "Release-As: v0.1.0"; expect "Release-As v0.1.0" v0.1.0
-repo two;      t v0.0.3; c "feat: a" "Release-As: 0.1.0"; c "feat: b" "Release-As: 0.2.0"; expect "two Release-As: the highest" v0.2.0
+repo two;      t v0.0.3; c "feat: a" "Release-As: 0.1.0"; c "feat: b" "Release-As: v0.1.0"; expect "two Release-As with one version" v0.1.0
+repo skip;     t v0.0.3; c "docs: a" "Release-As: 0.2.0"; expect "Release-As skips a minor version" error
+repo far;      t v0.9.4; c "docs: a" "Release-As: 1.999999.0"; c "feat: b" "Release-As: 0.10.0"; expect "Release-As far above the last tag" error
+repo patchup;  t v0.0.3; c "docs: a" "Release-As: 0.0.9"; expect "Release-As skips patch versions" error
+repo major1;   t v0.9.4; c "feat!: a" "Release-As: 1.0.0"; expect "Release-As the next major" v1.0.0
 repo lower;    t v0.1.0; c "fix: a" "Release-As: 0.0.9"; expect "Release-As below the last tag" error
 repo equal;    t v0.1.0; c "fix: a" "Release-As: 0.1.0"; expect "Release-As equal to the last tag" error
 repo bad;      t v0.0.3; c "fix: a" "Release-As: 0.1";   expect "Release-As not X.Y.Z" error

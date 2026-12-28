@@ -73,20 +73,19 @@ func TestPreviewSendErrorAfterTheData(t *testing.T) {
 	const unknown = "Result not known: the display may show the new image."
 	for _, c := range []struct {
 		name    string
-		n       int
+		whole   bool
 		err     error
 		unknown bool
 	}{
-		{"link lost after the data", 100, opendisplay.ErrDisconnected, true},
-		{"no END reply", 100, fmt.Errorf("direct write END: %w", opendisplay.ErrTimeout), true},
-		{"session lost after the data", 100, opendisplay.ErrSessionLost, true},
-		{"refresh refused", 100, opendisplay.ErrRefreshFailed, false},
-		{"link lost during the data", 50, opendisplay.ErrDisconnected, false},
+		{"link lost after the data", true, opendisplay.ErrDisconnected, true},
+		{"no END reply", true, fmt.Errorf("direct write END: %w", opendisplay.ErrTimeout), true},
+		{"session lost after the data", true, opendisplay.ErrSessionLost, true},
+		{"refresh refused", true, opendisplay.ErrRefreshFailed, false},
+		{"link lost during the data", false, opendisplay.ErrDisconnected, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := sendingPreview(t, &link{conn: &ble.Conn{}})
-			drive(m, progMsg{c.n, 100})
-			drive(m, sentMsg{err: c.err})
+			drive(m, sentMsg{whole: c.whole, err: c.err})
 			if got := m.status == unknown; got != c.unknown || !m.bad {
 				t.Errorf("status %q (stays until a key: %v); want the unknown result: %v", m.status, m.bad, c.unknown)
 			}
@@ -104,8 +103,8 @@ func TestPreviewLinkDropAtEndLeavesTheResultOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := testPreview(t)
-	m.sh, m.post = sh, func(msg tea.Msg) { m.Update(msg) }
+	m := onShell(t, sh)
+	m.post = func(msg tea.Msg) { m.Update(msg) }
 	drive(m, press("s"))
 	if want := "Result not known: the display may show the new image."; m.sending || m.status != want {
 		t.Fatalf("after a link drop at END: sending %v, status %q; want %q", m.sending, m.status, want)
@@ -125,18 +124,123 @@ func TestPreviewSpinsDuringTheRefresh(t *testing.T) {
 	}
 }
 
+func TestPreviewAtRestDrawsNoFrames(t *testing.T) {
+	m := testPreview(t)
+	m.motion = true
+	for range 1000 {
+		m.animating, m.lastFrame = false, time.Time{}
+		if m.animate() == nil {
+			return
+		}
+	}
+	t.Error("the preview draws 60 frames a second with nothing that moves")
+}
+
 func TestPreviewStopNote(t *testing.T) {
-	if note := testPreview(t).stopNote(); note != "" {
+	if note := testPreview(t).stopNote(nil); note != "" {
 		t.Errorf("quit with no send: %q, want no line", note)
 	}
 	m := sendingPreview(t, &link{conn: &ble.Conn{}})
-	drive(m, progMsg{50, 100})
-	if note := m.stopNote(); note != "The send was stopped. The display keeps its old image.\n" {
-		t.Errorf("quit during the data: %q, want the old image kept", note)
+	const old, unknown = "The send was stopped. The display keeps its old image.\n", "Result not known: the display may show the new image.\n"
+	lost := opendisplay.ErrDisconnected
+	for _, c := range []struct {
+		name string
+		last tea.Msg
+		want string
+	}{
+		{"before the send started", nil, old},
+		{"with a send that does not end", heldMsg{}, unknown},
+		{"during the data", sentMsg{err: lost}, old},
+		{"with the last data frame out", sentMsg{whole: true, err: lost}, unknown},
+		{"after the refresh", sentMsg{whole: true}, "The display shows the new image.\n"},
+	} {
+		if note := m.stopNote(c.last); note != c.want {
+			t.Errorf("quit %s: %q, want %q", c.name, note, c.want)
+		}
 	}
-	drive(m, progMsg{100, 100})
-	if note := m.stopNote(); note != "Result not known: the display may show the new image.\n" {
-		t.Errorf("quit during the refresh: %q, want the result not known", note)
+}
+
+func TestPreviewStopNoteOfAVolumeWrite(t *testing.T) {
+	const open = "Volume not known: the write was stopped. To set it, run \"opendisplay volume -set 31\".\n"
+	for _, c := range []struct {
+		name  string
+		hold  uint16
+		quit  bool
+		want  string
+		write bool
+	}{
+		{"quit before the write", 0, true, open, false},
+		{"quit during the write", protocol.CmdConfigWrite, false, open, false},
+		{"quit before the restart", protocol.CmdReboot, false, open, true},
+		{"quit after the restart", 0, false, "Volume 31%. The display restarts.\n", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Step 1: Start a volume write on a display that holds one command.
+			fd, err := fakeDisplayWith(mono.config())
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh, err := shellOn(t.Context(), fd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, quit := quitting(t)
+			m.sh, fd.hold = sh, c.hold
+			drive(m, press("v"))
+			drive(m, press("right"))
+			cmd := m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if c.quit {
+				quit()
+			}
+			if c.hold != 0 {
+				time.AfterFunc(50*time.Millisecond, quit)
+			}
+			cmd()
+			// Step 2: The line after the quit states only what the program knows.
+			if note := m.stopNote(m.job.result()); note != c.want {
+				t.Errorf("the note is %q, want %q", note, c.want)
+			}
+			if got := len(fd.written) > 0; got != c.write {
+				t.Errorf("the display has a new config: %v, want %v", got, c.write)
+			}
+			quit()
+		})
+	}
+}
+
+func TestPreviewStopNoteAtEachFrame(t *testing.T) {
+	frames := (800*480/8 + protocol.ChunkSize - 1) / protocol.ChunkSize
+	for _, c := range []struct {
+		name  string
+		at    int
+		whole bool
+	}{
+		{"the first data frame", 1, false},
+		{"the frame before the last one", frames - 1, false},
+		{"the last data frame", frames, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Step 1: End the link in data frame number c.at, which the display takes.
+			fd, err := fakeDisplayWith(mono.config())
+			if err != nil {
+				t.Fatal(err)
+			}
+			fd.dropData = c.at
+			sh, err := shellOn(t.Context(), fd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := onShell(t, sh)
+			// Step 2: Quit before the screen gets one message of the send.
+			m.send()()
+			if len(fd.image) != min(c.at*protocol.ChunkSize, 48000) {
+				t.Fatalf("the display has %d bytes", len(fd.image))
+			}
+			note := m.stopNote(m.job.result())
+			if unknown := strings.HasPrefix(note, "Result not known"); unknown != c.whole {
+				t.Errorf("the note is %q; the display can have the whole image: %v", note, c.whole)
+			}
+		})
 	}
 }
 

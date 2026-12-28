@@ -33,6 +33,7 @@ const (
 	ackTimeout       = 5 * time.Second
 	configRetries    = 2
 	configQuiet      = 500 * time.Millisecond
+	configReadLimit  = time.Minute
 	firstChunkWait   = 10 * time.Second
 	dataACKTimeout   = 90 * time.Second
 	endACKTimeout    = 90 * time.Second
@@ -41,6 +42,7 @@ const (
 	pipeDataCompr    = 5 * time.Second
 	pipeDataRaw      = 90 * time.Second
 	pipeTailFlush    = 500 * time.Millisecond
+	pipeTailPTO      = 5
 
 	uploadSessionMargin = 2 * time.Minute
 
@@ -61,7 +63,7 @@ var (
 	ErrNoConfig       = errors.New("opendisplay: the display holds no config")
 	ErrNeedsMigration = errors.New("opendisplay: device needs a firmware 3.0 config migration")
 	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
-	ErrUnclaimed      = errors.New("opendisplay: display is unclaimed, so the key is not in use; claim it again or delete the key file")
+	ErrUnclaimed      = errors.New("opendisplay: the display says that it is unclaimed, so the key is not in use. Keep the key file: a display that is not yours can also say this. After a factory reset, claim the display again")
 	ErrClaimMode      = errors.New("opendisplay: the display is in claim mode and refuses this command; claim it or leave claim mode")
 	ErrClaimFirst     = errors.New("opendisplay: the display is not claimed and refuses this command; claim it first")
 	ErrQuarantined    = errors.New("opendisplay: a claim failed less than 10 minutes ago and the display refuses this command; wait, power-cycle it, or claim it")
@@ -86,6 +88,7 @@ type Device struct {
 	buzzUntil      time.Time
 	sec2           bool
 	renewing, lost bool
+	keyBefore      []byte
 	sent           uint64
 	byteTime       time.Duration
 }
@@ -155,6 +158,10 @@ func (d *Device) Close() error { return d.t.Close() }
 // Encrypted reports whether a session (2.x or SEC2) is active.
 func (d *Device) Encrypted() bool { return d.sess != nil }
 
+// SEC2 reports whether the open session is one of firmware 3.x. The key proves it, but
+// [Device.FirmwareVersion] has no proof: its reply is always plaintext.
+func (d *Device) SEC2() bool { return d.sess != nil && d.sec2 }
+
 // Unclaimed reports a firmware 3.x display that Open got a key for, but that
 // is not claimed: it is open to all, and the key is not in use.
 func (d *Device) Unclaimed() bool { return d.key != nil && d.sec2 && d.sess == nil }
@@ -190,7 +197,7 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 	if d.sess != nil {
 		var err error
 		if frame, err = d.sess.wrap(frame); err != nil {
-			d.lost = errors.Is(err, ErrSessionLost)
+			d.lost = d.lost || errors.Is(err, ErrSessionLost)
 			return err
 		}
 	}
@@ -207,7 +214,22 @@ func (d *Device) write(frame []byte, withResponse bool) error {
 // read gives the next reply in plaintext. It fails with [ErrTimeout],
 // [ErrDisconnected], [ErrSessionLost], [ErrIntegrity], an auth error or a
 // gate error.
-func (d *Device) read(timeout time.Duration) ([]byte, error) {
+func (d *Device) read(timeout time.Duration) ([]byte, error) { return d.readReply(nil, timeout) }
+
+// answers reports whether reply belongs to the command frame: it repeats the
+// opcode, or it is the FF FF of old firmware for a compressed upload START. A
+// frame with no opcode takes every reply.
+func answers(frame, reply []byte) bool {
+	if len(frame) < 2 || len(reply) < 2 {
+		return len(frame) < 2
+	}
+	oldRefusal := protocol.Code(frame) == protocol.CmdDirectWriteStart && protocol.IsCompressedFailure(reply)
+	return reply[1] == frame[1] || oldRefusal
+}
+
+// readReply is [Device.read] for the command frame: it skips each reply that
+// does not belong to it ([answers]).
+func (d *Device) readReply(frame []byte, timeout time.Duration) ([]byte, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	for {
@@ -216,25 +238,44 @@ func (d *Device) read(timeout time.Duration) ([]byte, error) {
 			if !ok {
 				return nil, ErrDisconnected
 			}
-			if d.sess != nil && d.sess.isSealed(raw) {
-				pt, err := d.sess.open(raw)
-				if errors.Is(err, errDiscard) {
-					continue
-				}
-				d.lost = errors.Is(err, ErrSessionLost)
-				return pt, cmp.Or(err, gateErr(pt))
+			if reply, err := d.openReply(frame, raw); !errors.Is(err, errDiscard) {
+				return reply, err
 			}
-			if d.sess != nil && !d.sess.acceptPlain(raw) {
-				continue
-			}
-			if err := d.plainErr(raw); err != nil {
-				return nil, err
-			}
-			return raw, nil
 		case <-timer.C:
 			return nil, ErrTimeout
 		}
 	}
+}
+
+// openReply gives the plaintext of raw, a reply to frame. It gives errDiscard
+// when raw does not count as that reply.
+func (d *Device) openReply(frame, raw []byte) ([]byte, error) {
+	if d.sess != nil && d.sess.isSealed(raw) {
+		pt, err := d.sess.open(raw)
+		if err == nil && !answers(frame, pt) {
+			err = errDiscard
+		}
+		if !errors.Is(err, errDiscard) {
+			d.lost = d.lost || errors.Is(err, ErrSessionLost)
+		}
+		return pt, cmp.Or(err, gateErr(pt))
+	}
+	mayComePlain := d.sess == nil || d.sess.acceptPlain(raw) || d.lateRefresh(raw)
+	if !mayComePlain || !answers(frame, raw) {
+		return nil, errDiscard
+	}
+	if err := d.plainErr(raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// lateRefresh reports whether raw is a refresh result that firmware 2.x sent in plaintext,
+// because its session ended in the refresh. The life counts 2 s less: the display rounds to 1 s.
+func (d *Device) lateRefresh(raw []byte) bool {
+	isResult := protocol.IsACK(raw, protocol.RespRefreshSuccess) || protocol.IsACK(raw, protocol.RespRefreshTimeout)
+	mayBeLate := !d.sec2 && d.timeout > 0 && isResult
+	return mayBeLate && time.Since(d.sess.since()) >= d.timeout-2*time.Second
 }
 
 // plainErr returns the error that the plaintext reply raw stands for, or nil.
@@ -267,8 +308,8 @@ func gateErr(raw []byte) error {
 	return fmt.Errorf("command 0x%04x: %w", raw[1], gateErrs[raw[2]])
 }
 
-// roundTrip sends frame and gives its reply. It renews an old session first,
-// and it skips up to two stray auth challenges.
+// roundTrip sends frame and gives its reply ([Device.readReply]). It renews an
+// old session first.
 func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) {
 	if err := d.renewFor(uploadMargin(frame), 0); err != nil {
 		return nil, err
@@ -279,15 +320,22 @@ func (d *Device) roundTrip(frame []byte, timeout time.Duration) ([]byte, error) 
 	if err := d.write(frame, true); err != nil {
 		return nil, err
 	}
-	resp, err := d.read(timeout)
-	for range 2 {
-		finalReply := err != nil || protocol.Code(frame) == protocol.CmdAuthenticate || !protocol.IsAuthChallenge(resp)
-		if finalReply {
-			break
-		}
-		resp, err = d.read(timeout)
+	return d.readReply(frame, timeout)
+}
+
+const (
+	imageCanShow  = "the whole image went out, but the display did not answer, so it can show the new image"
+	configCanHold = "the whole config went out, but the display did not answer, so it can hold the new config"
+)
+
+// lastFrame puts result before err, the error of one frame of a command, when
+// that frame is the last one and the display did not answer it.
+func lastFrame(err error, last bool, result string) error {
+	unanswered := last && (err == ErrDisconnected || err == ErrTimeout)
+	if unanswered {
+		return fmt.Errorf("%s: %w", result, err)
 	}
-	return resp, err
+	return err
 }
 
 // dropped gives [ErrDisconnected] when the link closed after the write error
@@ -325,14 +373,20 @@ func (d *Device) renewFor(margin, send time.Duration) error {
 	}
 	d.renewing = true
 	defer func() { d.renewing = false }()
+	sec2 := d.sec2
 	s, err := d.authenticate()
+	if d.keyBefore != nil && isKeyRefusal(err) {
+		d.key, d.keyBefore = d.keyBefore, nil
+		s, err = d.authenticate()
+	}
 	if err == nil && s == nil {
 		err = errors.New("the display is no longer claimed")
 	}
 	if err != nil {
+		d.sec2 = sec2
 		return fmt.Errorf("re-authenticate: %w", err)
 	}
-	d.sess, d.lost = s, false
+	d.sess, d.lost, d.keyBefore = s, false, nil
 	return nil
 }
 
@@ -347,7 +401,7 @@ func (d *Device) expectACKReasons(frame []byte, op uint16, timeout time.Duration
 		return nackErr(op, code, reasons)
 	}
 	if !protocol.IsACK(resp, op) {
-		return fmt.Errorf("command 0x%04x: unexpected reply % x", op, resp)
+		return fmt.Errorf("command 0x%04x: unexpected reply % x", op, head(resp))
 	}
 	return nil
 }
@@ -387,10 +441,19 @@ func (d *Device) ReadConfig() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c, perr := config.Parse(raw, false); perr == nil && c.Security != nil {
+	d.useSessionTime(raw)
+	return raw, nil
+}
+
+// useSessionTime takes the session time that the config raw holds, if any. A SEC2 session has
+// the time that its handshake gave.
+func (d *Device) useSessionTime(raw []byte) {
+	if d.sec2 {
+		return
+	}
+	if c, err := config.Parse(raw, false); err == nil && c.Security != nil {
 		d.SetSessionTimeout(time.Duration(c.Security.SessionTimeoutSeconds) * time.Second)
 	}
-	return raw, nil
 }
 
 var errConfigPart = errors.New("a part of the config did not arrive")
@@ -406,6 +469,7 @@ func (d *Device) readConfigOnce() ([]byte, error) {
 		return nil, ErrNoConfig
 	}
 	var r protocol.ConfigReader
+	end := time.Now().Add(configReadLimit)
 	for {
 		done, err := r.Add(resp)
 		if done {
@@ -417,7 +481,7 @@ func (d *Device) readConfigOnce() ([]byte, error) {
 			}
 			return nil, fmt.Errorf("%w: %w", errConfigPart, err)
 		}
-		if resp, err = d.read(ackTimeout); errors.Is(err, ErrTimeout) {
+		if resp, err = d.read(min(ackTimeout, time.Until(end))); errors.Is(err, ErrTimeout) {
 			return nil, fmt.Errorf("%w: %w", errConfigPart, err)
 		} else if err != nil {
 			return nil, err
@@ -445,24 +509,41 @@ func (d *Device) Config() (*config.Config, error) {
 }
 
 // WriteConfig writes a raw TLV config (0x0041, then 0x0042 chunks).
-// The chunks are 200 bytes: it fails when [Transport.MaxFrame] cannot carry the first frame.
+// It fails above [config.MaxConfigSize] bytes, or when [Transport.MaxFrame] cannot carry the first frame.
 // A firmware 2.x display ends the session when it saves the config, so the next command opens a new one.
 func (d *Device) WriteConfig(data []byte) error {
+	if len(data) > config.MaxConfigSize {
+		return fmt.Errorf("a config of %d bytes is above the maximum of %d bytes", len(data), config.MaxConfigSize)
+	}
 	first, rest := protocol.ConfigWrite(data)
 	if n := len(first) - 2; n > d.room() {
 		return fmt.Errorf("a config write of %d bytes needs %d bytes in a frame and this link carries %d: the ATT MTU is too small", len(data), n, d.room())
 	}
-	if err := d.expectConfigACK(first, protocol.CmdConfigWrite); err != nil {
-		return err
-	}
-	for _, c := range rest {
-		if err := d.expectConfigACK(c, protocol.CmdConfigChunk); err != nil {
-			return err
+	defer d.configChanged()
+	frames := append([][]byte{first}, rest...)
+	for i, f := range frames {
+		if d.drain() {
+			return ErrDisconnected
+		}
+		if err := d.expectConfigACK(f, protocol.Code(f)); err != nil {
+			return lastFrame(err, i == len(frames)-1, configCanHold)
 		}
 	}
-	d.lost = d.sess != nil && !d.sec2
+	d.useSessionTime(data)
 	return nil
 }
+
+// configChanged makes the next command open a new 2.x session, also after a lost reply: the new
+// config can turn the encryption off, and the display then reads a sealed frame as plain bytes.
+func (d *Device) configChanged() {
+	if d.sess != nil && !d.sec2 {
+		d.lost = true
+	}
+}
+
+// head gives the opcode and the status byte of a reply, for an error text. The
+// rest of a late reply can be a config part or a new key.
+func head(reply []byte) []byte { return reply[:min(len(reply), 3)] }
 
 // expectConfigACK sends a config frame and fails unless the reply is the ACK of op.
 func (d *Device) expectConfigACK(frame []byte, op uint16) error {
@@ -474,13 +555,15 @@ func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 		return fmt.Errorf("config write refused by device (0x%02x)", code)
 	}
 	if !protocol.IsACK(resp, op) {
-		return fmt.Errorf("config write: unexpected reply % x", resp)
+		return fmt.Errorf("config write: unexpected reply % x", head(resp))
 	}
 	return nil
 }
 
-// ClearConfig erases the stored config (0x0045).
+// ClearConfig erases the stored config (0x0045). A firmware 2.x display also turns its encryption
+// off, so with a session the next command fails: close d and open the display again with no key.
 func (d *Device) ClearConfig() error {
+	defer d.configChanged()
 	return d.expectACKReasons(protocol.Frame(protocol.CmdConfigClear), protocol.CmdConfigClear, ackTimeout, nil)
 }
 
@@ -491,7 +574,7 @@ func (d *Device) ReadMSD() ([]byte, error) {
 		return nil, err
 	}
 	if !protocol.IsACK(resp, protocol.CmdReadMSD) || len(resp) < 18 {
-		return nil, fmt.Errorf("read msd: unexpected reply % x", resp)
+		return nil, fmt.Errorf("read msd: unexpected reply % x", head(resp))
 	}
 	return resp[2:18], nil
 }
@@ -550,7 +633,7 @@ func (d *Device) fireAndForgetNACK(frame []byte, op uint16, reasons map[byte]str
 	if err := d.fireAndForget(frame); err != nil {
 		return err
 	}
-	resp, err := d.read(2 * time.Second)
+	resp, err := d.readReply(frame, 2*time.Second)
 	if errors.Is(err, ErrTimeout) || errors.Is(err, ErrDisconnected) {
 		return nil
 	}
@@ -634,8 +717,11 @@ func (d *Device) Buzzer(instance byte, cfg payload.BuzzerActivateConfig) error {
 // empty pattern. It reads the reply for at most 1 s.
 func (d *Device) StopBuzzer(instance byte) error {
 	stop, _ := payload.BuzzerActivateConfig{Patterns: []payload.BuzzerPattern{{}}}.Bytes()
+	if err := d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, stop), protocol.CmdBuzzer, time.Second, buzzerReasons); err != nil {
+		return err
+	}
 	d.buzzUntil = time.Time{}
-	return d.expectACKReasons(protocol.Frame(protocol.CmdBuzzer, []byte{instance}, stop), protocol.CmdBuzzer, time.Second, buzzerReasons)
+	return nil
 }
 
 // waitBuzzer waits until the last melody of d ends, so that a refresh does
@@ -660,7 +746,7 @@ func (d *Device) waitBuzzer() error {
 }
 
 // Raw sends one plaintext frame (sealed if a session is active) and returns
-// the reply. With wait=0 it does not read.
+// the reply with its opcode. With wait=0 it does not read.
 func (d *Device) Raw(frame []byte, wait time.Duration) ([]byte, error) {
 	if wait == 0 {
 		return nil, d.fireAndForget(frame)

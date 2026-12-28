@@ -5,22 +5,17 @@ import (
 	"encoding/binary"
 	"image"
 	"image/draw"
-	"io"
-	"os"
 )
 
-// exifRotation gives the clockwise turn and the mirror flag that the EXIF
-// orientation of file asks for. It gives 0 and false for no tag or no file.
-func exifRotation(file string) (degrees int, mirrored bool) {
-	f, err := os.Open(file)
-	if err != nil {
-		return 0, false
+// turnUpright gives src and the clockwise turn rotate with the change that the EXIF
+// orientation o asks for: a flip of src and more degrees.
+func turnUpright(src image.Image, rotate int, o uint16) (image.Image, int) {
+	switch o {
+	case 2, 4, 5, 7:
+		src = mirror(src)
 	}
-	defer f.Close()
-	head := make([]byte, 128<<10)
-	n, _ := io.ReadFull(f, head)
-	o := orientation(head[:n])
-	return map[uint16]int{3: 180, 4: 180, 5: 270, 6: 90, 7: 90, 8: 270}[o], o == 2 || o == 4 || o == 5 || o == 7
+	turn := map[uint16]int{3: 180, 4: 180, 5: 270, 6: 90, 7: 90, 8: 270}[o]
+	return src, (rotate + turn) % 360
 }
 
 // mirror gives a copy of src flipped from left to right.

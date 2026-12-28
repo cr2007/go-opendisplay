@@ -1,6 +1,6 @@
 //go:build !windows
 
-package opendisplay
+package safefile
 
 // fileHeld is false: only Windows refuses a file that another program holds.
 func fileHeld(error) bool { return false }

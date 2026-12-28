@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/imaging"
@@ -65,6 +66,9 @@ func TestUnclaimAnUnclaimedDisplay(t *testing.T) {
 	d := &Device{key: make([]byte, 16), sec2: true}
 	if err := d.Unclaim(); !errors.Is(err, ErrUnclaimed) {
 		t.Fatalf("got %v, want ErrUnclaimed", err)
+	}
+	if err := d.RotateKey(nil); !errors.Is(err, ErrUnclaimed) {
+		t.Fatalf("rotate: got %v, want ErrUnclaimed", err)
 	}
 }
 
@@ -152,6 +156,40 @@ func TestSec2RotateSaveFails(t *testing.T) {
 	if _, err := d.FirmwareVersion(); err != nil {
 		t.Fatalf("the old session no longer works: %v", err)
 	}
+	old := d.sess
+	d.timeout = time.Nanosecond
+	if _, err := d.FirmwareVersion(); err != nil || d.sess == old {
+		t.Fatalf("after the failed rotation the device did not renew its session: %v", err)
+	}
+}
+
+func TestSec2RotateConfirmRefused(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	fw := sec2Fake(t, key, secClaimed)
+	d, err := Open(fw, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := fw.sec2.uid
+	err = d.RotateKey(func([]byte) error { fw.sec2.uid = make([]byte, 8); return nil })
+	fw.sec2.uid = uid
+	if se, ok := errors.AsType[*Sec2Error](err); !ok || se.Sub != keyRotateConfirm {
+		t.Fatalf("got %v, want the refusal of ROTATE_CONFIRM", err)
+	}
+	if _, err := d.FirmwareVersion(); err != nil || !bytes.Equal(d.key, key) {
+		t.Fatalf("the display keeps the old key, but the device does not: %v", err)
+	}
+}
+
+func TestSec2RotateShortKey(t *testing.T) {
+	v := loadRotationVectors(t)
+	dev, _ := newSec2Session(unhex(t, v.Sealed.KH2D), unhex(t, v.Sealed.KD2H), 0)
+	reply := binary.LittleEndian.AppendUint32([]byte{sec2SealedD2H}, 1)
+	reply = append(reply, dev.d2h.Seal(sec2Nonce('D', 1), []byte{0x00, 0x57, keyRotate, 1, 2, 3}, []byte{sec2Version, sec2SealedD2H})...)
+	d := rotationDevice(t, v, &vecLink{t: t, writes: []string{v.Sealed.Rotate}, replies: [][]byte{reply}})
+	if err := d.RotateKey(func(k []byte) error { t.Errorf("saved %x", k); return nil }); err == nil {
+		t.Fatal("a key of 3 bytes was taken")
+	}
 }
 
 func TestSec2UnclaimFake(t *testing.T) {
@@ -166,6 +204,23 @@ func TestSec2UnclaimFake(t *testing.T) {
 	if notUnclaimed {
 		t.Fatalf("unclaim: %v, state %d", err, fw.sec2.state)
 	}
+}
+
+func TestNoSealedCommandAfterALostUnclaimReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key := bytes.Repeat([]byte{7}, 16)
+		fw := &lossyFW{fakeFW: sec2Fake(t, key, secClaimed), lose: cmdSecKey}
+		d, err := Open(fw, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Unclaim(); !errors.Is(err, ErrTimeout) {
+			t.Fatalf("unclaim with a lost reply: %v, want ErrTimeout", err)
+		}
+		if err := d.WriteConfig([]byte{1, 2, 3}); err == nil || fw.saves != 0 {
+			t.Fatalf("the next config write: %v, %d saves; want an error and no save: the unclaimed display reads a sealed frame as plain bytes", err, fw.saves)
+		}
+	})
 }
 
 func TestSec2KeyNeedsSession(t *testing.T) {
@@ -229,6 +284,9 @@ func TestSec2RotateAuthFailsNoPlaintext(t *testing.T) {
 	l.frames = nil
 	if _, err := d.FirmwareVersion(); err == nil {
 		t.Error("a command went out with no new session")
+	}
+	if err := d.RotateKey(func([]byte) error { return nil }); err == nil {
+		t.Error("a rotation went on with no new session")
 	}
 	secret := []byte("wifi-password-123")
 	err = d.expectACKReasons(append([]byte{0x00, 0x41}, secret...), 0x0041, time.Second, nil)

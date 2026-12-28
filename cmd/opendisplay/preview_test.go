@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,6 +38,19 @@ func testPreview(t *testing.T) *previewModel {
 	drive(m, tea.WindowSizeMsg{Width: 120, Height: 36})
 	drive(m, linkMsg{name: "OD000000", volume: 30,
 		t: opendisplay.Target{Width: 800, Height: 480, ColorScheme: 0, PanelIC: -1}})
+	return m
+}
+
+// onShell gives testPreview with the link and the values of sh.
+func onShell(t *testing.T, sh *shell) *previewModel {
+	t.Helper()
+	m, now := testPreview(t), linkValues(sh.l)
+	if now.err != nil {
+		t.Fatal(now.err)
+	}
+	now.sh = sh
+	drive(m, now)
+	m.post = func(tea.Msg) {}
 	return m
 }
 
@@ -225,26 +240,90 @@ func TestPreviewCompareHidesZoom(t *testing.T) {
 	}
 }
 
-func TestPreviewCloseStartsNoConnect(t *testing.T) {
-	closes, calls := 0, 0
-	previewClosed = func() { closes++ }
-	t.Cleanup(func() { previewClosed = nil })
-	own, err := fakePreviewShell(t.Context(), panel{0, 64, 32}, "")
-	if err != nil {
-		t.Fatal(err)
+// quitting gives testPreview with a context that quit ends.
+func quitting(t *testing.T) (m *previewModel, quit func()) {
+	t.Helper()
+	m = testPreview(t)
+	m.ctx, quit = context.WithCancel(t.Context())
+	return m, quit
+}
+
+func TestPreviewQuitStartsNoJob(t *testing.T) {
+	m, quit := quitting(t)
+	calls := 0
+	m.connect = func() tea.Msg { calls++; return linkMsg{} }
+	m.linkErr = errors.New("no display in range")
+	cmd := m.send()
+	quit()
+	if msg := cmd(); calls != 0 || msg != nil {
+		t.Fatalf("a connect after the quit: %d calls, message %v; want none", calls, msg)
 	}
-	late, err := fakePreviewShell(t.Context(), panel{0, 64, 32}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	connect := func() linkMsg { calls++; return linkMsg{sh: late} }
-	closePreviewLinks(own, false, connect)
-	if calls != 0 || closes != 1 {
-		t.Fatalf("quit before the connect: %d connects, %d closes; want 0 and 1", calls, closes)
-	}
-	closePreviewLinks(own, true, connect)
-	if calls != 1 || closes != 3 {
-		t.Fatalf("quit during the connect: %d connects, %d closes; want 1 and 3", calls, closes)
+	m.closeLink()
+}
+
+func TestPreviewQuitWaitHasALimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, quit := quitting(t)
+		release := make(chan struct{})
+		m.sending = true
+		cmd := m.onLink(func() tea.Msg { <-release; return sentMsg{} })
+		go cmd()
+		synctest.Wait()
+		quit()
+		start := time.Now()
+		note := m.stopNote(m.closeLink())
+		if d := time.Since(start); d != jobWait || !strings.HasPrefix(note, "Result not known") {
+			t.Errorf("a send that does not end: waited %s, %q; want %s and an open result", d, note, jobWait)
+		}
+		close(release)
+	})
+}
+
+func TestPreviewQuitWaitsForEachUseOfTheLink(t *testing.T) {
+	for name, start := range map[string]func(m *previewModel) tea.Cmd{
+		"connect": func(m *previewModel) tea.Cmd {
+			sh := m.sh
+			m.sh, m.linkErr = nil, errors.New("no display in range")
+			m.connect = func() tea.Msg { _, _ = sh.open(m.ctx); return linkMsg{sh: sh} }
+			return m.send()
+		},
+		"send": func(m *previewModel) tea.Cmd { return m.send() },
+		"beep": func(m *previewModel) tea.Cmd { return m.key(press("b")) },
+		"volume": func(m *previewModel) tea.Cmd {
+			m.focus = len(m.ctrls) - 1
+			m.ctrl("volume").change(1)
+			return m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Step 1: Hold the open of the link until the quit.
+			m, quit := quitting(t)
+			closes := 0
+			previewClosed = func() { closes++ }
+			t.Cleanup(func() { previewClosed = nil })
+			sh, err := fakePreviewShell(t.Context(), mono, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			opening, opened := make(chan struct{}), false
+			sh.open = func(ctx context.Context) (*link, error) {
+				close(opening)
+				<-ctx.Done()
+				time.Sleep(20 * time.Millisecond)
+				opened = true
+				return nil, ctx.Err()
+			}
+			m.sh, m.post = sh, func(tea.Msg) {}
+			cmd := start(m)
+			go cmd()
+			<-opening
+			// Step 2: Quit. The link closes after the job ended.
+			quit()
+			m.closeLink()
+			if !opened || closes != 1 {
+				t.Errorf("the open ended before the close: %v; %d closes, want 1", opened, closes)
+			}
+		})
 	}
 }
 
@@ -278,7 +357,7 @@ func TestPreviewRedithersOnlyWithAPanel(t *testing.T) {
 
 func TestPreviewStartsNoActionWithoutAFreeLink(t *testing.T) {
 	m := testPreview(t)
-	run := func() bool { return m.withLink("x", nil, nil) != nil }
+	run := func() bool { return m.withLink("x", nil, nil, "") != nil }
 	if run() {
 		t.Error("an action started with no link")
 	}

@@ -12,6 +12,8 @@ import (
 	"testing"
 )
 
+// TestForwardToALostServeGivesAClearError checks the error of a call that serve
+// never took: a socket that closes with no frame means that nothing started.
 func TestForwardToALostServeGivesAClearError(t *testing.T) {
 	dir, err := os.MkdirTemp("", "od")
 	if err != nil {
@@ -35,9 +37,9 @@ func TestForwardToALostServeGivesAClearError(t *testing.T) {
 	}()
 	for try := range 300 {
 		_, forwarded, err := forward(context.Background(), buzzCmd, nil, io.Discard, io.Discard, false)
-		clearText := err != nil && strings.Contains(err.Error(), "serve closed the link")
+		clearText := err != nil && strings.Contains(err.Error(), "serve closed the link before the command started")
 		if !forwarded || !clearText {
-			t.Fatalf("try %d: forwarded %t, error %v; want the serve-closed error", try, forwarded, err)
+			t.Fatalf("try %d: forwarded %t, error %v; want that nothing started", try, forwarded, err)
 		}
 	}
 }

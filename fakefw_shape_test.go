@@ -25,10 +25,10 @@ func wire(fw *fakeFW, frame []byte) [][]byte {
 	}
 }
 
-func TestFakeConfigACKsHaveFourBytes(t *testing.T) {
+func TestFakeConfigRepliesHaveFourBytes(t *testing.T) {
 	fw := newFakeFW(t)
-	for _, op := range []uint16{protocol.CmdConfigWrite, protocol.CmdConfigChunk} {
-		want := []byte{0x00, byte(op), 0x00, 0x00}
+	for op, status := range map[uint16]byte{protocol.CmdConfigWrite: 0x00, protocol.CmdConfigChunk: 0xFF} {
+		want := []byte{status, byte(op), 0x00, 0x00}
 		if got := wire(fw, protocol.Frame(op, []byte{1, 2, 3})); len(got) != 1 || !bytes.Equal(got[0], want) {
 			t.Errorf("reply to 0x%04x is % x, want % x", op, got, want)
 		}

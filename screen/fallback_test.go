@@ -18,7 +18,7 @@ var withInter = Style{Font: TRMNL12, Size: 12, LineHeight: 12, Fallback: []Style
 
 var fixtureA = []string{"..#..", "#####", "#.#.#", "#####", "..#..", "..#..", "..#.."}
 
-func loadFixture(t *testing.T, name string) []byte {
+func loadFixture(t testing.TB, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile("testdata/fonts/" + name)
 	if err != nil {

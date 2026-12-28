@@ -16,6 +16,23 @@ func listenPrivate(path string) (net.Listener, error) {
 	return net.Listen("unix", path)
 }
 
+// umask gives the umask of this process.
+func umask() *int {
+	m := syscall.Umask(0o077)
+	syscall.Umask(m)
+	return &m
+}
+
+// setUmask sets the umask m of a caller and gives a function that sets the old
+// one again. It does nothing for nil, from a caller that sends no umask.
+func setUmask(m *int) (restore func()) {
+	if m == nil {
+		return func() {}
+	}
+	old := syscall.Umask(*m & 0o777)
+	return func() { syscall.Umask(old) }
+}
+
 // ownSocket reports whether the current user owns the file at path. A symlink is not followed.
 func ownSocket(path string) bool {
 	fi, err := os.Lstat(path)

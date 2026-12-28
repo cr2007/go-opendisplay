@@ -32,3 +32,14 @@ func TestVersionShort(t *testing.T) {
 		t.Fatalf("exit %d, output %q", code, out)
 	}
 }
+
+func TestVersionFlag(t *testing.T) {
+	_, want, _ := runCLI(t, "version")
+	for _, flag := range []string{"-version", "--version"} {
+		code, out, errOut := runCLI(t, flag)
+		sameAsVersion := code == 0 && out == want && errOut == ""
+		if !sameAsVersion {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want the output of version", flag, code, out, errOut)
+		}
+	}
+}

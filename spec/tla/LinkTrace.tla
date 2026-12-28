@@ -15,6 +15,8 @@ VARIABLES at,  \* the next event
 Ev == Trace[at]
 Same == UNCHANGED vars
 Who == Ev.who
+\* A second Ctrl-C ends the process at once (main.go), with no disconnect.
+Again == \E i \in 1..(at - 1) : Trace[i] = Ev
 
 TraceInit == Init /\ at = 1 /\ on = {}
 
@@ -34,7 +36,7 @@ Seen ==
        [] Ev.what = "unnotify"  -> IF Who \in link THEN (\E p \in on : Quiet(p)) /\ link' = link \ {Who} /\ UNCHANGED on
                                                    ELSE Same /\ UNCHANGED on
        [] Ev.what = "killed"    -> IF pc[Who] = "done" THEN Same /\ UNCHANGED on ELSE Kill(Who) /\ UNCHANGED on
-       [] Ev.what = "interrupt" -> UNCHANGED on /\ (Same \/ (Who \in Clients /\ Kill(Who)))
+       [] Ev.what = "interrupt" -> UNCHANGED on /\ (Same \/ ((Who \in Clients \/ Again) /\ Kill(Who)))
        [] OTHER                 -> Same /\ UNCHANGED on
 
 TraceSpec == TraceInit /\ [][Hidden \/ Seen]_<<vars, at, on>>

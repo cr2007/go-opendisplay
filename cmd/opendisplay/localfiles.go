@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+
+	"github.com/cr2007/go-opendisplay/internal/safefile"
 )
 
 // ownPath reports whether only this process can use path: "-", a path in /dev
@@ -29,12 +32,33 @@ func ownPath(path string) bool {
 	return err == nil && !fi.Mode().IsRegular() && !fi.IsDir()
 }
 
+// ownOutput reports whether only the caller can write the -preview file path.
+// It is false for "" and for "-", which upload refuses.
+func ownOutput(path string) bool { return path != "" && path != "-" && ownPath(path) }
+
+// checkPaths refuses an upload image that is a pipe or a device, because it
+// blocks the shell or serve. In serve it refuses such a -preview path too.
+func (s *shell) checkPaths(name string, args []string) error {
+	if name != uploadCmd.name {
+		return nil
+	}
+	image, preview, ok := uploadPaths(args)
+	pipePreview := s.served && ownOutput(preview)
+	switch {
+	case ok && ownPath(image):
+		return usagef("upload cannot read the image from stdin or a pipe in the shell or through serve; pass a file")
+	case pipePreview:
+		return usagef("serve cannot write the -preview file to a pipe or a device; pass a file")
+	}
+	return nil
+}
+
 // withLocalFiles runs run with the upload args, with a temporary file in place
 // of an image or -preview path that serve cannot use. It then writes the preview.
 func withLocalFiles(ctx context.Context, args []string, run func([]string) error) error {
 	// Step 1: find the two paths
 	image, preview, ok := uploadPaths(args)
-	ownImage, ownPreview := ok && ownPath(image), preview != "" && ownPath(preview)
+	ownImage, ownPreview := ok && ownPath(image), ownOutput(preview)
 	if !ownImage && !ownPreview {
 		return run(args)
 	}
@@ -53,13 +77,16 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
 		_ = os.Remove(temp("preview.png"))
 		_ = os.Remove(dir)
 	}()
+	defer func(w io.Writer) { stderr = w }(stderr)
+	names := strings.NewReplacer(temp("image"), sourceName(image), temp("preview.png"), preview)
+	stderr = renamed{stderr, names}
 	out := slices.Clone(args[:len(args)-1])
 	if n := len(out); n > 0 && out[n-1] == "--" {
 		out = out[:n-1]
 	}
 	// Step 3: copy the image and point -preview at the folder
 	if ownImage {
-		if err := copyImage(ctx, temp("image"), image); err != nil {
+		if err := unlessDone(ctx, func() error { return writeLimited(temp("image"), image) }); err != nil {
 			return err
 		}
 		image = temp("image")
@@ -67,12 +94,36 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
 	if ownPreview {
 		out = append(out, "-preview="+temp("preview.png"))
 	}
-	err = run(append(out, "--", image))
+	if err = run(append(out, "--", image)); err != nil {
+		err = renamedError{err, names.Replace(err.Error())}
+	}
 	// Step 4: write the preview
 	if ownPreview {
-		return cmp.Or(copyPreview(preview, temp("preview.png")), err)
+		return cmp.Or(unlessDone(ctx, func() error { return copyPreview(preview, temp("preview.png")) }), err)
 	}
 	return err
+}
+
+type renamedError struct {
+	error
+	text string
+}
+
+// Error gives the text with the names of the caller.
+func (e renamedError) Error() string { return e.text }
+
+// Unwrap gives the error with the temporary names.
+func (e renamedError) Unwrap() error { return e.error }
+
+type renamed struct {
+	w     io.Writer
+	names *strings.Replacer
+}
+
+// Write sends p to w, with the names of the caller in place of the temporary ones.
+func (r renamed) Write(p []byte) (int, error) {
+	_, err := r.names.WriteString(r.w, string(p))
+	return len(p), err
 }
 
 // uploadPaths gives the image and the -preview path of the upload args. ok is
@@ -98,14 +149,33 @@ func copyPreview(to, from string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(to, b, 0o644)
+	return writeOutput(to, b)
 }
 
-// copyImage copies the image of path, or of stdin for "-", to the file to, at
-// most one byte over maxImageBytes. The end of ctx stops the wait.
-func copyImage(ctx context.Context, to, path string) error {
+// writeOutput writes the picture file path. A failed write keeps the old picture,
+// except where a rename is not possible: a folder that takes no new file, or a
+// mounted file. A closed pipe, such as /dev/stdout, gives pipeClosed, as for a print.
+func writeOutput(path string, b []byte) error {
+	old, err := filepath.EvalSymlinks(path)
+	if err == nil && !ownPath(path) {
+		err = safefile.Replace(old, b)
+		noRename := errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EROFS)
+		if !noRename {
+			return err
+		}
+	}
+	err = os.WriteFile(path, b, 0o644)
+	if isClosedPipe(err) {
+		return pipeClosed
+	}
+	return err
+}
+
+// unlessDone gives the error of f, or the error of ctx when ctx ends first. An
+// open or a read of a pipe can wait with no end: f then goes on alone.
+func unlessDone(ctx context.Context, f func() error) error {
 	res := make(chan error, 1)
-	go func() { res <- writeLimited(to, path) }()
+	go func() { res <- f() }()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -114,7 +184,8 @@ func copyImage(ctx context.Context, to, path string) error {
 	}
 }
 
-// writeLimited does the copy of copyImage.
+// writeLimited copies the image of path, or of stdin for "-", to the file to,
+// at most one byte over maxImageBytes.
 func writeLimited(to, path string) (err error) {
 	in := os.Stdin
 	if path != "-" {

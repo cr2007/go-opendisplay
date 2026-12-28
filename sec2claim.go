@@ -202,7 +202,7 @@ func (c *Claim) confirm(ctx context.Context, typed string, save func([]byte) err
 		return nil, c.abort(err)
 	}
 	if err := save(bytes.Clone(c.kDev)); err != nil {
-		return nil, c.abort(fmt.Errorf("claim: the new key was not saved; the claim was aborted: %w", err))
+		return nil, c.abort(fmt.Errorf("claim: the new key is not safe on the disk, so the claim was aborted: %w", err))
 	}
 	kConf := sec2KDF(c.kDev, "OD2/k-conf", c.uid)
 	reply, err := c.sendConfirm(ctx, sec2KDF(kConf, "OD2/claim-c", c.tc))

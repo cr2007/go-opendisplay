@@ -10,6 +10,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/cr2007/go-opendisplay/config"
 )
 
 func TestPreviewSettingsStayInSight(t *testing.T) {
@@ -155,5 +157,91 @@ func TestPreviewLowWindowDropsBlankLinesThenGroupNames(t *testing.T) {
 		if got := m.controls(h); got != strings.Join(want, "\n") {
 			t.Errorf("%d lines:\n%s\nwant:\n%s", h, got, strings.Join(want, "\n"))
 		}
+	}
+}
+
+// reconnectTo makes the next open of sh give a link to a new display with the config c.
+func reconnectTo(t *testing.T, sh *shell, c *config.Config) *fakeDisplay {
+	t.Helper()
+	fd, err := fakeDisplayWith(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := shellOn(t.Context(), fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh.open = func(context.Context) (*link, error) {
+		sh.l, sh.stop = next.l, func() bool { return true }
+		return sh.l, nil
+	}
+	return fd
+}
+
+func TestPreviewTakesThePanelOfAReconnect(t *testing.T) {
+	// Step 1: The config changes to four colours and 10 % volume while the link is down.
+	sh, err := fakePreviewShell(t.Context(), mono, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := onShell(t, sh)
+	c := panel{3, 800, 480}.config()
+	c.Buzzers[0].DutyPercent = 10
+	fd := reconnectTo(t, sh, c)
+	// Step 2: The first s sends nothing and shows the new panel.
+	drive(m, press("s"))
+	if len(fd.image) != 0 {
+		t.Errorf("the preview sent %d bytes for the old panel", len(fd.image))
+	}
+	v := plain(m)
+	for _, want := range []string{"Nothing sent: the panel settings of the display changed.", "press s", "10%", "4 inks"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("the screen has no %q:\n%s", want, v)
+		}
+	}
+	// Step 3: The next s sends the frame of the new panel.
+	drive(m, press("s"))
+	if len(fd.image) != 800*480/4 || !strings.HasPrefix(m.status, "Full refresh in") {
+		t.Errorf("the second send: %d bytes, status %q; want %d bytes", len(fd.image), m.status, 800*480/4)
+	}
+}
+
+func TestPreviewTakesTheVolumeOfAReconnect(t *testing.T) {
+	quiet, silent := mono.config(), mono.config()
+	quiet.Buzzers[0].DutyPercent = 10
+	silent.Buzzers = nil
+	for _, c := range []struct {
+		name, keys string
+		cfg        *config.Config
+		v, def     float64
+	}{
+		{"no change in the preview", "", quiet, 10, 10},
+		{"a change that waits for enter", "v left left", quiet, 48, 10},
+		{"no buzzer any more", "v", silent, -1, -1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sh, err := fakePreviewShell(t.Context(), mono, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := onShell(t, sh)
+			for k := range strings.FieldsSeq(c.keys) {
+				drive(m, press(k))
+			}
+			fd := reconnectTo(t, sh, c.cfg)
+			drive(m, press("s"))
+			if len(fd.image) != 800*480/8 {
+				t.Errorf("the display got %d bytes, want the frame: the panel is the same", len(fd.image))
+			}
+			if c.v < 0 {
+				if m.hasBuzzer() || strings.Contains(plain(m), "volume") {
+					t.Errorf("the preview still has a volume:\n%s", plain(m))
+				}
+				return
+			}
+			if vol := m.ctrl("volume"); vol.v != c.v || vol.def != c.def {
+				t.Errorf("volume %.0f, on the display %.0f; want %.0f and %.0f", vol.v, vol.def, c.v, c.def)
+			}
+		})
 	}
 }

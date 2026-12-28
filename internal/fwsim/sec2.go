@@ -31,6 +31,7 @@ type SEC2 struct {
 	Refused  int    // commands that came with no session
 	Code     string // the 6-digit code that a claim shows after its NONCE
 	Refuse   byte   // the SEC2 code that refuses a claim CONFIRM, or 0
+	InClaim  bool   // the unclaimed display is in claim mode and refuses most commands
 
 	next, transcript, prk []byte
 	qc, qd, pending       []byte
@@ -81,10 +82,19 @@ func (s *SEC2) auth(notes chan<- []byte, frame []byte) error {
 }
 
 // open gives the plaintext of a sealed frame. It answers SEC_KEY, a frame with
-// no session and a bad seal itself, and then gives nil.
+// no session and a bad seal itself, and then gives nil. An unclaimed display takes each frame
+// as plaintext; in claim mode, only a reboot and a config read.
 func (s *SEC2) open(notes chan<- []byte, frame []byte) []byte {
-	// Step 1: pass the plaintext opcodes and refuse a command with no session.
+	// Step 1: pass the plaintext opcodes and what an unclaimed display takes; refuse a command with no session.
 	if frame[0] == 0x00 && sec2wire.PlainSet(frame[1]) {
+		return frame
+	}
+	claimModeRefuses := s.InClaim && frame[1] != byte(protocol.CmdReboot) && frame[1] != byte(protocol.CmdConfigRead)
+	if s.State == 0 {
+		if claimModeRefuses {
+			notes <- []byte{0xFF, frame[1], 0xFD}
+			return nil
+		}
 		return frame
 	}
 	if s.Session == nil {
@@ -186,7 +196,7 @@ func (s *SEC2) claim(notes chan<- []byte, sub byte, body []byte) error {
 	switch {
 	case sub == 0x04:
 		s.pending = nil
-		s.send(notes, sec2wire.CmdClaim, sub, nil)
+		notes <- []byte{0x00, sec2wire.CmdClaim, sub, sec2wire.FragLast}
 		return nil
 	case s.State == sec2wire.StateClaimed:
 		refuse = 0x05

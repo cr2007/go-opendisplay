@@ -178,6 +178,10 @@ func TestSec2ClaimWrongCode(t *testing.T) {
 		if _, err := cl.confirm(t.Context(), typed, noSave); !errors.Is(err, ErrClaimCode) || rw.n != len(rw.writes) {
 			t.Errorf("code %q: %v, %d of %d frames", typed, err, rw.n, len(rw.writes))
 		}
+		rw.step(abortStep, abortStep)
+		if _, err := cl.confirm(t.Context(), c.Display, noSave); !errors.Is(err, ErrClaimCode) {
+			t.Errorf("the right code after %q: %v; want a refusal, because the claim was aborted", typed, err)
+		}
 	}
 }
 
@@ -230,6 +234,25 @@ func TestBeginClaimRefuses2x(t *testing.T) {
 	notFastRefusal := err == nil || !strings.Contains(err.Error(), "firmware 3.x") || time.Since(start) > time.Second
 	if notFastRefusal {
 		t.Fatalf("got %v after %v", err, time.Since(start))
+	}
+}
+
+func TestBeginClaimStopsAfterARefusedBegin(t *testing.T) {
+	l := &noAuthLink{fakeFW: sec2Fake(t, bytes.Repeat([]byte{7}, 16), secClaimed)}
+	d, err := Open(l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.BeginClaim(); err == nil {
+		t.Fatal("a claimed display was claimed again")
+	}
+	if last := l.frames[len(l.frames)-1]; !bytes.Equal(last[:3], []byte{0x00, 0x55, claimAbort}) {
+		t.Fatalf("the last frame is % x, want ABORT", last)
+	}
+	for _, f := range l.frames {
+		if bytes.Equal(f[:3], []byte{0x00, 0x55, claimNonce}) {
+			t.Fatal("NONCE went out after the display refused BEGIN")
+		}
 	}
 }
 
@@ -325,6 +348,16 @@ func TestSec2ClaimLostConfirmReplyIsUnknown(t *testing.T) {
 	}
 }
 
+func TestSec2ClaimDisplayDoesNotProveTheKey(t *testing.T) {
+	reply := loadClaimVectors(t).Claim[0].Messages["CONFIRM"].D2H
+	bad := unhex(t, reply[0])
+	bad[4] ^= 1
+	cl, _, code := pendingClaim(t, append([]string{hex.EncodeToString(bad)}, reply[1:]...))
+	if s, err := cl.confirm(t.Context(), code, func([]byte) error { return nil }); err == nil || s != nil {
+		t.Fatalf("got session %v, error %v; want an error: the display sent a wrong proof", s != nil, err)
+	}
+}
+
 func TestSec2ClaimAcceptGivesUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cl, rw, code := pendingClaim(t, []string{"ff550310"})
@@ -357,7 +390,7 @@ func TestSec2ClaimCancelInWait(t *testing.T) {
 		_, err := cl.ConfirmContext(ctx, code, func([]byte) error { saves++; return nil })
 		took := time.Since(start)
 		wrongCancel := !errors.Is(err, context.Canceled) || errors.Is(err, ErrAcceptTimeout) || took >= acceptPoll
-		notAborted := saves != 1 || rw.n != len(rw.writes)
+		notAborted := saves != 1 || rw.n != len(rw.writes) || strings.Contains(err.Error(), "may be claimed")
 		if wrongCancel || notAborted {
 			t.Fatalf("got %v after %v, %d saves, %d of %d frames; want context.Canceled in under %v, one save, ABORT last", err, took, saves, rw.n, len(rw.writes), acceptPoll)
 		}

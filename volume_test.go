@@ -2,9 +2,11 @@ package opendisplay
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"slices"
 	"testing"
+	"testing/synctest"
 
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/protocol"
@@ -79,5 +81,90 @@ func TestCommandAfterConfigWriteOpensNewSession(t *testing.T) {
 	}
 	if _, err := d.ReadMSD(); err != nil {
 		t.Fatalf("read after a config write: %v; want a new session, then the reply", err)
+	}
+}
+
+type lostSaveACK struct{ *fakeFW }
+
+func (l lostSaveACK) Write(frame []byte, withResponse bool) error {
+	saves, n := l.saves, len(l.notes)
+	err := l.fakeFW.Write(frame, withResponse)
+	for l.saves > saves && len(l.notes) > n {
+		<-l.notes
+	}
+	return err
+}
+
+func TestRebootAfterALostConfigReply(t *testing.T) {
+	key := bytes.Repeat([]byte{4}, 16)
+	for name, c := range map[string]struct {
+		fw   func(t *testing.T) *fakeFW
+		size int
+	}{
+		"2.x session, one frame": {func(t *testing.T) *fakeFW { fw := newFakeFW(t); fw.key = key; return fw }, 10},
+		"2.x session, chunks":    {func(t *testing.T) *fakeFW { fw := newFakeFW(t); fw.key = key; return fw }, 300},
+		"2.x plaintext":          {newFakeFW, 300},
+		"SEC2":                   {func(t *testing.T) *fakeFW { fw := sec2Fake(t, key, secClaimed); fw.key = key; return fw }, 300},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fw := c.fw(t)
+				d, err := Open(lostSaveACK{fw}, fw.key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before := d.sess
+				if err := d.WriteConfig(make([]byte, c.size)); !errors.Is(err, ErrTimeout) || fw.saves != 1 {
+					t.Fatalf("write: %v, %d saves; want ErrTimeout and 1 save", err, fw.saves)
+				}
+				if err := d.Reboot(); err != nil || fw.reboots != 1 {
+					t.Errorf("reboot: %v, %d restarts; want 1 restart", err, fw.reboots)
+				}
+				if kept := d.sess == before; kept != (d.sess == nil || d.sec2) {
+					t.Errorf("session kept: %v; want a new one only for 2.x", kept)
+				}
+			})
+		})
+	}
+}
+
+func TestLostSec2SessionInAConfigWriteStaysLost(t *testing.T) {
+	key := bytes.Repeat([]byte{4}, 16)
+	fw := sec2Fake(t, key, secClaimed)
+	d, err := Open(fw, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.sec2.sess = nil
+	if err := d.WriteConfig(make([]byte, 300)); !errors.Is(err, ErrSessionLost) {
+		t.Fatalf("write: %v, want ErrSessionLost", err)
+	}
+	if err := d.Reboot(); err != nil || fw.reboots != 1 {
+		t.Errorf("reboot: %v, %d restarts; want a new session, then 1 restart", err, fw.reboots)
+	}
+}
+
+func TestTooLargeConfigWriteKeepsTheSession(t *testing.T) {
+	fw := newFakeFW(t)
+	fw.key = bytes.Repeat([]byte{4}, 16)
+	d := openFake(t, fw)
+	d.t = &smallLink{fakeFW: fw, max: 100}
+	if err := d.WriteConfig(make([]byte, 300)); err == nil || d.lost {
+		t.Fatalf("write on a small link: %v, session lost %v; want an error and the session kept: no frame went out", err, d.lost)
+	}
+}
+
+func TestConfigWriteKeepsASec2Session(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	d, err := Open(sec2Fake(t, key, secClaimed), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := d.sess
+	if err := d.WriteConfig(make([]byte, 10)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ReadMSD(); err != nil || d.sess != old {
+		t.Fatalf("read after a config write: %v, new session %v; want the reply in the old session", err, d.sess != old)
 	}
 }
