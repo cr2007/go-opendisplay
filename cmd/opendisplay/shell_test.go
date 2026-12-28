@@ -274,6 +274,19 @@ func TestShellExec(t *testing.T) {
 	}
 }
 
+func TestShellHelpFlagAfterAnArgument(t *testing.T) {
+	s, _, opens, out, _ := fakeShell(t)
+	for _, line := range []string{"upload photo.png -h", "upload - --help", "buzz extra -help"} {
+		out.Reset()
+		if _, err := s.exec(line, nil); err != nil || !strings.HasPrefix(out.String(), "Usage: opendisplay ") {
+			t.Errorf("%q: error %v, stdout %q; want the help", line, err, out.String())
+		}
+	}
+	if *opens != 0 {
+		t.Errorf("%d opens, want 0: the help needs no display", *opens)
+	}
+}
+
 func TestShellUnknownCommand(t *testing.T) {
 	s, _, _, _, _ := fakeShell(t)
 	for line, hint := range map[string]string{

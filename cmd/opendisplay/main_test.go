@@ -109,6 +109,44 @@ func TestHelpEveryCommand(t *testing.T) {
 	}
 }
 
+func TestHelpFlagAfterAnArgument(t *testing.T) {
+	for _, args := range [][]string{
+		{"upload", "photo.png", "-h"},
+		{"upload", "photo.png", "-help"},
+		{"upload", "photo.png", "--help"},
+		{"upload", "-", "-h"},
+		{"upload", "photo.png", "-fit", "cover", "-h"},
+		{"upload", "photo.png", "other.png", "-h"},
+		{"info", "extra", "-h"},
+		{"serve", "extra", "-h"},
+		{"shell", "extra", "-h"},
+		{"write-config", "config.json", "-h"},
+		{"completion", "bash", "-h"},
+	} {
+		_, want, _ := runCLI(t, "help", args[0])
+		code, out, errOut := runCLI(t, args...)
+		onlyHelp := code == 0 && out == want && errOut == ""
+		if !onlyHelp {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q; want the help of %s", args, code, out, errOut, args[0])
+		}
+	}
+	for _, args := range [][]string{
+		{"upload", "photo.png", "--", "-h"},
+		{"upload", "--", "photo.png", "-h"},
+		{"upload", "photo.png", "-d", "-h"},
+		{"upload", "photo.png", "-nosuch", "-h"},
+	} {
+		code, out, errOut := runCLI(t, args...)
+		onlyUsageError := code == 2 && out == "" && strings.Contains(errOut, "upload takes 1 argument")
+		if !onlyUsageError {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q; want a usage error", args, code, out, errOut)
+		}
+	}
+	if run, err := uploadCmd.parse([]string{"-d", "-h", "photo.png"}, nil); err != nil || run == nil {
+		t.Errorf("-d -h: %v; want -h as the value of -d", err)
+	}
+}
+
 func TestSuggest(t *testing.T) {
 	for in, want := range map[string]string{
 		"uplod": "upload", "scna": "scan", "buz": "buzz", "inf": "info",

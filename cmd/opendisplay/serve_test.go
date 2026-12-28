@@ -125,6 +125,9 @@ func TestServeLocalUsageError(t *testing.T) {
 	if _, ok, _, _, _ := sv.call(t, context.Background(), "buzz", "-nosuch"); ok {
 		t.Fatal("a flag error went to serve")
 	}
+	if _, ok, _, _, _ := sv.call(t, context.Background(), "buzz", "extra", "-h"); ok {
+		t.Fatal("a help request went to serve")
+	}
 	if fd.buzzes != 0 {
 		t.Fatal("the display buzzed")
 	}

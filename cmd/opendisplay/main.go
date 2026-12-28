@@ -280,7 +280,7 @@ func (c *command) run(ctx context.Context, rest []string) error {
 }
 
 // parse reads the flags and arguments of c and gives the body to run, or nil
-// after -h. A link command with a nil open connects when the body asks, and
+// after a help flag. A link command with a nil open connects when the body asks, and
 // closes the link at the end.
 func (c *command) parse(args []string, open opener) (func(context.Context) error, error) {
 	// Step 1: add the flags and parse them
@@ -291,30 +291,26 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 		d = deviceFlags(fs)
 	}
 	body := c.flags(fs)
-	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
-		// Step 2: print the help for -h
-		fmt.Fprintf(stdout, "Usage: opendisplay %s %s\n\n%s\n", c.name, c.args, c.summary)
-		if c.details != "" {
-			fmt.Fprintf(stdout, "\n%s\n", c.details)
-		}
-		fmt.Fprintln(stdout, "\nFlags:")
-		fs.SetOutput(stdout)
-		fs.PrintDefaults()
-		fmt.Fprintln(stdout, "\nExamples:")
-		for _, e := range c.examples {
-			fmt.Fprintln(stdout, "  "+e)
-		}
+	err := fs.Parse(args)
+	rest := fs.Args()
+	wrongCount := err == nil && len(rest) != c.nargs
+	if wrongCount && helpAfter(fs, args) {
+		err = flag.ErrHelp
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		// Step 2: print the help
+		c.printHelp(fs)
 		return nil, nil
 	} else if err != nil {
 		return nil, &usageError{msg: err.Error()}
 	}
 	// Step 3: check the argument count
-	if n := fs.NArg(); n != c.nargs {
+	if n := len(rest); wrongCount {
 		e := &usageError{msg: fmt.Sprintf("%s takes %d argument, got %d", c.name, c.nargs, n)}
 		if c.nargs == 0 {
 			e.msg = fmt.Sprintf("%s takes no arguments, got %d", c.name, n)
 		}
-		if n > c.nargs && strings.HasPrefix(fs.Arg(c.nargs), "-") {
+		if n > c.nargs && strings.HasPrefix(rest[c.nargs], "-") {
 			e.hint = "put the flags before the other arguments"
 		}
 		return nil, e
@@ -335,6 +331,37 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 			return l, err
 		})
 	}, nil
+}
+
+// printHelp prints the usage, the flags in fs and the examples of c.
+func (c *command) printHelp(fs *flag.FlagSet) {
+	fmt.Fprintf(stdout, "Usage: opendisplay %s %s\n\n%s\n", c.name, c.args, c.summary)
+	if c.details != "" {
+		fmt.Fprintf(stdout, "\n%s\n", c.details)
+	}
+	fmt.Fprintln(stdout, "\nFlags:")
+	fs.SetOutput(stdout)
+	fs.PrintDefaults()
+	fmt.Fprintln(stdout, "\nExamples:")
+	for _, e := range c.examples {
+		fmt.Fprintln(stdout, "  "+e)
+	}
+}
+
+// helpAfter reports whether args asks for help after an argument and before "--".
+// fs parsed args with no error; helpAfter parses the rest and changes its values.
+func helpAfter(fs *flag.FlagSet, args []string) bool {
+	for fs.NArg() > 0 {
+		read := args[:len(args)-fs.NArg()]
+		if len(read) > 0 && read[len(read)-1] == "--" {
+			return false
+		}
+		args = fs.Args()[1:]
+		if err := fs.Parse(args); err != nil {
+			return errors.Is(err, flag.ErrHelp)
+		}
+	}
+	return false
 }
 
 // cmdNames gives the command names, or only those of link commands if linkOnly is true.

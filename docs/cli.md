@@ -1,7 +1,7 @@
 # Command line
 
 `opendisplay COMMAND` does one thing with a display. `opendisplay help COMMAND` shows the flags and examples of a
-command. `opendisplay --version` shows the version, as `opendisplay version` does.
+command, and so does `-h` at the end of a command. `opendisplay --version` shows the version, as `opendisplay version` does.
 
 - [Find the command](#find-the-command)
 - [Select the display](#select-the-display)
