@@ -284,7 +284,7 @@ func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Fou
 	}
 	o, err := OpenWith(ctx, f, OpenOptions{Target: target, KeyPath: keyPath})
 	if o.Conn != nil {
-		f = o.Found
+		f = o.Conn.Found()
 	}
 	return o.Device, f, err
 }
@@ -310,14 +310,11 @@ type OpenOptions struct {
 
 // Opened is the result of [OpenWith]. On an error Device is nil and the link
 // is closed. Promoted is true when the display used the staged key and the key
-// file was changed to it, also when that change failed. Found is the scan
-// report before the connect. It is newer than the argument of OpenWith when the
-// connect had to scan again.
+// file was changed to it, also when that change failed.
 type Opened struct {
 	Device   *opendisplay.Device
 	Conn     *Conn
 	Promoted bool
-	Found    Found
 }
 
 var (
@@ -366,7 +363,7 @@ func OpenWith(ctx context.Context, f Found, opt OpenOptions) (Opened, error) {
 		_ = conn.Close()
 		d = nil
 	}
-	return Opened{Device: d, Conn: conn, Promoted: promoted, Found: conn.found}, err
+	return Opened{Device: d, Conn: conn, Promoted: promoted}, err
 }
 
 // OpenFound connects to a display that a scan found and opens it with its key file
@@ -398,6 +395,10 @@ type Conn struct {
 // Shared reports that BlueZ had the link before Connect. Another program can
 // then use the same link, and each one reads the replies of the other.
 func (c *Conn) Shared() bool { return c.shared }
+
+// Found gives the scan report before the connect. It is newer than the argument
+// of [OpenWith] when the connect had to scan again.
+func (c *Conn) Found() Found { return c.found }
 
 var (
 	connectAttempts = 4

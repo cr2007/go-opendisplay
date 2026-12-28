@@ -714,7 +714,7 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 	case o.Promoted:
 		st.println("The display has the key of the last rotation; the key file now holds it.")
 	}
-	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: o.Found.Rebooted()}, nil
+	return &link{dev: o.Device, conn: o.Conn, f: f, rebooted: o.Conn.Found().Rebooted()}, nil
 }
 
 // connect finds the display and opens it. The end of ctx closes the link.

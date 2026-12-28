@@ -15,7 +15,7 @@
    Before a frame with no END, dropOldEtag sends a partial START with a random
    etag: the display refuses it and clears its etag (ClearFirst). ADR 7 item 12
    names the uploads that cannot do this.
-   When the connect has to scan again, the newer flag counts (Opened.Found). The
+   When the connect has to scan again, the newer flag counts (Conn.Found). The
    time from the last advert to the connect stays (Gap).
    Device.etagLost also only makes Update send a full frame. It ends with the
    Device, and each upload here is a new process, so the model has no memory of
