@@ -241,6 +241,9 @@ func TestCheckNamedRefusesUnkeyedDisplay(t *testing.T) {
 }
 
 func TestCheckNamedRefusesAnUnreadableKeyFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a file in place of the folder as a missing folder")
+	}
 	tempHome(t)
 	const mac = "AA:BB:CC:DD:EE:02"
 	folder := filepath.Dir(KeyPath(mac))

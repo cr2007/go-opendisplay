@@ -156,11 +156,11 @@ func TestLargeMTUFramesDoNotChange(t *testing.T) {
 func TestUploadAtTheRoomEdges(t *testing.T) {
 	data := panel()
 	etag := uint32(1)
-	l, d := mtuOpen(t, 2+endRoom, nil, false)
+	_, d := mtuOpen(t, 2+endRoom, nil, false)
 	if err := d.Send(Frame{Data: data, Etag: &etag}, UploadOptions{}); err != nil {
 		t.Errorf("direct write on a link of %d bytes: %v", 2+endRoom, err)
 	}
-	l, d = mtuOpen(t, 2+pipeStartRoom, nil, true)
+	l, d := mtuOpen(t, 2+pipeStartRoom, nil, true)
 	if err := d.Send(Frame{Data: data, Etag: &etag}, UploadOptions{Pipe: true}); err != nil || l.pipeStarts != 1 {
 		t.Errorf("pipe on a link of %d bytes: %d pipe STARTs, %v; want 1", 2+pipeStartRoom, l.pipeStarts, err)
 	}
