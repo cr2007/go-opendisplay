@@ -167,13 +167,13 @@ func (a *uploadArgs) options() (o opendisplay.PrepareOptions, err error) {
 	mode, derr := dither.ParseMode(a.ditherName)
 	switch {
 	case !ok:
-		err = usagef("unknown -fit mode %q", a.fitName)
+		err = modeError("fit", a.fitName)
 	case a.rotate%90 != 0:
 		err = usagef("-rotate must be a multiple of 90")
 	case derr != nil:
-		err = usagef("%v", derr)
+		err = modeError("dither", a.ditherName)
 	case !slices.Contains(refreshModes, a.refresh):
-		err = usagef("-refresh must be full or fast")
+		err = modeError("refresh", a.refresh)
 	case a.fullAfter < 0:
 		err = usagef("-full-after must be 0 or more")
 	case a.fullAfterSet && a.stateFile == "":
@@ -193,6 +193,18 @@ func (a *uploadArgs) options() (o opendisplay.PrepareOptions, err error) {
 	o = opendisplay.PrepareOptions{Fit: fit, Rotate: ((a.rotate % 360) + 360) % 360, Dither: dither.DefaultOptions(), Ideal: a.ideal}
 	o.Dither.Mode, o.Dither.Tone, o.Dither.Gamut = mode, a.tone, a.gamut
 	return o, nil
+}
+
+// modeError gives the usage error for a wrong value of the flag name, with its
+// valid values, and the near one as the hint.
+func modeError(name, value string) error {
+	modes := flagValues[name]
+	last := len(modes) - 1
+	e := &usageError{msg: fmt.Sprintf("-%s must be %s or %s, got %q", name, strings.Join(modes[:last], ", "), modes[last], value)}
+	if s := suggest(value, modes); s != "" {
+		e.hint = "did you mean " + s + "?"
+	}
+	return e
 }
 
 // frame prepares src for target and gives the frame to send and its index

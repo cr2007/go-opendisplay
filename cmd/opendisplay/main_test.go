@@ -147,6 +147,22 @@ func TestHelpFlagAfterAnArgument(t *testing.T) {
 	}
 }
 
+func TestWrongModeNamesTheValues(t *testing.T) {
+	for _, tc := range []struct{ flag, value, msg, hint string }{
+		{"-dither", "burke", `-dither must be burkes, none, `, "did you mean burkes?"},
+		{"-dither", "zzzzzz", ` or dizzy, got "zzzzzz"`, `run "opendisplay help upload"`},
+		{"-fit", "covr", `-fit must be contain, cover, crop or stretch, got "covr"`, "did you mean cover?"},
+		{"-fit", "wrong", `-fit must be contain, cover, crop or stretch, got "wrong"`, `run "opendisplay help upload"`},
+		{"-refresh", "fats", `-refresh must be full or fast, got "fats"`, "did you mean fast?"},
+	} {
+		code, _, errOut := runCLI(t, "upload", tc.flag, tc.value, "none.png")
+		namesValues := code == 2 && strings.Contains(errOut, tc.msg) && strings.Contains(errOut, "hint: "+tc.hint+"\n")
+		if !namesValues {
+			t.Errorf("%s %s: exit %d, stderr %q; want %q and the hint %q", tc.flag, tc.value, code, errOut, tc.msg, tc.hint)
+		}
+	}
+}
+
 func TestSuggest(t *testing.T) {
 	for in, want := range map[string]string{
 		"uplod": "upload", "scna": "scan", "buz": "buzz", "inf": "info",
