@@ -237,6 +237,9 @@ func dispatch(ctx context.Context, args []string) error {
 	if isHelp(name) {
 		name, rest = args[1], []string{"-h"}
 	}
+	if name == "-version" || name == "--version" {
+		name = versionCmd.name
+	}
 	all := append(slices.Clip(commands), completionCmd)
 	i := slices.IndexFunc(all, func(c *command) bool { return c.name == name })
 	if i < 0 {
