@@ -64,6 +64,9 @@ func TestRefusalIsTyped(t *testing.T) {
 		{"pipe size", "pipe START refused: 100 bytes are not the frame size of the display", nackDevice(protocol.CmdPipeWriteStart, protocol.PipeStartNACKSize, 0), func(d *Device) error { return d.Send(raw, pipe) }},
 		{"panel busy", ErrPanelBusy.Error(), nackDevice(protocol.CmdDirectWriteStart, protocol.StartNACKPanelBusy, 0), func(d *Device) error { return d.Send(raw, UploadOptions{}) }},
 		{"migration", ErrNeedsMigration.Error(), nackDevice(protocol.CmdPipeWriteStart, protocol.StartNACKNeedsMigration, 0), func(d *Device) error { return d.Send(raw, pipe) }},
+		{"read msd", "read msd: unexpected reply ff 44", nackDevice(protocol.CmdReadMSD), func(d *Device) error { _, err := d.ReadMSD(); return err }},
+		{"read ident", "read ident refused: ff 46", nackDevice(protocol.CmdReadIdent), func(d *Device) error { _, err := d.ReadIdent(); return err }},
+		{"firmware version", "read firmware version refused: ff 43", nackDevice(protocol.CmdFirmwareVersion), func(d *Device) error { _, err := d.FirmwareVersion(); return err }},
 		{"claim mode", "command 0x0077: " + ErrClaimMode.Error(), nackDevice(protocol.CmdBuzzer, protocol.GateClaimMode), func(d *Device) error { return d.Buzzer(0, tone) }},
 	} {
 		err := c.call(c.dev)

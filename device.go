@@ -439,6 +439,9 @@ func (d *Device) FirmwareVersion() (payload.FirmwareVersion, error) {
 	if err != nil {
 		return payload.FirmwareVersion{}, err
 	}
+	if _, no := protocol.NACK(resp, protocol.CmdFirmwareVersion); no {
+		return payload.FirmwareVersion{}, badReply("read firmware version refused:", protocol.CmdFirmwareVersion, resp)
+	}
 	return payload.ParseFirmwareVersion(resp)
 }
 
@@ -601,7 +604,7 @@ func (d *Device) ReadMSD() ([]byte, error) {
 		return nil, err
 	}
 	if !protocol.IsACK(resp, protocol.CmdReadMSD) || len(resp) < 18 {
-		return nil, fmt.Errorf("read msd: unexpected reply % x", head(resp))
+		return nil, badReply("read msd: unexpected reply", protocol.CmdReadMSD, resp)
 	}
 	return resp[2:18], nil
 }
@@ -611,6 +614,9 @@ func (d *Device) ReadIdent() (payload.DeviceIdent, error) {
 	resp, err := d.roundTrip(protocol.Frame(protocol.CmdReadIdent), ackTimeout)
 	if err != nil {
 		return payload.DeviceIdent{}, err
+	}
+	if _, no := protocol.NACK(resp, protocol.CmdReadIdent); no {
+		return payload.DeviceIdent{}, badReply("read ident refused:", protocol.CmdReadIdent, resp)
 	}
 	return payload.ParseIdent(resp)
 }
