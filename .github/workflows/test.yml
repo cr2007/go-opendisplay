@@ -97,10 +97,10 @@ jobs:
           if [ "$RUNNER_OS" != "macOS" ]; then export CGO_ENABLED=0; fi
           go build -trimpath -ldflags "-s -w" -o opendisplay-bin ./cmd/opendisplay
           ./opendisplay-bin help > /dev/null
-      - uses: actions/cache/save@v6
+      - uses: ./.github/actions/save-go
         if: github.ref == 'refs/heads/main'
         with:
-          path: ${{ steps.go.outputs.paths }}
+          paths: ${{ steps.go.outputs.paths }}
           key: ${{ steps.go.outputs.key }}
 
   # The CLI tests take most of the time, so they run in two parts. -run and -skip with the same
@@ -127,10 +127,10 @@ jobs:
             cli) scripts/test-strict.sh -race -short -skip Preview ./cmd/opendisplay ;;
             libraries) scripts/test-strict.sh -race -short -skip TestMatcherAllColors $(go list ./... | grep -v '/cmd/opendisplay$') ;;
           esac
-      - uses: actions/cache/save@v6
+      - uses: ./.github/actions/save-go
         if: github.ref == 'refs/heads/main'
         with:
-          path: ${{ steps.go.outputs.paths }}
+          paths: ${{ steps.go.outputs.paths }}
           key: ${{ steps.go.outputs.key }}
 
   # The amd64 runner runs 386 code, so the 32-bit int sizes get a test run.
@@ -145,10 +145,10 @@ jobs:
           cache: int32
       - run: scripts/ci-tools.sh
       - run: GOARCH=386 scripts/test-strict.sh -short ./...
-      - uses: actions/cache/save@v6
+      - uses: ./.github/actions/save-go
         if: github.ref == 'refs/heads/main'
         with:
-          path: ${{ steps.go.outputs.paths }}
+          paths: ${{ steps.go.outputs.paths }}
           key: ${{ steps.go.outputs.key }}
 
   # A new test must fail without its change and pass 20 times under load.
