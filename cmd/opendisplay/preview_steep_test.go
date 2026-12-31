@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -19,11 +18,16 @@ func steepPreview(t *testing.T, p panel, opts ...steep.Option) *steep.Harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := previewShell
-	previewShell = func(ctx context.Context, _ *devFlags) (*shell, error) { return fakePreviewShell(ctx, p, "") }
-	t.Cleanup(func() { previewShell = old })
+	sh, err := fakePreviewShell(t.Context(), p, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	m := newPreview(t.Context(), "photo.png", src, false, false)
-	m.connect = func() tea.Msg { return connectPreview(t.Context(), &devFlags{}) }
+	m.connect = func() tea.Msg {
+		now := linkValues(sh.l)
+		now.sh = sh
+		return now
+	}
 	h := steep.NewHarness(t, m, append([]steep.Option{steep.WithWindowSize(120, 36), steep.WithTimeout(slow * 10 * time.Second)}, opts...)...)
 	m.post = func(msg tea.Msg) { h.SendProgram(msg) }
 	if dir := os.Getenv("STEEP_STILLS"); dir != "" {
@@ -44,14 +48,17 @@ func steepPreview(t *testing.T, p panel, opts ...steep.Option) *steep.Harness {
 var keepGlyphs = snapshot.WithSpinners(true)
 
 func TestSteepPreviewColourLevels(t *testing.T) {
+	t.Parallel()
 	for _, c := range []steep.ColorProfile{steep.ColorTrueColor, steep.ColorANSI256, steep.ColorANSI, steep.ColorASCII} {
 		t.Run(c.String(), func(t *testing.T) {
+			t.Parallel()
 			steepPreview(t, panel{3, 800, 480}, steep.WithColor(c)).AssertSnapshot(keepGlyphs)
 		})
 	}
 }
 
 func TestSteepPreviewZoomAndSend(t *testing.T) {
+	t.Parallel()
 	steepPreview(t, panel{3, 800, 480}, steep.WithColor(steep.ColorTrueColor)).
 		Key("z").Wait("1:1 at 358,209").
 		Key("L").Wait("1:1 at 378,209").
