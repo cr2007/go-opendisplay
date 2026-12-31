@@ -42,7 +42,7 @@ start; add TestMore 'if Double(1) == 0 { t.Fatal() }'
 expect "only a test, with a proof" pass "TestMore" $'test\n\nTest-Proof: TestMore: returned 0 from Double, and it failed'
 start; add TestMore ''; expect "a proof for another test" fail "TestMore passes without the change" $'test\n\nTest-Proof: TestMoreThan: text'
 start; printf 'package m\n\nfunc Triple(n int) int { return 3 * n }\n' > t.go; add TestTriple 'if Triple(1) != 3 { t.Fatal() }'
-expect "needs new code to build" pass "does not build without the change" "feat"
+expect "needs new code to build" pass "need the change to build: TestTriple" "feat"
 start; fix; add TestShaky 'if runs++; runs%7 == 0 { t.Fatal() }; if Double(2) != 4 { t.Fatal() }'; printf '\nvar runs int\n' >> m_test.go
 expect "not stable" fail "not stable in 20 runs under load: TestShaky" "fix"
 start; fix; printf 'package m\n\nimport ("testing"; "time")\n\nfunc TestOld(t *testing.T) {}\n' > m_test.go; add TestSlow "time.Sleep(time.Second); $good"
@@ -62,6 +62,11 @@ other() { mkdir b; printf 'package b\n\nimport "testing"\n\nfunc TestOld(t *test
 start; fix; other; add TestGood "$good"; expect "a known name in another package" fail "./b, 20 runs under load: TestOld" "fix"
 start; other; git add . && git commit -qm two; fix; git rm -qf b/b_test.go
 expect "one of two tests with the same name" fail "TestOld in ./b is gone" "fix"
+start; fix; printf 'package m\n\nfunc Triple(n int) int { return 3 * n }\n' > t.go; add TestUseless ''
+printf 'package m\n\nimport "testing"\n\nfunc TestTriple(t *testing.T) { if Triple(1) != 3 { t.Fatal() } }\n' > t_test.go
+expect "a useless test beside a file with new code" fail "TestUseless passes without the change" "feat"
+start; fix; mkdir b; printf 'package b\n\nfunc One() int { return 1 }\n' > b/b.go; printf 'package b\n\nimport "testing"\n\nfunc TestOne(t *testing.T) { if One() != 1 { t.Fatal() } }\n' > b/b_test.go
+expect "a new package" pass "need the change to build: TestOne" "feat"
 start; fix; add TestSkips 't.Skip()'; expect "a test that skips" fail "TestSkips did not run" "fix"
 start; fix; add TestBroken 'undefined()'; expect "a test that does not build" fail "undefined: undefined" "fix"
 # git log still writes when grep has its answer.

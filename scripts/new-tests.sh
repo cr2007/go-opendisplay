@@ -53,18 +53,32 @@ for dir in $(cut -d' ' -f1 "$tmp/added" | uniq); do
 	[ -z "$missing" ] || echo "./$dir: not run, another system or build tag:" $missing
 	[ -n "$here" ] || continue
 
-	# Each test runs alone on the old code, because a panic ends all.
+	# A test file that needs the change goes back to its old text, and out when that does not build.
 	bin=$tmp/$(tr / _ <<< "$dir").test
-	if (cd "$tmp/before" && go test -c -o "$bin" "./$dir") > "$tmp/out" 2>&1 && [ -x "$bin" ]; then
-		for t in $here; do
-			old=$(cd "$tmp/before/$dir" && "$bin" -test.v -test.timeout "${LIMIT:-5m}" -test.run "^$t\$" 2>&1 || true)
-			if grep -qE "^--- PASS: $t " <<< "$old" && ! has Test-Proof "$t"; then
-				fail "$t passes without the change. Make it fail there, or add the trailer \"Test-Proof: $t: what was broken\"."
-			fi
+	old=
+	while [ -d "$tmp/before/$dir" ]; do
+		if (cd "$tmp/before" && go test -c -o "$bin" "./$dir") > "$tmp/out" 2>&1; then
+			[ ! -x "$bin" ] || old=$(grep -xF "$here" <<< "$("$bin" -test.list '.*')" || true)
+			break
+		fi
+		broken=$(grep -oE '^[^ :]+_test\.go' "$tmp/out" | sort -u || true)
+		[ -n "$broken" ] || break
+		for f in $broken; do
+			cp "$tmp/before/$f" "$tmp/file"
+			git -C "$tmp/before" checkout -q "$base" -- "$f" 2>/dev/null || true
+			if cmp -s "$tmp/before/$f" "$tmp/file"; then git -C "$tmp/before" rm -qf -- "$f"; fi
 		done
-	else
-		echo "./$dir does not build without the change:" $here
-	fi
+	done
+	need=$(grep -vxF "$old" <<< "$here" || true)
+	[ -z "$need" ] || echo "./$dir: need the change to build:" $need
+
+	# Each test runs alone, because a panic ends all.
+	for t in $old; do
+		if (cd "$tmp/before/$dir" && "$bin" -test.v -test.timeout "${LIMIT:-5m}" -test.run "^$t\$" 2>&1 || true) |
+			grep -E "^--- PASS: $t " > /dev/null && ! has Test-Proof "$t"; then
+			fail "$t passes without the change. Make it fail there, or add the trailer \"Test-Proof: $t: what was broken\"."
+		fi
+	done
 
 	for _ in $(seq "${LOAD:-$((2 * $(nproc)))}"); do while :; do :; done & done
 	if go test -v -count=10 -cpu 1,4 -timeout "${LIMIT:-5m}" -run "^($(paste -sd '|' - <<< "$here"))\$" "./$dir" > "$tmp/out" 2>&1; then

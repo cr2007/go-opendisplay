@@ -118,7 +118,7 @@ Fixes with no property: the BLE and BlueZ fixes (the hardware suite covers them)
 
 19c. **Trial of the cache.** Until 20 pushes pass with no wrong result, `TEST_SHADOW` runs each package that came from the cache a second time without it. A package that then fails stops the pull request. This finds only a wrong result that matters on that day, so the audit of the files (item 19b) is the stronger proof.
 
-19d. **New tests.** `scripts/new-tests.sh` runs each new test on the old code, where it must fail, and 20 times under load, where it must pass. A test for behaviour that was right before needs the trailer `Test-Proof: NAME: what was broken to see it fail`; a removed test needs `Test-Removed: NAME: why nothing is lost`. Limits: it does not see a new case in an old test or a test behind a build tag, a test that does not build on the old code counts as a fail, and 20 runs find a fault of 1 in 48 runs only 1 time in 3.
+19d. **New tests.** `scripts/new-tests.sh` runs each new test on the old code, where it must fail, and 20 times under load, where it must pass. A test for behaviour that was right before needs the trailer `Test-Proof: NAME: what was broken to see it fail`; a removed test needs `Test-Removed: NAME: why nothing is lost`. Limits: it does not see a new case in an old test or a test behind a build tag, a test file that does not build on the old code counts as a fail, and 20 runs find a fault of 1 in 48 runs only 1 time in 3.
 
 19e. **Failure on `main`.** `scripts/ci-alert.sh` opens one issue with the failed tests, the last commit that passed and the first commit after it. The next pass closes it.
 
