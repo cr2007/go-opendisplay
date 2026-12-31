@@ -18,7 +18,7 @@ import (
 
 type panel struct{ scheme, w, h int }
 
-var mono = panel{0, 800, 480}
+var mono, small = panel{0, 800, 480}, panel{0, 296, 128}
 
 func (p panel) String() string { return fmt.Sprintf("%d %dx%d", p.scheme, p.w, p.h) }
 
