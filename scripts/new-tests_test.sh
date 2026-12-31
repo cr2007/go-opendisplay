@@ -47,11 +47,29 @@ start; fix; add TestShaky 'if runs++; runs%7 == 0 { t.Fatal() }; if Double(2) !=
 expect "not stable" fail "not stable in 20 runs under load: TestShaky" "fix"
 start; fix; printf 'package m\n\nimport ("testing"; "time")\n\nfunc TestOld(t *testing.T) {}\n' > m_test.go; add TestSlow "time.Sleep(time.Second); $good"
 LIMIT=2s expect "too slow" fail "needs more than 5 min" "fix"
-start; fix; printf 'package m\n' > m_test.go; expect "a removed test" fail "TestOld is gone" "fix"
+start; fix; printf 'package m\n' > m_test.go; expect "a removed test" fail "TestOld in ./. is gone" "fix"
 start; fix; printf 'package m\n' > m_test.go
 expect "a removed test with a reason" pass "" $'fix\n\nTest-Removed: TestOld: TestGood holds the same rule'
 start; fix; printf '//go:build windows\n\npackage m\n\nimport "testing"\n\nfunc TestWin(t *testing.T) {}\n' > w_test.go
-expect "a test of another system" pass "not on this system: TestWin" "fix"
+expect "a test of another system" pass "another system or build tag: TestWin" "fix"
+
+# The old and the new file of a rename hold the same tests.
+start; fix; git mv m_test.go n_test.go; printf '\nfunc TestUseless(t *testing.T) {}\n' >> n_test.go
+expect "a renamed file" fail "TestUseless passes without the change" "fix"
+start; fix; add TestCrash 'if Double(2) != 4 { panic("old") }'; add TestUseless ''
+expect "a crash beside a useless test" fail "TestUseless passes without the change" "fix"
+other() { mkdir b; printf 'package b\n\nimport "testing"\n\nfunc TestOld(t *testing.T) {}\n' > b/b_test.go; }
+start; fix; other; add TestGood "$good"; expect "a known name in another package" fail "./b, 20 runs under load: TestOld" "fix"
+start; other; git add . && git commit -qm two; fix; git rm -qf b/b_test.go
+expect "one of two tests with the same name" fail "TestOld in ./b is gone" "fix"
+start; fix; add TestSkips 't.Skip()'; expect "a test that skips" fail "TestSkips did not run" "fix"
+start; fix; add TestBroken 'undefined()'; expect "a test that does not build" fail "undefined: undefined" "fix"
+# git log still writes when grep has its answer.
+start; printf 'package m\n' > m_test.go; git commit -qam two
+for i in $(seq 60); do git commit -q --allow-empty -m "$i"; done
+git commit -q --allow-empty -m $'last\n\nTest-Removed: TestOld: text'
+many() { for _ in $(seq 60); do "$root/scripts/new-tests.sh" HEAD~62 > /dev/null 2>&1 || return 1; done; }
+if many; then echo "ok   a trailer in a long history"; else echo "FAIL a trailer in a long history"; : > "$res/many"; fi
 
 wait
 [ -z "$(ls "$res")" ]
