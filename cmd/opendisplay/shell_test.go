@@ -62,6 +62,7 @@ type fakeDisplay struct {
 	out         string
 	onStart     func()
 	msd         []byte
+	msdReads    int
 	onClose     func()
 	direct      bool
 	hold, drop  uint16
@@ -131,6 +132,7 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.cfg = nil
 		f.notes <- fwsim.ACK(protocol.CmdConfigClear)
 	case protocol.CmdReadMSD:
+		f.msdReads++
 		f.notes <- append([]byte{0x00, 0x44}, f.msd...)
 	case protocol.CmdReboot:
 		f.reboots++
