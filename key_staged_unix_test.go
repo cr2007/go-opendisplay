@@ -4,6 +4,7 @@ package opendisplay
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,44 @@ func TestStagedKeyIsAsPrivateAsTheKeyFile(t *testing.T) {
 		if got := asPrivate(c.owner, c.mode, c.fileOwner, c.fileMode, c.runBy); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// TestFailedPromoteKeepsTheStagedKey checks that a staged key stays on the disk
+// when the key file cannot take it. The key file is a pipe that gives the old key
+// and is a folder before the save.
+func TestFailedPromoteKeepsTheStagedKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "k")
+	staged := bytes.Repeat([]byte{2}, 16)
+	if err := SaveKey(path+".new", staged); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	swapped := make(chan error, 1)
+	go func() {
+		w, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			swapped <- err
+			return
+		}
+		err = errors.Join(os.Remove(path), os.Mkdir(path, 0o700))
+		_, werr := w.WriteString(strings.Repeat("01", 16))
+		swapped <- errors.Join(err, werr, w.Close())
+	}()
+	err := PromoteKey(path)
+	if fi, serr := os.Stat(path); serr != nil || !fi.IsDir() {
+		t.Fatalf("the promote did not read the old key: %v, %v", err, serr)
+	}
+	if err := <-swapped; err != nil {
+		t.Fatal(err)
+	}
+	if err == nil {
+		t.Error("no error, but the key file did not take the new key")
+	}
+	if got, err := LoadKey(path+".new", ""); !bytes.Equal(got, staged) {
+		t.Errorf("the staged key is lost: %v", err)
 	}
 }
 
