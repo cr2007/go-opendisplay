@@ -364,10 +364,12 @@ func lastFrame(err error, last bool, result string) error {
 }
 
 // dropped gives [ErrDisconnected] when the link closed after the write error
-// err, else err.
+// err, else err after 1 s. It drops the replies that still wait.
 func (d *Device) dropped(err error) error {
-	if _, rerr := d.read(time.Second); errors.Is(rerr, ErrDisconnected) {
-		return ErrDisconnected
+	for end := time.Now().Add(time.Second); time.Until(end) > 0; {
+		if _, rerr := d.read(time.Until(end)); errors.Is(rerr, ErrDisconnected) {
+			return ErrDisconnected
+		}
 	}
 	return err
 }

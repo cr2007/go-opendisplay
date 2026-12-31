@@ -144,6 +144,7 @@ func TestDropInEachUploadStage(t *testing.T) {
 		{"before the START reply", protocol.CmdPipeWriteStart, 1, false, 0, false},
 		{"after the START reply", protocol.CmdPipeWriteData, 1, true, 0, false},
 		{"in the data", protocol.CmdPipeWriteData, 3, false, 0, false},
+		{"in the data, an ACK waits", protocol.CmdPipeWriteData, 10, true, 0, false},
 		{"after the data", protocol.CmdPipeWriteEnd, 1, true, 0, false},
 		{"before the END reply", protocol.CmdPipeWriteEnd, 1, false, 0, true},
 		{"before the refresh result", protocol.CmdPipeWriteEnd, 1, false, 1, true},
