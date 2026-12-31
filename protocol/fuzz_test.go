@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 )
 
@@ -48,8 +49,10 @@ func FuzzParseAuth(f *testing.F) {
 	f.Add(append([]byte{0x00, 0x50, AuthOK}, make([]byte, 20)...))
 	f.Add(append([]byte{0x80, 0x50, AuthOK}, make([]byte, 16)...))
 	f.Add([]byte{0x00, 0x50, 0x01})
+	f.Add(append([]byte{0x00, 0x50, AuthOK}, make([]byte, 15)...))
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, frame []byte) {
+		frame = slices.Clip(frame)
 		nonce, id, err := ParseAuthChallenge(frame)
 		if err == nil {
 			wantID := []byte{0, 0, 0, 1}
@@ -74,7 +77,9 @@ func FuzzParsePipe(f *testing.F) {
 	f.Add([]byte{0x00, 0x81, 5, 1, 0, 0, 0})
 	f.Add([]byte{0xFF, 0x81, 3, 5, 1, 0, 0, 0})
 	f.Add([]byte{0x00, 0x82})
+	f.Add([]byte{0x00, 0x80, 1, 8, 4, 0x00, 0x01})
 	f.Fuzz(func(t *testing.T, frame []byte) {
+		frame = slices.Clip(frame)
 		ParsePipeStart(frame)
 		switch ClassifyPipe(frame) {
 		case PipeACK:
