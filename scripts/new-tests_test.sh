@@ -45,6 +45,8 @@ start; printf 'package m\n\nfunc Triple(n int) int { return 3 * n }\n' > t.go; a
 expect "needs new code to build" pass "does not build without the change" "feat"
 start; fix; add TestShaky 'if runs++; runs%7 == 0 { t.Fatal() }; if Double(2) != 4 { t.Fatal() }'; printf '\nvar runs int\n' >> m_test.go
 expect "not stable" fail "not stable in 20 runs under load: TestShaky" "fix"
+start; fix; printf 'package m\n\nimport ("testing"; "time")\n\nfunc TestOld(t *testing.T) {}\n' > m_test.go; add TestSlow "time.Sleep(time.Second); $good"
+LIMIT=2s expect "too slow" fail "needs more than 5 min" "fix"
 start; fix; printf 'package m\n' > m_test.go; expect "a removed test" fail "TestOld is gone" "fix"
 start; fix; printf 'package m\n' > m_test.go
 expect "a removed test with a reason" pass "" $'fix\n\nTest-Removed: TestOld: TestGood holds the same rule'

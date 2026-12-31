@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Checks the tests that the commits since BASE add or remove. Usage: scripts/new-tests.sh BASE
-#   - A new test must pass 20 times under CPU load, with the race detector.
+#   - A new test must pass 20 times under CPU load, on 1 and 4 CPUs, in 5 min for a package.
+#     The race job runs it with the race detector.
 #   - A new test must fail on the code of BASE. If it passes there, a commit needs the trailer
 #     "Test-Proof: NAME: what was broken to see it fail".
 #   - A removed test needs the trailer "Test-Removed: NAME: why nothing is lost".
-# It does not see a new case in an old test. LOAD is the count of busy loops.
+# It does not see a new case in an old test. LOAD is the count of busy loops, LIMIT the 5 min.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 base=$(git merge-base "$1" HEAD) head=$(git rev-parse HEAD)
@@ -47,11 +48,14 @@ for dir in $(git grep -lE "^func ($(paste -sd '|' - <<< "$added"))\(" "$head" --
 		fi
 	done
 	for _ in $(seq "${LOAD:-$((2 * $(nproc)))}"); do while :; do :; done & done
-	if go test -race -count=10 -cpu 1,4 -run "$run" "./$dir" > "$tmp/out" 2>&1; then
+	if go test -count=10 -cpu 1,4 -timeout "${LIMIT:-5m}" -run "$run" "./$dir" > "$tmp/out" 2>&1; then
 		echo "ok   ./$dir, 20 runs under load: $(paste -sd ' ' - <<< "$here")"
+	elif grep -q '^panic: test timed out' "$tmp/out"; then
+		echo "FAIL ./$dir needs more than 5 min for 20 runs under load. Make these tests shorter: $(paste -sd ' ' - <<< "$here")"
+		bad=1
 	else
 		echo "FAIL ./$dir is not stable in 20 runs under load: $(paste -sd ' ' - <<< "$here")"
-		tail -40 "$tmp/out"
+		grep -E '^ *--- FAIL|^panic:|^ +[a-z0-9_]+_test\.go:' "$tmp/out" | sed 40q || true
 		bad=1
 	fi
 	calm
