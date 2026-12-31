@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,7 +36,7 @@ func TestFontsLinkAlone(t *testing.T) {
 					return true
 				}
 				sel, _ := call.Fun.(*ast.SelectorExpr)
-				if sel == nil || sel.Sel.Name != "New" {
+				if sel == nil || types.ExprString(sel) != "errors.New" {
 					t.Errorf("%s: a call at start; only errors.New is free", fset.Position(call.Pos()))
 				}
 				return true

@@ -2,13 +2,11 @@ package main
 
 import (
 	"bytes"
-	"go/parser"
-	"go/token"
 	"image"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	opendisplay "github.com/cr2007/go-opendisplay"
@@ -60,22 +58,11 @@ func TestRenderDemo(t *testing.T) {
 
 // TestCLIHasNoFonts keeps package screen and its 2.2 MB of fonts out of the program.
 func TestCLIHasNoFonts(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil || len(files) == 0 {
-		t.Fatal("no source files", err)
+	deps, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, i := range f.Imports {
-			if i.Path.Value == `"github.com/cr2007/go-opendisplay/screen"` {
-				t.Errorf("%s imports package screen", name)
-			}
-		}
+	if !bytes.Contains(deps, []byte("go-opendisplay/imaging\n")) || bytes.Contains(deps, []byte("go-opendisplay/screen\n")) {
+		t.Errorf("the program must link package imaging and not package screen; it links\n%s", deps)
 	}
 }
