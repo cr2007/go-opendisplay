@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -140,8 +141,8 @@ func joined(fn func(Found)) (call func(Found), end func()) {
 	return call, end
 }
 
-// Rebooted reports the reboot flag of the advert in MSD: the display restarted
-// and shows its boot screen, so the next upload must be a full frame.
+// Rebooted reports the reboot flag of the advert in MSD: the display restarted or got a new
+// config, and can show its boot screen. Set it in [opendisplay.UploadOptions].
 func (f Found) Rebooted() bool {
 	a, err := advert.Parse(f.MSD)
 	return err == nil && a.RebootFlag
@@ -274,11 +275,72 @@ func FindTarget(ctx context.Context, target string) (Found, error) {
 	return f, cmp.Or(ctx.Err(), err)
 }
 
+// FindDefault finds the display for an empty target. With one key file in the default key
+// folder, it gives the display of that key as soon as it answers, and any other one only
+// after 20 s. With none or more, it is [FindTarget] with "".
+func FindDefault(ctx context.Context) (Found, error) {
+	f, err := findDefault(ctx, Scan)
+	return f, cmp.Or(ctx.Err(), err)
+}
+
+func findDefault(ctx context.Context, scan func(context.Context, func(Found)) error) (Found, error) {
+	own := onlyKey()
+	if own == "" {
+		return findOnly(ctx, scan)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var hit *Found
+	seen := map[string]Found{}
+	err := scan(ctx, func(f Found) {
+		seen[f.Address] = f
+		if hit == nil && opendisplay.KeyPath(f.Address) == own {
+			hit = &f
+			cancel()
+		}
+	})
+	if hit != nil {
+		return *hit, nil
+	}
+	if err != nil {
+		return Found{}, err
+	}
+	return only(slices.Collect(maps.Values(seen)))
+}
+
+// onlyKey gives the path of the key file in the default key folder, or "" when the folder
+// holds none or more than one.
+func onlyKey() string {
+	path := opendisplay.KeyPath("")
+	if path == "" {
+		return ""
+	}
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	only := ""
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".key") {
+			continue
+		}
+		if only != "" {
+			return ""
+		}
+		only = filepath.Join(filepath.Dir(path), e.Name())
+	}
+	return only
+}
+
 // Open finds a display with [FindTarget] and opens it with [OpenWith]. keyPath
-// "" means the default key file, and then [opendisplay.CheckNamed] applies. It
-// reads no environment variable. To reconnect, close the device and call Open again.
+// "" means the default key file, and then [opendisplay.CheckNamed] applies, and an empty
+// target uses [FindDefault]. It reads no environment variable. To reconnect, close the
+// device and call Open again.
 func Open(ctx context.Context, target, keyPath string) (*opendisplay.Device, Found, error) {
-	f, err := FindTarget(ctx, target)
+	var f Found
+	var err error
+	if target == "" && keyPath == "" {
+		f, err = FindDefault(ctx)
+	} else {
+		f, err = FindTarget(ctx, target)
+	}
 	if err != nil {
 		return nil, f, err
 	}

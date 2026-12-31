@@ -14,7 +14,7 @@ for f in "$dir"/*.tla; do
   cp Link.tla LinkTrace.tla "$dir/$n/"
   cp LinkTrace.cfg.in "$dir/$n/LinkTrace.cfg"
   cp "$f" "$dir/$n/TraceData.tla"
-  out=$(cd "$dir/$n" && java -Xmx1500m -XX:+UseParallelGC -cp "$TLC" tlc2.TLC -deadlock -noGenerateSpecTE -workers auto LinkTrace.tla 2>&1) || true
+  out=$(cd "$dir/$n" && java -Xmx1500m -XX:+UseParallelGC -cp "$TLC" tlc2.TLC -deadlock -workers auto LinkTrace.tla 2>&1) || true
   case "$n:$out" in
     good*"Invariant NotAtTheEnd is violated"*) echo "ok   $n: the model allows this run" ;;
     bad*"No error has been found"*) echo "ok   $n: refused" ;;

@@ -48,6 +48,22 @@ func sec2Fake(t *testing.T, key []byte, state byte) *fakeFW {
 	return fw
 }
 
+// openSession gives the session that the display holds, a nil pointer for none.
+func (f *fakeFW) openSession() any {
+	if f.sec2 != nil {
+		return f.sec2.sess
+	}
+	return f.sess
+}
+
+// endSession ends the session on the display. The client gets no word of it.
+func (f *fakeFW) endSession() {
+	f.sess = nil
+	if f.sec2 != nil {
+		f.sec2.sess = nil
+	}
+}
+
 func TestSec2PipeUpload(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 16)
 	fw := sec2Fake(t, key, secClaimed)
@@ -124,11 +140,7 @@ func TestDroppedSessionRecovers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
-		if fw.sec2 != nil {
-			fw.sec2.sess = nil
-		} else {
-			fw.sess = nil
-		}
+		fw.endSession()
 		data := panel()
 		if err := d.Send(Frame{Data: data}, UploadOptions{}); !errors.Is(err, ErrSessionLost) {
 			t.Fatalf("SEC2 %v: got %v, want ErrSessionLost", fw.sec2 != nil, err)

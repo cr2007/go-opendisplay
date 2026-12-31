@@ -13,8 +13,8 @@ var volumeCmd = &command{
 	name: "volume", args: "[flags]",
 	summary: "Show or set the buzzer volume.",
 	details: `volume shows the buzzer duty cycle. With -set, it writes a new duty cycle
-into the device config and restarts the display to apply it. 50 is the
-loudest; a lower value is quieter.`,
+into the device config; the next tone uses it. 50 is the loudest; a lower
+value is quieter.`,
 	examples: []string{"opendisplay volume", "opendisplay volume -set 10"},
 	link:     true,
 	flags:    volumeFlags,
@@ -22,7 +22,7 @@ loudest; a lower value is quieter.`,
 
 // volumeFlags adds -set to fs and gives the body of volume.
 func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
-	set := fs.Int("set", 0, "set the volume to `PERCENT`, 1 to 50, and restart the display")
+	set := fs.Int("set", 0, "set the volume to `PERCENT`, 1 to 50")
 	return func(ctx context.Context, _ []string, open opener) error {
 		// Step 1: check the -set value
 		want := -1
@@ -58,24 +58,20 @@ func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 			return err
 		}
 		st.stage("")
-		fmt.Fprintf(stdout, "Volume set to %d%%. The display restarts to apply it.\n", want)
+		fmt.Fprintf(stdout, "Volume set to %d%%.\n", want)
 		return nil
 	}
 }
 
-// setVolume writes the buzzer volume and restarts the display. It marks l as closing.
+// setVolume writes the buzzer volume. The next command reads the config again.
 func setVolume(l *link, percent int) error {
 	c, err := l.config()
 	if err != nil {
 		return err
 	}
-	st.stage("Writing config and restarting")
+	st.stage("Writing config")
 	l.cfg = nil
-	if err := l.dev.SetBuzzerVolume(c, percent); err != nil {
-		return err
-	}
-	l.closing = true
-	return nil
+	return l.dev.SetBuzzerVolume(c, percent)
 }
 
 // duty gives the duty percent of b, or 50 when b holds no value from 1 to 100.

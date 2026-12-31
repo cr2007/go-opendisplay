@@ -62,6 +62,7 @@ type fakeDisplay struct {
 	out         string
 	onStart     func()
 	msd         []byte
+	msdReads    int
 	onClose     func()
 	direct      bool
 	hold, drop  uint16
@@ -131,6 +132,7 @@ func (f *fakeDisplay) Write(frame []byte, _ bool) error {
 		f.cfg = nil
 		f.notes <- fwsim.ACK(protocol.CmdConfigClear)
 	case protocol.CmdReadMSD:
+		f.msdReads++
 		f.notes <- append([]byte{0x00, 0x44}, f.msd...)
 	case protocol.CmdReboot:
 		f.reboots++
@@ -322,12 +324,33 @@ func TestShellLongMelody(t *testing.T) {
 	}
 }
 
+func TestRefusedMelodyPartHasItsNumber(t *testing.T) {
+	const reason = "buzzer command refused: it is too short"
+	for _, c := range []struct {
+		notes int
+		want  string
+	}{{1, reason}, {250, "part 2 of 3 of the melody: " + reason}} {
+		s, fd, _, _, errOut := fakeShell(t)
+		wait = func(context.Context, time.Duration) error { fd.refuse = protocol.CmdBuzzer; return nil }
+		t.Cleanup(func() { wait = sleepCtx })
+		if c.notes == 1 {
+			fd.refuse = protocol.CmdBuzzer
+		}
+		err := s.run(strings.NewReader("buzz -melody '" + strings.Repeat("A5:100 ", c.notes) + "'\n"))
+		text := fmt.Sprint(err, errOut)
+		wrongText := err == nil || !strings.Contains(text, c.want) || strings.Contains(text, "part 1")
+		if wrongText {
+			t.Errorf("%d notes: %v\n%s, want %q", c.notes, err, errOut, c.want)
+		}
+	}
+}
+
 func TestShellVolume(t *testing.T) {
 	s, fd, _, out, errOut := fakeShell(t)
 	if err := s.run(strings.NewReader("volume\nvolume -set 10\n")); err != nil {
 		t.Fatalf("run: %v\n%s", err, errOut)
 	}
-	if !strings.Contains(out.String(), "50%") || !strings.Contains(out.String(), "10%") {
+	if !strings.Contains(out.String(), "50%") || !strings.HasSuffix(out.String(), "Volume set to 10%.\n") {
 		t.Errorf("output %q, want the old 50%% and the new 10%%", out)
 	}
 	c, err := config.Parse(fd.written, false)
@@ -335,9 +358,9 @@ func TestShellVolume(t *testing.T) {
 		t.Fatalf("written config: %v (%d bytes)", err, len(fd.written))
 	}
 	d := c.Buzzers[0].DutyPercent
-	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1
+	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 0
 	if wrongWrite {
-		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 1", d, c.Buzzers[0].DrivePin, fd.reboots)
+		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 0", d, c.Buzzers[0].DrivePin, fd.reboots)
 	}
 }
 
@@ -409,7 +432,7 @@ func TestShellRestartMarksLink(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := line != "buzz"; l.closing != want {
+		if want := line == "reboot" || line == "sleep"; l.closing != want {
 			t.Errorf("%s: closing %v, want %v", line, l.closing, want)
 		}
 	}

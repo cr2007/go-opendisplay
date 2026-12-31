@@ -36,8 +36,6 @@ command, and so does `-h` at the end of a command. `opendisplay --version` shows
 | Make a demo status board (800x480), send its exact dots | `opendisplay render-demo board.png`, then `opendisplay upload -exact board.png` |
 | Send one raw command | `opendisplay raw -cmd 0043` |
 
-`volume -set` restarts the display.
-
 Firmware 3.x only. To claim a display is to give it a key, so that only a program with this key can use it:
 
 | To do this | Run this |
@@ -52,10 +50,15 @@ With one display in range, you need no flag. The CLI looks in this order:
 
 1. `-d ADDRESS`, or `-d NAME` with the name that `scan` shows.
 2. The variable `OPENDISPLAY_DEVICE`.
-3. The only display that answers the scan.
+3. The display of your only key file. The CLI starts as soon as that display answers.
+4. The only display that answers the scan.
 
-The scan takes 5 s. When no display answers in that time, the CLI waits up to 20 s for the first one. When several
-displays answer, it lists them and asks for `-d`.
+Step 3 needs exactly one key file in the [default folder](#encryption-key-firmware-2x). The CLI waits up to 20 s for that
+display. These skip step 3: `claim`, `rotate-key`, `unclaim`, `write-config`, and a command with `-key-file` or
+`OPENDISPLAY_KEY_FILE`.
+
+The scan of step 4 takes 5 s. When no display answers in that time, the CLI waits up to 20 s for the first one. When
+several displays answer, it lists them and asks for `-d`.
 
 ## Send an image
 
@@ -132,7 +135,7 @@ about 0.1 s.
 | `z` | Show the dots of the panel 1:1. Shift with an arrow, or `H` `J` `K` `L`, moves the view |
 | `s` | Send the image. After a failed connect: connect again. Your settings stay. When the link dropped and the panel settings changed meanwhile, `s` first shows the new image: press it again to send |
 | `b` | Beep |
-| `enter` | Write a new buzzer volume. This restarts the display |
+| `enter` | Write a new buzzer volume to the display |
 | `q` | Quit. When a send or a volume write runs, a line then says how it ended |
 
 The settings are in four groups: ink (dither mode, palette), place (fit, rotation), light (exposure, saturation, tone,
@@ -187,6 +190,17 @@ opendisplay buzz                  # 0.1 s, not 7 to 13 s
 opendisplay upload photo.png
 ```
 
+With `serve`, a changed picture is on the panel in about 3 s:
+
+| How you send the change (`upload -state FILE`) | Time to the new picture |
+|---|---|
+| One command, no address, several key files or none | 11.6 s |
+| One command with `-d ADDRESS`, or with one key file | 7.6 s |
+| Through `serve` | 3.3 s |
+
+These are medians of 17, 24 and 16 runs on the [tested display](hardware.md) with firmware 2.27.1. A single command
+varies much (6 to 18 s), because the display sends one Bluetooth message each second and the computer misses some.
+
 | Command | While `serve` runs |
 |---|---|
 | `info`, `upload`, `buzz`, `volume`, `export-config`, `backup-config`, `reboot`, `sleep`, `raw` | Use the connection of `serve`, one at a time |
@@ -196,6 +210,36 @@ opendisplay upload photo.png
 The output and the exit status come back to the call that you made. File names are relative to the folder of that call.
 Ctrl-C in the call stops only its command. A lost connection comes back before the next command. `serve` uses its own key,
 so `-key-file` in the call has no effect.
+
+### Start it at each login (Linux)
+
+Write this text to `~/.config/systemd/user/opendisplay.service`. Change the path when your program is in another folder:
+
+```ini
+[Unit]
+Description=Keep the connection to the display open
+
+[Service]
+ExecStart=%h/go/bin/opendisplay serve
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+```
+
+Then start it:
+
+```sh
+systemctl --user enable --now opendisplay
+systemctl --user stop opendisplay      # before write-config, claim, rotate-key, unclaim, shell or preview
+```
+
+A service does not read your shell startup files. With several displays, add `-d ADDRESS` to the `ExecStart` line.
+
+`serve` sends one short command each minute, because the display drops a connection that is silent for 2 minutes. It does
+not do this for a display on battery that has a deep sleep time. That display goes to sleep, and a command then works
+only while it is awake.
 
 ### Where the socket is
 

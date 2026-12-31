@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	opendisplay "github.com/cr2007/go-opendisplay"
 )
 
 func TestOnly(t *testing.T) {
@@ -126,5 +128,65 @@ func TestFindOnlyWaitsForALateDisplay(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestFindDefaultStopsAtTheDisplayOfTheOnlyKey(t *testing.T) {
+	a := Found{Name: "OD111111", Address: "AA:BB:CC:DD:EE:01"}
+	b := Found{Name: "OD222222", Address: "AA:BB:CC:DD:EE:02"}
+	const s = time.Second
+	both := []advertAt{{1 * s, b}, {2 * s, a}}
+	for _, c := range []struct {
+		name    string
+		keys    []Found
+		adverts []advertAt
+		want    string
+		took    time.Duration
+	}{
+		{"its display alone", []Found{a}, []advertAt{{1 * s, a}}, a.Address, 1 * s},
+		{"another display first", []Found{a}, both, a.Address, 2 * s},
+		{"its display after 5 s", []Found{a}, []advertAt{{7 * s, a}}, a.Address, 7 * s},
+		{"its display after 5 s, another one first", []Found{a}, []advertAt{{1 * s, b}, {6 * s, a}}, a.Address, 6 * s},
+		{"only another display", []Found{a}, []advertAt{{1 * s, b}}, b.Address, 20 * s},
+		{"no key", nil, []advertAt{{1 * s, a}}, a.Address, 5 * s},
+		{"two keys", []Found{a, b}, both, "several", 5 * s},
+		{"two keys, one display", []Found{a, b}, []advertAt{{1 * s, a}}, a.Address, 5 * s},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			for _, f := range c.keys {
+				if err := opendisplay.SaveKey(opendisplay.KeyPath(f.Address), make([]byte, 16)); err != nil {
+					t.Fatal(err)
+				}
+				if err := opendisplay.SaveKey(opendisplay.KeyPath(f.Address)+".old", make([]byte, 16)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				f, err := findDefault(t.Context(), scanAt(c.adverts))
+				took, got := time.Since(start), f.Address
+				if _, ok := errors.AsType[*SeveralError](err); ok {
+					got = "several"
+				}
+				if got != c.want || took != c.took {
+					t.Errorf("got %q (%v) after %v, want %q after %v", got, err, took, c.want, c.took)
+				}
+			})
+		})
+	}
+}
+
+func TestFindDefaultNeedsAHomeForTheOnlyKey(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	t.Chdir(t.TempDir())
+	if err := opendisplay.SaveKey("AABBCCDDEE01.key", make([]byte, 16)); err != nil {
+		t.Fatal(err)
+	}
+	if got := onlyKey(); got != "" {
+		t.Errorf("only key %q with no home folder, want none", got)
 	}
 }

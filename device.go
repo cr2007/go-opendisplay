@@ -59,15 +59,40 @@ var (
 	ErrAuthRequired   = errors.New("opendisplay: device requires an encryption key")
 	ErrIntegrity      = errors.New("opendisplay: device could not decrypt the command (not executed)")
 	ErrRefreshTimeout = errors.New("opendisplay: display refresh timed out (0x74)")
-	ErrRefreshFailed  = errors.New("opendisplay: display refresh failed; the display refused it after it took the frame")
-	ErrNoConfig       = errors.New("opendisplay: the display holds no config")
-	ErrNeedsMigration = errors.New("opendisplay: device needs a firmware 3.0 config migration")
-	ErrPanelBusy      = errors.New("opendisplay: panel is busy")
+	ErrRefreshFailed  = refused("opendisplay: display refresh failed; the display refused it after it took the frame")
+	ErrNoConfig       = refused("opendisplay: the display holds no config")
+	ErrNeedsMigration = refused("opendisplay: device needs a firmware 3.0 config migration")
+	ErrPanelBusy      = refused("opendisplay: panel is busy")
 	ErrUnclaimed      = errors.New("opendisplay: the display says that it is unclaimed, so the key is not in use. Keep the key file: a display that is not yours can also say this. After a factory reset, claim the display again")
-	ErrClaimMode      = errors.New("opendisplay: the display is in claim mode and refuses this command; claim it or leave claim mode")
-	ErrClaimFirst     = errors.New("opendisplay: the display is not claimed and refuses this command; claim it first")
-	ErrQuarantined    = errors.New("opendisplay: a claim failed less than 10 minutes ago and the display refuses this command; wait, power-cycle it, or claim it")
+	ErrClaimMode      = refused("opendisplay: the display is in claim mode and refuses this command; claim it or leave claim mode")
+	ErrClaimFirst     = refused("opendisplay: the display is not claimed and refuses this command; claim it first")
+	ErrQuarantined    = refused("opendisplay: a claim failed less than 10 minutes ago and the display refuses this command; wait, power-cycle it, or claim it")
 )
+
+// ErrRefused matches each error for a command that the display answered with a refusal (NACK),
+// also [ErrPanelBusy], [ErrNoConfig] and the other errors above that say so. A lost link, a
+// timeout, a key problem and a [Sec2Error] do not match.
+var ErrRefused = errors.New("opendisplay: the display refused the command")
+
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// Is makes a refusal match [ErrRefused].
+func (refusal) Is(target error) bool { return target == ErrRefused }
+
+// refused gives an error with text that matches [ErrRefused].
+func refused(text string) error { return refusal(text) }
+
+// badReply gives the error for a reply resp that is not the ACK of op: text and the head of
+// resp. It is a refusal when resp is a NACK of op.
+func badReply(text string, op uint16, resp []byte) error {
+	text = fmt.Sprintf("%s % x", text, head(resp))
+	if _, ok := protocol.NACK(resp, op); ok {
+		return refused(text)
+	}
+	return errors.New(text)
+}
 
 type frameRW interface {
 	write(frame []byte, withResponse bool) error
@@ -339,10 +364,12 @@ func lastFrame(err error, last bool, result string) error {
 }
 
 // dropped gives [ErrDisconnected] when the link closed after the write error
-// err, else err.
+// err, else err after 1 s. It drops the replies that still wait.
 func (d *Device) dropped(err error) error {
-	if _, rerr := d.read(time.Second); errors.Is(rerr, ErrDisconnected) {
-		return ErrDisconnected
+	for end := time.Now().Add(time.Second); time.Until(end) > 0; {
+		if _, rerr := d.read(time.Until(end)); errors.Is(rerr, ErrDisconnected) {
+			return ErrDisconnected
+		}
 	}
 	return err
 }
@@ -412,6 +439,9 @@ func (d *Device) FirmwareVersion() (payload.FirmwareVersion, error) {
 	if err != nil {
 		return payload.FirmwareVersion{}, err
 	}
+	if _, no := protocol.NACK(resp, protocol.CmdFirmwareVersion); no {
+		return payload.FirmwareVersion{}, badReply("read firmware version refused:", protocol.CmdFirmwareVersion, resp)
+	}
 	return payload.ParseFirmwareVersion(resp)
 }
 
@@ -465,7 +495,7 @@ func (d *Device) readConfigOnce() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if code, refused := protocol.NACK(resp, protocol.CmdConfigRead); refused && code == 0 {
+	if code, ok := protocol.NACK(resp, protocol.CmdConfigRead); ok && code == 0 {
 		return nil, ErrNoConfig
 	}
 	var r protocol.ConfigReader
@@ -476,8 +506,8 @@ func (d *Device) readConfigOnce() ([]byte, error) {
 			return r.Bytes(), nil
 		}
 		if err != nil {
-			if _, refused := protocol.NACK(resp, protocol.CmdConfigRead); refused {
-				return nil, err
+			if _, ok := protocol.NACK(resp, protocol.CmdConfigRead); ok {
+				return nil, refused(err.Error())
 			}
 			return nil, fmt.Errorf("%w: %w", errConfigPart, err)
 		}
@@ -509,6 +539,7 @@ func (d *Device) Config() (*config.Config, error) {
 }
 
 // WriteConfig writes a raw TLV config (0x0041, then 0x0042 chunks).
+// The next [Device.Update] sends the whole picture: a save can bring the boot screen.
 // It fails above [config.MaxConfigSize] bytes, or when [Transport.MaxFrame] cannot carry the first frame.
 // A firmware 2.x display ends the session when it saves the config, so the next command opens a new one.
 func (d *Device) WriteConfig(data []byte) error {
@@ -535,7 +566,9 @@ func (d *Device) WriteConfig(data []byte) error {
 
 // configChanged makes the next command open a new 2.x session, also after a lost reply: the new
 // config can turn the encryption off, and the display then reads a sealed frame as plain bytes.
+// The next Update sends the whole picture (ADR 11 item 5).
 func (d *Device) configChanged() {
+	d.etagLost = true
 	if d.sess != nil && !d.sec2 {
 		d.lost = true
 	}
@@ -552,7 +585,7 @@ func (d *Device) expectConfigACK(frame []byte, op uint16) error {
 		return err
 	}
 	if code, ok := protocol.NACK(resp, op); ok {
-		return fmt.Errorf("config write refused by device (0x%02x)", code)
+		return refused(fmt.Sprintf("config write refused by device (0x%02x)", code))
 	}
 	if !protocol.IsACK(resp, op) {
 		return fmt.Errorf("config write: unexpected reply % x", head(resp))
@@ -574,7 +607,7 @@ func (d *Device) ReadMSD() ([]byte, error) {
 		return nil, err
 	}
 	if !protocol.IsACK(resp, protocol.CmdReadMSD) || len(resp) < 18 {
-		return nil, fmt.Errorf("read msd: unexpected reply % x", head(resp))
+		return nil, badReply("read msd: unexpected reply", protocol.CmdReadMSD, resp)
 	}
 	return resp[2:18], nil
 }
@@ -584,6 +617,9 @@ func (d *Device) ReadIdent() (payload.DeviceIdent, error) {
 	resp, err := d.roundTrip(protocol.Frame(protocol.CmdReadIdent), ackTimeout)
 	if err != nil {
 		return payload.DeviceIdent{}, err
+	}
+	if _, no := protocol.NACK(resp, protocol.CmdReadIdent); no {
+		return payload.DeviceIdent{}, badReply("read ident refused:", protocol.CmdReadIdent, resp)
 	}
 	return payload.ParseIdent(resp)
 }
@@ -650,9 +686,9 @@ func (d *Device) fireAndForgetNACK(frame []byte, op uint16, reasons map[byte]str
 // general refusal.
 func nackErr(op uint16, code byte, reasons map[byte]string) error {
 	if r, ok := reasons[code]; ok {
-		return errors.New(r)
+		return refused(r)
 	}
-	return fmt.Errorf("command 0x%04x refused (0x%02x)", op, code)
+	return refused(fmt.Sprintf("command 0x%04x refused (0x%02x)", op, code))
 }
 
 var (

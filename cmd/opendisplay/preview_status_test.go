@@ -171,8 +171,7 @@ func TestPreviewStopNoteOfAVolumeWrite(t *testing.T) {
 	}{
 		{"quit before the write", 0, true, open, false},
 		{"quit during the write", protocol.CmdConfigWrite, false, open, false},
-		{"quit before the restart", protocol.CmdReboot, false, open, true},
-		{"quit after the restart", 0, false, "Volume 31%. The display restarts.\n", true},
+		{"quit after the write", 0, false, "Volume 31%.\n", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Step 1: Start a volume write on a display that holds one command.

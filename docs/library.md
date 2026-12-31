@@ -7,6 +7,7 @@ program that sends an image. This page shows the next steps.
 - [Read the buttons](#read-the-buttons)
 - [Set the buzzer volume](#set-the-buzzer-volume)
 - [Play a song](#play-a-song)
+- [Tell a refusal from a lost link](#tell-a-refusal-from-a-lost-link)
 - [Test your program without a display](#test-your-program-without-a-display)
 - [Packages](#packages)
 
@@ -16,11 +17,15 @@ program that sends an image. This page shows the next steps.
 dev, found, err := ble.Open(ctx, "", "")
 ```
 
-- **The first text** is the address or the name of the display. When it is empty, `Open` takes the only display in range.
+- **The first text** is the address or the name of the display. When both texts are empty, `Open` takes the display
+  of your only key file. Else an empty first text means the only display in range.
 - **The second text** is the path of a key file. When it is empty, `Open` uses the
   [default key file](cli.md#encryption-key-firmware-2x). When you have key files, the display must then have one too. Or
   give its address. This stops a false display that uses a known name.
 - **A lost connection.** After `ErrDisconnected` or `ErrSessionLost`, close the device and call `ble.Open` again.
+- **A quiet connection.** The display closes a connection that gets no command for 2 minutes. To keep it open, call
+  `dev.ReadMSD()` each minute, from the goroutine that uses `dev`. A display with deep sleep does not sleep while the
+  connection is open.
 
 ## Send only the change
 
@@ -83,7 +88,7 @@ also share one count. [ADR 11](adr/0011-device-commands.md), items 10 to 12, has
 err := dev.SetBuzzerVolume(cfg, 20) // 1 to 50, and 50 is the loudest
 ```
 
-The display restarts, so the connection closes.
+The next tone has the new volume. The connection stays open.
 
 ## Play a song
 
@@ -94,6 +99,22 @@ Vorbis), into a melody for the buzzer. It is a separate program, so this library
 go install github.com/cr2007/piezotone/cmd/piezotone@latest
 opendisplay buzz -melody "$(piezotone song.mid)"
 ```
+
+## Tell a refusal from a lost link
+
+The display can refuse a command, for example a melody for a buzzer that it does not have. The link is then still good,
+so do not connect again:
+
+```go
+switch err := dev.Buzzer(0, melody); {
+case errors.Is(err, opendisplay.ErrRefused):
+	fmt.Println("the display said no:", err)
+case errors.Is(err, opendisplay.ErrDisconnected):
+	// open a new link
+}
+```
+
+`ErrRefused` also matches the special refusals, such as `ErrPanelBusy` and `ErrNoConfig`.
 
 ## Test your program without a display
 

@@ -82,16 +82,50 @@ func serveFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error 
 // It fails when ln fails before that.
 func (s *shell) serveOn(ctx context.Context, ln net.Listener) error {
 	context.AfterFunc(ctx, func() { ln.Close() })
-	c, err := ln.Accept()
-	for err == nil {
-		s.handle(ctx, c)
-		c, err = ln.Accept()
+	due := time.Now().Add(keepAlive)
+	for {
+		c, err := acceptUntil(ln, due)
+		switch {
+		case err == nil:
+			s.handle(ctx, c)
+		case ctx.Err() != nil:
+			fmt.Fprintln(stderr, "Stopped.")
+			return nil
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			s.keep(ctx)
+			due = time.Now().Add(keepAlive)
+		default:
+			return fmt.Errorf("serve: %w", err)
+		}
 	}
-	if ctx.Err() == nil {
-		return fmt.Errorf("serve: %w", err)
+}
+
+// keep sends one read on the open link, so that the firmware does not drop it. It leaves a
+// lost link alone, and a display on battery that has a deep sleep time.
+func (s *shell) keep(ctx context.Context) {
+	l := s.l
+	if s.stale() {
+		return
 	}
-	fmt.Fprintln(stderr, "Stopped.")
-	return nil
+	defer context.AfterFunc(ctx, func() { _ = l.conn.Close() })()
+	c, err := l.config()
+	st.stage("")
+	if err != nil {
+		return
+	}
+	p := c.Power
+	sleeps := p != nil && p.PowerMode == 1 && p.DeepSleepTimeSeconds > 0
+	if !sleeps {
+		_, _ = l.dev.ReadMSD()
+	}
+}
+
+// acceptUntil gives the next call on ln. It fails with os.ErrDeadlineExceeded at end.
+func acceptUntil(ln net.Listener, end time.Time) (net.Conn, error) {
+	if l, ok := ln.(interface{ SetDeadline(time.Time) error }); ok {
+		_ = l.SetDeadline(end)
+	}
+	return ln.Accept()
 }
 
 // pinKeyFile makes the key file of the flag or of $OPENDISPLAY_KEY_FILE
@@ -201,6 +235,8 @@ func refuseWaiting(ln net.Listener) {
 }
 
 var requestTimeout = 5 * time.Second
+
+var keepAlive = time.Minute
 
 var writeTimeout = 5 * time.Second
 

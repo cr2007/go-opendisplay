@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -108,12 +109,35 @@ func (r *endRun) linkLeft() bool {
 	return true
 }
 
-// closeReader closes the pipe end r. The lock keeps a parallel fork from holding a copy
-// of r until its exec, because a write then still works.
+// closeReader closes the pipe end r and waits until no process holds a copy of it. A
+// parallel fork can hold one until its exec, and a write then still works.
 func closeReader(r *os.File) {
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
+	raw, err := r.SyscallConn()
+	if err != nil {
+		panic(err)
+	}
+	var w *os.File
+	cerr := raw.Control(func(fd uintptr) { w, err = os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", fd), os.O_WRONLY, 0) })
 	_ = r.Close()
+	if err := errors.Join(cerr, err); err != nil {
+		panic(err)
+	}
+	defer w.Close()
+	ep, err := syscall.EpollCreate1(syscall.EPOLL_CLOEXEC)
+	if err != nil {
+		panic(err)
+	}
+	defer syscall.Close(ep)
+	if err := syscall.EpollCtl(ep, syscall.EPOLL_CTL_ADD, int(w.Fd()), &syscall.EpollEvent{}); err != nil {
+		panic(err)
+	}
+	n := 0
+	for start := time.Now(); n < 1 && time.Since(start) < slow*5*time.Second; {
+		n, _ = syscall.EpollWait(ep, make([]syscall.EpollEvent, 1), 100)
+	}
+	if n < 1 {
+		panic("a process keeps the pipe open")
+	}
 }
 
 type ending struct {

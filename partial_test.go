@@ -141,6 +141,32 @@ func TestUpdateRebootedSendsUnchanged(t *testing.T) {
 	}
 }
 
+func TestUpdateAfterAConfigWriteSendsAll(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		fw, d := pipeFake(t)
+		var s imaging.PartialState
+		p := monoFrame(image.Rect(10, 10, 50, 50))
+		if _, err := d.Update(p, frameOf(t, p), &s, monoOpts); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.WriteConfig(make([]byte, 20)); err != nil {
+			t.Fatal(err)
+		}
+		if changed {
+			p = monoFrame(image.Rect(20, 20, 60, 60))
+		}
+		for i, want := range []UpdateResult{UpdatedFull, Unchanged} {
+			res, err := d.Update(p, frameOf(t, p), &s, monoOpts)
+			if err != nil || res != want {
+				t.Fatalf("changed %v, update %d: %v, %v; want %v", changed, i, res, err, want)
+			}
+		}
+		if fw.partials != 0 {
+			t.Fatalf("changed %v: %d partial frames, want 0", changed, fw.partials)
+		}
+	}
+}
+
 func TestUpdateVerify(t *testing.T) {
 	for _, support := range []imaging.PartialUpdateSupport{imaging.PartialRegions, imaging.PartialFullFrame} {
 		fw, d := pipeFake(t)

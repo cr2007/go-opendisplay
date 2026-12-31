@@ -39,8 +39,8 @@ changed setting: "x" resets it, "X" resets all. "c" compares four dither modes.
 "z" shows the panel pixels 1:1; shift with an arrow, or H J K L, pans.
 "s" sends the frame. The first send is a full refresh; later sends change
 only the pixels that differ (partial refresh) when the display allows it.
-The buzzer volume is a control too: enter writes it and restarts the
-display. Images use kitty graphics in Ghostty, kitty and WezTerm (with 256
+The buzzer volume is a control too: enter writes it to the display.
+Images use kitty graphics in Ghostty, kitty and WezTerm (with 256
 colours or more), and text blocks in other terminals. A text block shows
 only the inks of the panel, never a blend. With NO_COLOR set,
 the image shows as shade glyphs.`,
@@ -328,7 +328,7 @@ var settingHelp = map[string]string{
 	"saturation":                 "Above 1 is more colour, 0 is grey.",
 	"tone":                       "Lifts blacks to the darkest ink.",
 	"gamut":                      "Moves colours towards the inks of the panel.",
-	"volume":                     "Enter writes it and restarts the display.",
+	"volume":                     "Enter writes it to the display.",
 }
 
 // change moves c one step in the direction dir; a list goes round. It
@@ -762,7 +762,7 @@ func (m *previewModel) changed(did bool, c *control) tea.Cmd {
 func (m *previewModel) writeVolume(c *control) tea.Cmd {
 	v := c.v
 	return m.withLink("Writing the volume", func(l *link) (string, error) {
-		return fmt.Sprintf("Volume %.0f%%. The display restarts.", v), setVolume(l, int(v))
+		return fmt.Sprintf("Volume %.0f%%.", v), setVolume(l, int(v))
 	}, func() { c.def = v }, fmt.Sprintf("Volume not known: the write was stopped. To set it, run \"opendisplay volume -set %.0f\".\n", v))
 }
 

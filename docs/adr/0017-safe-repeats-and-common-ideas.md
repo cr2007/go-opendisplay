@@ -22,7 +22,7 @@ So each idea was compared with the code and the firmware. This record says where
    |---|---|---|
    | `upload` | safe | One more refresh. A part of an image never shows. When the last reply is lost, the error says that the new image can show (ADR 4 item 4). |
    | `buzz` | safe | The melody starts again. The first one plays on after a lost link. |
-   | `volume -set`, `write-config` | safe | The same bytes give the same config. When the last reply is lost, the error says that the display can hold the new config. When only the restart of `volume -set` fails, the error says that the volume is saved. |
+   | `volume -set`, `write-config` | safe | The same bytes give the same config. When the last reply is lost, the error says that the display can hold the new config. |
    | `write-config` with another key, firmware 2.x | fails until the key file is correct | The CLI warns before the write (ADR 10 item 13). |
    | `reboot`, `sleep` | safe | One more restart. A display that sleeps is not found. |
    | `claim` | safe | One of the three codes. The key is on the disk before CONFIRM (ADR 3 item 11). After a failed claim with `-key-file`, name a new file (ADR 5 item 6). |

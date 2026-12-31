@@ -265,7 +265,7 @@ func TestPreviewVolumeOnTerminal(t *testing.T) {
 	if err := term.SendKeys(tuitest.Enter); err != nil {
 		t.Fatal(err)
 	}
-	if err := term.WaitForText("The display restarts.", 10*time.Second); err != nil {
+	if err := term.WaitForText("Volume 49%.", 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	quit(t, term)

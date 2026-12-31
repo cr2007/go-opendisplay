@@ -468,10 +468,17 @@ func (g gatt) StopNotify(from dbus.Sender) *dbus.Error {
 	return g.s.do(from, "StopNotify", "unnotify", func() { delete(g.s.subs, from) })
 }
 
-// WriteValue writes frame to the display. It fails when no link is open.
+// WriteValue writes frame to the display. A config write sets the reboot flag of the advert,
+// as the firmware does. It fails when no link is open.
 func (g gatt) WriteValue(from dbus.Sender, frame []byte, _ map[string]dbus.Variant) *dbus.Error {
 	var l opendisplay.Transport
-	if err := g.s.do(from, "WriteValue", "", func() { l = g.s.link }); err != nil {
+	err := g.s.do(from, "WriteValue", "", func() {
+		l = g.s.link
+		if op := protocol.Code(frame); op == protocol.CmdConfigWrite || op == protocol.CmdConfigChunk {
+			g.s.msd[13] |= rebootFlag
+		}
+	})
+	if err != nil {
 		return err
 	}
 	if l == nil || l.Write(frame, true) != nil {

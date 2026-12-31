@@ -26,7 +26,7 @@ You run the same command each time. The CLI compares the new picture with FILE a
 | The picture changed | Only the change, with no flash |
 | The picture is the same | Nothing |
 | 5 partial refreshes came before this upload | The full picture, also when it is the same. This [cleans the panel](#clean-the-panel) |
-| The display restarted | The full picture, also when it is the same ([one exception](#questions)) |
+| The display restarted, or got a new volume or config | The full picture, also when it is the same ([one exception](#questions)) |
 | The display cannot do it ([which can](#which-displays-can-do-it)) | The full picture each time |
 
 | On the tested display, through [`serve`](cli.md#serve) | Time |
@@ -84,8 +84,9 @@ The black was 6 to 12 percent weaker after partial refreshes.
 
 ## Questions
 
-**The same picture goes out in full again after a restart. Why?** The panel shows the start screen after a restart. The
-display reports the restart for up to 60 s after the next connect, so a quick second upload can also go in full.
+**The same picture goes out in full again after a restart. Why?** The panel shows the start screen after a restart, and
+some firmware versions show it after a new volume or config. The display reports this for up to 60 s after the next
+connect, so a quick second upload can also go in full.
 
 **The start screen stays after a restart. Why?** The display reports a restart only until the next connect. When `info` or
 another program connects first, the CLI does not know of the restart, and it sends nothing for an unchanged picture. Use

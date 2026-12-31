@@ -82,7 +82,7 @@ Commands: `scan`, `info`, `upload`, `preview`, `render-demo`, `shell`, `serve`, 
 
 ## Quick start: library
 
-This program sends `photo.png` to the only display in range.
+This program sends `photo.png` to your display.
 
 ```go
 package main
@@ -117,7 +117,7 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 
-	// "" finds the only display in range and uses the default key file.
+	// "" finds the display of your only key file, else the only display in range.
 	dev, _, err := ble.Open(ctx, "", "")
 	if err != nil {
 		return err

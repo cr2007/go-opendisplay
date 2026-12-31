@@ -31,6 +31,9 @@ type UploadOptions struct {
 	// For Update: display.partial_update_support and the colour scheme.
 	Partial imaging.PartialUpdateSupport
 	Scheme  imaging.ColorScheme
+	// Panel is the panel_ic_type of the display. For type 0x3B, Update sends
+	// about half the bytes for a partial refresh; the picture is the same.
+	Panel uint16
 	// FullAfter makes Update send a full frame after this many partial
 	// refreshes in a row; 0 never does, as py-opendisplay. Partial refreshes
 	// leave a ghost and fade the black on e-paper.
@@ -39,9 +42,9 @@ type UploadOptions struct {
 	// the pixels changed (0.2 is 20%); 0 never does. A large partial change
 	// leaves more ghost than a full refresh.
 	FullShare float64
-	// Rebooted says the display restarted after state was saved (the advert
-	// reboot flag), so it shows the boot screen: Update sends an unchanged
-	// frame in full.
+	// Rebooted says the display restarted or got a new config after state was
+	// saved (the advert reboot flag), so it can show the boot screen: Update
+	// sends an unchanged frame in full.
 	Rebooted bool
 	// Verify makes Update check an unchanged frame: it sends 8x1 pixels, or the
 	// whole panel where Partial needs that, as a partial refresh. The display
@@ -50,11 +53,11 @@ type UploadOptions struct {
 }
 
 // UploadOptionsFor gives the options that the display d of a device config
-// allows: pipe, streaming decompression, partial refresh and colour scheme.
+// allows: pipe, streaming decompression, partial refresh, colour scheme and panel type.
 // Set FullAfter and Rebooted on the result as needed.
 func UploadOptionsFor(d config.DisplayConfig) UploadOptions {
 	return UploadOptions{Pipe: d.SupportsPipeWrite(), StreamingDecompress: d.SupportsStreamingDecompression(),
-		Partial: imaging.PartialUpdateSupport(d.PartialUpdateSupport), Scheme: imaging.ColorScheme(d.ColorScheme)}
+		Partial: imaging.PartialUpdateSupport(d.PartialUpdateSupport), Scheme: imaging.ColorScheme(d.ColorScheme), Panel: d.PanelICType}
 }
 
 // Send uploads a frame and waits for the panel refresh. It uses the pipe
@@ -160,7 +163,7 @@ func startRefusal(resp []byte, op uint16) error {
 // pipeRefusal gives the error of a pipe START NACK that also stops a direct write of the frame, else nil.
 func pipeRefusal(resp []byte, total int, partial bool) error {
 	if c, _ := protocol.NACK(resp, protocol.CmdPipeWriteStart); c == protocol.PipeStartNACKSize && !partial {
-		return fmt.Errorf("pipe START refused: %d bytes are not the frame size of the display", total)
+		return refused(fmt.Sprintf("pipe START refused: %d bytes are not the frame size of the display", total))
 	}
 	return startRefusal(resp, protocol.CmdPipeWriteStart)
 }
@@ -209,7 +212,7 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 		return nil, errCompressionRefused
 	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteStart) {
-		return nil, fmt.Errorf("direct write START refused: % x", head(resp))
+		return nil, badReply("direct write START refused:", protocol.CmdDirectWriteStart, resp)
 	}
 	return rest, nil
 }
@@ -252,7 +255,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 			d.noteRate(len(rest), began)
 			return true, d.awaitRefresh()
 		default:
-			return false, fmt.Errorf("direct write DATA: unexpected reply % x", head(resp))
+			return false, badReply("direct write DATA: unexpected reply", protocol.CmdDirectWriteData, resp)
 		}
 	}
 	// Step 3: send END and wait for the refresh
@@ -264,7 +267,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		return false, lastFrame(err, true, imageCanShow)
 	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteEnd) {
-		return false, fmt.Errorf("direct write END: unexpected reply % x", head(resp))
+		return false, badReply("direct write END: unexpected reply", protocol.CmdDirectWriteEnd, resp)
 	}
 	d.noteRate(len(rest), began)
 	return false, d.awaitRefresh()
@@ -500,7 +503,7 @@ func (s *pipeSender) receive(resp []byte) (ended bool, err error) {
 	switch protocol.ClassifyPipe(resp) {
 	case protocol.PipeNACK:
 		code, _, _ := protocol.ParsePipeNACK(resp)
-		return false, fmt.Errorf("pipe: data NACK 0x%02x (fatal)", code)
+		return false, refused(fmt.Sprintf("pipe: data NACK 0x%02x (fatal)", code))
 	case protocol.PipeEndACK:
 		return true, nil
 	case protocol.PipeACK:
@@ -587,10 +590,10 @@ func (d *Device) pipeEnd(f Frame) error {
 		case protocol.PipeEndACK:
 			return nil
 		case protocol.PipeEndNACK:
-			return errors.New("pipe END NACK: transfer incomplete")
+			return refused("pipe END NACK: transfer incomplete")
 		case protocol.PipeNACK:
 			code, _, _ := protocol.ParsePipeNACK(resp)
-			return fmt.Errorf("pipe data NACK 0x%02x during END", code)
+			return refused(fmt.Sprintf("pipe data NACK 0x%02x during END", code))
 		case protocol.PipeACK:
 		default:
 			return fmt.Errorf("pipe END: unexpected frame % x", head(resp))

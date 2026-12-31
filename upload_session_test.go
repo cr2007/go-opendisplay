@@ -6,14 +6,13 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cr2007/go-opendisplay/internal/fwsim"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
 
 type expiringLink struct {
 	*fakeFW
 	life, perByte     time.Duration
-	seen              *fwsim.SEC2Session
+	seen              any
 	start             time.Time
 	hellos, midRenews int
 	inTransfer        bool
@@ -23,7 +22,7 @@ type expiringLink struct {
 func (l *expiringLink) Write(f []byte, r bool) error {
 	time.Sleep(time.Duration(len(f)) * l.perByte)
 	if time.Since(l.start) > l.life {
-		l.sec2.sess = nil
+		l.endSession()
 	}
 	switch protocol.Code(f) {
 	case protocol.CmdDirectWriteStart, protocol.CmdPipeWriteStart:
@@ -41,8 +40,8 @@ func (l *expiringLink) Write(f []byte, r bool) error {
 		}
 	}
 	err := l.fakeFW.Write(f, r)
-	if l.sec2.sess != l.seen {
-		l.seen, l.start = l.sec2.sess, time.Now()
+	if s := l.openSession(); s != l.seen {
+		l.seen, l.start = s, time.Now()
 	}
 	return err
 }

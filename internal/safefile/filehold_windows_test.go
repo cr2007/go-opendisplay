@@ -7,14 +7,19 @@ import (
 	"time"
 )
 
-// holdFile opens path so that no other handle can open it, for the time d.
+// holdFile opens path so that no other handle can open it, for the time d. It
+// waits first for a program that has the file open, such as a virus scanner.
 func holdFile(t *testing.T, path string, d time.Duration) {
 	t.Helper()
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := syscall.CreateFile(name, syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, 0, 0)
+	var h syscall.Handle
+	err = untilFree(fileHeld, func() error {
+		h, err = syscall.CreateFile(name, syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, 0, 0)
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

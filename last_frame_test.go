@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 	"testing"
@@ -11,27 +12,42 @@ import (
 
 type cutLink struct {
 	*fakeFW
-	at  func(op uint16) bool
-	cut bool
+	at          func(op uint16) bool
+	unsent, cut bool
+	lose, after int
 }
 
-// Write passes frame to the display. At the frame that at selects, it drops
-// the replies and the link.
+// Write passes frame to the display. At the frame that at selects, it drops the link and the last
+// lose replies (0: all), or the frame with unsent. It counts the later frames, but not the pipe data.
 func (l *cutLink) Write(frame []byte, withResponse bool) error {
 	if l.cut {
+		if protocol.Code(frame) != protocol.CmdPipeWriteData {
+			l.after++
+		}
 		return errors.New("not connected")
 	}
-	if l.cut = l.at(protocol.Code(frame)); !l.cut {
+	if l.at == nil || !l.at(protocol.Code(frame)) {
 		return l.fakeFW.Write(frame, withResponse)
 	}
-	if err := l.fakeFW.Write(frame, withResponse); err != nil {
-		return err
+	if l.unsent {
+		l.drop(0)
+		return errors.New("not connected")
 	}
-	for len(l.notes) > 0 {
-		<-l.notes
+	err := l.fakeFW.Write(frame, withResponse)
+	l.drop(cmp.Or(l.lose, len(l.notes)))
+	return err
+}
+
+// drop closes the link. The last lose replies that wait get lost.
+func (l *cutLink) drop(lose int) {
+	l.cut = true
+	n := len(l.notes)
+	for i := range n {
+		if reply := <-l.notes; i < n-lose {
+			l.notes <- reply
+		}
 	}
 	close(l.notes)
-	return nil
 }
 
 // TestLostReplyToTheLastFrameSaysWhatCanBe checks that an error after the last
@@ -150,34 +166,5 @@ type closeAfterACK struct{ *fakeFW }
 func (l *closeAfterACK) Write(frame []byte, withResponse bool) error {
 	err := l.fakeFW.Write(frame, withResponse)
 	close(l.notes)
-	return err
-}
-
-// TestVolumeWithNoRestartSaysTheVolumeIsSaved checks the error of a link that
-// closes after the config ACK and before the restart.
-func TestVolumeWithNoRestartSaysTheVolumeIsSaved(t *testing.T) {
-	fw := newFakeFW(t)
-	c := buzzerConfig(t)
-	d, err := Open(&closeAtSave{fw}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = d.SetBuzzerVolume(c, 10)
-	wrongText := !errors.Is(err, ErrDisconnected) || !strings.Contains(err.Error(), "has the new volume") || fw.saves != 1
-	if wrongText {
-		t.Errorf("error %v, %d saves; want the saved volume and the lost link", err, fw.saves)
-	}
-}
-
-type closeAtSave struct {
-	*fakeFW
-}
-
-// Write answers the frame, and closes the link after the frame that saves the config.
-func (l *closeAtSave) Write(frame []byte, withResponse bool) error {
-	err := l.fakeFW.Write(frame, withResponse)
-	if l.saves > 0 {
-		close(l.notes)
-	}
 	return err
 }

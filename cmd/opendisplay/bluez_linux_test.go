@@ -123,6 +123,33 @@ func partialConfig() *config.Config {
 	return c
 }
 
+func TestAnUnchangedPictureGoesOutAfterAVolumeWrite(t *testing.T) {
+	t.Parallel()
+	for _, shell := range []bool{false, true} {
+		t.Run(fmt.Sprintf("one connection %v", shell), func(t *testing.T) {
+			t.Parallel()
+			s := bluezsim.Start(t, partialConfig())
+			cli := cliOn(t, s)
+			up := "upload -state " + filepath.Join(t.TempDir(), "state") + " " + stripes(t, mono, "a.png")
+			lines, text := []string{up, "volume -set 10", up}, ""
+			if shell {
+				cmd := cli("shell", "-d", bluezsim.Address)
+				cmd.Stdin = strings.NewReader(strings.Join(lines, "\n") + "\n")
+				_, text = output(t, cmd)
+			} else {
+				for _, line := range lines {
+					name, rest, _ := strings.Cut(line, " ")
+					_, out := output(t, cli(append([]string{name, "-d", bluezsim.Address}, strings.Fields(rest)...)...))
+					text += out
+				}
+			}
+			if n := strings.Count(text, "Done in"); n != 2 {
+				t.Errorf("%d full frames, want 2: a save can bring the boot screen\n%s", n, text)
+			}
+		})
+	}
+}
+
 func TestUploadReadsTheStateAfterTheConnect(t *testing.T) {
 	t.Parallel()
 	s := bluezsim.Start(t, partialConfig())
