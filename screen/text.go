@@ -32,6 +32,7 @@ var (
 )
 
 // Font is a typeface: an embedded one, or one from [NewFont] or [NewFonts].
+// Use it as a pointer: do not copy a Font.
 type Font struct {
 	file   *[]byte
 	parse  sync.Once
