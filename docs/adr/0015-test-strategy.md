@@ -138,6 +138,7 @@ Fixes with no property: the BLE and BlueZ fixes (the hardware suite covers them)
     - A test waits for an event, not for a time. A limit that only a hung program reaches is long, and it is multiplied by `slow`.
     - A test of a product time limit runs in a `testing/synctest` bubble (item 13), so it checks the real limit with no wait.
     - `FuzzBlueZFaults` counts its limits on a clock that moves only while the machine serves the process (`workClock`). Beside two busy loops on a loaded machine it failed in 6 of 8 runs before, and in 0 of 16 after. A later trial with less load did not repeat the failure (0 of 14 before).
+    - `TestEachEndClosesTheLink` gave a whole upload 5 s after its pipe closed, but a closed pipe does not stop an upload. The 5 s now start at the last write. With 7 % of one CPU, 2 and 4 of its 90 cases failed in two runs before, and none after.
     - The terminal tests run in parallel, because they mostly wait for another process.
 
     Two of the unstable tests showed faults of the program: the preview posted 418 progress messages for one send, and a D-Bus connection that closed in a connect stopped the program (ADR 8 item 38).
