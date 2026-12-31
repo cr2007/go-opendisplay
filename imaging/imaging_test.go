@@ -233,8 +233,10 @@ func TestEncoderErrors(t *testing.T) {
 	if _, err := EncodeMultipass(p, []uint16{0, 1, 2}, 1); err == nil {
 		t.Error("EncodeMultipass accepted an index outside the palette")
 	}
-	if _, err := EncodeMultipass(p, []uint16{0, 1, 2, 3}, MaxPasses+1); err == nil {
-		t.Error("EncodeMultipass accepted too many passes")
+	for _, passes := range []int{0, MaxPasses + 1} {
+		if _, err := EncodeMultipass(p, []uint16{0, 1, 2, 3}, passes); err == nil {
+			t.Errorf("EncodeMultipass accepted %d passes", passes)
+		}
 	}
 }
 

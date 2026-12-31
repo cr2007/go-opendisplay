@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"bytes"
 	"testing"
 )
 
@@ -50,9 +51,14 @@ func FuzzParseAuth(f *testing.F) {
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, frame []byte) {
 		nonce, id, err := ParseAuthChallenge(frame)
-		wrongChallengeSize := err == nil && (len(nonce) != 16 || len(id) == 0)
-		if wrongChallengeSize {
-			t.Fatalf("challenge: nonce %d bytes, device id %d bytes", len(nonce), len(id))
+		if err == nil {
+			wantID := []byte{0, 0, 0, 1}
+			if len(frame) >= 23 {
+				wantID = frame[19:23]
+			}
+			if !bytes.Equal(nonce, frame[3:19]) || !bytes.Equal(id, wantID) {
+				t.Fatalf("challenge % x: nonce % x, device id % x, want id % x", frame, nonce, id, wantID)
+			}
 		}
 		proof, err := ParseAuthSuccess(frame)
 		if err == nil && len(proof) != authSuccessLen-3 {
