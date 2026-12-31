@@ -33,11 +33,16 @@ jobs:
         if: runner.os == 'Linux'
         run: scripts/cognit-ratchet.sh
       - run: go vet ./...
-      # The completion tests skip a missing shell. macOS has zsh already.
-      - name: install zsh
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y zsh
-      - run: go test ./...
+      # The display tests run by hand. This keeps their code correct.
+      - run: go vet -tags hardware ./...
+      - name: install the tools of the tests
+        if: runner.os != 'Windows'
+        run: scripts/ci-tools.sh
+      - name: test, and fail on a skip that is not in scripts/test-skips.txt
+        shell: bash
+        run: |
+          scripts/test-strict_test.sh
+          scripts/test-strict.sh ./...
       # The release job runs it on macOS, so test it there too (bash 3.2, BSD tools).
       - name: release version script
         if: runner.os != 'Windows'
@@ -72,7 +77,9 @@ jobs:
       # The amd64 runner runs 386 code, so the 32-bit int sizes get a test run.
       - name: test linux/386
         if: matrix.target == 'linux/386'
-        run: GOARCH=386 go test -short ./...
+        run: |
+          scripts/ci-tools.sh
+          GOARCH=386 scripts/test-strict.sh -short ./...
 
   # No runner has these CPUs, so QEMU runs the tests: 32-bit ARM (as on a
   # 32-bit Raspberry Pi OS) and RISC-V. Each fuses or orders float math in
@@ -95,7 +102,8 @@ jobs:
         run: |
           IFS=/ read -r GOOS GOARCH GOARM <<< "${{ matrix.target }}"
           export GOOS GOARCH GOARM CGO_ENABLED=0
-          go test -short -timeout 40m ./...
+          scripts/ci-tools.sh
+          scripts/test-strict.sh -short -timeout 40m ./...
 
   # An incompatible change to the exported API since the last version tag
   # needs a breaking release, else it ships as a patch (ADR 15 item 16).
@@ -125,8 +133,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: install zsh
-        run: sudo apt-get update && sudo apt-get install -y zsh
+      - run: scripts/ci-tools.sh
       # TestMatcherAllColors checks 2^24 colours and takes about 230 s
       # under the race detector. The test job runs it without -race.
-      - run: go test -race -short -skip TestMatcherAllColors ./...
+      - run: scripts/test-strict.sh -race -short -skip TestMatcherAllColors ./...
