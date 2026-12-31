@@ -644,15 +644,7 @@ func dizzySpread(buf []float64, done []bool, w, h, i int, e [3]float64) {
 	}
 }
 
-// roundByte returns math.Round(s) for a value s from 0 to 255.
+// roundByte returns math.Round(s) for a value s from 0 to 255 (ADR 9 item 8).
 func roundByte(s float64) uint8 {
-	n := uint8(s)
-	return n + b2u(s-float64(n) >= 0.5)
-}
-
-func b2u(b bool) uint8 {
-	if b {
-		return 1
-	}
-	return 0
+	return uint8(s + 0.49999999999999994)
 }
