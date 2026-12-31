@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -111,9 +112,14 @@ func (r *endRun) linkLeft() bool {
 // closeReader closes the pipe end r and waits until no process holds a copy of it. A
 // parallel fork can hold one until its exec, and a write then still works.
 func closeReader(r *os.File) {
-	w, err := os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", r.Fd()), os.O_WRONLY, 0)
-	_ = r.Close()
+	raw, err := r.SyscallConn()
 	if err != nil {
+		panic(err)
+	}
+	var w *os.File
+	cerr := raw.Control(func(fd uintptr) { w, err = os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", fd), os.O_WRONLY, 0) })
+	_ = r.Close()
+	if err := errors.Join(cerr, err); err != nil {
 		panic(err)
 	}
 	defer w.Close()
