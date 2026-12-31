@@ -539,6 +539,7 @@ func (d *Device) Config() (*config.Config, error) {
 }
 
 // WriteConfig writes a raw TLV config (0x0041, then 0x0042 chunks).
+// The next [Device.Update] sends the whole picture: a save can bring the boot screen.
 // It fails above [config.MaxConfigSize] bytes, or when [Transport.MaxFrame] cannot carry the first frame.
 // A firmware 2.x display ends the session when it saves the config, so the next command opens a new one.
 func (d *Device) WriteConfig(data []byte) error {
@@ -565,7 +566,9 @@ func (d *Device) WriteConfig(data []byte) error {
 
 // configChanged makes the next command open a new 2.x session, also after a lost reply: the new
 // config can turn the encryption off, and the display then reads a sealed frame as plain bytes.
+// The next Update sends the whole picture (ADR 11 item 5).
 func (d *Device) configChanged() {
+	d.etagLost = true
 	if d.sess != nil && !d.sec2 {
 		d.lost = true
 	}

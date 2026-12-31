@@ -63,15 +63,14 @@ func volumeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error
 	}
 }
 
-// setVolume writes the buzzer volume. The next command reads the config again, and the next
-// upload sends an unchanged picture too: a save can bring the boot screen (ADR 11 item 5).
+// setVolume writes the buzzer volume. The next command reads the config again.
 func setVolume(l *link, percent int) error {
 	c, err := l.config()
 	if err != nil {
 		return err
 	}
 	st.stage("Writing config")
-	l.cfg, l.rebooted = nil, true
+	l.cfg = nil
 	return l.dev.SetBuzzerVolume(c, percent)
 }
 
