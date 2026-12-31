@@ -28,8 +28,10 @@ func TestNoImplicitFMA(t *testing.T) {
 	}
 	for _, tg := range targets {
 		t.Run(tg.name, func(t *testing.T) {
+			env := append(append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0"), tg.env...)
+			openSources(t, env, "./dither", "./imaging")
 			cmd := exec.Command("go", "build", "-gcflags=-S", "./dither", "./imaging")
-			cmd.Env = append(append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0"), tg.env...)
+			cmd.Env = env
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("go build: %v\n%s", err, out)
@@ -56,5 +58,25 @@ func TestNoImplicitFMA(t *testing.T) {
 				t.Fatal("no FMA instruction found; the check reads the wrong output")
 			}
 		})
+	}
+}
+
+// openSources lists each folder that a build of pkgs reads. The Go test cache
+// sees only the files that the test itself opens (ADR 15).
+func openSources(t *testing.T, env []string, pkgs ...string) {
+	t.Helper()
+	cmd := exec.Command("go", append([]string{"list", "-deps", "-f", "{{if not .Standard}}{{.Dir}}{{end}}"}, pkgs...)...)
+	cmd.Env = env
+	dirs, err := cmd.Output()
+	if err != nil {
+		t.Fatal("go list:", err)
+	}
+	for dir := range strings.Lines(string(dirs)) {
+		if _, err := os.ReadDir(strings.TrimSpace(dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat("go.mod"); err != nil {
+		t.Fatal(err)
 	}
 }
