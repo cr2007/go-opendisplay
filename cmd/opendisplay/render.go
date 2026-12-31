@@ -1,14 +1,17 @@
 package main
 
 import (
-	"bytes"
 	"context"
+	_ "embed"
 	"flag"
 	"fmt"
-	"image/png"
-
-	"github.com/cr2007/go-opendisplay/screen"
 )
+
+//go:embed demo/light.png
+var demoLight []byte
+
+//go:embed demo/dark.png
+var demoDark []byte
 
 var renderDemoCmd = &command{
 	name: "render-demo", args: "[flags] FILE.png", nargs: 1,
@@ -20,11 +23,11 @@ with no browser. Send it unchanged with "upload -exact".`,
 	flags: func(fs *flag.FlagSet) func(context.Context, []string, opener) error {
 		dark := fs.Bool("dark", false, "paint in dark mode (white on black)")
 		return func(_ context.Context, args []string, _ opener) error {
-			var b bytes.Buffer
-			if err := png.Encode(&b, screen.Demo(*dark).Paletted); err != nil {
-				return err
+			board := demoLight
+			if *dark {
+				board = demoDark
 			}
-			if err := writeOutput(args[0], b.Bytes()); err != nil {
+			if err := writeOutput(args[0], board); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "Wrote %s.\n", args[0])
