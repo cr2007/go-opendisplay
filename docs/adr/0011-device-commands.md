@@ -47,6 +47,7 @@ The client checks each command against the firmware limits before it sends it. T
    - The person hears one long note until the refresh ends. The image is correct.
    - A script can wait for the melody, or use `serve`, where one link knows the end time. A file for the end time, or a stop frame before each upload, is not worth it: the stop would also cut a melody that the person wants.
    - A `Buzzer` call with no ACK on a live link gives an error after 30 s. The firmware stops a frame at 30 s too, so no note is left to wait for.
+18. **A pause between repeated tones (2026-12-31).** The firmware plays the repeats of a frame with no gap, so `buzz -tone 2637 -ms 100 -repeat 3` gave one tone of 299 ms on the display, not three beeps. The CLI now adds a pause of 100 ms after a tone with `-repeat` above 1: three tones of 99 to 101 ms, 200 ms apart (`TestRepeatedTonesHaveAPause`). A melody has no such pause, because its own rests set the rhythm. `payload.BuzzerSingleTone` stays the same as in Python. The pause and its delay count for the limit of 30 s: `-ms 200` allows 88 repeats and not 130, `-ms 1000` allows 26 and not 29.
 
 ## Consequences
 

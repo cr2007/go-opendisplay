@@ -10,6 +10,26 @@ import (
 	"github.com/cr2007/go-opendisplay/payload"
 )
 
+func TestRepeatedTonesHaveAPause(t *testing.T) {
+	c, err := buzzConfig(2000, 100, 3, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tone := payload.BuzzerSingleTone(2000, 100, 3).Patterns[0].Steps[0]
+	want := []payload.BuzzerStep{tone, {DurationUnits: 20}}
+	if got := c.Patterns[0].Steps; !slices.Equal(got, want) || c.OuterRepeats != 3 {
+		t.Errorf("3 tones: steps %v, %d times, want %v", got, c.OuterRepeats, want)
+	}
+	for _, tc := range []struct {
+		repeat, steps int
+		melody        string
+	}{{1, 1, ""}, {2, 2, ""}, {2, 2, "C6 E6"}} {
+		if c, _ := buzzConfig(defaultHz, 100, tc.repeat, tc.melody, false); len(c.Patterns[0].Steps) != tc.steps {
+			t.Errorf("%+v: steps %v, want %d", tc, c.Patterns[0].Steps, tc.steps)
+		}
+	}
+}
+
 func TestBuzzConfig(t *testing.T) {
 	c, err := buzzConfig(defaultHz, defaultMS, 1, "", false)
 	if err != nil {
@@ -34,8 +54,8 @@ func TestBuzzConfig(t *testing.T) {
 		{880, 1276, 1, "", false, "-ms"},
 		{880, 200, 0, "", false, "-repeat"},
 		{880, 200, 256, "", false, "-repeat"},
-		{880, 1000, 29, "", false, ""},
-		{880, 1000, 30, "", false, "30 s"},
+		{880, 1000, 26, "", false, ""},
+		{880, 1000, 27, "", false, "with the pauses"},
 		{880, 1000, 31, "", false, "30 s"},
 		{880, 1000, 1, strings.Repeat("A5 ", 31), false, ""},
 		{880, 200, 1, "C6 E6", true, "-tone"},

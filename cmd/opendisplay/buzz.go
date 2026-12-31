@@ -21,6 +21,7 @@ const (
 	maxPlayMS            = 30000
 	maxBuzzers           = 4
 	defaultHz, defaultMS = 880, 200
+	repeatPauseMS        = 100
 )
 
 const melodyExample = "C6/8 E6/8 G6/8 R/16 C7/4"
@@ -32,7 +33,8 @@ var buzzCmd = &command{
 The buzzer plays square-wave tones from 400 to 12000 Hz.
 A melody longer than one frame (104 notes with encryption, or 30 s)
 plays as several frames; buzz sends each one when the one before ends.
-With -repeat, one frame must stay under 30 s, with 10 ms more for each note.
+With -repeat, a tone has a pause of 100 ms after it; a melody has none.
+One frame must then stay under 30 s, with 10 ms more for each note.
 
 NOTES is a list of notes, with spaces or commas between them. A note is
 NAME, NAME:MS or NAME/LENGTH:
@@ -131,6 +133,9 @@ func buzzConfig(hz, ms, repeat int, melody string, toneSet bool) (payload.Buzzer
 		return c, usagef("-tone %d Hz is outside 400 to 12000 Hz, the range of the buzzer", hz)
 	default:
 		c = payload.BuzzerSingleTone(hz, ms, repeat)
+		if repeat > 1 {
+			c.Patterns[0].Steps = append(c.Patterns[0].Steps, payload.BuzzerStep{DurationUnits: uint8(payload.MsToUnits(repeatPauseMS))})
+		}
 	}
 	for i, s := range c.Patterns[0].Steps {
 		f := s.FrequencyIndex
@@ -199,7 +204,7 @@ func frames(c payload.BuzzerActivateConfig, n int) ([]payload.BuzzerActivateConf
 			f.Patterns = []payload.BuzzerPattern{{Steps: steps[:k]}}
 		}
 		if d := f.MaxPlayTime(); d > limit {
-			return nil, usagef("one frame would play for %.1f s with the firmware delay of each note, but the firmware stops after 30 s", d.Seconds())
+			return nil, usagef("one frame would play for %.1f s with the pauses and the firmware delay of each note, but the firmware stops after 30 s", d.Seconds())
 		}
 		out, steps = append(out, f), steps[k:]
 	}
