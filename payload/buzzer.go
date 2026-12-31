@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -24,11 +23,7 @@ const (
 
 var noteSemitones = map[byte]int{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 
-var (
-	noteRE     = regexp.MustCompile(`^([A-G])([#SB])?(-?[0-9]+)([+P])?$`)
-	relFracRE  = regexp.MustCompile(`^/([0-9]+)([.t]*)$`)
-	validFracs = map[int]bool{1: true, 2: true, 4: true, 8: true, 16: true, 32: true}
-)
+var validFracs = map[int]bool{1: true, 2: true, 4: true, 8: true, 16: true, 32: true}
 
 // HzToIndex converts Hz to the firmware quarter-tone index, the inverse of
 // Freq(idx) = 13.75 * 2^(idx/24). Zero or negative Hz gives 0 (silence).
@@ -45,6 +40,22 @@ func MsToUnits(ms int) int {
 	return max(1, min(255, int(math.RoundToEven(float64(ms)/durationUnitMS))))
 }
 
+// splitNote splits an upper-case note name: a letter A-G, one of "#SB" or
+// nothing, an octave with an optional "-", and one of "+P" or nothing.
+func splitNote(s string) (accidental, octave string, quarter, ok bool) {
+	if s == "" || !strings.Contains("ABCDEFG", s[:1]) {
+		return "", "", false, false
+	}
+	octave = s[1:]
+	if octave != "" && strings.Contains("#SB", octave[:1]) {
+		accidental, octave = octave[:1], octave[1:]
+	}
+	if octave, quarter = strings.CutSuffix(octave, "+"); !quarter {
+		octave, quarter = strings.CutSuffix(octave, "P")
+	}
+	return accidental, octave, quarter, isDigits(strings.TrimPrefix(octave, "-"))
+}
+
 // NoteToIndex converts a note name to its firmware quarter-tone index.
 //
 // Grammar, case-insensitive: letter (A-G), optional accidental (# or s for
@@ -58,8 +69,8 @@ func NoteToIndex(name string) (int, error) {
 		return 0, nil
 	}
 	// Step 2: match the note name.
-	m := noteRE.FindStringSubmatch(text)
-	if m == nil {
+	accidental, octaveText, quarter, ok := splitNote(text)
+	if !ok {
 		unknownLetter := text != "" && unicode.IsLetter(rune(text[0])) && !strings.ContainsRune("ABCDEFG", rune(text[0]))
 		if unknownLetter {
 			return 0, fmt.Errorf("payload: unknown note letter %q", text[:1])
@@ -67,21 +78,21 @@ func NoteToIndex(name string) (int, error) {
 		return 0, fmt.Errorf("payload: invalid note name %q", name)
 	}
 	// Step 3: compute the semitone and the octave.
-	semi := noteSemitones[m[1][0]]
-	switch m[2] {
+	semi := noteSemitones[text[0]]
+	switch accidental {
 	case "#", "S":
 		semi++
 	case "B":
 		semi--
 	}
-	octave, err := strconv.Atoi(m[3])
+	octave, err := strconv.Atoi(octaveText)
 	octaveOutOfRange := err != nil || octave < -1 || octave > 10
 	if octaveOutOfRange {
-		return 0, fmt.Errorf("payload: octave %s out of range (-1..10)", m[3])
+		return 0, fmt.Errorf("payload: octave %s out of range (-1..10)", octaveText)
 	}
 	// Step 4: compute and check the index.
 	idx := c0Index + stepsPerOctave*octave + 2*semi
-	if m[4] != "" {
+	if quarter {
 		idx++
 	}
 	if idx < 1 || idx > 255 {
@@ -278,20 +289,21 @@ func durationMS(marker string, o MelodyOptions) (float64, error) {
 		ms = float64(n)
 	// Step 2: parse a note fraction.
 	default:
-		m := relFracRE.FindStringSubmatch(marker)
-		if m == nil {
+		digits := strings.TrimRight(marker[1:], ".t")
+		modifier := marker[1+len(digits):]
+		if !isDigits(digits) {
 			return 0, fmt.Errorf("invalid duration %q", marker)
 		}
-		frac, err := strconv.Atoi(m[1])
+		frac, err := strconv.Atoi(digits)
 		if err != nil || !validFracs[frac] {
-			return 0, fmt.Errorf("invalid note fraction %s (allowed: 1, 2, 4, 8, 16, 32)", m[1])
+			return 0, fmt.Errorf("invalid note fraction %s (allowed: 1, 2, 4, 8, 16, 32)", digits)
 		}
-		dotted, triplet := strings.Contains(m[2], "."), strings.Contains(m[2], "t")
+		dotted, triplet := strings.Contains(modifier, "."), strings.Contains(modifier, "t")
 		if dotted && triplet {
 			return 0, errors.New("dotted '.' and triplet 't' modifiers cannot be combined")
 		}
-		if len(m[2]) > 1 {
-			return 0, fmt.Errorf("invalid duration modifier %q", m[2])
+		if len(modifier) > 1 {
+			return 0, fmt.Errorf("invalid duration modifier %q", modifier)
 		}
 		ms = fractionMS(frac, dotted, triplet, o.Tempo)
 	}

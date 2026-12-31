@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-var anyMAC = regexp.MustCompile(`(?i)([0-9a-f]{2}[:_-]){5}[0-9a-f]{2}`)
+const anyMAC = `(?i)([0-9a-f]{2}[:_-]){5}[0-9a-f]{2}`
 
 type redacted struct {
 	msg string
@@ -43,7 +43,7 @@ func Redact(err error, f Found) error {
 			s = strings.ReplaceAll(s, f.Name, "<display>")
 		}
 	}
-	s = anyMAC.ReplaceAllLiteralString(s, "<display>")
+	s = regexp.MustCompile(anyMAC).ReplaceAllLiteralString(s, "<display>")
 	if s == orig {
 		return err
 	}
