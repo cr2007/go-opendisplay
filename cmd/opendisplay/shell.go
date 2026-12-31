@@ -143,20 +143,19 @@ func (s *shell) run(in io.Reader) error {
 		readErr <- sc.Err()
 		close(lines)
 	}()
-	// Step 2: catch Ctrl-C on a terminal
-	sigs := make(chan os.Signal, 1)
+	// Step 2: catch Ctrl-C and the stop signals on a terminal
+	sigs, ends := make(chan os.Signal, 1), make(chan os.Signal, 1)
+	term, stop := context.WithCancel(s.base)
+	defer stop()
 	if s.tty {
 		signal.Notify(sigs, os.Interrupt)
 		defer signal.Stop(sigs)
 		ownCtrlC.Store(true)
 		defer ownCtrlC.Store(false)
+		signal.Notify(ends, stopSignals()...)
+		defer signal.Stop(ends)
+		go endOnSignal(term, stop, ends, sigs)
 	}
-	term, stop := signal.NotifyContext(s.base, stopSignals()...)
-	defer stop()
-	context.AfterFunc(term, func() {
-		signal.Stop(sigs)
-		stop()
-	})
 	base := s.base
 	defer func() { s.base = base }()
 	s.base = term
@@ -181,6 +180,19 @@ func (s *shell) run(in io.Reader) error {
 		default:
 			report(err)
 		}
+	}
+}
+
+// endOnSignal calls stop at the first signal of ends. Before that, it gives the default
+// actions back, so a second signal ends the process.
+func endOnSignal(ctx context.Context, stop func(), ends, sigs chan os.Signal) {
+	select {
+	case <-ends:
+		signal.Stop(ends)
+		signal.Stop(sigs)
+		waitStopping()
+		stop()
+	case <-ctx.Done():
 	}
 }
 
