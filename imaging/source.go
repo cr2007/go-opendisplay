@@ -5,6 +5,7 @@
 package imaging
 
 import (
+	"encoding/binary"
 	"fmt"
 	"image"
 	"image/color"
@@ -240,10 +241,10 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 		cur = passesHFirst(cur, w, h, yFirst, yLast, needH, needV, filter{ksh, bh, kh}, filter{ksv, bv, kv})
 	} else {
 		if needV {
-			cur = passV(cur, cur.Rect.Dx(), h, ksv, bv, kv)
+			cur = passHV(cur, cur.Rect.Dx(), h, 0, filter{}, filter{ksv, bv, kv})
 		}
 		if needH {
-			cur = passH(cur, w, h, 0, ksh, bh, kh)
+			cur = passH(cur, w, h, 0, filter{ksh, bh, kh})
 		}
 	}
 	return cur
@@ -309,80 +310,89 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	return ksize, bounds, kk
 }
 
-// clip8 gives the fixed-point sum ss as a byte, clamped to 0..255.
-func clip8(ss int32) uint8 {
-	v := ss >> precBits
-	if v < 0 {
-		return 0
+const laneInit = (1<<(precBits-1) + 256<<precBits) * (1 + 1<<32)
+
+var clipped = func() (t [1 << (32 - precBits)]uint8) {
+	for i := range t {
+		t[i] = uint8(min(max(i-256, 0), 255))
 	}
-	if v > 255 {
-		return 255
+	return t
+}()
+
+// pairPixels puts the RGBA lines a and b into dst, as a red, a green and a blue
+// plane. A word holds the value of a in its low 32 bits, and of b in its high
+// 32 bits (ADR 9 item 10d).
+func pairPixels(dst []uint64, a, b []byte) {
+	const mask = 0xff | 0xff<<32
+	n := len(dst) / 3
+	r, g, bl := dst[:n], dst[n:][:n], dst[2*n:][:n]
+	for x := range r {
+		v := uint64(binary.LittleEndian.Uint32(a[4*x:])) | uint64(binary.LittleEndian.Uint32(b[4*x:]))<<32
+		r[x], g[x], bl[x] = v&mask, v>>8&mask, v>>16&mask
 	}
-	return uint8(v)
 }
 
-// hRow filters the RGBA row line into w pixels of dst, with alpha 255.
-func hRow(dst, line []byte, w, ksize int, bounds []int, kk []int32) {
-	dst = dst[:4*w]
+// putPair rounds and clamps the sums r, g and b, which start at laneInit, to one
+// RGBA pixel of p and one of q, with alpha 255.
+func putPair(p, q []byte, r, g, b uint64) {
+	const hi = 32 + precBits
+	binary.LittleEndian.PutUint32(p, 255<<24|uint32(clipped[uint32(b)>>precBits])<<16|uint32(clipped[uint32(g)>>precBits])<<8|uint32(clipped[uint32(r)>>precBits]))
+	binary.LittleEndian.PutUint32(q, 255<<24|uint32(clipped[b>>hi])<<16|uint32(clipped[g>>hi])<<8|uint32(clipped[r>>hi]))
+}
+
+// hRows filters the two rows in src, made by pairPixels, into w pixels of p and of q.
+func hRows(p, q []byte, src []uint64, w int, f filter) {
+	n := len(src) / 3
 	for xx := range w {
-		xmin, xmax := bounds[xx*2], bounds[xx*2+1]
-		k := kk[xx*ksize:][:xmax]
-		src := line[xmin*4:][:4*xmax]
-		s0, s1, s2 := int32(1<<(precBits-1)), int32(1<<(precBits-1)), int32(1<<(precBits-1))
+		xmin, xmax := f.bounds[xx*2], f.bounds[xx*2+1]
+		k := f.kk[xx*f.ksize:][:xmax]
+		r, g, b := src[xmin:][:len(k)], src[n+xmin:][:len(k)], src[2*n+xmin:][:len(k)]
+		s0, s1, s2 := uint64(laneInit), uint64(laneInit), uint64(laneInit)
 		for x, kv := range k {
-			p := src[4*x : 4*x+3]
-			s0 += int32(p[0]) * kv
-			s1 += int32(p[1]) * kv
-			s2 += int32(p[2]) * kv
+			s0 += r[x] * uint64(kv)
+			s1 += g[x] * uint64(kv)
+			s2 += b[x] * uint64(kv)
 		}
-		o := dst[4*xx : 4*xx+4]
-		o[0], o[1], o[2], o[3] = clip8(s0), clip8(s1), clip8(s2), 255
+		putPair(p[4*xx:], q[4*xx:], s0, s1, s2)
 	}
 }
 
-// vRow filters the source rows that row gives into w pixels of dst, with alpha 255.
-// acc is scratch space of 3*w values.
-func vRow(dst []byte, acc []int32, w int, kk []int32, row func(y int) []byte) {
-	for i := range acc {
-		acc[i] = 1 << (precBits - 1)
+// vRow filters rows, made by pairPixels, into the pixels of p and of q. acc is
+// scratch space of the length of a row.
+func vRow(p, q []byte, acc []uint64, kk []int32, rows [][]uint64) {
+	// Step 1: Add the weighted rows, four at a time.
+	for j := range acc {
+		acc[j] = laneInit
+	}
+	for ; len(kk) >= 4 && len(rows) >= 4; kk, rows = kk[4:], rows[4:] {
+		k0, k1, k2, k3 := uint64(kk[0]), uint64(kk[1]), uint64(kk[2]), uint64(kk[3])
+		r0, r1, r2, r3 := rows[0][:len(acc)], rows[1][:len(acc)], rows[2][:len(acc)], rows[3][:len(acc)]
+		for j := range acc {
+			acc[j] += r0[j]*k0 + r1[j]*k1 + r2[j]*k2 + r3[j]*k3
+		}
 	}
 	for y, kv := range kk {
-		src := row(y)[:4*w]
-		for xx := range w {
-			p, a := src[4*xx:4*xx+3], acc[3*xx:3*xx+3]
-			a[0] += int32(p[0]) * kv
-			a[1] += int32(p[1]) * kv
-			a[2] += int32(p[2]) * kv
+		for j, v := range rows[y][:len(acc)] {
+			acc[j] += v * uint64(kv)
 		}
 	}
-	dst = dst[:4*w]
-	for xx := range w {
-		a, o := acc[3*xx:3*xx+3], dst[4*xx:4*xx+4]
-		o[0], o[1], o[2], o[3] = clip8(a[0]), clip8(a[1]), clip8(a[2]), 255
+	// Step 2: Round and clamp the sums.
+	n := len(acc) / 3
+	r, g, b := acc[:n], acc[n:][:n], acc[2*n:][:n]
+	for x := range r {
+		putPair(p[4*x:], q[4*x:], r[x], g[x], b[x])
 	}
 }
 
 // passH filters h rows of in to w pixels each, from the source row offset.
-func passH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *image.RGBA {
+func passH(in *image.RGBA, w, h, offset int, f filter) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	par.For(h, func(y0, y1 int) {
-		for yy := y0; yy < y1; yy++ {
-			hRow(out.Pix[yy*out.Stride:], in.Pix[(yy+offset)*in.Stride:], w, ksize, bounds, kk)
-		}
-	})
-	return out
-}
-
-// passV filters the columns of in to h pixels each. The width w does not change.
-func passV(in *image.RGBA, w, h, ksize int, bounds []int, kk []int32) *image.RGBA {
-	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	par.For(h, func(y0, y1 int) {
-		acc := make([]int32, 3*w)
-		for yy := y0; yy < y1; yy++ {
-			ymin, ymax := bounds[yy*2], bounds[yy*2+1]
-			vRow(out.Pix[yy*out.Stride:], acc, w, kk[yy*ksize:][:ymax], func(y int) []byte {
-				return in.Pix[(y+ymin)*in.Stride:]
-			})
+		pair := make([]uint64, 3*in.Rect.Dx())
+		for y := y0; y < y1; y += 2 {
+			next := min(y+1, y1-1)
+			pairPixels(pair, in.Pix[(y+offset)*in.Stride:], in.Pix[(next+offset)*in.Stride:])
+			hRows(out.Pix[y*out.Stride:], out.Pix[next*out.Stride:], pair, w, f)
 		}
 	})
 	return out
@@ -400,35 +410,52 @@ func passesHFirst(in *image.RGBA, w, h, yFirst, yLast int, needH, needV bool, fh
 	case needH && needV:
 		return passHV(in, w, h, yFirst, fh, fv)
 	case needH:
-		return passH(in, w, yLast-yFirst, yFirst, fh.ksize, fh.bounds, fh.kk)
+		return passH(in, w, yLast-yFirst, yFirst, fh)
 	}
-	return passV(in, w, h, fv.ksize, fv.bounds, fv.kk)
+	return passHV(in, w, h, 0, filter{}, fv)
 }
 
-// passHV is passH then passV with a ring of ksv filtered rows for each
-// worker, so the middle image is never built.
+// passHV is passH then a filter of the columns to h pixels each, with a ring of
+// filtered rows for each worker, so the middle image is never built. An empty
+// fh leaves out passH.
 func passHV(in *image.RGBA, w, h, offset int, fh, fv filter) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	last := in.Rect.Dy() - offset - 1
+	half := (w + 1) / 2
+	right := 4 * (w - half)
 	par.For(h, func(y0, y1 int) {
-		ksv, bv, kv := fv.ksize, fv.bounds, fv.kk
-		ring := make([]byte, ksv*4*w)
-		tag := make([]int, ksv)
+		n := fv.ksize + 1
+		ring, tag := make([]uint64, n*3*half), make([]int, n)
 		for i := range tag {
 			tag[i] = -1
 		}
-		acc := make([]int32, 3*w)
+		pair, lines := make([]uint64, 3*in.Rect.Dx()), make([]byte, 8*w)
+		// Step 1: Make a function that filters the rows y and y+1 into the ring.
+		fill := func(y int) {
+			next := min(y+1, last)
+			p, q := in.Pix[(y+offset)*in.Stride:], in.Pix[(next+offset)*in.Stride:]
+			if fh.ksize > 0 {
+				pairPixels(pair, p, q)
+				p, q = lines[:4*w], lines[4*w:]
+				hRows(p, q, pair, w, fh)
+			}
+			pairPixels(ring[y%n*3*half:][:3*half], p, p[right:])
+			pairPixels(ring[next%n*3*half:][:3*half], q, q[right:])
+			tag[y%n], tag[next%n] = y, next
+		}
+		// Step 2: Filter the columns, with the left and the right half of a row as a pair.
+		acc, rows := make([]uint64, 3*half), make([][]uint64, 0, n)
 		for yy := y0; yy < y1; yy++ {
-			ymin, ymax := bv[yy*2], bv[yy*2+1]
-			vRow(out.Pix[yy*out.Stride:], acc, w, kv[yy*ksv:][:ymax], func(y int) []byte {
-				r := y + ymin
-				slot := r % ksv
-				row := ring[slot*4*w:][:4*w]
-				if tag[slot] != r {
-					hRow(row, in.Pix[(r+offset)*in.Stride:], w, fh.ksize, fh.bounds, fh.kk)
-					tag[slot] = r
+			ymin, ymax := fv.bounds[yy*2], fv.bounds[yy*2+1]
+			rows = rows[:0]
+			for y := ymin; y < ymin+ymax; y++ {
+				if tag[y%n] != y {
+					fill(y)
 				}
-				return row
-			})
+				rows = append(rows, ring[y%n*3*half:][:3*half])
+			}
+			line := out.Pix[yy*out.Stride:]
+			vRow(line, line[right:], acc, fv.kk[yy*fv.ksize:][:ymax], rows)
 		}
 	})
 	return out

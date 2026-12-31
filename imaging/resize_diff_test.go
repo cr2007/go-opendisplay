@@ -3,11 +3,17 @@ package imaging
 import (
 	"bytes"
 	"image"
+	"math"
 	"math/rand/v2"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/internal/par"
 )
+
+// clip8 gives the fixed-point sum ss as a byte, clamped to 0..255.
+func clip8(ss int32) uint8 {
+	return uint8(min(max(ss>>precBits, 0), 255))
+}
 
 func oldPassH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -84,6 +90,46 @@ func TestPassHVMatchesPasses(t *testing.T) {
 		got := passHV(in, w, h, yFirst, filter{ksh, bh, kh}, filter{ksv, bv, kv})
 		if !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("%dx%d to %dx%d box %v %v %v %v: pixels differ", inW, inH, w, h, x0, y0, x1, y1)
+		}
+	}
+}
+
+// TestOnePassMatchesOldPass checks passH alone, and passHV with no
+// horizontal filter, also for one row, one column and odd widths.
+func TestOnePassMatchesOldPass(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	for range 300 {
+		inW, inH, w, h := 1+r.IntN(40), 1+r.IntN(40), 1+r.IntN(40), 1+r.IntN(40)
+		in := noiseRGBA(inW, inH, uint64(r.IntN(256)))
+		ks, b, k := coeffs(inW, 0, float32(inW), w)
+		if got, want := passH(in, w, inH, 0, filter{ks, b, k}), oldPassH(in, w, inH, 0, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
+			t.Fatalf("passH %dx%d to %d columns: pixels differ", inW, inH, w)
+		}
+		ks, b, k = coeffs(inH, 0, float32(inH), h)
+		if got, want := passHV(in, inW, h, 0, filter{}, filter{ks, b, k}), oldPassV(in, inW, h, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
+			t.Fatalf("columns of %dx%d to %d rows: pixels differ", inW, inH, h)
+		}
+	}
+}
+
+// TestLaneSumsStayInRange checks that the worst pixels keep each sum of a lane
+// word from 0 to 2^32-1, so that one lane never changes the other.
+func TestLaneSumsStayInRange(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	for range 3000 {
+		in, out := 1+r.IntN(300), 1+r.IntN(300)
+		in0 := r.Float32() * float32(in-1)
+		in1 := in0 + r.Float32()*(float32(in)-in0)
+		ks, b, kk := coeffs(in, in0, in1, out)
+		for xx := range out {
+			lo, hi := int64(uint32(laneInit&0xffffffff)), int64(uint32(laneInit&0xffffffff))
+			for _, k := range kk[xx*ks:][:b[xx*2+1]] {
+				lo += 255 * int64(min(k, 0))
+				hi += 255 * int64(max(k, 0))
+			}
+			if lo < 0 || hi > math.MaxUint32 {
+				t.Fatalf("%d of [%v,%v] to %d, pixel %d: sums from %d to %d", in, in0, in1, out, xx, lo, hi)
+			}
 		}
 	}
 }
