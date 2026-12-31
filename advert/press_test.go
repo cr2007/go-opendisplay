@@ -67,6 +67,20 @@ func TestPressTrackerIgnoresStaleAdvert(t *testing.T) {
 	}
 }
 
+func TestPressTrackerConfigSaveGivesNoPress(t *testing.T) {
+	for _, b := range []byte{0x12, 0x1a, 0x7a, 0x92} {
+		tr := NewPressTracker(0)
+		tr.Feed(v1(3, false, b))
+		tr.Feed(v1(3, false, b))
+		if got := tr.Feed(v1(4, true, b)); got != nil {
+			t.Errorf("byte %#02x after a config save gave %+v, want no press", b, got)
+		}
+		if got := tr.Feed(v1(5, true, b+8)); b != 0x7a && len(got) != 1 {
+			t.Errorf("the press after the save gave %+v, want 1 press", got)
+		}
+	}
+}
+
 func TestPressTrackerRebootCountsWakeClick(t *testing.T) {
 	tr := NewPressTracker(0)
 	tr.Feed(v1(3, false, 0x3a))
