@@ -572,14 +572,24 @@ type devFlags struct {
 	target, keyFile string
 	key             []byte
 	claiming        bool
+	strict          bool
 }
 
 // deviceFlags adds -d, -device and -key-file to fs and gives the values they set.
 func deviceFlags(fs *flag.FlagSet) *devFlags {
 	d := &devFlags{}
-	fs.StringVar(&d.target, "d", "", "display `ADDRESS` or name (default $OPENDISPLAY_DEVICE, else the only display in range)")
+	fs.StringVar(&d.target, "d", "", "display `ADDRESS` or name (default $OPENDISPLAY_DEVICE, else the display of the only key file, else the only display in range)")
 	fs.StringVar(&d.target, "device", "", "same as -d `ADDRESS`")
 	fs.StringVar(&d.keyFile, "key-file", "", "key `FILE` (default $OPENDISPLAY_KEY_FILE, else ~/.config/go-opendisplay/keys/MAC.key)")
+	return d
+}
+
+// strictFlags is deviceFlags for a command that writes a key or a config: with no address,
+// it uses only the one display in range, and never picks that of the only key file.
+func strictFlags(fs *flag.FlagSet) *devFlags {
+	d := deviceFlags(fs)
+	d.strict = true
+	fs.Lookup("d").Usage = "display `ADDRESS` or name (default $OPENDISPLAY_DEVICE, else the only display in range)"
 	return d
 }
 
@@ -588,8 +598,8 @@ func (d *devFlags) userKeyFile() string {
 	return cmp.Or(d.keyFile, os.Getenv("OPENDISPLAY_KEY_FILE"))
 }
 
-// find takes the device lock and scans for the display of -d or
-// $OPENDISPLAY_DEVICE, else for the only one in range. It fails with
+// find takes the device lock and scans for the display of -d or $OPENDISPLAY_DEVICE,
+// else for the one of the only key file or the only one in range. It fails with
 // errDeviceBusy, errNotFound, errBluetooth, or a usage error for several.
 func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	sharedLink = false
@@ -601,12 +611,18 @@ func (d *devFlags) find(ctx context.Context) (ble.Found, error) {
 	}
 	target := cmp.Or(d.target, os.Getenv("OPENDISPLAY_DEVICE"))
 	st.stage("Scanning")
-	f, err := ble.FindTarget(ctx, target)
+	var f ble.Found
+	var err error
+	if ownKeyChooses := target == "" && d.userKeyFile() == "" && !d.strict; ownKeyChooses {
+		f, err = ble.FindDefault(ctx)
+	} else {
+		f, err = ble.FindTarget(ctx, target)
+	}
 	switch {
 	case err == nil:
 		chosen = f.Address
 		if target == "" {
-			st.println(fmt.Sprintf("Using %s (%s), the only display in range", f.Name, f.Address))
+			st.println(fmt.Sprintf("Using %s (%s)", f.Name, f.Address))
 		}
 		return f, nil
 	case target == "":

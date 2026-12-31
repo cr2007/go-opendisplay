@@ -61,6 +61,11 @@
    - Connect with no scan at all, as `OpenFound` does: mean 3.6 s (n = 18, alternating with the later series). So a scan beside `OpenFound` gains nothing.
    - The gain needs a device object in BlueZ. It was there 28 s after the last link and gone after 50 s. So only a command soon after another one would gain, about 2 s, and `serve` gives those more. The fresh reboot flag would also be less safe: a connect that the passive scan starts reports no advert.
    - What helps: a link that stays open. Firmware 3.4.0 with `power_mode` USB sends an advert each 100 to 150 ms (`ble/od_ble_nimble.cpp:235-240`, source only).
+37. **The only key ends the search (2026-12-31).** With no target, `findOnly` always scans 5 s to see that no second display is in range. With one key file in the default folder, that wait decides nothing: `CheckNamed` refuses each display with no key (ADR 3 item 18). So `FindDefault` takes the display of the only key file as soon as it answers.
+   - It waits up to 20 s for that display, also when another one answered. An end at 5 s could only give a display that `CheckNamed` refuses, and in 18 of 120 uploads the find took more than 5 s (item 31). The cost: when only another display is in range, the refusal comes after 20 s and not after 5 s.
+   - With no key file or with several, the rule of item 31 stays. `FindTarget` with "" is the same as before, because its caller can have an own key.
+   - What changes: with that display and another one in range, the result was a `SeveralError`, and is now the display of the key.
+   - The CLI keeps the old rule for `-key-file` and `$OPENDISPLAY_KEY_FILE`, which can be for the other display, and for `claim`, `rotate-key`, `unclaim` and `write-config` (`strictFlags`). These four write a key or a config. With two displays in range, the person must say which one (`TestFindDefaultStopsAtTheDisplayOfTheOnlyKey`, `TestTheOnlyKeyEndsTheSearchEarly`, `TestOpenTakesTheDisplayOfTheOnlyKey`).
 
 ## Consequences
 

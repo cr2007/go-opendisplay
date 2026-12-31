@@ -17,11 +17,15 @@ program that sends an image. This page shows the next steps.
 dev, found, err := ble.Open(ctx, "", "")
 ```
 
-- **The first text** is the address or the name of the display. When it is empty, `Open` takes the only display in range.
+- **The first text** is the address or the name of the display. When both texts are empty, `Open` takes the display
+  of your only key file. Else an empty first text means the only display in range.
 - **The second text** is the path of a key file. When it is empty, `Open` uses the
   [default key file](cli.md#encryption-key-firmware-2x). When you have key files, the display must then have one too. Or
   give its address. This stops a false display that uses a known name.
 - **A lost connection.** After `ErrDisconnected` or `ErrSessionLost`, close the device and call `ble.Open` again.
+- **A quiet connection.** The display closes a connection that gets no command for 2 minutes. To keep it open, call
+  `dev.ReadMSD()` each minute, from the goroutine that uses `dev`. A display with deep sleep does not sleep while the
+  connection is open.
 
 ## Send only the change
 

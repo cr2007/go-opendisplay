@@ -97,7 +97,7 @@ func saveConfig(ctx context.Context, file string, open opener, write func(string
 
 // writeFlags adds the flags of write-config to fs and gives its body.
 func writeFlags(fs *flag.FlagSet) func(context.Context, []string, opener) error {
-	d := deviceFlags(fs)
+	d := strictFlags(fs)
 	yes := fs.Bool("y", false, "write without a question")
 	keep := fs.Bool("keep", false, "copy the drive data, Find My data and unknown data from the display when FILE has none")
 	discard := fs.Bool("discard", false, "delete the drive data, Find My data and unknown data when FILE has none")

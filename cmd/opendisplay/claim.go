@@ -19,7 +19,7 @@ var claimCmd = &command{
 		"With -key-file, name a file that does not exist yet: use one key file for each display.",
 	examples: []string{"opendisplay claim", "opendisplay claim -d AA:BB:CC:DD:EE:FF", "opendisplay claim -code -key-file display.key"},
 	flags: func(fs *flag.FlagSet) func(context.Context, []string, opener) error {
-		d := deviceFlags(fs)
+		d := strictFlags(fs)
 		code := fs.Bool("code", false, "read the code from stdin without a question, also when stdin is not a terminal")
 		return func(ctx context.Context, _ []string, _ opener) error {
 			if !*code && !isTerminal(os.Stdin) {
@@ -82,7 +82,7 @@ var rotateCmd = &command{
 	details:  "The display makes the new key. It is kept as FILE.new until it opens a session; then it replaces FILE, and the old key stays as FILE.old.",
 	examples: []string{"opendisplay rotate-key", "opendisplay rotate-key -d AA:BB:CC:DD:EE:FF"},
 	flags: func(fs *flag.FlagSet) func(context.Context, []string, opener) error {
-		d := deviceFlags(fs)
+		d := strictFlags(fs)
 		return func(ctx context.Context, _ []string, _ opener) error {
 			l, path, err := d.openKeyed(ctx, ctx)
 			if err != nil {
@@ -112,7 +112,7 @@ var unclaimCmd = &command{
 	details:  "The display is then open to all, and its default key file is removed. A file that you named stays. On a terminal it asks first.",
 	examples: []string{"opendisplay unclaim", "opendisplay unclaim -y -d AA:BB:CC:DD:EE:FF"},
 	flags: func(fs *flag.FlagSet) func(context.Context, []string, opener) error {
-		d := deviceFlags(fs)
+		d := strictFlags(fs)
 		yes := fs.Bool("y", false, "unclaim without a question")
 		return func(ctx context.Context, _ []string, _ opener) error {
 			if !*yes && !isTerminal(os.Stdin) {
