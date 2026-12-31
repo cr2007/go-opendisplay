@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 	"testing"
@@ -11,27 +12,42 @@ import (
 
 type cutLink struct {
 	*fakeFW
-	at  func(op uint16) bool
-	cut bool
+	at          func(op uint16) bool
+	unsent, cut bool
+	lose, after int
 }
 
-// Write passes frame to the display. At the frame that at selects, it drops
-// the replies and the link.
+// Write passes frame to the display. At the frame that at selects, it drops the link and the last
+// lose replies (0: all), or the frame with unsent. It counts the later frames, but not the pipe data.
 func (l *cutLink) Write(frame []byte, withResponse bool) error {
 	if l.cut {
+		if protocol.Code(frame) != protocol.CmdPipeWriteData {
+			l.after++
+		}
 		return errors.New("not connected")
 	}
-	if l.cut = l.at(protocol.Code(frame)); !l.cut {
+	if l.at == nil || !l.at(protocol.Code(frame)) {
 		return l.fakeFW.Write(frame, withResponse)
 	}
-	if err := l.fakeFW.Write(frame, withResponse); err != nil {
-		return err
+	if l.unsent {
+		l.drop(0)
+		return errors.New("not connected")
 	}
-	for len(l.notes) > 0 {
-		<-l.notes
+	err := l.fakeFW.Write(frame, withResponse)
+	l.drop(cmp.Or(l.lose, len(l.notes)))
+	return err
+}
+
+// drop closes the link. The last lose replies that wait get lost.
+func (l *cutLink) drop(lose int) {
+	l.cut = true
+	n := len(l.notes)
+	for i := range n {
+		if reply := <-l.notes; i < n-lose {
+			l.notes <- reply
+		}
 	}
 	close(l.notes)
-	return nil
 }
 
 // TestLostReplyToTheLastFrameSaysWhatCanBe checks that an error after the last
