@@ -60,7 +60,7 @@ A rule gets a proof only when its break does real harm and a Go loop cannot run 
 | P2 | `FuzzFramesSplit` | A melody played once splits into frames of at most n steps and 30 s, and the frames join to the melody. | d4d8d29 |
 | P3 | `FuzzSessionOpen` | A reply is accepted only with a valid tag, the session id, and a counter above all accepted ones; a refusal changes nothing. | 929e60d |
 | P4 | `FuzzPreviewFits` | Every preview line fits the window, and the key facts stay on screen. | ab7c2e9, e1e79f9 |
-| P5 | `FuzzSecretsRedacted` | No `fmt` verb prints a Wi-Fi password or a key. | 5b46f51 |
+| P5 | `FuzzSecretsRedacted` | No `fmt` verb but `%p` and `%w` prints a Wi-Fi password or a key (ADR 5 item 4). | 5b46f51 |
 | P6 | `FuzzExtractPNGHead` | A PNG head that reaches into the pixel data gives what the whole file gives. | a0ce0ce |
 | P7 | `FuzzSec2Exchange` | The requested split gives the reply body back; any other mix gives an error or a body of the fixed size, never a panic. | (no fix yet) |
 | P8 | `FuzzSessionLink` | In a session no frame leaves in plaintext, no nonce seals both a command and a reply, and frames the firmware never sent change neither the writes nor the results. | ea9faff, f21b35f, 5aa06e6 |
