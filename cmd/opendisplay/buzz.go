@@ -216,10 +216,14 @@ const stopGrace = 2 * time.Second
 func play(ctx context.Context, dev *opendisplay.Device, inst byte, fs []payload.BuzzerActivateConfig) error {
 	for i, f := range fs {
 		sent := time.Now()
-		if err := dev.Buzzer(inst, f); err != nil {
+		err := dev.Buzzer(inst, f)
+		if err != nil && len(fs) > 1 {
+			err = fmt.Errorf("part %d of %d of the melody: %w", i+1, len(fs), err)
+		}
+		if err != nil {
 			return err
 		}
-		err := ctx.Err()
+		err = ctx.Err()
 		if i < len(fs)-1 {
 			err = wait(ctx, time.Duration(playMS(f))*time.Millisecond-time.Since(sent))
 		}

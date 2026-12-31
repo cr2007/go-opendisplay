@@ -7,6 +7,7 @@ program that sends an image. This page shows the next steps.
 - [Read the buttons](#read-the-buttons)
 - [Set the buzzer volume](#set-the-buzzer-volume)
 - [Play a song](#play-a-song)
+- [Tell a refusal from a lost link](#tell-a-refusal-from-a-lost-link)
 - [Test your program without a display](#test-your-program-without-a-display)
 - [Packages](#packages)
 
@@ -94,6 +95,22 @@ Vorbis), into a melody for the buzzer. It is a separate program, so this library
 go install github.com/cr2007/piezotone/cmd/piezotone@latest
 opendisplay buzz -melody "$(piezotone song.mid)"
 ```
+
+## Tell a refusal from a lost link
+
+The display can refuse a command, for example a melody for a buzzer that it does not have. The link is then still good,
+so do not connect again:
+
+```go
+switch err := dev.Buzzer(0, melody); {
+case errors.Is(err, opendisplay.ErrRefused):
+	fmt.Println("the display said no:", err)
+case errors.Is(err, opendisplay.ErrDisconnected):
+	// open a new link
+}
+```
+
+`ErrRefused` also matches the special refusals, such as `ErrPanelBusy` and `ErrNoConfig`.
 
 ## Test your program without a display
 

@@ -160,7 +160,7 @@ func startRefusal(resp []byte, op uint16) error {
 // pipeRefusal gives the error of a pipe START NACK that also stops a direct write of the frame, else nil.
 func pipeRefusal(resp []byte, total int, partial bool) error {
 	if c, _ := protocol.NACK(resp, protocol.CmdPipeWriteStart); c == protocol.PipeStartNACKSize && !partial {
-		return fmt.Errorf("pipe START refused: %d bytes are not the frame size of the display", total)
+		return refused(fmt.Sprintf("pipe START refused: %d bytes are not the frame size of the display", total))
 	}
 	return startRefusal(resp, protocol.CmdPipeWriteStart)
 }
@@ -209,7 +209,7 @@ func (d *Device) directStart(compressed bool, f Frame) (rest []byte, err error) 
 		return nil, errCompressionRefused
 	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteStart) {
-		return nil, fmt.Errorf("direct write START refused: % x", head(resp))
+		return nil, badReply("direct write START refused:", protocol.CmdDirectWriteStart, resp)
 	}
 	return rest, nil
 }
@@ -252,7 +252,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 			d.noteRate(len(rest), began)
 			return true, d.awaitRefresh()
 		default:
-			return false, fmt.Errorf("direct write DATA: unexpected reply % x", head(resp))
+			return false, badReply("direct write DATA: unexpected reply", protocol.CmdDirectWriteData, resp)
 		}
 	}
 	// Step 3: send END and wait for the refresh
@@ -264,7 +264,7 @@ func (d *Device) directWrite(f Frame, compressed bool, progress func(int, int)) 
 		return false, lastFrame(err, true, imageCanShow)
 	}
 	if !protocol.IsACK(resp, protocol.CmdDirectWriteEnd) {
-		return false, fmt.Errorf("direct write END: unexpected reply % x", head(resp))
+		return false, badReply("direct write END: unexpected reply", protocol.CmdDirectWriteEnd, resp)
 	}
 	d.noteRate(len(rest), began)
 	return false, d.awaitRefresh()
@@ -500,7 +500,7 @@ func (s *pipeSender) receive(resp []byte) (ended bool, err error) {
 	switch protocol.ClassifyPipe(resp) {
 	case protocol.PipeNACK:
 		code, _, _ := protocol.ParsePipeNACK(resp)
-		return false, fmt.Errorf("pipe: data NACK 0x%02x (fatal)", code)
+		return false, refused(fmt.Sprintf("pipe: data NACK 0x%02x (fatal)", code))
 	case protocol.PipeEndACK:
 		return true, nil
 	case protocol.PipeACK:
@@ -587,10 +587,10 @@ func (d *Device) pipeEnd(f Frame) error {
 		case protocol.PipeEndACK:
 			return nil
 		case protocol.PipeEndNACK:
-			return errors.New("pipe END NACK: transfer incomplete")
+			return refused("pipe END NACK: transfer incomplete")
 		case protocol.PipeNACK:
 			code, _, _ := protocol.ParsePipeNACK(resp)
-			return fmt.Errorf("pipe data NACK 0x%02x during END", code)
+			return refused(fmt.Sprintf("pipe data NACK 0x%02x during END", code))
 		case protocol.PipeACK:
 		default:
 			return fmt.Errorf("pipe END: unexpected frame % x", head(resp))

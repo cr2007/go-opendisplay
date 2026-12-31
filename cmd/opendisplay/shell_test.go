@@ -322,6 +322,27 @@ func TestShellLongMelody(t *testing.T) {
 	}
 }
 
+func TestRefusedMelodyPartHasItsNumber(t *testing.T) {
+	const reason = "buzzer command refused: it is too short"
+	for _, c := range []struct {
+		notes int
+		want  string
+	}{{1, reason}, {250, "part 2 of 3 of the melody: " + reason}} {
+		s, fd, _, _, errOut := fakeShell(t)
+		wait = func(context.Context, time.Duration) error { fd.refuse = protocol.CmdBuzzer; return nil }
+		t.Cleanup(func() { wait = sleepCtx })
+		if c.notes == 1 {
+			fd.refuse = protocol.CmdBuzzer
+		}
+		err := s.run(strings.NewReader("buzz -melody '" + strings.Repeat("A5:100 ", c.notes) + "'\n"))
+		text := fmt.Sprint(err, errOut)
+		wrongText := err == nil || !strings.Contains(text, c.want) || strings.Contains(text, "part 1")
+		if wrongText {
+			t.Errorf("%d notes: %v\n%s, want %q", c.notes, err, errOut, c.want)
+		}
+	}
+}
+
 func TestShellVolume(t *testing.T) {
 	s, fd, _, out, errOut := fakeShell(t)
 	if err := s.run(strings.NewReader("volume\nvolume -set 10\n")); err != nil {
