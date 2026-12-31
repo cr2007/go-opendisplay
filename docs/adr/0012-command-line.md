@@ -61,6 +61,19 @@ A wait for a pipe or for stdin has no link to close. Until 2026-12-28 the first 
    - serve does not do this for a display on battery (`power_mode` 1) with `deep_sleep_time_seconds` above 0. That display sleeps only with no link, so a kept link would use its battery. It does nothing for a lost link: the next call connects again, as before (`TestServeKeepsAnIdleLink`).
    - A stop closes the link, so it does not wait for a read that hangs (`TestServeStopsWhileTheKeepHangs`).
    - The shell and the preview do not do this. A person sits there, and the next command connects again.
+30. **Size (2027-01-01).** The stripped CLI for linux/amd64 went from 10,338,464 to 7,516,320 bytes, and with gzip from 4,257,704 to 3,069,452. A start (`version`) takes 0.21 ms less CPU time, of 2.95 ms (95 % CI 0.16 to 0.25, 24 paired rounds).
+   - The CLI embeds the two pictures of `render-demo` as PNG files and does not import `screen`, which holds 2.2 MB of fonts (`TestCLIHasNoFonts`). `TestRenderDemo` compares both files with `screen.Demo`.
+   - The melody parser uses string functions, and `Redact` compiles its pattern when a program calls it. So the linker drops `regexp` (`FuzzMelodyGrammar` compares the parser with the old patterns).
+   - In `screen`, no package variable calls a function at the start except `errors.New`: one such call links the fonts of all styles (`TestFontsLinkAlone`). A program with one font went from 4,260,000 to 2,048,160 bytes.
+
+   | Rejected | Bytes | gzip | Reason |
+   |---|---|---|---|
+   | Only the JSON tokenizer, no `encoding/json` | -557,056 | -225,838 | new JSON code in 6 files |
+   | `GOEXPERIMENT=nojsonv2` | -421,888 | -178,334 | the release would differ from the tested program |
+   | no inlining in the dependencies | -81,920 | -63,895 | the release would differ from the tested program |
+   | `-funcalign=16` | -61,440 | -2,553 | almost no smaller download |
+   | sRGB table of `dither` as a constant | 0 | +707 | start -0.011 ms, the CI includes 0 |
+   | table of `icc` at first use | +4,096 | +1,377 | start -0.010 ms, the CI includes 0 |
 
 ## Consequences
 
