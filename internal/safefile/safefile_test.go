@@ -182,16 +182,21 @@ func TestFailedWriteKeepsTheOldFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	real := fsync
-	fsync = func(*os.File) error { return syscall.ENOSPC }
 	t.Cleanup(func() { fsync = real })
-	for name, do := range map[string]func() error{
-		"write":   func() error { return Write(path, []byte("new")) },
-		"create":  func() error { return Create(path+"2", []byte("new")) },
-		"replace": func() error { return Replace(path, []byte("new")) },
+	for want, sync := range map[error]func(*os.File) error{
+		syscall.ENOSPC: func(*os.File) error { return syscall.ENOSPC },
+		os.ErrClosed:   (*os.File).Close,
 	} {
-		err := do()
-		if !errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), ".opendisplay-") {
-			t.Errorf("%s: error %v, want a full disk and the name of the file", name, err)
+		fsync = sync
+		for name, do := range map[string]func() error{
+			"write":   func() error { return Write(path, []byte("new")) },
+			"create":  func() error { return Create(path+"2", []byte("new")) },
+			"replace": func() error { return Replace(path, []byte("new")) },
+		} {
+			err := do()
+			if !errors.Is(err, want) || strings.Contains(err.Error(), ".opendisplay-") {
+				t.Errorf("%s: error %v, want %q and the name of the file", name, err, want)
+			}
 		}
 	}
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, []byte("old")) {
