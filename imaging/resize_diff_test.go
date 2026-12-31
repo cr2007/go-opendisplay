@@ -5,6 +5,7 @@ import (
 	"image"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/internal/par"
@@ -94,21 +95,35 @@ func TestPassHVMatchesPasses(t *testing.T) {
 	}
 }
 
-// TestOnePassMatchesOldPass checks passH alone, and passHV with no
-// horizontal filter, also for one row, one column and odd widths.
+// TestOnePassMatchesOldPass checks passH and passV alone, also for one row, one
+// column, odd widths and more than one strip.
 func TestOnePassMatchesOldPass(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	for range 300 {
-		inW, inH, w, h := 1+r.IntN(40), 1+r.IntN(40), 1+r.IntN(40), 1+r.IntN(40)
+		inW, inH, w, h := 1+r.IntN(3*stripW), 1+r.IntN(40), 1+r.IntN(40), 1+r.IntN(40)
 		in := noiseRGBA(inW, inH, uint64(r.IntN(256)))
 		ks, b, k := coeffs(inW, 0, float32(inW), w)
 		if got, want := passH(in, w, inH, 0, filter{ks, b, k}), oldPassH(in, w, inH, 0, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("passH %dx%d to %d columns: pixels differ", inW, inH, w)
 		}
 		ks, b, k = coeffs(inH, 0, float32(inH), h)
-		if got, want := passHV(in, inW, h, 0, filter{}, filter{ks, b, k}), oldPassV(in, inW, h, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
+		if got, want := passV(in, h, filter{ks, b, k}), oldPassV(in, inW, h, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("columns of %dx%d to %d rows: pixels differ", inW, inH, h)
 		}
+	}
+}
+
+// TestTallSourceNeedsLittleMemory checks that the rings of the workers do not
+// grow with the width of the source.
+func TestTallSourceNeedsLittleMemory(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(8))
+	in := noiseRGBA(600, 4000, 255)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	resize(in, 100, 50, [4]float32{0, 0, 600, 4000})
+	runtime.ReadMemStats(&after)
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 8<<20 {
+		t.Errorf("a resize of 600x4000 to 100x50 needs %d bytes, want 8 MiB at most", grew)
 	}
 }
 

@@ -241,7 +241,7 @@ func resize(img *image.RGBA, w, h int, box [4]float32) *image.RGBA {
 		cur = passesHFirst(cur, w, h, yFirst, yLast, needH, needV, filter{ksh, bh, kh}, filter{ksv, bv, kv})
 	} else {
 		if needV {
-			cur = passHV(cur, cur.Rect.Dx(), h, 0, filter{}, filter{ksv, bv, kv})
+			cur = passV(cur, h, filter{ksv, bv, kv})
 		}
 		if needH {
 			cur = passH(cur, w, h, 0, filter{ksh, bh, kh})
@@ -412,51 +412,71 @@ func passesHFirst(in *image.RGBA, w, h, yFirst, yLast int, needH, needV bool, fh
 	case needH:
 		return passH(in, w, yLast-yFirst, yFirst, fh)
 	}
-	return passHV(in, w, h, 0, filter{}, fv)
+	return passV(in, h, fv)
 }
 
 // passHV is passH then a filter of the columns to h pixels each, with a ring of
-// filtered rows for each worker, so the middle image is never built. An empty
-// fh leaves out passH.
+// filtered rows for each worker, so the middle image is never built.
 func passHV(in *image.RGBA, w, h, offset int, fh, fv filter) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	last := in.Rect.Dy() - offset - 1
-	half := (w + 1) / 2
-	right := 4 * (w - half)
-	par.For(h, func(y0, y1 int) {
-		n := fv.ksize + 1
-		ring, tag := make([]uint64, n*3*half), make([]int, n)
-		for i := range tag {
-			tag[i] = -1
-		}
-		pair, lines := make([]uint64, 3*in.Rect.Dx()), make([]byte, 8*w)
-		// Step 1: Make a function that filters the rows y and y+1 into the ring.
-		fill := func(y int) {
-			next := min(y+1, last)
-			p, q := in.Pix[(y+offset)*in.Stride:], in.Pix[(next+offset)*in.Stride:]
-			if fh.ksize > 0 {
-				pairPixels(pair, p, q)
-				p, q = lines[:4*w], lines[4*w:]
-				hRows(p, q, pair, w, fh)
-			}
-			pairPixels(ring[y%n*3*half:][:3*half], p, p[right:])
-			pairPixels(ring[next%n*3*half:][:3*half], q, q[right:])
-			tag[y%n], tag[next%n] = y, next
-		}
-		// Step 2: Filter the columns, with the left and the right half of a row as a pair.
-		acc, rows := make([]uint64, 3*half), make([][]uint64, 0, n)
-		for yy := y0; yy < y1; yy++ {
-			ymin, ymax := fv.bounds[yy*2], fv.bounds[yy*2+1]
-			rows = rows[:0]
-			for y := ymin; y < ymin+ymax; y++ {
-				if tag[y%n] != y {
-					fill(y)
-				}
-				rows = append(rows, ring[y%n*3*half:][:3*half])
-			}
-			line := out.Pix[yy*out.Stride:]
-			vRow(line, line[right:], acc, fv.kk[yy*fv.ksize:][:ymax], rows)
+	par.For(h, func(y0, y1 int) { ringRows(out, in, y0, y1, offset, fh, fv) })
+	return out
+}
+
+const stripW = 256
+
+// passV filters the columns of in to h pixels each, in strips of stripW columns.
+// So the ring of a worker does not grow with the width of in (ADR 9 item 10e).
+func passV(in *image.RGBA, h int, f filter) *image.RGBA {
+	w := in.Rect.Dx()
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	par.For((w+stripW-1)/stripW, func(s0, s1 int) {
+		for x := s0 * stripW; x < min(s1*stripW, w); x += stripW {
+			strip := image.Rect(x, 0, min(x+stripW, w), max(h, in.Rect.Dy()))
+			ringRows(out.SubImage(strip).(*image.RGBA), in.SubImage(strip).(*image.RGBA), 0, h, 0, filter{}, f)
 		}
 	})
 	return out
+}
+
+// ringRows makes the rows y0 to y1 of out from in: it filters the rows with fh,
+// keeps them in a ring, and filters the columns with fv. An empty fh copies the rows.
+func ringRows(out, in *image.RGBA, y0, y1, offset int, fh, fv filter) {
+	w := out.Rect.Dx()
+	last := in.Rect.Dy() - offset - 1
+	half := (w + 1) / 2
+	right := 4 * (w - half)
+	n := fv.ksize + 1
+	ring, tag := make([]uint64, n*3*half), make([]int, n)
+	for i := range tag {
+		tag[i] = -1
+	}
+	pair, lines := make([]uint64, 3*in.Rect.Dx()), make([]byte, 8*w)
+	// Step 1: Make a function that filters the rows y and y+1 into the ring.
+	fill := func(y int) {
+		next := min(y+1, last)
+		p, q := in.Pix[(y+offset)*in.Stride:], in.Pix[(next+offset)*in.Stride:]
+		if fh.ksize > 0 {
+			pairPixels(pair, p, q)
+			p, q = lines[:4*w], lines[4*w:]
+			hRows(p, q, pair, w, fh)
+		}
+		pairPixels(ring[y%n*3*half:][:3*half], p, p[right:])
+		pairPixels(ring[next%n*3*half:][:3*half], q, q[right:])
+		tag[y%n], tag[next%n] = y, next
+	}
+	// Step 2: Filter the columns, with the left and the right half of a row as a pair.
+	acc, rows := make([]uint64, 3*half), make([][]uint64, 0, n)
+	for yy := y0; yy < y1; yy++ {
+		ymin, ymax := fv.bounds[yy*2], fv.bounds[yy*2+1]
+		rows = rows[:0]
+		for y := ymin; y < ymin+ymax; y++ {
+			if tag[y%n] != y {
+				fill(y)
+			}
+			rows = append(rows, ring[y%n*3*half:][:3*half])
+		}
+		line := out.Pix[yy*out.Stride:]
+		vRow(line, line[right:], acc, fv.kk[yy*fv.ksize:][:ymax], rows)
+	}
 }
