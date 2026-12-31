@@ -1,18 +1,63 @@
 name: test
 
+# Each push to main that passes here becomes a release (release.yml), so main runs every test with
+# no cached result, and the emulated jobs too. A pull request takes the results of main from the Go
+# test cache for the packages that it does not touch. ADR 15 item 19 has the purpose of each job.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1" # each week with no push too: tools and runner images change
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  TEST_FRESH: ${{ github.event_name != 'pull_request' && '1' || '' }}
+  # Runs each package that came from the cache again. Remove it after 20 pushes with no wrong result.
+  TEST_SHADOW: ${{ github.event_name == 'pull_request' && '1' || '' }}
+
 jobs:
+  # What needs no test run: format, complexity, API, the next version, and a build for each target.
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+      - run: test -z "$(gofmt -l .)"
+      - run: scripts/cognit-ratchet.sh
+      - name: test the scripts
+        run: |
+          scripts/apidiff_test.sh
+          scripts/ci-alert_test.sh
+      # An incompatible change to the exported API since the last version tag
+      # needs a breaking release, else it ships as a patch (ADR 15 item 16).
+      - name: API against the last tag
+        run: |
+          go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
+          APIDIFF="$(go env GOPATH)/bin/apidiff" scripts/apidiff.sh
+      - name: the version that this change releases
+        run: |
+          go install github.com/caarlos0/svu/v3@v3.4.4
+          export SVU="$(go env GOPATH)/bin/svu"
+          scripts/release-version_test.sh
+          scripts/release-version.sh
+      - name: build the targets that no test job builds
+        run: |
+          for target in linux/arm/7 linux/riscv64 windows/arm64; do
+            echo "$target"
+            IFS=/ read -r GOOS GOARCH GOARM <<< "$target"
+            GOOS=$GOOS GOARCH=$GOARCH GOARM=$GOARM CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/opendisplay
+          done
+
   test:
     strategy:
       fail-fast: false
@@ -23,30 +68,25 @@ jobs:
       # The golden files are compared byte for byte; keep line endings as committed.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: gofmt
-        if: runner.os == 'Linux'
-        run: test -z "$(gofmt -l .)"
-      - name: cognitive complexity ratchet
-        if: runner.os == 'Linux'
-        run: scripts/cognit-ratchet.sh
+      - uses: ./.github/actions/go
+        id: go
       - run: go vet ./...
       # The display tests run by hand. This keeps their code correct.
       - run: go vet -tags hardware ./...
       - name: install the tools of the tests
         if: runner.os != 'Windows'
         run: scripts/ci-tools.sh
-      - name: test, and fail on a skip that is not in scripts/test-skips.txt
+      - name: test the scripts that this job uses
         shell: bash
         run: |
           scripts/test-strict_test.sh
-          scripts/test-strict.sh ./...
+          scripts/stable-times_test.sh
+      - name: test, and fail on a skip that is not in scripts/test-skips.txt
+        shell: bash
+        run: scripts/test-strict.sh ./...
       # The release job runs it on macOS, so test it there too (bash 3.2, BSD tools).
       - name: release version script
-        if: runner.os != 'Windows'
-        shell: bash
+        if: runner.os == 'macOS'
         run: |
           go install github.com/caarlos0/svu/v3@v3.4.4
           SVU="$(go env GOPATH)/bin/svu" scripts/release-version_test.sh
@@ -57,34 +97,131 @@ jobs:
           if [ "$RUNNER_OS" != "macOS" ]; then export CGO_ENABLED=0; fi
           go build -trimpath -ldflags "-s -w" -o opendisplay-bin ./cmd/opendisplay
           ./opendisplay-bin help > /dev/null
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: ${{ steps.go.outputs.paths }}
+          key: ${{ steps.go.outputs.key }}
 
-  cross:
+  # The CLI tests take most of the time, so they run in two parts. -run and -skip with the same
+  # name leave no test out.
+  race:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        target: [linux/arm/7, linux/386, linux/riscv64, windows/arm64]
+        part: [preview, cli, libraries]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/go
+        id: go
         with:
-          go-version-file: go.mod
-      - name: build ${{ matrix.target }}
+          cache: race-${{ matrix.part }}
+      - run: scripts/ci-tools.sh
+      # TestMatcherAllColors checks 2^24 colours and takes about 230 s
+      # under the race detector. The test job runs it without -race.
+      - name: test ${{ matrix.part }}
         run: |
-          IFS=/ read -r GOOS GOARCH GOARM <<< "${{ matrix.target }}"
-          export GOOS GOARCH GOARM CGO_ENABLED=0
-          go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/opendisplay
-      # The amd64 runner runs 386 code, so the 32-bit int sizes get a test run.
-      - name: test linux/386
-        if: matrix.target == 'linux/386'
-        run: |
-          scripts/ci-tools.sh
-          GOARCH=386 scripts/test-strict.sh -short ./...
+          case ${{ matrix.part }} in
+            preview) scripts/test-strict.sh -race -short -run Preview ./cmd/opendisplay ;;
+            cli) scripts/test-strict.sh -race -short -skip Preview ./cmd/opendisplay ;;
+            libraries) scripts/test-strict.sh -race -short -skip TestMatcherAllColors $(go list ./... | grep -v '/cmd/opendisplay$') ;;
+          esac
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: ${{ steps.go.outputs.paths }}
+          key: ${{ steps.go.outputs.key }}
 
-  # No runner has these CPUs, so QEMU runs the tests: 32-bit ARM (as on a
-  # 32-bit Raspberry Pi OS) and RISC-V. Each fuses or orders float math in
-  # its own way, and the goldens compare the image bytes.
+  # The amd64 runner runs 386 code, so the 32-bit int sizes get a test run.
+  int32:
+    name: 32-bit (linux/386)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/go
+        id: go
+        with:
+          cache: int32
+      - run: scripts/ci-tools.sh
+      - run: GOARCH=386 scripts/test-strict.sh -short ./...
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: ${{ steps.go.outputs.paths }}
+          key: ${{ steps.go.outputs.key }}
+
+  # A new test must fail without its change and pass 20 times under load.
+  new-tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+      - run: scripts/ci-tools.sh
+      - name: test the script, when it changed
+        run: git diff --quiet HEAD^1 HEAD -- scripts/new-tests.sh scripts/new-tests_test.sh || scripts/new-tests_test.sh
+      - run: scripts/new-tests.sh HEAD^1
+
+  # Random cases against py-opendisplay, at the version that uv.lock holds.
+  oracle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/go
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: go vet -tags oracle ./...
+      - run: scripts/test-strict.sh -count=1 -tags oracle -run Diff ./...
+
+  # The TLA+ models and the Lean proofs read only the files in the key, so a pull request that changes
+  # none of them does not repeat them. The runs of the real CLI against the models always run
+  # (ADR 15 items 4e and 4f).
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/go
+      - uses: actions/cache/restore@v6
+        id: proved
+        if: github.event_name == 'pull_request'
+        with:
+          path: proved.txt
+          key: proved-${{ hashFiles('spec/**', '**/testdata/lean_*.txt', '.github/workflows/test.yml') }}
+      - name: get TLC
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c
+          echo "TLC=$RUNNER_TEMP/tla2tools.jar" >> "$GITHUB_ENV"
+      - name: check the proofs
+        if: steps.proved.outputs.cache-hit != 'true'
+        run: |
+          V=$(cut -d: -f2 spec/lean/lean-toolchain)
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/$V/lean-${V#v}-linux.tar.zst"
+          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst" | sha256sum -c
+          tar -xf lean.tar.zst
+          PATH="$PWD/lean-${V#v}-linux/bin:$PATH" "$GITHUB_WORKSPACE/spec/lean/check.sh"
+      - name: check the models
+        if: steps.proved.outputs.cache-hit != 'true'
+        run: |
+          spec/tla/check.sh
+          echo "$GITHUB_SHA" > proved.txt
+      - name: check runs of the real CLI against the models
+        run: spec/tla/trace.sh
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: proved.txt
+          key: proved-${{ hashFiles('spec/**', '**/testdata/lean_*.txt', '.github/workflows/test.yml') }}
+
+  # No runner has these CPUs, so QEMU runs the tests: 32-bit ARM (as on a 32-bit Raspberry Pi OS)
+  # and RISC-V. Each fuses or orders float math in its own way, and the goldens compare the image
+  # bytes. The slow CPU also shows races. It is too slow for a pull request, but it blocks the release.
   emulated:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -92,11 +229,8 @@ jobs:
       matrix:
         target: [linux/arm/7, linux/riscv64]
     steps:
-      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
+      - uses: ./.github/actions/go
       - uses: docker/setup-qemu-action@v4
       - name: test ${{ matrix.target }} under QEMU
         run: |
@@ -105,79 +239,16 @@ jobs:
           scripts/ci-tools.sh
           scripts/test-strict.sh -short -timeout 40m ./...
 
-  # An incompatible change to the exported API since the last version tag
-  # needs a breaking release, else it ships as a patch (ADR 15 item 16).
-  apidiff:
+  # GitHub counts a skipped job as a pass, and release.yml sees only the result of the whole run.
+  gate:
+    if: always()
+    needs: [static, test, race, int32, new-tests, oracle, proofs, emulated]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: scripts/apidiff_test.sh
-      - name: API against the last tag
-        run: |
-          go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
-          APIDIFF="$(go env GOPATH)/bin/apidiff" scripts/apidiff.sh
-      - name: the version that this change releases
-        run: |
-          go install github.com/caarlos0/svu/v3@v3.4.4
-          SVU="$(go env GOPATH)/bin/svu" scripts/release-version.sh
-
-  race:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: scripts/ci-tools.sh
-      # TestMatcherAllColors checks 2^24 colours and takes about 230 s
-      # under the race detector. The test job runs it without -race.
-      - run: scripts/test-strict.sh -race -short -skip TestMatcherAllColors ./...
-
-  # Random cases against py-opendisplay, at the version that uv.lock holds.
-  oracle:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: go vet -tags oracle ./...
-      - run: scripts/test-strict.sh -tags oracle -run Diff ./...
-
-  # The TLA+ models, and runs of the real CLI against them (ADR 15 item 4e).
-  tla:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: check the models
+      - name: each job passed, and only the expected one was skipped
         env:
-          TLC: ${{ runner.temp }}/tla2tools.jar
+          NEEDS: ${{ toJSON(needs) }}
+          SKIPPED: ${{ github.event_name == 'pull_request' && 'emulated' || 'new-tests' }}
         run: |
-          curl -fsSL -o "$TLC" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
-          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $TLC" | sha256sum -c
-          spec/tla/check.sh
-          spec/tla/trace.sh
-
-  # The Lean proofs, and the tables that the Go tests read (ADR 15 item 4f).
-  lean:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: check the proofs
-        run: |
-          V=$(cut -d: -f2 spec/lean/lean-toolchain)
-          cd "$RUNNER_TEMP"
-          curl -fsSL -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/$V/lean-${V#v}-linux.tar.zst"
-          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst" | sha256sum -c
-          tar -xf lean.tar.zst
-          PATH="$PWD/lean-${V#v}-linux/bin:$PATH" "$GITHUB_WORKSPACE/spec/lean/check.sh"
+          jq -r 'to_entries[] | "\(.value.result) \(.key)"' <<< "$NEEDS"
+          jq -e --arg skipped "$SKIPPED" 'all(to_entries[]; .value.result == (if .key == $skipped then "skipped" else "success" end))' <<< "$NEEDS"

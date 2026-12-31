@@ -1,0 +1,36 @@
+name: go
+description: Go, the caches that main saved, and file times that follow the content
+inputs:
+  cache:
+    description: The cache to restore. A job that saves one on main has its own name.
+    default: test
+outputs:
+  paths:
+    description: The folders of the cache
+    value: ${{ steps.env.outputs.paths }}
+  key:
+    description: The key to save them with
+    value: ${{ steps.env.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+        cache: false
+    - id: env
+      shell: bash
+      run: |
+        {
+          echo "paths<<END"; go env GOCACHE GOMODCACHE; echo END
+          echo "prefix=go-${{ inputs.cache }}-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-"
+          echo "key=go-${{ inputs.cache }}-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+        } >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.env.outputs.paths }}
+        key: ${{ steps.env.outputs.key }}
+        restore-keys: ${{ steps.env.outputs.prefix }}
+    # Go keys a test result on the time of each file that the test opens.
+    - shell: bash
+      run: scripts/stable-times.sh
