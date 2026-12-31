@@ -17,7 +17,7 @@ const (
 type matcher struct {
 	plab   []oklab
 	pair   []pairBound
-	block  []uint16
+	block  *[blockSide * blockSide * blockSide]uint16
 	spans  []uint32
 	cands  []uint8
 	all    []uint8
@@ -48,7 +48,7 @@ func newMatcher(plab []oklab, pixels int) *matcher {
 		return m
 	}
 	// Step 1: Classify each coarse block of 16^3 bytes and its eight blocks.
-	m.block = make([]uint16, blockSide*blockSide*blockSide)
+	m.block = new([blockSide * blockSide * blockSide]uint16)
 	m.spans = append(make([]uint32, 0, blockSide*blockSide*blockSide/8), 0)
 	m.cands = make([]uint8, 0, blockSide*blockSide*blockSide/2)
 	for r := 0; r < blockSide; r += 2 {
@@ -112,10 +112,23 @@ func (m *matcher) box(r, g, b, size int) (lo, hi *[3]float64) {
 	return &m.corner[(r*side+g)*side+b].root, &m.corner[((r+size)*side+g+size)*side+b+size].root
 }
 
-// nearest returns the palette index nearest to the sRGB bytes rgb, as the
+// nearest returns the palette index nearest to the sRGB bytes r, g, b, as the
 // full search over all entries does.
-func (m *matcher) nearest(rgb [3]uint8) int {
-	return m.nearestAt(srgbLUT[rgb[0]], srgbLUT[rgb[1]], srgbLUT[rgb[2]], int(rgb[0]>>blockShift), int(rgb[1]>>blockShift), int(rgb[2]>>blockShift))
+func (m *matcher) nearest(r, g, b uint8) int {
+	if w, ok := m.blockWinner(r, g, b); ok {
+		return int(w)
+	}
+	return m.nearestAt(srgbLUT[r], srgbLUT[g], srgbLUT[b], int(r>>blockShift), int(g>>blockShift), int(b>>blockShift))
+}
+
+// blockWinner returns the entry that wins in the whole block of r, g, b. It
+// returns false when there is no table or no such entry.
+func (m *matcher) blockWinner(r, g, b uint8) (uint8, bool) {
+	if m.block == nil {
+		return 0, false
+	}
+	e := m.block[(int(r>>blockShift)*blockSide+int(g>>blockShift))*blockSide+int(b>>blockShift)]
+	return uint8(e), e&blockMixed == 0
 }
 
 // nearestAt returns the palette index nearest to the linear colour x, y, z,

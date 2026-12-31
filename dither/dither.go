@@ -355,7 +355,8 @@ func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
 			out[i] = uint8(snap[i] - 1)
 			continue
 		}
-		out[i] = uint8(m.nearest([3]uint8(pix[3*i:])))
+		p := pix[3*i:][:3]
+		out[i] = uint8(m.nearest(p[0], p[1], p[2]))
 	}
 	return out
 }
@@ -419,7 +420,7 @@ var kernels = map[Mode][]kernelTap{
 // error that the colour leaves.
 func quantize(p0, p1, p2 float64, m *matcher, pal [][3]uint8) (best int, e0, e1, e2 float64) {
 	s0, s1, s2 := clamp(p0, 0, 255), clamp(p1, 0, 255), clamp(p2, 0, 255)
-	best = m.nearest([3]uint8{roundByte(s0), roundByte(s1), roundByte(s2)})
+	best = m.nearest(roundByte(s0), roundByte(s1), roundByte(s2))
 	c := pal[best]
 	return best, s0 - float64(c[0]), s1 - float64(c[1]), s2 - float64(c[2])
 }
@@ -435,38 +436,105 @@ func workBuffer(pix []byte) []float64 {
 // errorDiffusion maps each pixel to its nearest entry and spreads the error by
 // kernel. A pixel adds its incoming errors in the order of ADR 9 item 8j.
 func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
-	// Step 1: Sort the taps and make a ring of three error rows with zero padding.
-	m := newMatcher(paletteLab(pal), w*h)
+	// Step 1: Sort the taps, and make a ring of three error rows with zero padding.
+	d := diffuser{m: newMatcher(paletteLab(pal), w*h)}
+	for i, c := range pal {
+		d.pal[i] = [3]float64{float64(c[0]), float64(c[1]), float64(c[2])}
+	}
 	taps := gatherTaps(kernel)
+	for taps[len(taps)-1].dy == 0 {
+		k := taps[len(taps)-1]
+		d.near[k.dx-1], taps = k.w, taps[:len(taps)-1]
+	}
 	stride := 3 * (w + 4)
 	errs := make([]float64, 3*stride)
-	off := make([]int, len(taps))
+	sums := make([]float64, 3*w)
 	out := make([]uint8, w*h)
 	for y := range h {
-		reverse := serpentine && y%2 == 1
-		for t, k := range taps {
-			off[t] = tapOffset(y-k.dy, k.dx, stride, serpentine)
+		// Step 2: Add the errors of the earlier rows to the pixels of the row.
+		for i, v := range pix[3*y*w:][:3*w] {
+			sums[i] = float64(v)
 		}
-		cur := errs[y%3*stride:][:stride]
-		for xi := range w {
-			x := xi
-			if reverse {
-				x = w - 1 - xi
-			}
-			i := y*w + x
-			e := cur[3*x+6:][:3]
-			if snap != nil && snap[i] != 0 {
-				out[i] = uint8(snap[i] - 1)
-				e[0], e[1], e[2] = 0, 0, 0
-				continue
-			}
-			a0, a1, a2 := gather(pix[3*i:][:3], errs, off, taps, 3*x)
-			best, e0, e1, e2 := quantize(a0, a1, a2, m, pal)
-			out[i] = uint8(best)
-			e[0], e[1], e[2] = e0, e1, e2
+		addTaps(sums, errs, y, stride, taps, serpentine)
+		// Step 3: Match the pixels one by one.
+		var skip []uint16
+		if snap != nil {
+			skip = snap[y*w:][:w]
 		}
+		d.row(out[y*w:][:w], sums, errs[y%3*stride:][6:stride], skip, serpentine && y%2 == 1)
 	}
 	return out
+}
+
+type diffuser struct {
+	m    *matcher
+	pal  [256][3]float64
+	near [2]float64
+}
+
+// row matches one row, from right to left when reverse is set. sums holds the
+// pixels plus the errors of the earlier rows. It stores the errors in errs.
+func (d *diffuser) row(out []uint8, sums, errs []float64, snap []uint16, reverse bool) {
+	x, step := 0, 1
+	if reverse {
+		x, step = len(out)-1, -1
+	}
+	w1, w2 := d.near[0], d.near[1]
+	var p0, p1, p2, q0, q1, q2 float64
+	for range out {
+		s, e := sums[3*x:][:3], errs[3*x:][:3]
+		var best uint8
+		var e0, e1, e2 float64
+		if snap != nil && snap[x] != 0 {
+			best = uint8(snap[x] - 1)
+		} else {
+			s0 := clamp(s[0]+float64(q0*w2)+float64(p0*w1), 0, 255)
+			s1 := clamp(s[1]+float64(q1*w2)+float64(p1*w1), 0, 255)
+			s2 := clamp(s[2]+float64(q2*w2)+float64(p2*w1), 0, 255)
+			r, g, b := roundByte(s0), roundByte(s1), roundByte(s2)
+			w, ok := d.m.blockWinner(r, g, b)
+			if !ok {
+				w = uint8(d.m.nearest(r, g, b))
+			}
+			best = w
+			c := &d.pal[best]
+			e0, e1, e2 = s0-c[0], s1-c[1], s2-c[2]
+		}
+		out[x] = best
+		e[0], e[1], e[2] = e0, e1, e2
+		q0, q1, q2, p0, p1, p2 = p0, p1, p2, e0, e1, e2
+		x += step
+	}
+}
+
+// addTaps adds to sums, for each pixel of row y, the errors that taps read
+// from earlier rows, in the order of taps.
+func addTaps(sums, errs []float64, y, stride int, taps []kernelTap, serpentine bool) {
+	n := len(sums)
+	src := func(i int) ([]float64, float64) {
+		if i >= len(taps) {
+			return errs[:n], 0
+		}
+		k := taps[i]
+		return errs[tapOffset(y-k.dy, k.dx, stride, serpentine):][:n], k.w
+	}
+	for i := 0; i < len(taps); {
+		a, wa := src(i)
+		b, wb := src(i + 1)
+		c, wc := src(i + 2)
+		if len(taps)-i <= 3 {
+			for j := range sums {
+				sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc)
+			}
+			return
+		}
+		d, wd := src(i + 3)
+		e, we := src(i + 4)
+		for j := range sums {
+			sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc) + float64(d[j]*wd) + float64(e[j]*we)
+		}
+		i += 5
+	}
 }
 
 // gatherTaps returns the taps of kernel in the order in which a scatter adds
@@ -484,17 +552,6 @@ func tapOffset(sy, dx, stride int, serpentine bool) int {
 		dx = -dx
 	}
 	return (sy+3)%3*stride + 3*(2-dx)
-}
-
-func gather(p []byte, errs []float64, off []int, taps []kernelTap, x3 int) (a0, a1, a2 float64) {
-	a0, a1, a2 = float64(p[0]), float64(p[1]), float64(p[2])
-	for t, k := range taps {
-		s := errs[off[t]+x3:][:3]
-		a0 += float64(s[0] * k.w)
-		a1 += float64(s[1] * k.w)
-		a2 += float64(s[2] * k.w)
-	}
-	return a0, a1, a2
 }
 
 var (
