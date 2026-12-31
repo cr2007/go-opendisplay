@@ -137,3 +137,47 @@ jobs:
       # TestMatcherAllColors checks 2^24 colours and takes about 230 s
       # under the race detector. The test job runs it without -race.
       - run: scripts/test-strict.sh -race -short -skip TestMatcherAllColors ./...
+
+  # Random cases against py-opendisplay, at the version that uv.lock holds.
+  oracle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: go vet -tags oracle ./...
+      - run: scripts/test-strict.sh -tags oracle -run Diff ./...
+
+  # The TLA+ models, and runs of the real CLI against them (ADR 15 item 4e).
+  tla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: check the models
+        env:
+          TLC: ${{ runner.temp }}/tla2tools.jar
+        run: |
+          curl -fsSL -o "$TLC" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          echo "31fe0a81bb10c68f42b1a3fbfb9b3134122e866bfe6191869291b4d41a55191c  $TLC" | sha256sum -c
+          spec/tla/check.sh
+          spec/tla/trace.sh
+
+  # The Lean proofs, and the tables that the Go tests read (ADR 15 item 4f).
+  lean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: check the proofs
+        run: |
+          V=$(cut -d: -f2 spec/lean/lean-toolchain)
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/$V/lean-${V#v}-linux.tar.zst"
+          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst" | sha256sum -c
+          tar -xf lean.tar.zst
+          PATH="$PWD/lean-${V#v}-linux/bin:$PATH" "$GITHUB_WORKSPACE/spec/lean/check.sh"
