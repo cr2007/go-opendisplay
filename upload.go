@@ -31,6 +31,9 @@ type UploadOptions struct {
 	// For Update: display.partial_update_support and the colour scheme.
 	Partial imaging.PartialUpdateSupport
 	Scheme  imaging.ColorScheme
+	// Panel is the panel_ic_type of the display. For type 0x3B, Update sends
+	// about half the bytes for a partial refresh; the picture is the same.
+	Panel uint16
 	// FullAfter makes Update send a full frame after this many partial
 	// refreshes in a row; 0 never does, as py-opendisplay. Partial refreshes
 	// leave a ghost and fade the black on e-paper.
@@ -50,11 +53,11 @@ type UploadOptions struct {
 }
 
 // UploadOptionsFor gives the options that the display d of a device config
-// allows: pipe, streaming decompression, partial refresh and colour scheme.
+// allows: pipe, streaming decompression, partial refresh, colour scheme and panel type.
 // Set FullAfter and Rebooted on the result as needed.
 func UploadOptionsFor(d config.DisplayConfig) UploadOptions {
 	return UploadOptions{Pipe: d.SupportsPipeWrite(), StreamingDecompress: d.SupportsStreamingDecompression(),
-		Partial: imaging.PartialUpdateSupport(d.PartialUpdateSupport), Scheme: imaging.ColorScheme(d.ColorScheme)}
+		Partial: imaging.PartialUpdateSupport(d.PartialUpdateSupport), Scheme: imaging.ColorScheme(d.ColorScheme), Panel: d.PanelICType}
 }
 
 // Send uploads a frame and waits for the panel refresh. It uses the pipe

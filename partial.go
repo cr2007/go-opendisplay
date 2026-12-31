@@ -1,6 +1,7 @@
 package opendisplay
 
 import (
+	"bytes"
 	"errors"
 	"image"
 
@@ -113,8 +114,11 @@ func (d *Device) partialAllowed(p *image.Paletted, state *imaging.PartialState, 
 	return underCount && smallChange && d.room() >= partialStartRoom
 }
 
+const panelNewPlaneOnly = 0x3B
+
 // sendPartial sends the rectangle r of p as a partial pipe refresh. ok is false
-// when no partial data went out.
+// when no partial data went out. A panel that shows only the new rectangle gets
+// a white old one, which compresses to a few bytes (ADR 7 item 14).
 func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imaging.PartialState, o UploadOptions) (ok bool, err error) {
 	// Step 1: encode the old and new rectangle
 	o = withDefaults(o)
@@ -125,6 +129,9 @@ func (d *Device) sendPartial(p *image.Paletted, r image.Rectangle, state *imagin
 	newSeg, err := imaging.EncodeSegmentWire(p, r, o.Scheme)
 	if err != nil {
 		return false, err
+	}
+	if o.Panel == panelNewPlaneOnly {
+		oldSeg = bytes.Repeat([]byte{0xFF}, len(oldSeg))
 	}
 	stream := append(oldSeg, newSeg...)
 	compressed := imaging.Compress(stream)
