@@ -42,7 +42,11 @@ func TestShellReadsTheConfigAgainAfterAReconnect(t *testing.T) {
 	if code, got := output(t, cliOn(t, s)("volume", "-set", "10", "-d", bluezsim.Address)); code != 0 {
 		t.Fatalf("volume -set: exit %d\n%s", code, got)
 	}
-	// Step 3: the shell connects again and reads the new volume.
-	_, _ = io.WriteString(in, "volume\n")
-	waitFor(t, out, "volume: 10%")
+	// Step 3: the shell connects again after it sees the drop, and reads the new volume.
+	for deadline := time.Now().Add(slow * 20 * time.Second); !strings.Contains(out.String(), "volume: 10%"); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no new volume in:\n%s", out.String())
+		}
+		_, _ = io.WriteString(in, "volume\n")
+	}
 }
