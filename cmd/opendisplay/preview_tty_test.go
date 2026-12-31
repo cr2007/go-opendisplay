@@ -608,6 +608,10 @@ func TestPreviewDrawsOnlyPanelInks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Step 1: read the photo here too, because the Go test cache does not see the reads of a child.
+	if _, err := os.Stat(photo); err != nil {
+		t.Fatal(err)
+	}
 	for _, keys := range [][]any{nil, {"z"}} {
 		term := startPreview(t, bwry.String(), 120, 36, photo, tuitest.WithTrueColor())
 		ready(t, term)
