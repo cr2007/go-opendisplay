@@ -7,9 +7,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
-  schedule:
-    - cron: "17 3 * * 1" # each week with no push too: tools and runner images change
+  workflow_dispatch: # weekly.yml
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -104,7 +102,7 @@ jobs:
           key: ${{ steps.go.outputs.key }}
 
   # The CLI tests take most of the time, so they run in two parts. -run and -skip with the same
-  # name leave no test out.
+  # name leave no test of the CLI out.
   race:
     runs-on: ubuntu-latest
     strategy:
@@ -121,11 +119,14 @@ jobs:
       # TestMatcherAllColors checks 2^24 colours and takes about 230 s
       # under the race detector. The test job runs it without -race.
       - name: test ${{ matrix.part }}
+        shell: bash # with pipefail: a list that fails must not become an empty list
         run: |
           case ${{ matrix.part }} in
             preview) scripts/test-strict.sh -race -short -run Preview ./cmd/opendisplay ;;
             cli) scripts/test-strict.sh -race -short -skip Preview ./cmd/opendisplay ;;
-            libraries) scripts/test-strict.sh -race -short -skip TestMatcherAllColors $(go list ./... | grep -v '/cmd/opendisplay$') ;;
+            libraries)
+              packages=$(go list ./... | grep -v '/cmd/opendisplay$')
+              scripts/test-strict.sh -race -short -skip TestMatcherAllColors "$packages" ;;
           esac
       - uses: ./.github/actions/save-go
         if: github.ref == 'refs/heads/main'
