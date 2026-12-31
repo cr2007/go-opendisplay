@@ -69,7 +69,6 @@ func pathOf(t *testing.T, cmd *exec.Cmd, kind, dir string, data []byte, output b
 
 func TestServeAndADirectCallAgreeOnEachPath(t *testing.T) {
 	t.Parallel()
-	direct, served := cliOn(t, bluezsim.Start(t, mono.config())), serveOnSim(t)
 	img := stripes(t, mono, "a.png")
 	data, err := os.ReadFile(img)
 	if err != nil {
@@ -89,30 +88,34 @@ func TestServeAndADirectCallAgreeOnEachPath(t *testing.T) {
 		{[]string{"backup-config", "PATH"}, true, "file folder missing - /dev/fd/3"},
 		{[]string{"info", "-key-file", "PATH"}, false, "file folder missing - /dev/fd/3 fifo"},
 	} {
-		for kind := range strings.FieldsSeq(c.kinds) {
-			run := func(cli func(...string) *exec.Cmd) (int, string) {
-				cmd, dir := cli(c.args[0], "-d", bluezsim.Address), t.TempDir()
-				path, end := pathOf(t, cmd, kind, dir, data, c.output)
-				defer end()
-				for _, a := range c.args[1:] {
-					cmd.Args = append(cmd.Args, strings.Replace(a, "PATH", path, 1))
+		t.Run(strings.TrimSuffix(strings.Join(c.args, " "), " "+img), func(t *testing.T) {
+			t.Parallel()
+			direct, served := cliOn(t, bluezsim.Start(t, mono.config())), serveOnSim(t)
+			for kind := range strings.FieldsSeq(c.kinds) {
+				run := func(cli func(...string) *exec.Cmd) (int, string) {
+					cmd, dir := cli(c.args[0], "-d", bluezsim.Address), t.TempDir()
+					path, end := pathOf(t, cmd, kind, dir, data, c.output)
+					defer end()
+					for _, a := range c.args[1:] {
+						cmd.Args = append(cmd.Args, strings.Replace(a, "PATH", path, 1))
+					}
+					cmd.Dir = dir
+					code, out := output(t, cmd)
+					return code, changes.ReplaceAllString(strings.ReplaceAll(out, dir, "DIR"), "N")
 				}
-				cmd.Dir = dir
-				code, out := output(t, cmd)
-				return code, changes.ReplaceAllString(strings.ReplaceAll(out, dir, "DIR"), "N")
-			}
-			dcode, dout := run(direct)
-			scode, sout := run(served)
-			if c.args[0] == "info" {
-				noNote := dcode != 1 || scode != 0 || !strings.Contains(sout, "did not use -key-file")
-				if noNote {
-					t.Errorf("%v, %s: direct exit %d, serve exit %d; want 1, and 0 with the note\n%s", c.args, kind, dcode, scode, sout)
+				dcode, dout := run(direct)
+				scode, sout := run(served)
+				if c.args[0] == "info" {
+					noNote := dcode != 1 || scode != 0 || !strings.Contains(sout, "did not use -key-file")
+					if noNote {
+						t.Errorf("%v, %s: direct exit %d, serve exit %d; want 1, and 0 with the note\n%s", c.args, kind, dcode, scode, sout)
+					}
+					continue
 				}
-				continue
+				if dcode != scode || dout != sout {
+					t.Errorf("%v, %s:\ndirect: exit %d %s\nserve:  exit %d %s", c.args, kind, dcode, dout, scode, sout)
+				}
 			}
-			if dcode != scode || dout != sout {
-				t.Errorf("%v, %s:\ndirect: exit %d %s\nserve:  exit %d %s", c.args, kind, dcode, dout, scode, sout)
-			}
-		}
+		})
 	}
 }
