@@ -36,8 +36,6 @@ command, and so does `-h` at the end of a command. `opendisplay --version` shows
 | Make a demo status board (800x480), send its exact dots | `opendisplay render-demo board.png`, then `opendisplay upload -exact board.png` |
 | Send one raw command | `opendisplay raw -cmd 0043` |
 
-`volume -set` restarts the display.
-
 Firmware 3.x only. To claim a display is to give it a key, so that only a program with this key can use it:
 
 | To do this | Run this |
@@ -137,7 +135,7 @@ about 0.1 s.
 | `z` | Show the dots of the panel 1:1. Shift with an arrow, or `H` `J` `K` `L`, moves the view |
 | `s` | Send the image. After a failed connect: connect again. Your settings stay. When the link dropped and the panel settings changed meanwhile, `s` first shows the new image: press it again to send |
 | `b` | Beep |
-| `enter` | Write a new buzzer volume. This restarts the display |
+| `enter` | Write a new buzzer volume to the display |
 | `q` | Quit. When a send or a volume write runs, a line then says how it ended |
 
 The settings are in four groups: ink (dither mode, palette), place (fit, rotation), light (exposure, saturation, tone,

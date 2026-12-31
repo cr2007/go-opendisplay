@@ -168,32 +168,3 @@ func (l *closeAfterACK) Write(frame []byte, withResponse bool) error {
 	close(l.notes)
 	return err
 }
-
-// TestVolumeWithNoRestartSaysTheVolumeIsSaved checks the error of a link that
-// closes after the config ACK and before the restart.
-func TestVolumeWithNoRestartSaysTheVolumeIsSaved(t *testing.T) {
-	fw := newFakeFW(t)
-	c := buzzerConfig(t)
-	d, err := Open(&closeAtSave{fw}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = d.SetBuzzerVolume(c, 10)
-	wrongText := !errors.Is(err, ErrDisconnected) || !strings.Contains(err.Error(), "has the new volume") || fw.saves != 1
-	if wrongText {
-		t.Errorf("error %v, %d saves; want the saved volume and the lost link", err, fw.saves)
-	}
-}
-
-type closeAtSave struct {
-	*fakeFW
-}
-
-// Write answers the frame, and closes the link after the frame that saves the config.
-func (l *closeAtSave) Write(frame []byte, withResponse bool) error {
-	err := l.fakeFW.Write(frame, withResponse)
-	if l.saves > 0 {
-		close(l.notes)
-	}
-	return err
-}

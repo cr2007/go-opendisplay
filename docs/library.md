@@ -88,7 +88,7 @@ also share one count. [ADR 11](adr/0011-device-commands.md), items 10 to 12, has
 err := dev.SetBuzzerVolume(cfg, 20) // 1 to 50, and 50 is the loudest
 ```
 
-The display restarts, so the connection closes.
+The next tone has the new volume. The connection stays open.
 
 ## Play a song
 

@@ -350,7 +350,7 @@ func TestShellVolume(t *testing.T) {
 	if err := s.run(strings.NewReader("volume\nvolume -set 10\n")); err != nil {
 		t.Fatalf("run: %v\n%s", err, errOut)
 	}
-	if !strings.Contains(out.String(), "50%") || !strings.Contains(out.String(), "10%") {
+	if !strings.Contains(out.String(), "50%") || !strings.HasSuffix(out.String(), "Volume set to 10%.\n") {
 		t.Errorf("output %q, want the old 50%% and the new 10%%", out)
 	}
 	c, err := config.Parse(fd.written, false)
@@ -358,9 +358,9 @@ func TestShellVolume(t *testing.T) {
 		t.Fatalf("written config: %v (%d bytes)", err, len(fd.written))
 	}
 	d := c.Buzzers[0].DutyPercent
-	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 1
+	wrongWrite := d != 10 || c.Buzzers[0].DrivePin != 5 || fd.reboots != 0
 	if wrongWrite {
-		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 1", d, c.Buzzers[0].DrivePin, fd.reboots)
+		t.Errorf("duty %d, drive pin %d, %d reboots; want 10, 5 and 0", d, c.Buzzers[0].DrivePin, fd.reboots)
 	}
 }
 
@@ -432,7 +432,7 @@ func TestShellRestartMarksLink(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := line != "buzz"; l.closing != want {
+		if want := line == "reboot" || line == "sleep"; l.closing != want {
 			t.Errorf("%s: closing %v, want %v", line, l.closing, want)
 		}
 	}

@@ -213,7 +213,7 @@ func TestPreviewQuitNoteMatchesTheDisplay(t *testing.T) {
 
 func TestPreviewQuitDuringAVolumeWriteSaysSo(t *testing.T) {
 	t.Parallel()
-	// Step 1: Quit while BlueZ holds the restart, after the config write.
+	// Step 1: Quit while BlueZ holds the config write.
 	s := bluezsim.Start(t, mono.config())
 	term := previewOnBlueZ(t, s)
 	if err := term.SendKeys(tuitest.Up, tuitest.Left); err != nil {
@@ -222,7 +222,7 @@ func TestPreviewQuitDuringAVolumeWriteSaysSo(t *testing.T) {
 	if err := term.WaitForText("enter set volume", slow*10*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	held, free := holdCall(t, s, "WriteValue", 2)
+	held, free := holdCall(t, s, "WriteValue", 1)
 	pressAt(t, term, tuitest.Enter, held)
 	ended(t, term)
 	// Step 2: The line gives the command that finishes the change.
@@ -230,8 +230,11 @@ func TestPreviewQuitDuringAVolumeWriteSaysSo(t *testing.T) {
 		t.Errorf("no word on the volume after the quit:\n%s", text)
 	}
 	free()
+	if code, out := output(t, cliOn(t, s)("volume", "-set", "49", "-d", bluezsim.Address)); code != 0 {
+		t.Fatalf("the command of the line: exit code %d, %s", code, out)
+	}
 	if _, out := output(t, cliOn(t, s)("volume", "-d", bluezsim.Address)); !strings.Contains(out, "49%") {
-		t.Errorf("the display has %q, want the new volume: the test held the wrong write", out)
+		t.Errorf("the display has %q, want 49%%", out)
 	}
 }
 

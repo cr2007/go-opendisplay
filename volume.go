@@ -13,8 +13,9 @@ import (
 const MaxBuzzerVolume = 50
 
 // SetBuzzerVolume sets the volume of every buzzer in c (the parsed config of
-// d) to percent, from 1 to MaxBuzzerVolume. It writes the config to the display
-// and restarts it, so the link closes. c changes only after a successful write.
+// d) to percent, from 1 to MaxBuzzerVolume. It writes the config to the display. The next
+// tone has the new volume, with no restart. c changes only after a successful write.
+// Set [UploadOptions.Rebooted] for the next upload: the save can bring the boot screen.
 func (d *Device) SetBuzzerVolume(c *config.Config, percent int) error {
 	if percent < 1 || percent > MaxBuzzerVolume {
 		return fmt.Errorf("buzzer volume must be 1 to %d, got %d", MaxBuzzerVolume, percent)
@@ -35,8 +36,5 @@ func (d *Device) SetBuzzerVolume(c *config.Config, percent int) error {
 		return err
 	}
 	*c = next
-	if err := d.Reboot(); err != nil {
-		return fmt.Errorf("the display has the new volume, but it got no restart: %w", err)
-	}
 	return nil
 }

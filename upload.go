@@ -42,9 +42,9 @@ type UploadOptions struct {
 	// the pixels changed (0.2 is 20%); 0 never does. A large partial change
 	// leaves more ghost than a full refresh.
 	FullShare float64
-	// Rebooted says the display restarted after state was saved (the advert
-	// reboot flag), so it shows the boot screen: Update sends an unchanged
-	// frame in full.
+	// Rebooted says the display restarted or got a new config after state was
+	// saved (the advert reboot flag), so it can show the boot screen: Update
+	// sends an unchanged frame in full.
 	Rebooted bool
 	// Verify makes Update check an unchanged frame: it sends 8x1 pixels, or the
 	// whole panel where Partial needs that, as a partial refresh. The display

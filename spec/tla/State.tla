@@ -168,7 +168,7 @@ Raw(i) == /\ "plain" \in NoEnd /\ seen = 0 /\ (Bare(i) /\ asked' = i) /\ flag' =
 Connect == /\ Idle /\ flag' = FALSE
            /\ UNCHANGED <<dEtag, panel, fEtag, fImg, back, hEtag, hImg, seen, used, asked, ok>>
 
-\* A reboot (od reboot, od volume -set) or a power cycle.
+\* A reboot (od reboot) or a power cycle. A config save (od volume -set) is a weaker case: it sets only the flag.
 Boot == /\ dEtag' = 0 /\ panel' = 0 /\ ok' = FALSE /\ flag' = TRUE
         /\ UNCHANGED <<fEtag, fImg, back, hEtag, hImg, seen, used, asked>>
 

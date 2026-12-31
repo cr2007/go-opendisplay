@@ -44,8 +44,8 @@ func TestSetBuzzerVolume(t *testing.T) {
 	if !slices.EqualFunc(fw.cfgFrames, append([][]byte{first}, rest...), bytes.Equal) {
 		t.Fatal("the written config is not the config with volume 10")
 	}
-	if fw.reboots != 1 || c.Buzzers[0].DutyPercent != 10 {
-		t.Fatalf("%d reboots, c volume %d; want 1 and 10", fw.reboots, c.Buzzers[0].DutyPercent)
+	if fw.reboots != 0 || c.Buzzers[0].DutyPercent != 10 {
+		t.Fatalf("%d reboots, c volume %d; want 0 and 10", fw.reboots, c.Buzzers[0].DutyPercent)
 	}
 }
 
@@ -72,10 +72,6 @@ func TestCommandAfterConfigWriteOpensNewSession(t *testing.T) {
 	fw := newFakeFW(t)
 	fw.key = bytes.Repeat([]byte{7}, 16)
 	d := openFake(t, fw)
-	if err := d.SetBuzzerVolume(buzzerConfig(t), 10); err != nil || fw.reboots != 1 {
-		t.Fatalf("volume on an encrypted 2.x display: %v, %d reboots; want a new session, then 1 reboot", err, fw.reboots)
-	}
-	d = openFake(t, fw)
 	if err := d.WriteConfig(make([]byte, 10)); err != nil {
 		t.Fatal(err)
 	}

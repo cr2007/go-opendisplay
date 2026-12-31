@@ -141,8 +141,8 @@ func joined(fn func(Found)) (call func(Found), end func()) {
 	return call, end
 }
 
-// Rebooted reports the reboot flag of the advert in MSD: the display restarted
-// and shows its boot screen, so the next upload must be a full frame.
+// Rebooted reports the reboot flag of the advert in MSD: the display restarted or got a new
+// config, and can show its boot screen. Set it in [opendisplay.UploadOptions].
 func (f Found) Rebooted() bool {
 	a, err := advert.Parse(f.MSD)
 	return err == nil && a.RebootFlag
