@@ -18,13 +18,18 @@ runs:
       with:
         go-version-file: go.mod
         cache: false
+    # Go does not see the tools that a test starts. The hash gives a full run when a pull request
+    # changes them or the workflow (ADR 15 item 19b).
     - id: env
       shell: bash
+      env:
+        SETUP: ${{ hashFiles('scripts/ci-tools.sh', '.github/workflows/test.yml', '.github/actions/**') }}
       run: |
+        prefix="go-${{ inputs.cache }}-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-${SETUP:0:12}-"
         {
           echo "paths<<END"; go env GOCACHE GOMODCACHE; echo END
-          echo "prefix=go-${{ inputs.cache }}-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-"
-          echo "key=go-${{ inputs.cache }}-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          echo "prefix=$prefix"
+          echo "key=$prefix$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
         } >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@v6
       with:
