@@ -15,7 +15,13 @@ func TestMatcherAllColors(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no palettes: %v", err)
 	}
-	for _, fn := range files {
+	type check struct {
+		plab  []oklab
+		ms    [2]*matcher
+		wrong [2]atomic.Int64
+	}
+	checks := make([]check, len(files))
+	for i, fn := range files {
 		data, err := os.ReadFile(fn)
 		if err != nil {
 			t.Fatal(err)
@@ -25,28 +31,40 @@ func TestMatcherAllColors(t *testing.T) {
 			t.Fatal(err)
 		}
 		plab := paletteLab(p.srgb)
-		ms := [2]*matcher{newMatcher(plab, 0), newMatcher(plab, 1<<24)}
-		var wrong [2]atomic.Int64
-		var wg sync.WaitGroup
-		for r := range 256 {
-			wg.Go(func() {
-				for g := range 256 {
-					for b := range 256 {
-						rgb := [3]uint8{uint8(r), uint8(g), uint8(b)}
-						want := nearest(rgbToOklab(linearRGB(rgb)), plab)
-						for i, m := range ms {
+		checks[i].plab, checks[i].ms = plab, [2]*matcher{newMatcher(plab, 0), newMatcher(plab, 1<<24)}
+	}
+	// Step 1: Get the Oklab colour of each input one time for all palettes.
+	var wg sync.WaitGroup
+	for r := range 256 {
+		wg.Go(func() {
+			var px [256]oklab
+			for g := range 256 {
+				rgb := [3]uint8{uint8(r), uint8(g), 0}
+				for b := range px {
+					rgb[2] = uint8(b)
+					px[b] = rgbToOklab(linearRGB(rgb))
+				}
+				// Step 2: Compare each matcher with the full search.
+				for i := range checks {
+					c := &checks[i]
+					for b := range px {
+						rgb[2] = uint8(b)
+						want := nearest(px[b], c.plab)
+						for k, m := range c.ms {
 							if m.nearest(rgb) != want {
-								wrong[i].Add(1)
+								c.wrong[k].Add(1)
 							}
 						}
 					}
 				}
-			})
-		}
-		wg.Wait()
-		for i, mode := range [2]string{"no table", "block table"} {
-			if n := wrong[i].Load(); n != 0 {
-				t.Errorf("%s, %s: %d of 2^24 colors differ from the full search", filepath.Base(fn), mode, n)
+			}
+		})
+	}
+	wg.Wait()
+	for i := range checks {
+		for k, mode := range [2]string{"no table", "block table"} {
+			if n := checks[i].wrong[k].Load(); n != 0 {
+				t.Errorf("%s, %s: %d of 2^24 colors differ from the full search", filepath.Base(files[i]), mode, n)
 			}
 		}
 	}
