@@ -563,15 +563,17 @@ func TestRawWithNoWaitDoesNotRead(t *testing.T) {
 }
 
 func TestSilenceAndDropAreSuccessAfterDeepSleep(t *testing.T) {
-	for _, drop := range []bool{false, true} {
-		l, d := newScriptLink(t, nil)
-		if drop {
-			l.on = func([]byte) [][]byte { close(l.notes); return nil }
+	synctest.Test(t, func(t *testing.T) {
+		for _, drop := range []bool{false, true} {
+			l, d := newScriptLink(t, nil)
+			if drop {
+				l.on = func([]byte) [][]byte { close(l.notes); return nil }
+			}
+			if err := d.DeepSleep(60); err != nil {
+				t.Errorf("drop %v: %v; want success", drop, err)
+			}
 		}
-		if err := d.DeepSleep(60); err != nil {
-			t.Errorf("drop %v: %v; want success", drop, err)
-		}
-	}
+	})
 }
 
 func TestPipeEndAllows32StrayACKs(t *testing.T) {

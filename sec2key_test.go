@@ -268,38 +268,40 @@ func (l *noAuthLink) Write(frame []byte, withResponse bool) error {
 }
 
 func TestSec2RotateAuthFailsNoPlaintext(t *testing.T) {
-	key := bytes.Repeat([]byte{7}, 16)
-	fw := sec2Fake(t, key, secClaimed)
-	l := &noAuthLink{fakeFW: fw}
-	d, err := Open(l, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := d.RotateKey(func([]byte) error { l.fail = true; return nil }); err == nil {
-		t.Fatal("rotate: no error although SEC_AUTH failed")
-	}
-	if !d.Encrypted() || d.Unclaimed() {
-		t.Errorf("encrypted %v, unclaimed %v; want true, false", d.Encrypted(), d.Unclaimed())
-	}
-	l.frames = nil
-	if _, err := d.FirmwareVersion(); err == nil {
-		t.Error("a command went out with no new session")
-	}
-	if err := d.RotateKey(func([]byte) error { return nil }); err == nil {
-		t.Error("a rotation went on with no new session")
-	}
-	secret := []byte("wifi-password-123")
-	err = d.expectACKReasons(append([]byte{0x00, 0x41}, secret...), 0x0041, time.Second, nil)
-	if err == nil {
-		t.Error("config write: no error with no new session")
-	}
-	for _, f := range l.frames {
-		if bytes.Contains(f, secret) || !sec2PlainSet(f[1]) {
-			t.Fatalf("frame % x went out with no new session", f)
+	synctest.Test(t, func(t *testing.T) {
+		key := bytes.Repeat([]byte{7}, 16)
+		fw := sec2Fake(t, key, secClaimed)
+		l := &noAuthLink{fakeFW: fw}
+		d, err := Open(l, key)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	l.fail = false
-	if _, err := d.FirmwareVersion(); err != nil || !d.Encrypted() {
-		t.Fatalf("after the link heals: %v; want a session with the new key", err)
-	}
+		if err := d.RotateKey(func([]byte) error { l.fail = true; return nil }); err == nil {
+			t.Fatal("rotate: no error although SEC_AUTH failed")
+		}
+		if !d.Encrypted() || d.Unclaimed() {
+			t.Errorf("encrypted %v, unclaimed %v; want true, false", d.Encrypted(), d.Unclaimed())
+		}
+		l.frames = nil
+		if _, err := d.FirmwareVersion(); err == nil {
+			t.Error("a command went out with no new session")
+		}
+		if err := d.RotateKey(func([]byte) error { return nil }); err == nil {
+			t.Error("a rotation went on with no new session")
+		}
+		secret := []byte("wifi-password-123")
+		err = d.expectACKReasons(append([]byte{0x00, 0x41}, secret...), 0x0041, time.Second, nil)
+		if err == nil {
+			t.Error("config write: no error with no new session")
+		}
+		for _, f := range l.frames {
+			if bytes.Contains(f, secret) || !sec2PlainSet(f[1]) {
+				t.Fatalf("frame % x went out with no new session", f)
+			}
+		}
+		l.fail = false
+		if _, err := d.FirmwareVersion(); err != nil || !d.Encrypted() {
+			t.Fatalf("after the link heals: %v; want a session with the new key", err)
+		}
+	})
 }
