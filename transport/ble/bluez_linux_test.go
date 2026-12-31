@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -175,13 +178,9 @@ func connChild(t *testing.T) {
 	first := make(chan error)
 	go func() { first <- c.Close() }()
 	time.Sleep(100 * time.Millisecond)
-	start := time.Now()
 	second := c.Close()
-	if d := time.Since(start); d < 200*time.Millisecond || second == nil {
-		t.Errorf("the second Close gave %v after %v; want the error of the first one, after its end", second, d)
-	}
-	if err := <-first; err == nil {
-		t.Error("Close gave no disconnect error")
+	if err := <-first; err == nil || fmt.Sprint(second) != err.Error() {
+		t.Errorf("two Close calls gave %v and %v; want the disconnect error of the first one for both", err, second)
 	}
 	closed(c)
 	c = dial()
@@ -433,7 +432,7 @@ func TestCancelEndsTheDiscovery(t *testing.T) {
 func TestCancelledScanLeavesNoDiscovery(t *testing.T) {
 	if os.Getenv("OD_BLE_CHILD") != "" {
 		// Step 1: end a scan while BlueZ still starts its discovery.
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGUSR1)
 		defer cancel()
 		_ = Scan(ctx, func(Found) {})
 		// Step 2: the next scan must find the display.
@@ -443,11 +442,12 @@ func TestCancelledScanLeavesNoDiscovery(t *testing.T) {
 	// Step 3: no client may leave the bus with a discovery that it did not stop.
 	s := startSim(t)
 	var starts, stops, left atomic.Int32
-	s.Hook(func(_ uint32, method string) *dbus.Error {
+	s.Hook(func(who uint32, method string) *dbus.Error {
 		switch {
 		case method == "StopDiscovery":
 			stops.Add(1)
 		case method == "StartDiscovery" && starts.Add(1) == 1:
+			_ = syscall.Kill(int(who), syscall.SIGUSR1)
 			time.Sleep(600 * time.Millisecond)
 		}
 		return nil
@@ -461,8 +461,8 @@ func TestCancelledScanLeavesNoDiscovery(t *testing.T) {
 	if left.Load() > 0 {
 		t.Error("a client left the bus with an open discovery")
 	}
-	if !t.Failed() && starts.Load() < 2 {
-		t.Skip("the scan ended before StartDiscovery on this slow CPU")
+	if n := starts.Load(); n < 2 {
+		t.Errorf("%d starts of a discovery, want one for each scan", n)
 	}
 }
 
