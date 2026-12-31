@@ -136,10 +136,11 @@ func (t *PressTracker) accept(a Advertisement) (first, rebooted, ok bool) {
 }
 
 // saved reports that key k with a new reboot flag is a config save and not a restart: it has
-// the button bytes of the last report, with a count above 1. A restart sets them to 0.
+// the buttons and counts of the last report, and a count is above 1. A restart sets them to 0.
 func (t *PressTracker) saved(k string) bool {
 	last := t.recent[len(t.recent)-1]
-	return k[1:] == last[1:] && slices.ContainsFunc([]byte(k[1:]), func(b byte) bool { return DecodeButtonEvent(b, 0).PressCount > 1 })
+	same := slices.EqualFunc([]byte(k[1:]), []byte(last[1:]), func(a, b byte) bool { return a&0x7f == b&0x7f })
+	return same && slices.ContainsFunc([]byte(k[1:]), func(b byte) bool { return DecodeButtonEvent(b, 0).PressCount > 1 })
 }
 
 func (t *PressTracker) key(a Advertisement) string {

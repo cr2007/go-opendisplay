@@ -81,6 +81,18 @@ func TestPressTrackerConfigSaveGivesNoPress(t *testing.T) {
 	}
 }
 
+func TestPressTrackerConfigSaveAtARelease(t *testing.T) {
+	tr := NewPressTracker(0)
+	tr.Feed(v1(3, false, 0x12))
+	tr.Feed(v1(3, false, 0x12))
+	if got := tr.Feed(v1(4, false, 0x9a)); len(got) != 1 {
+		t.Fatalf("the press gave %+v, want 1 press", got)
+	}
+	if got := tr.Feed(v1(5, true, 0x1a)); got != nil {
+		t.Errorf("the release after a config save gave %+v, want no press", got)
+	}
+}
+
 func TestPressTrackerRebootCountsWakeClick(t *testing.T) {
 	tr := NewPressTracker(0)
 	tr.Feed(v1(3, false, 0x3a))
