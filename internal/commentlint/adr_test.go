@@ -64,7 +64,7 @@ var (
 	lineSuffix = regexp.MustCompile(`:[0-9][0-9,-]*$`)
 	identPath  = regexp.MustCompile(`^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$`)
 	mixedCase  = regexp.MustCompile(`(^|\.)\w*([a-z]\w*[A-Z]|[A-Z]\w*[a-z])`)
-	fileExt    = regexp.MustCompile(`\.(go|tla|cfg|lean|sh|md|txt)$`)
+	fileExt    = regexp.MustCompile(`\.(go|tla|cfg|lean|sh|md|txt|ttf)$`)
 )
 
 // TestADRNamesExist fails when an ADR names a repo file or a Go identifier

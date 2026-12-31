@@ -116,7 +116,7 @@ func (c *Canvas) mark(r image.Rectangle, k kind) {
 }
 
 func kindText(st Style) kind {
-	if st.Font == Inter || st.Font == InterBold {
+	if st.Font.inter {
 		return kindInterText
 	}
 	return kindPixelText
