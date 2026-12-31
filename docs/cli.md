@@ -187,6 +187,17 @@ opendisplay buzz                  # 0.1 s, not 7 to 13 s
 opendisplay upload photo.png
 ```
 
+With `serve`, a changed picture is on the panel in a quarter of the time:
+
+| How you send the change (`upload -state FILE`) | Time to the new picture |
+|---|---|
+| One command, no address | 12.8 s |
+| One command with `-d ADDRESS`: no search for other displays | 8.2 s |
+| Through `serve` | 3.2 s |
+
+These are medians of 6, 12 and 8 runs on the [tested display](hardware.md) with firmware 2.27.1. A single command
+varies much (6 to 18 s), because the display sends one Bluetooth message each second and the computer misses some.
+
 | Command | While `serve` runs |
 |---|---|
 | `info`, `upload`, `buzz`, `volume`, `export-config`, `backup-config`, `reboot`, `sleep`, `raw` | Use the connection of `serve`, one at a time |
