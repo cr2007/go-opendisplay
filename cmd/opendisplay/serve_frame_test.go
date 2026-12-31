@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/binary"
 	"net"
 	"strings"
@@ -69,19 +68,16 @@ func TestCallerThatDoesNotReadCostsOneTimeout(t *testing.T) {
 }
 
 func TestServeRefusesHugeRequest(t *testing.T) {
-	server, client := net.Pipe()
-	defer client.Close()
-	go func() {
-		_, _ = client.Write([]byte(`{"Args":["` + strings.Repeat("a", maxFrame) + `"]}`))
-	}()
-	done := make(chan struct{})
-	go func() {
-		(&shell{}).handle(context.Background(), server)
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("handle still reads a request over the limit")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		server, client := net.Pipe()
+		defer client.Close()
+		go func() {
+			_, _ = client.Write([]byte(`{"Args":["` + strings.Repeat("a", maxFrame) + `"]}`))
+		}()
+		start := time.Now()
+		(&shell{}).handle(t.Context(), server)
+		if took := time.Since(start); took != 0 {
+			t.Errorf("handle read a request over the limit for %v, want an end at the limit", took)
+		}
+	})
 }

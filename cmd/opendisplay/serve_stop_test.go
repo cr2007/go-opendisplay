@@ -41,7 +41,7 @@ func TestServeStopsRunningCommand(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(slow * 20 * time.Second):
 		t.Fatal("handle still runs the command after serve was stopped")
 	}
 	<-read

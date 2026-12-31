@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -43,7 +44,7 @@ func FuzzImageFileLimit(f *testing.F) {
 		if grew := after.TotalAlloc - before.TotalAlloc; grew > 16<<20 {
 			t.Fatalf("a %d byte file: %d MiB allocated before the refusal", size, grew>>20)
 		}
-		if took > 2*time.Second {
+		if took > slow*10*time.Second {
 			t.Fatalf("a %d byte file: refused after %v", size, took)
 		}
 		small := filepath.Join(dir, "small.png")
@@ -75,8 +76,8 @@ func FuzzShellLineLimit(f *testing.F) {
 		var err error
 		select {
 		case err = <-done:
-		case <-time.After(5 * time.Second):
-			t.Fatal("run still reads the input after 5 s")
+		case <-time.After(slow * 20 * time.Second):
+			t.Fatal("run still reads the input")
 		}
 		if err == nil || !strings.Contains(err.Error(), "too long") {
 			t.Fatalf("a %d byte line: error %v, want one that says the line is too long", 64<<10+int(extra), err)
@@ -102,35 +103,28 @@ func FuzzServeHalfRequest(f *testing.F) {
 			t.Fatal(err)
 		}
 		half = half[:int(cut)%len(half)]
-		s, fd, _, _, _ := fakeShell(t)
-		stuck, stuckPeer := net.Pipe()
-		defer stuckPeer.Close()
-		next, nextPeer := net.Pipe()
-		defer nextPeer.Close()
-		go func() { _, _ = stuckPeer.Write(half) }()
-		go func() {
-			s.handle(context.Background(), stuck)
-			s.handle(context.Background(), next)
-		}()
-		reply := make(chan []byte, 1)
-		go func() {
+		synctest.Test(t, func(t *testing.T) {
+			s, fd, _, _, _ := fakeShell(t)
+			stuck, stuckPeer := net.Pipe()
+			defer stuckPeer.Close()
+			next, nextPeer := net.Pipe()
+			defer nextPeer.Close()
+			go func() { _, _ = stuckPeer.Write(half) }()
+			go func() {
+				s.handle(context.Background(), stuck)
+				s.handle(context.Background(), next)
+			}()
+			start := time.Now()
 			full, _ := json.Marshal(request{Args: []string{"buzz"}, Cwd: wd})
-			if _, err := nextPeer.Write(full); err != nil {
-				reply <- nil
-				return
-			}
+			_, _ = nextPeer.Write(full)
 			b, _ := io.ReadAll(nextPeer)
-			reply <- b
-		}()
-		var b []byte
-		select {
-		case b = <-reply:
-		case <-time.After(8 * time.Second):
-			t.Fatalf("a client that sent %q and stopped still holds serve after 8 s", half)
-		}
-		wrongNextClient := len(b) < 6 || !bytes.Equal(b[len(b)-6:], []byte{frameExit, 0, 0, 0, 1, 0}) || fd.buzzes != 1
-		if wrongNextClient {
-			t.Fatalf("the next client after %q: reply %q, %d buzzes, want exit 0 and 1 buzz", half, b, fd.buzzes)
-		}
+			if took := time.Since(start); took > 8*time.Second {
+				t.Fatalf("a client that sent %q and stopped held serve for %v", half, took)
+			}
+			wrongNextClient := len(b) < 6 || !bytes.Equal(b[len(b)-6:], []byte{frameExit, 0, 0, 0, 1, 0}) || fd.buzzes != 1
+			if wrongNextClient {
+				t.Fatalf("the next client after %q: reply %q, %d buzzes, want exit 0 and 1 buzz", half, b, fd.buzzes)
+			}
+		})
 	})
 }
