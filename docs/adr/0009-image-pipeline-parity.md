@@ -45,6 +45,7 @@ The image pipeline must give the same panel bytes as py-opendisplay. Its referen
    - CPU time of the dither stage for 800x480 with Burkes (A B B A on core 6, n = 12 each, Go 1.27.5, busy host): mono 35.6 ms to 23.7 ms (-34 %), bwgbry 64.3 ms to 52.4 ms (-19 %), both p < 0.001. The new `roundByte` of item 8 was in both builds. Instructions in this module for a small image (counted as in item 10d): mono 40x20 625,494 to 513,932 (-18 %), bwgbry 40x10 499,702 to 444,021 (-11 %).
    - The goldens pass with a wrong order, so `TestRowSumsAddTapsInOrder` compares the bits of each sum with a sum of one tap after the other.
    - The bytes are the same (`FuzzGatherMatchesScatter`, `TestGatherOrderMatchesScatter`, and the hashes of 5154 `Prepare` calls).
+8s. **Rows in parallel, not possible (2027-01-01).** Two goroutines can share an error diffusion when each row stays some pixels behind the row before it. With `Serpentine`, the default here and in Python, row y+1 starts at the column where row y ends, and its first pixel needs the last errors of row y. So the two rows cannot overlap. The CLI has no flag to turn `Serpentine` off. Not built.
 
 ### Resize and source
 
@@ -55,12 +56,18 @@ The image pipeline must give the same panel bytes as py-opendisplay. Its referen
 10d. **Two values in one word (2027-01-01).** `pairPixels` puts two source rows into 64-bit words, 32 bits apart, before the filter runs. One 64-bit multiply-add then serves both rows. The vertical pass does the same with the left and the right half of a row, and adds four rows in one step.
    - Item 10 rejected two channels in one multiply-add. Here a word is packed once and used about six times, not packed again for each tap.
    - `laneInit` starts each sum at 256 pixel units plus the rounding term. So no sum is negative, and the low half never borrows from the high half (`TestLaneSumsStayInRange`).
-   - Fit 1600x1200 to 800x480, cover, one thread: CPU time 73.4 ms to 37.1 ms (-49 %, p < 0.001; A B B A on core 6, n = 10 each, Go 1.27.5, busy host). Instructions were not counted: perf was off on the host (perf_event_paranoid 4).
+   - Fit 1600x1200 to 800x480, cover, one thread: CPU time 73.4 ms to 37.1 ms (-49 %, p < 0.001; A B B A on core 6, n = 10 each, Go 1.27.5, busy host). The perf counters were off on the host (perf_event_paranoid 4), so instructions were counted with single steps of ptrace, only in the code of this module: 1,303,041 to 680,468 (-48 %) for a small fit, 80x48 to 40x24. The runtime is left out, because its scheduler work grows with the wall time of the single steps. Cycles and misses were not counted.
    - Memory for each call: 1.66 MB to 1.79 MB on one thread, 2.06 MB to 3.14 MB on 8 threads, because a ring holds 8 bytes for two values.
    - The bytes are the same (`TestPassHVMatchesPasses`, `TestOnePassMatchesOldPass`, and the hashes of 5154 `Prepare` calls on 1, 3 and 8 threads).
-   - A 32-bit CPU needs three multiplies for one 64-bit product: on 386 the same fit takes 38 % more CPU time (86.6 ms to 119.3 ms, p 0.005, n = 6 each). The releases have no 32-bit build.
+   - A 32-bit CPU needs three multiplies for one 64-bit product: on 386 the same fit takes 38 % more CPU time (86.6 ms to 119.3 ms, p 0.005, n = 6 each), and the whole `Prepare` with Burkes 20 % more (129 ms to 155 ms, with items 8i and 8r). The releases have no 32-bit build.
 11. **No copy.** An opaque RGBA image at the origin is already normal: `Normalize` keeps it, and no later step writes to it (`TestNormalizeKeepsOpaqueRGBA`). An opaque paletted image at the panel size with no rotation also skips `Normalize`: with Snap, `Dither` finds the ink of each palette entry once, and a frame of inks only is a table lookup (`TestPreparePalettedMatchesGeneric`; 800x480 mono: 8.05 to 1.86 ms, 4.1 MiB to 425 KiB, measured 2026-12-10). The encoders write each row into the output buffer, not into a new row buffer. `BoundingRect` builds its rectangle by hand, because `image.Rect` would swap an empty start box.
 12. **zlib.** `imaging/zlib.go` is a hash-chain matcher with lazy evaluation, as zlib `deflate_slow`. Its bytes are not the same as the Python stream: the Go stream is a little smaller in the tests (27 bytes against 28 for zeros, 4011 against 4050 for random data, 0.994 of the Python total). `TestCompress` checks that the stream inflates to the input, has the 9-bit window header and has no match farther than the window.
+12b. **A better DEFLATE parse, rejected (2027-01-01).** An optimal parse (each match in the 512-byte window, three rounds with the real code costs) was compared with `Compress` on the frames of the 12 bench cases. The limit for a build was 5 % on dithered frames.
+   - Error diffusion in black and white, 800x480: 0.3 % to 0.4 % fewer bytes. For Burkes that is 37,426 to 37,325 bytes, or 5 ms at 20 kB/s, for 3 to 5 times the CPU time of `Compress`. With the best block borders, where a border is possible at each 1024 tokens: 0.6 % to 0.9 %, for 0.4 s of CPU time.
+   - Color and gray frames: 0.2 % to 2.2 %, and 2.0 % to 2.9 % with the best block borders.
+   - Frames with long runs gain more (ordered 7.4 %, none 6.7 %), but that is 0.5 kB to 0.6 kB, or 24 ms to 30 ms.
+   - compress/flate of Go 1.27 at level 9, with its 32 KB window that the firmware refuses: +0.1 % for Burkes and -9.5 % to +1.8 % for the others. Level 6: +0.3 % to +5.2 %.
+   - The present parser with smaller blocks: -1.8 % to +1.5 %.
 
 ### ICC
 
