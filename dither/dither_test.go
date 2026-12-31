@@ -121,9 +121,6 @@ func TestGolden(t *testing.T) {
 	}
 	pass, total := map[string]int{}, map[string]int{}
 	for _, c := range g.Cases {
-		if c.Category == "dbs" && testing.Short() {
-			continue
-		}
 		total[c.Category]++
 		mode, err := ParseMode(c.Options.Mode)
 		if err != nil {

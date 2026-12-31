@@ -3,6 +3,7 @@
 any TestHelperHoldsDeviceLock (a helper process of another test)
 any TestHelperOpensUnderParent (a helper process of another test)
 any TestHelperHoldsLock (a helper process of another test)
+short FuzzBlueZFaults (its time limits of 0.2 s need a fast CPU; the full run has it)
 short TestCLIOnBlueZ (scans for 5 s; the full run has it)
 short TestConfigBackupAndWriteOnBlueZ (scans for some seconds; the full run has it)
 short TestScanTimeForANameAndForTheOnlyDisplay (scans for 20 s; the full run has it)
