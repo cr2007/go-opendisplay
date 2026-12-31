@@ -186,29 +186,40 @@ func checkDBS(d DBSParams) error {
 // toRGB returns the pixels of img as RGB bytes, with alpha put on white.
 func toRGB(img image.Image) []byte {
 	b := img.Bounds()
-	pix := make([]byte, 0, b.Dx()*b.Dy()*3)
+	w := b.Dx()
+	pix := make([]byte, 3*w*b.Dy())
 	rgba, _ := img.(*image.RGBA)
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			if rgba != nil {
-				if p := rgba.Pix[rgba.PixOffset(x, y):][:4]; p[3] == 0xff {
-					pix = append(pix, p[0], p[1], p[2])
-					continue
-				}
-			}
-			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
-			if c.A == 0xff {
-				pix = append(pix, c.R, c.G, c.B)
-				continue
-			}
+	for y := range b.Dy() {
+		row := pix[3*w*y:][:3*w]
+		if rgba != nil && opaqueRow(row, rgba.Pix[y*rgba.Stride:][:4*w]) {
+			continue
+		}
+		for x := range w {
+			c := color.NRGBAModel.Convert(img.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
 			a := float64(c.A) / 255.0
 			inv := 1.0 - a
-			for _, v := range [3]uint8{c.R, c.G, c.B} {
-				pix = append(pix, toByte(float64(float64(v)*a)+float64(255.0*inv)))
+			for i, v := range [3]uint8{c.R, c.G, c.B} {
+				if c.A != 0xff {
+					v = toByte(float64(float64(v)*a) + float64(255.0*inv))
+				}
+				row[3*x+i] = v
 			}
 		}
 	}
 	return pix
+}
+
+// opaqueRow copies the RGBA pixels of src to the RGB pixels of dst. It returns
+// false when a pixel is not opaque.
+func opaqueRow(dst, src []byte) bool {
+	for x := range len(src) / 4 {
+		p, q := src[4*x:][:4], dst[3*x:][:3]
+		if p[3] != 0xff {
+			return false
+		}
+		q[0], q[1], q[2] = p[0], p[1], p[2]
+	}
+	return true
 }
 
 // needsPreprocess reports whether an option of o, other than Anchor, changes the
@@ -221,32 +232,40 @@ func needsPreprocess(o Options) bool {
 // snapMask returns, for each pixel, 1 plus the index of the ink whose nominal
 // colour it has, or 0. It returns nil when p has no ink (ADR 9 item 8i).
 func snapMask(pix []byte, p Palette) []uint16 {
-	var has [3][256][4]uint64
+	var has [3][256]uint64
 	inks := false
 	for i, e := range p.entries {
 		if e.isInk() {
 			inks = true
 			for c, v := range e.nominal {
-				has[c][v][i/64] |= 1 << (i % 64)
+				has[c][v] |= 1 << (i % 64)
 			}
 		}
 	}
 	if !inks {
 		return nil
 	}
-	words := (len(p.entries) + 63) / 64
 	mask := make([]uint16, len(pix)/3)
 	for i := range mask {
-		px := pix[3*i : 3*i+3 : 3*i+3]
-		r, g, b := &has[0][px[0]], &has[1][px[1]], &has[2][px[2]]
-		for w := range words {
-			if h := r[w] & g[w] & b[w]; h != 0 {
-				mask[i] = uint16(64*w+bits.TrailingZeros64(h)) + 1
-				break
-			}
+		px := pix[3*i:][:3]
+		if h := has[0][px[0]] & has[1][px[1]] & has[2][px[2]]; h != 0 {
+			mask[i] = inkIn(h, [3]uint8(px), p.entries)
 		}
 	}
 	return mask
+}
+
+// inkIn returns 1 plus the index of the ink with the nominal colour c, or 0.
+// Bit i%64 of h is set for each entry i to check.
+func inkIn(h uint64, c [3]uint8, entries []paletteEntry) uint16 {
+	for ; h != 0; h &= h - 1 {
+		for i := bits.TrailingZeros64(h); i < len(entries); i += 64 {
+			if e := &entries[i]; e.nominal == c && e.isInk() {
+				return uint16(i) + 1
+			}
+		}
+	}
+	return 0
 }
 
 func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
@@ -275,14 +294,11 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 // allSnapped returns the ink index of each pixel of snap, or nil when snap is
 // nil or a pixel has no ink.
 func allSnapped(snap []uint16) []uint8 {
-	if snap == nil {
+	if snap == nil || slices.Contains(snap, 0) {
 		return nil
 	}
 	all := make([]uint8, len(snap))
 	for i, s := range snap {
-		if s == 0 {
-			return nil
-		}
 		all[i] = uint8(s - 1)
 	}
 	return all
