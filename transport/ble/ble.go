@@ -570,7 +570,7 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 				return bluetooth.Device{}, err
 			}
 		}
-		return linked(adapter.Connect(f.addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)}))
+		return linked(connectTinygo(f.addr))
 	}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
@@ -586,6 +586,17 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	}
 	c.stop = watch(c)
 	return c, nil
+}
+
+// connectTinygo connects tinygo to addr. It gives an error for the panic of tinygo when
+// the D-Bus connection closes in the connect.
+func connectTinygo(addr bluetooth.Address) (dev bluetooth.Device, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("the Bluetooth system stopped in the connect: %v", r)
+		}
+	}()
+	return adapter.Connect(addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
 }
 
 // linked gives dev, or an error when a connect gave neither a device nor an

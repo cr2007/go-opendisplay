@@ -371,6 +371,48 @@ func TestCancelEndsTheSharedLinkCheck(t *testing.T) {
 	inChild(t, addr)
 }
 
+type poweredProps struct{ asked chan struct{} }
+
+// Get gives the properties of a linked device, but never answers for Powered.
+func (p poweredProps) Get(_, name string) (dbus.Variant, *dbus.Error) {
+	switch name {
+	case "Connected":
+		return dbus.MakeVariant(true), nil
+	case "Powered":
+		close(p.asked)
+		select {}
+	}
+	return dbus.MakeVariant("00:00:00:00:00:00"), nil
+}
+
+func TestBusThatClosesInAConnectIsAnError(t *testing.T) {
+	addr := os.Getenv("DBUS_SYSTEM_BUS_ADDRESS")
+	if os.Getenv("OD_BLE_CHILD") == "" {
+		inChild(t, privateBus(t))
+		return
+	}
+	// Step 1: Hold tinygo in its first call of a connect.
+	bluez, p := fakeBlueZ(t, addr, &fakeAdapter{}), poweredProps{make(chan struct{})}
+	for _, path := range []dbus.ObjectPath{adapterPath, macPath("00:00:00:00:00:00")} {
+		if err := bluez.Export(p, path, "org.freedesktop.DBus.Properties"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := enable(); err != nil {
+		t.Fatal(err)
+	}
+	// Step 2: Close the bus; the connect must give an error.
+	go func() {
+		<-p.asked
+		if bus, err := dbus.SystemBus(); err == nil {
+			_ = bus.Close()
+		}
+	}()
+	if _, err := connect(t.Context(), Found{}); err == nil {
+		t.Error("a connect on a bus that closed gave no error")
+	}
+}
+
 func TestCancelEndsTheDiscovery(t *testing.T) {
 	if os.Getenv("OD_BLE_CHILD") != "" {
 		f := findSim(t)
