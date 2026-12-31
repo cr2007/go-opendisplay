@@ -335,7 +335,7 @@ func closeOnExec(t testing.TB) {
 // or cancels at the calls that the fuzzer picks.
 func FuzzBlueZFaults(f *testing.F) {
 	if testing.Short() {
-		f.Skip("the time limits of 0.2 s need a fast CPU")
+		f.Skip("takes 6 s, and nobody tried it under QEMU")
 	}
 	// Step 1: Start the fake BlueZ after a scan that finds no bus.
 	cfg := &config.Config{System: &config.SystemConfig{}, Manufacturer: &config.ManufacturerData{}, Power: &config.PowerOption{PowerMode: 1},

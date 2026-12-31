@@ -133,6 +133,15 @@ Fixes with no property: the BLE and BlueZ fixes (the hardware suite covers them)
 | ARM runners for arm/7 | Only some of the hosts can run 32-bit code (actions/runner-images#15508). |
 | Delete or repeat flaky tests | Each of the first 3 unstable tests led to a fix in the product (e3b1f5e, 60bbab5, d9dbd27). |
 
+20. **Time in tests (2027-01-01).** A test failed on a busy machine when it compared wall time with a small limit. The rules:
+
+    - A test waits for an event, not for a time. A limit that only a hung program reaches is long, and it is multiplied by `slow`.
+    - A test of a product time limit runs in a `testing/synctest` bubble (item 13), so it checks the real limit with no wait.
+    - `FuzzBlueZFaults` counts its limits on a clock that moves only while the machine serves the process (`workClock`). Beside two busy loops it failed in 6 of 8 runs before, and in 0 of 16 after.
+    - The terminal tests run in parallel, because they mostly wait for another process.
+
+    Two of the unstable tests showed faults of the program: the preview posted 418 progress messages for one send, and a D-Bus connection that closed in a connect stopped the program (ADR 8 item 38).
+
 ## Consequences
 
 - A change to a reference library means new goldens, not new tolerances.
