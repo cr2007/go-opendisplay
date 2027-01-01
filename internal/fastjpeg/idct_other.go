@@ -1,3 +1,5 @@
+//go:build !amd64 || purego
+
 package fastjpeg
 
 // idct stores the samples of the block b in 8 rows of dst.
