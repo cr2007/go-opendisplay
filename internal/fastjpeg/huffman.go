@@ -57,11 +57,14 @@ func extend(v uint32, size int) int32 {
 // reports false for a symbol that a baseline file does not use, and when the codes
 // do not fit in their length.
 func (t *table) build(counts, vals []byte, dc bool) bool {
-	*t = table{bits: acBits}
+	*t = table{bits: acBits, lut: t.lut}
 	if dc {
 		t.bits = dcBits
 	}
-	t.lut = make([]symbols, 1<<t.bits)
+	if t.lut == nil {
+		t.lut = make([]symbols, 1<<t.bits)
+	}
+	clear(t.lut)
 	copy(t.vals[:], vals)
 	code, at := uint32(0), uint32(0)
 	for n := uint32(1); n <= 16; n++ {

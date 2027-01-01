@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"runtime"
 )
 
 const (
@@ -23,8 +24,7 @@ const (
 	com   = 0xfe
 
 	maxBlocks = 1 << 24
-	pairCount = 768
-	padding   = 16 + 6*64*4
+	maxBytes  = 1 << 27
 )
 
 type component struct {
@@ -32,7 +32,6 @@ type component struct {
 	h, v   int
 	tq     byte
 	scale  [128]uint32
-	coeffs [64]int32
 	dc, ac *table
 	pairs  *acLookup
 	pred   int32
@@ -47,17 +46,25 @@ type decoder struct {
 	tables  [4]table
 	restart int
 	rgb     bool
+
+	threads, partBlocks int
 }
 
 // Decode gives the picture that image/jpeg gives for file. It takes baseline files of
 // 8 bits: grey, 4:2:0, 4:2:2 and 4:4:4. It reports false for other files and for each
-// fault: the caller then uses image/jpeg. It allocates 260 bytes at most for each byte
-// of file, and 80 KB.
+// fault: the caller then uses image/jpeg. It uses 4 threads at most. It allocates 280
+// bytes at most for each byte of file, and 2 MB.
 func Decode(file []byte) (image.Image, bool) {
+	return decode(file, min(runtime.GOMAXPROCS(0), maxThreads), partBlocks)
+}
+
+// decode gives the picture with the given threads at most, and with parts of the given
+// count of blocks.
+func decode(file []byte, threads, partBlocks int) (image.Image, bool) {
 	if !bytes.HasPrefix(file, []byte{0xff, soi}) {
 		return nil, false
 	}
-	d := new(decoder)
+	d := &decoder{threads: threads, partBlocks: partBlocks}
 	for file = file[2:]; len(file) >= 4 && file[0] == 0xff; {
 		marker, n := file[1], 2+int(binary.BigEndian.Uint16(file[2:]))
 		if n < 4 || n > len(file) {
@@ -191,54 +198,6 @@ func (d *decoder) scanHeader(body []byte) bool {
 	return n == 1 || !d.rgb
 }
 
-// scan reads the blocks of the picture from file, which starts after the header
-// of the scan.
-func (d *decoder) scan(file []byte) (image.Image, bool) {
-	// Step 1: Refuse a picture with more blocks than the file can hold, at 2 bits each.
-	y := &d.comps[0]
-	cols, rows := (d.w+8*y.h-1)/(8*y.h), (d.h+8*y.v-1)/(8*y.v)
-	blocks := cols * rows * (y.h*y.v + len(d.comps) - 1)
-	if blocks > maxBlocks || blocks/4 > len(file) {
-		return nil, false
-	}
-	d.lookups(blocks >= pairCount)
-	img := d.picture(cols, rows)
-	// Step 2: Read each restart interval.
-	total := cols * rows
-	every := d.restart
-	if every == 0 {
-		every = total
-	}
-	r := reader{buf: make([]byte, 0, len(file)+padding)}
-	for first := 0; first < total; first += every {
-		end, want := first+every, byte(rst0+first/every%8)
-		if end >= total {
-			end, want = total, eoi
-		}
-		marker := byte(0)
-		if file, marker = r.fill(file); marker != want {
-			return nil, false
-		}
-		if !d.interval(&r, first, end, cols) {
-			return nil, false
-		}
-	}
-	return img, true
-}
-
-// lookups selects the table of each component. Pairs pay only for many blocks.
-func (d *decoder) lookups(many bool) {
-	for i := range d.comps {
-		c := &d.comps[i]
-		c.pairs = (*acLookup)(c.ac.lut)
-		if i > 0 && c.ac == d.comps[i-1].ac {
-			c.pairs = d.comps[i-1].pairs
-		} else if many {
-			c.pairs = c.pairs.pairs()
-		}
-	}
-}
-
 // picture makes the image, with full blocks at the right and bottom edges.
 func (d *decoder) picture(cols, rows int) image.Image {
 	y, size := &d.comps[0], image.Rect(0, 0, d.w, d.h)
@@ -260,65 +219,4 @@ func (d *decoder) picture(cols, rows int) image.Image {
 	d.comps[1].pix, d.comps[1].stride = m.Cb, m.CStride
 	d.comps[2].pix, d.comps[2].stride = m.Cr, m.CStride
 	return m
-}
-
-// interval reads the units from first to end. It reports false when they do not
-// use all bytes of r.
-func (d *decoder) interval(r *reader, first, end, cols int) bool {
-	for i := range d.comps {
-		d.comps[i].pred = 0
-	}
-	x, y := first%cols, first/cols
-	for range end - first {
-		if r.bit() > 8*r.size || !d.unit(r, x, y) {
-			return false
-		}
-		if x++; x == cols {
-			x, y = 0, y+1
-		}
-	}
-	return (r.bit()+7)/8 == r.size
-}
-
-// unit reads the blocks of the unit at column x and row y and stores their samples.
-func (d *decoder) unit(r *reader, x, y int) bool {
-	for i := range d.comps {
-		c := &d.comps[i]
-		for by := range c.v {
-			for bx := range c.h {
-				end := r.block(c, &c.coeffs)
-				if end > 64 {
-					return false
-				}
-				dst := c.pix[8*((y*c.v+by)*c.stride+x*c.h+bx):][:7*c.stride+8]
-				if end == 1 {
-					flat(dst, c.stride, c.coeffs[0])
-					c.coeffs[0] = 0
-				} else {
-					idct(dst, c.stride, &c.coeffs)
-				}
-			}
-		}
-	}
-	return true
-}
-
-// fill puts the data before the next marker of file in r, without the zero bytes
-// that follow 0xff. It gives the file after the marker, and the marker or 0.
-func (r *reader) fill(file []byte) ([]byte, byte) {
-	buf := r.buf[:0]
-	for {
-		i := bytes.IndexByte(file, 0xff) + 1
-		if i == 0 || i == len(file) {
-			return nil, 0
-		}
-		buf = append(buf, file[:i]...)
-		next := file[i]
-		file = file[i+1:]
-		if next != 0 {
-			n := len(buf) - 1
-			*r = reader{buf: append(buf[:n], make([]byte, padding)...), size: n}
-			return file, next
-		}
-	}
 }

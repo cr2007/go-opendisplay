@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"testing/synctest"
 )
 
 // usual makes files that Decode takes: a file of each layout, and two with the
@@ -57,10 +58,17 @@ func rare(t testing.TB) [][]byte {
 }
 
 // compare reports whether Decode takes file. It fails when the picture is not equal
-// to the picture of image/jpeg.
+// to the picture of image/jpeg, and when threads with small parts change the result.
 func compare(t *testing.T, file []byte) bool {
 	t.Helper()
 	got, ok := Decode(file)
+	for _, blocks := range []int{1, 12, 50} {
+		if same, taken := decode(file, 3, blocks); taken != ok {
+			t.Fatalf("parts of %d blocks: took the file %v, and one thread %v\n%x", blocks, taken, ok, file)
+		} else if ok && !reflect.DeepEqual(got, same) {
+			t.Fatalf("parts of %d blocks give another picture than one thread\n%x", blocks, file)
+		}
+	}
 	if !ok {
 		return false
 	}
@@ -81,12 +89,12 @@ func FuzzDecode(f *testing.F) {
 	f.Fuzz(func(t *testing.T, file []byte) { compare(t, file) })
 }
 
-// TestDecodeTakesUsualFiles reads random pictures of each layout and size. Only the
-// large ones use the tables with two symbols.
+// TestDecodeTakesUsualFiles reads random pictures of each layout and size. The large
+// ones have parts of the usual size.
 func TestDecodeTakesUsualFiles(t *testing.T) {
 	files, large := usual(t), rand.New(rand.NewPCG(5, 6))
 	for most := range int32(12) {
-		files = append(files, randomFile(large, layout{w: 260, h: 210, luma: 0x22, most: 1 + most/3, quant: 30}))
+		files = append(files, randomFile(large, layout{w: 260, h: 210 + 40*int(most), luma: 0x22, most: 1 + most/3, quant: 30}))
 	}
 	for i, file := range files {
 		if !compare(t, file) {
@@ -105,13 +113,19 @@ func TestDecodeTakesUsualFiles(t *testing.T) {
 	}
 }
 
-// TestDecodeOfDamage reads the rare files, files that end too early and files with a
-// wrong byte in the headers or in the data.
-func TestDecodeOfDamage(t *testing.T) {
+// TestDecodeOfDamage reads the rare files, files that end too early or too late and files
+// with a wrong byte in the headers or in the data. A thread that stays after its call fails it.
+func TestDecodeOfDamage(t *testing.T) { synctest.Test(t, decodeDamage) }
+
+func decodeDamage(t *testing.T) {
 	for _, file := range rare(t) {
 		compare(t, file)
 	}
 	r := rand.New(rand.NewPCG(7, 8))
+	for range 40 {
+		file := randomFile(r, layout{w: 50, h: 20, luma: 0x22, most: 20, quant: 30})
+		compare(t, slices.Insert(file, len(file)-2, 0))
+	}
 	taken := 0
 	for _, file := range usual(t) {
 		for i := range 300 {
@@ -132,16 +146,29 @@ func TestDecodeOfDamage(t *testing.T) {
 	}
 }
 
-// TestDecodeAllocatesForTheData gives a small file with the size of a large picture.
+// TestDecodeAllocatesForTheData gives a small file with the size of a large picture, a
+// grey picture with the data of 400,000 more blocks, and a file of 3,640 small tables.
 func TestDecodeAllocatesForTheData(t *testing.T) {
 	file := usual(t)[2]
 	at := bytes.Index(file, []byte{0xff, sof0}) + 5
 	copy(file[at:], []byte{0x10, 0, 0x10, 0})
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	_, ok := Decode(file)
-	runtime.ReadMemStats(&after)
-	if got := after.TotalAlloc - before.TotalAlloc; ok || got > 100_000 {
-		t.Errorf("took %v and %d bytes for a file of %d bytes, want false and 100000 at most", ok, got, len(file))
+	var white bytes.Buffer
+	if err := jpeg.Encode(&white, image.NewGray(image.Rect(0, 0, 400, 400)), nil); err != nil {
+		t.Fatal(err)
+	}
+	long := white.Bytes()
+	long = slices.Insert(long, len(long)-300, bytes.Repeat(long[len(long)-300:len(long)-297], 100_000)...)
+	tables := append([]byte{0xff, soi, 0xff, dht, 0xff, 0xf2}, bytes.Repeat(append([]byte{0x10, 1}, make([]byte, 16)...), 3640)...)
+	for _, c := range []struct {
+		file []byte
+		most uint64
+	}{{file, 100_000}, {long, 3_000_000}, {tables, 100_000}} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, ok := decode(c.file, maxThreads, partBlocks)
+		runtime.ReadMemStats(&after)
+		if got := after.TotalAlloc - before.TotalAlloc; ok || got > c.most {
+			t.Errorf("took %v and %d bytes for a file of %d bytes, want false and %d at most", ok, got, len(c.file), c.most)
+		}
 	}
 }
