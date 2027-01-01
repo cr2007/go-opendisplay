@@ -3,6 +3,7 @@
 package dither
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -212,12 +213,19 @@ func toRGB(img image.Image) []byte {
 // opaqueRow copies the RGBA pixels of src to the RGB pixels of dst. It returns
 // false when a pixel is not opaque.
 func opaqueRow(dst, src []byte) bool {
-	for x := range len(src) / 4 {
-		p, q := src[4*x:][:4], dst[3*x:][:3]
-		if p[3] != 0xff {
+	const alpha = 0xff000000ff000000
+	for ; len(src) >= 12; dst, src = dst[6:], src[8:] {
+		v := binary.LittleEndian.Uint64(src)
+		if v&alpha != alpha {
 			return false
 		}
-		q[0], q[1], q[2] = p[0], p[1], p[2]
+		binary.LittleEndian.PutUint64(dst, v&0xffffff|v>>8&0xffffff000000)
+	}
+	for ; len(src) > 0; dst, src = dst[3:], src[4:] {
+		if src[3] != 0xff {
+			return false
+		}
+		copy(dst, src[:3])
 	}
 	return true
 }
@@ -246,11 +254,17 @@ func snapMask(pix []byte, p Palette) []uint16 {
 		return nil
 	}
 	mask := make([]uint16, len(pix)/3)
-	for i := range mask {
-		px := pix[3*i:][:3]
-		if h := has[0][px[0]] & has[1][px[1]] & has[2][px[2]]; h != 0 {
-			mask[i] = inkIn(h, [3]uint8(px), p.entries)
+	red := &has[0]
+	for i := 0; i < len(mask); {
+		q := pix[3*i:]
+		if len(q) >= 12 && red[q[0]]|red[q[3]]|red[q[6]]|red[q[9]] == 0 {
+			i += 4
+			continue
 		}
+		if h := red[q[0]] & has[1][q[1]] & has[2][q[2]]; h != 0 {
+			mask[i] = inkIn(h, [3]uint8(q), p.entries)
+		}
+		i++
 	}
 	return mask
 }
