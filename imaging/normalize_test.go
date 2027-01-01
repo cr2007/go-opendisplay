@@ -115,13 +115,28 @@ func FuzzNormalizeAndRotate(f *testing.F) {
 	})
 }
 
+func TestOnWhiteMatchesPillow(t *testing.T) {
+	for i := range uint32(1 << 16) {
+		a, r, g, b := uint8(i>>8), uint8(i), uint8(i)^0x55, 255-uint8(i)
+		got := onWhite(uint32(a)<<24 | uint32(b)<<16 | uint32(g)<<8 | uint32(r))
+		want := 255<<24 | uint32(overWhite(b, a))<<16 | uint32(overWhite(g, a))<<8 | uint32(overWhite(r, a))
+		if got != want {
+			t.Fatalf("alpha %d, channels %d, %d, %d: got %08x, want %08x", a, r, g, b, got, want)
+		}
+	}
+}
+
 func TestYCbCrRowAllColors(t *testing.T) {
 	y, cb, cr := make([]byte, 256), make([]byte, 256), make([]byte, 256)
 	want, got := make([]byte, 4*256), make([]byte, 4*256+1)
 	for i := range y {
 		y[i] = uint8(i)
 	}
-	for c := range 1 << 16 {
+	step := 1
+	if testing.Short() {
+		step = 7
+	}
+	for c := 0; c < 1<<16; c += step {
 		for i := range y {
 			cb[i], cr[i] = uint8(c>>8), uint8(c)
 			r, g, b := color.YCbCrToRGB(y[i], cb[i], cr[i])
