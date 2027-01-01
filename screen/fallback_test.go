@@ -259,11 +259,7 @@ func TestIgnorableMatchesUCD(t *testing.T) {
 }
 
 func TestNewFontKeepsWidths(t *testing.T) {
-	ttf, err := fontFiles.ReadFile("fonts/TRMNL12-Regular.ttf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := NewFont(ttf)
+	f, err := NewFont(trmnl12)
 	if err != nil {
 		t.Fatal(err)
 	}

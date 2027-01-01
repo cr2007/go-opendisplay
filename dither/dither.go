@@ -186,29 +186,40 @@ func checkDBS(d DBSParams) error {
 // toRGB returns the pixels of img as RGB bytes, with alpha put on white.
 func toRGB(img image.Image) []byte {
 	b := img.Bounds()
-	pix := make([]byte, 0, b.Dx()*b.Dy()*3)
+	w := b.Dx()
+	pix := make([]byte, 3*w*b.Dy())
 	rgba, _ := img.(*image.RGBA)
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			if rgba != nil {
-				if p := rgba.Pix[rgba.PixOffset(x, y):][:4]; p[3] == 0xff {
-					pix = append(pix, p[0], p[1], p[2])
-					continue
-				}
-			}
-			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
-			if c.A == 0xff {
-				pix = append(pix, c.R, c.G, c.B)
-				continue
-			}
+	for y := range b.Dy() {
+		row := pix[3*w*y:][:3*w]
+		if rgba != nil && opaqueRow(row, rgba.Pix[y*rgba.Stride:][:4*w]) {
+			continue
+		}
+		for x := range w {
+			c := color.NRGBAModel.Convert(img.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
 			a := float64(c.A) / 255.0
 			inv := 1.0 - a
-			for _, v := range [3]uint8{c.R, c.G, c.B} {
-				pix = append(pix, toByte(float64(float64(v)*a)+float64(255.0*inv)))
+			for i, v := range [3]uint8{c.R, c.G, c.B} {
+				if c.A != 0xff {
+					v = toByte(float64(float64(v)*a) + float64(255.0*inv))
+				}
+				row[3*x+i] = v
 			}
 		}
 	}
 	return pix
+}
+
+// opaqueRow copies the RGBA pixels of src to the RGB pixels of dst. It returns
+// false when a pixel is not opaque.
+func opaqueRow(dst, src []byte) bool {
+	for x := range len(src) / 4 {
+		p, q := src[4*x:][:4], dst[3*x:][:3]
+		if p[3] != 0xff {
+			return false
+		}
+		q[0], q[1], q[2] = p[0], p[1], p[2]
+	}
+	return true
 }
 
 // needsPreprocess reports whether an option of o, other than Anchor, changes the
@@ -221,32 +232,40 @@ func needsPreprocess(o Options) bool {
 // snapMask returns, for each pixel, 1 plus the index of the ink whose nominal
 // colour it has, or 0. It returns nil when p has no ink (ADR 9 item 8i).
 func snapMask(pix []byte, p Palette) []uint16 {
-	var has [3][256][4]uint64
+	var has [3][256]uint64
 	inks := false
 	for i, e := range p.entries {
 		if e.isInk() {
 			inks = true
 			for c, v := range e.nominal {
-				has[c][v][i/64] |= 1 << (i % 64)
+				has[c][v] |= 1 << (i % 64)
 			}
 		}
 	}
 	if !inks {
 		return nil
 	}
-	words := (len(p.entries) + 63) / 64
 	mask := make([]uint16, len(pix)/3)
 	for i := range mask {
-		px := pix[3*i : 3*i+3 : 3*i+3]
-		r, g, b := &has[0][px[0]], &has[1][px[1]], &has[2][px[2]]
-		for w := range words {
-			if h := r[w] & g[w] & b[w]; h != 0 {
-				mask[i] = uint16(64*w+bits.TrailingZeros64(h)) + 1
-				break
-			}
+		px := pix[3*i:][:3]
+		if h := has[0][px[0]] & has[1][px[1]] & has[2][px[2]]; h != 0 {
+			mask[i] = inkIn(h, [3]uint8(px), p.entries)
 		}
 	}
 	return mask
+}
+
+// inkIn returns 1 plus the index of the ink with the nominal colour c, or 0.
+// Bit i%64 of h is set for each entry i to check.
+func inkIn(h uint64, c [3]uint8, entries []paletteEntry) uint16 {
+	for ; h != 0; h &= h - 1 {
+		for i := bits.TrailingZeros64(h); i < len(entries); i += 64 {
+			if e := &entries[i]; e.nominal == c && e.isInk() {
+				return uint16(i) + 1
+			}
+		}
+	}
+	return 0
 }
 
 func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
@@ -275,14 +294,11 @@ func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
 // allSnapped returns the ink index of each pixel of snap, or nil when snap is
 // nil or a pixel has no ink.
 func allSnapped(snap []uint16) []uint8 {
-	if snap == nil {
+	if snap == nil || slices.Contains(snap, 0) {
 		return nil
 	}
 	all := make([]uint8, len(snap))
 	for i, s := range snap {
-		if s == 0 {
-			return nil
-		}
 		all[i] = uint8(s - 1)
 	}
 	return all
@@ -355,7 +371,8 @@ func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
 			out[i] = uint8(snap[i] - 1)
 			continue
 		}
-		out[i] = uint8(m.nearest([3]uint8(pix[3*i:])))
+		p := pix[3*i:][:3]
+		out[i] = uint8(m.nearest(p[0], p[1], p[2]))
 	}
 	return out
 }
@@ -419,7 +436,7 @@ var kernels = map[Mode][]kernelTap{
 // error that the colour leaves.
 func quantize(p0, p1, p2 float64, m *matcher, pal [][3]uint8) (best int, e0, e1, e2 float64) {
 	s0, s1, s2 := clamp(p0, 0, 255), clamp(p1, 0, 255), clamp(p2, 0, 255)
-	best = m.nearest([3]uint8{roundByte(s0), roundByte(s1), roundByte(s2)})
+	best = m.nearest(roundByte(s0), roundByte(s1), roundByte(s2))
 	c := pal[best]
 	return best, s0 - float64(c[0]), s1 - float64(c[1]), s2 - float64(c[2])
 }
@@ -435,38 +452,105 @@ func workBuffer(pix []byte) []float64 {
 // errorDiffusion maps each pixel to its nearest entry and spreads the error by
 // kernel. A pixel adds its incoming errors in the order of ADR 9 item 8j.
 func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
-	// Step 1: Sort the taps and make a ring of three error rows with zero padding.
-	m := newMatcher(paletteLab(pal), w*h)
+	// Step 1: Sort the taps, and make a ring of three error rows with zero padding.
+	d := diffuser{m: newMatcher(paletteLab(pal), w*h)}
+	for i, c := range pal {
+		d.pal[i] = [3]float64{float64(c[0]), float64(c[1]), float64(c[2])}
+	}
 	taps := gatherTaps(kernel)
+	for taps[len(taps)-1].dy == 0 {
+		k := taps[len(taps)-1]
+		d.near[k.dx-1], taps = k.w, taps[:len(taps)-1]
+	}
 	stride := 3 * (w + 4)
 	errs := make([]float64, 3*stride)
-	off := make([]int, len(taps))
+	sums := make([]float64, 3*w)
 	out := make([]uint8, w*h)
 	for y := range h {
-		reverse := serpentine && y%2 == 1
-		for t, k := range taps {
-			off[t] = tapOffset(y-k.dy, k.dx, stride, serpentine)
+		// Step 2: Add the errors of the earlier rows to the pixels of the row.
+		for i, v := range pix[3*y*w:][:3*w] {
+			sums[i] = float64(v)
 		}
-		cur := errs[y%3*stride:][:stride]
-		for xi := range w {
-			x := xi
-			if reverse {
-				x = w - 1 - xi
-			}
-			i := y*w + x
-			e := cur[3*x+6:][:3]
-			if snap != nil && snap[i] != 0 {
-				out[i] = uint8(snap[i] - 1)
-				e[0], e[1], e[2] = 0, 0, 0
-				continue
-			}
-			a0, a1, a2 := gather(pix[3*i:][:3], errs, off, taps, 3*x)
-			best, e0, e1, e2 := quantize(a0, a1, a2, m, pal)
-			out[i] = uint8(best)
-			e[0], e[1], e[2] = e0, e1, e2
+		addTaps(sums, errs, y, stride, taps, serpentine)
+		// Step 3: Match the pixels one by one.
+		var skip []uint16
+		if snap != nil {
+			skip = snap[y*w:][:w]
 		}
+		d.row(out[y*w:][:w], sums, errs[y%3*stride:][6:stride], skip, serpentine && y%2 == 1)
 	}
 	return out
+}
+
+type diffuser struct {
+	m    *matcher
+	pal  [256][3]float64
+	near [2]float64
+}
+
+// row matches one row, from right to left when reverse is set. sums holds the
+// pixels plus the errors of the earlier rows. It stores the errors in errs.
+func (d *diffuser) row(out []uint8, sums, errs []float64, snap []uint16, reverse bool) {
+	x, step := 0, 1
+	if reverse {
+		x, step = len(out)-1, -1
+	}
+	w1, w2 := d.near[0], d.near[1]
+	var p0, p1, p2, q0, q1, q2 float64
+	for range out {
+		s, e := sums[3*x:][:3], errs[3*x:][:3]
+		var best uint8
+		var e0, e1, e2 float64
+		if snap != nil && snap[x] != 0 {
+			best = uint8(snap[x] - 1)
+		} else {
+			s0 := clamp(s[0]+float64(q0*w2)+float64(p0*w1), 0, 255)
+			s1 := clamp(s[1]+float64(q1*w2)+float64(p1*w1), 0, 255)
+			s2 := clamp(s[2]+float64(q2*w2)+float64(p2*w1), 0, 255)
+			r, g, b := roundByte(s0), roundByte(s1), roundByte(s2)
+			w, ok := d.m.blockWinner(r, g, b)
+			if !ok {
+				w = uint8(d.m.nearest(r, g, b))
+			}
+			best = w
+			c := &d.pal[best]
+			e0, e1, e2 = s0-c[0], s1-c[1], s2-c[2]
+		}
+		out[x] = best
+		e[0], e[1], e[2] = e0, e1, e2
+		q0, q1, q2, p0, p1, p2 = p0, p1, p2, e0, e1, e2
+		x += step
+	}
+}
+
+// addTaps adds to sums, for each pixel of row y, the errors that taps read
+// from earlier rows, in the order of taps.
+func addTaps(sums, errs []float64, y, stride int, taps []kernelTap, serpentine bool) {
+	n := len(sums)
+	src := func(i int) ([]float64, float64) {
+		if i >= len(taps) {
+			return errs[:n], 0
+		}
+		k := taps[i]
+		return errs[tapOffset(y-k.dy, k.dx, stride, serpentine):][:n], k.w
+	}
+	for i := 0; i < len(taps); {
+		a, wa := src(i)
+		b, wb := src(i + 1)
+		c, wc := src(i + 2)
+		if len(taps)-i <= 3 {
+			for j := range sums {
+				sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc)
+			}
+			return
+		}
+		d, wd := src(i + 3)
+		e, we := src(i + 4)
+		for j := range sums {
+			sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc) + float64(d[j]*wd) + float64(e[j]*we)
+		}
+		i += 5
+	}
 }
 
 // gatherTaps returns the taps of kernel in the order in which a scatter adds
@@ -484,17 +568,6 @@ func tapOffset(sy, dx, stride int, serpentine bool) int {
 		dx = -dx
 	}
 	return (sy+3)%3*stride + 3*(2-dx)
-}
-
-func gather(p []byte, errs []float64, off []int, taps []kernelTap, x3 int) (a0, a1, a2 float64) {
-	a0, a1, a2 = float64(p[0]), float64(p[1]), float64(p[2])
-	for t, k := range taps {
-		s := errs[off[t]+x3:][:3]
-		a0 += float64(s[0] * k.w)
-		a1 += float64(s[1] * k.w)
-		a2 += float64(s[2] * k.w)
-	}
-	return a0, a1, a2
 }
 
 var (
@@ -571,15 +644,7 @@ func dizzySpread(buf []float64, done []bool, w, h, i int, e [3]float64) {
 	}
 }
 
-// roundByte returns math.Round(s) for a value s from 0 to 255.
+// roundByte returns math.Round(s) for a value s from 0 to 255 (ADR 9 item 8).
 func roundByte(s float64) uint8 {
-	n := uint8(s)
-	return n + b2u(s-float64(n) >= 0.5)
-}
-
-func b2u(b bool) uint8 {
-	if b {
-		return 1
-	}
-	return 0
+	return uint8(s + 0.49999999999999994)
 }

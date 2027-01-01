@@ -51,7 +51,7 @@ func TestMatcherAllColors(t *testing.T) {
 						rgb[2] = uint8(b)
 						want := nearest(px[b], c.plab)
 						for k, m := range c.ms {
-							if m.nearest(rgb) != want {
+							if m.nearest(rgb[0], rgb[1], rgb[2]) != want {
 								c.wrong[k].Add(1)
 							}
 						}
@@ -89,7 +89,7 @@ func FuzzMatcherRandomPalette(f *testing.F) {
 			m := newMatcher(plab, pixels)
 			for range 1 << 13 {
 				rgb := [3]uint8{uint8(r.IntN(256)), uint8(r.IntN(256)), uint8(r.IntN(256))}
-				if got, want := m.nearest(rgb), nearest(rgbToOklab(linearRGB(rgb)), plab); got != want {
+				if got, want := m.nearest(rgb[0], rgb[1], rgb[2]), nearest(rgbToOklab(linearRGB(rgb)), plab); got != want {
 					t.Fatalf("palette %v, %d pixels, color %v: matcher %d, full search %d", pal, pixels, rgb, got, want)
 				}
 			}

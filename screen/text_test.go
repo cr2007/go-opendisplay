@@ -9,7 +9,7 @@ import (
 const sample = "The quick brown fox, 0123456789% (Pt=3.2)!"
 
 func TestPixelFontsAreCrisp(t *testing.T) {
-	for _, st := range []Style{
+	for i, st := range []Style{
 		{Font: TRMNL12, Size: 12, LineHeight: 12}, {Font: TRMNL12Bold, Size: 12, LineHeight: 12}, {Font: TRMNL16, Size: 16, LineHeight: 16},
 		{Font: TRMNL16Bold, Size: 16, LineHeight: 16}, {Font: TRMNL21, Size: 21, LineHeight: 21}, {Font: TRMNL21Bold, Size: 21, LineHeight: 21},
 	} {
@@ -21,11 +21,11 @@ func TestPixelFontsAreCrisp(t *testing.T) {
 			case 255:
 				ink++
 			default:
-				t.Fatalf("%s: grey coverage %d", st.Font.file, a)
+				t.Fatalf("style %d: grey coverage %d", i, a)
 			}
 		}
 		if ink == 0 {
-			t.Fatalf("%s: no ink", st.Font.file)
+			t.Fatalf("style %d: no ink", i)
 		}
 	}
 }

@@ -1,7 +1,7 @@
 package screen
 
 import (
-	"embed"
+	_ "embed"
 	"image"
 	"image/draw"
 	"sync"
@@ -12,45 +12,64 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-//go:embed fonts/*.ttf
-var fontFiles embed.FS
+var (
+	//go:embed fonts/TRMNL12-Regular.ttf
+	trmnl12 []byte
+	//go:embed fonts/TRMNL12-Bold.ttf
+	trmnl12Bold []byte
+	//go:embed fonts/TRMNL16-Regular.ttf
+	trmnl16 []byte
+	//go:embed fonts/TRMNL16-Bold.ttf
+	trmnl16Bold []byte
+	//go:embed fonts/TRMNL21-Regular.ttf
+	trmnl21 []byte
+	//go:embed fonts/TRMNL21-Bold.ttf
+	trmnl21Bold []byte
+	//go:embed fonts/Inter.ttf
+	inter []byte
+	//go:embed fonts/Inter-Bold.ttf
+	interBold []byte
+)
 
 // Font is a typeface: an embedded one, or one from [NewFont] or [NewFonts].
+// Use it as a pointer: do not copy a Font.
 type Font struct {
-	file   string
-	load   func() *opentype.Font
+	file   *[]byte
+	parse  sync.Once
+	parsed *opentype.Font
+	inter  bool
 	caller bool
 	meter  *cffMeter
 }
 
 const maxEm = 16
 
-// newFont gives the embedded font file. It parses it at first use and panics on a bad file.
-func newFont(file string) *Font {
-	return &Font{file: file, load: sync.OnceValue(func() *opentype.Font {
-		b, err := fontFiles.ReadFile("fonts/" + file)
+// load gives the parsed font. It parses an embedded file at first use and panics on a bad file.
+func (f *Font) load() *opentype.Font {
+	f.parse.Do(func() {
+		if f.caller {
+			return
+		}
+		p, err := opentype.Parse(*f.file)
 		if err != nil {
 			panic(err)
 		}
-		f, err := opentype.Parse(b)
-		if err != nil {
-			panic(err)
-		}
-		return f
-	})}
+		f.parsed = p
+	})
+	return f.parsed
 }
 
 // The fonts of the TRMNL bundle. The TRMNL fonts are pixel fonts: use them
 // at their design size (12, 16 or 21 px) for crisp glyphs.
 var (
-	TRMNL12     = newFont("TRMNL12-Regular.ttf")
-	TRMNL12Bold = newFont("TRMNL12-Bold.ttf")
-	TRMNL16     = newFont("TRMNL16-Regular.ttf")
-	TRMNL16Bold = newFont("TRMNL16-Bold.ttf")
-	TRMNL21     = newFont("TRMNL21-Regular.ttf")
-	TRMNL21Bold = newFont("TRMNL21-Bold.ttf")
-	Inter       = newFont("Inter.ttf")
-	InterBold   = newFont("Inter-Bold.ttf")
+	TRMNL12     = &Font{file: &trmnl12}
+	TRMNL12Bold = &Font{file: &trmnl12Bold}
+	TRMNL16     = &Font{file: &trmnl16}
+	TRMNL16Bold = &Font{file: &trmnl16Bold}
+	TRMNL21     = &Font{file: &trmnl21}
+	TRMNL21Bold = &Font{file: &trmnl21Bold}
+	Inter       = &Font{file: &inter, inter: true}
+	InterBold   = &Font{file: &interBold, inter: true}
 )
 
 // Style is a font at a size in px with a CSS line-height in px.

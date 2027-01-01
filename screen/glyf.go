@@ -2,7 +2,7 @@ package screen
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 )
 
 const (
@@ -13,8 +13,8 @@ const (
 )
 
 var (
-	errGlyphCost  = fmt.Errorf("a compound glyph expands to more than %d points and parts", maxGlyphCost)
-	errGlyphDepth = fmt.Errorf("a compound glyph nests deeper than %d levels", maxGlyphDepth)
+	errGlyphCost  = errors.New("a compound glyph expands to more than 65536 points and parts")
+	errGlyphDepth = errors.New("a compound glyph nests deeper than 7 levels")
 )
 
 type glyfWalk struct {

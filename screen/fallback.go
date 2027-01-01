@@ -105,7 +105,7 @@ func (p *fontParser) font(i int) (*Font, error) {
 	if !outline {
 		return nil, errors.New("no glyph outlines (a bitmap font)")
 	}
-	return &Font{load: func() *opentype.Font { return f }, caller: true, meter: meter}, nil
+	return &Font{parsed: f, caller: true, meter: meter}, nil
 }
 
 // Has reports whether Text can draw r: Font or a fallback has a glyph for
