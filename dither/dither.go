@@ -476,13 +476,18 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 	if snap == nil {
 		skip = make([]uint16, w)
 	}
+	fast := newLanes(w, pal, kernel, serpentine)
 	for y := range h {
 		if snap != nil {
 			skip = snap[y*w:]
 		}
-		// Step 2: Add the errors of the earlier rows to the pixels of the row.
+		// Step 2: Match the row in parts, if that is possible.
+		if fast.row(out[y*w:][:w], pix[3*y*w:][:3*w], skip[:w], errs, y) {
+			continue
+		}
+		// Step 3: Add the errors of the earlier rows to the pixels of the row.
 		addTaps(sums[6:][:3*w], pix[3*y*w:][:3*w], errs, y, stride, taps, serpentine)
-		// Step 3: Match the pixels one by one.
+		// Step 4: Match the pixels one by one.
 		d.row(out[y*w:][:w], sums, errs[y%3*stride:][:stride], skip[:w], serpentine && y%2 == 1)
 	}
 	return out
