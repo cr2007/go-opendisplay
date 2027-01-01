@@ -221,6 +221,10 @@ func TestDecodeRefusesDamage(t *testing.T) {
 	row := func(deflate string, raw ...byte) []byte {
 		return pngFile(grey, 1, 1, zlibStream([]byte(deflate), raw), 100)
 	}
+	zeros := func(w int, codes ...string) []byte {
+		stream := []byte(bitString("1 10", strings.Join(codes, "")))
+		return pngFile(grey, w, 1, zlibStream(stream, make([]byte, 1+w)), 100)
+	}
 	tooMany := bitString("1 01 00000 00000 0111",
 		"000 000 010 000 000 000 000 000 000 000 000 000 000 010 000 010 000 010",
 		"00 10 11 1111111 11 0001011 01 01 00", "0 0 11")
@@ -255,7 +259,8 @@ func TestDecodeRefusesDamage(t *testing.T) {
 		"zlib header":         pngFile(rgb, 9, 7, change(stream, 1), 100),
 		"one row less":        pngFile(rgb, 9, 8, stream, 100),
 		"one row more":        pngFile(rgb, 9, 6, stream, 100),
-		"distance too far":    row("\x03\x02\x00\x00"),
+		"distance too far":    zeros(2, "0000001 00000 0000000"),
+		"distance code 30":    zeros(10, strings.Repeat("00110000", 8), "0000001 11110 0000000"),
 		"over-subscribed":     row(tooMany, 0, 0),
 		"bytes after the sum": pngFile(rgb, 9, 7, append(bytes.Clone(stream), make([]byte, 5000)...), 1<<16),
 		"block of kind 3":     row("\x07\x00\x00\x00"),

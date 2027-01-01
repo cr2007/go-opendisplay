@@ -29,7 +29,7 @@ const (
 	sizeBits  = 63
 	literals  = 3 << 6
 	oneLit    = 1 << 6
-	baseShift = 12
+	baseShift = 14
 	link      = 1 << 31
 	end       = 1 << 30
 	bad       = 1 << 29
@@ -325,29 +325,19 @@ func put(out *[outSize]byte, e uint32, w uint, b uint64, nb uint) (uint, uint64,
 	return w + uint(e>>6&3), b, nb
 }
 
-// more is put for an entry that can have no literals. It gives the entry after
-// it too.
-func more(out *[outSize]byte, lit *[tableSize]uint32, e uint32, w uint, b uint64, nb uint) (uint32, uint, uint64, uint) {
-	if e&literals != 0 {
-		w, b, nb = put(out, e, w, b, nb)
-		e = lit[b&litMask]
-	}
-	return e, w, b, nb
-}
-
 // second gives the entry of a code that is longer than width bits. Other
 // entries stay as they are.
 func second(t *[tableSize]uint32, e uint32, b uint64, width uint) uint32 {
 	if e >= link {
 		rest := b >> width & (1<<(maxLen-width) - 1)
-		e = t[(uint64(e&^link>>baseShift)+rest)%tableSize]
+		e = t[(uint64(e>>baseShift)+rest)%tableSize]
 	}
 	return e
 }
 
 // value gives the length or the distance of e with its extra bits from b.
 func value(e uint32, b uint64) uint {
-	return uint(e>>baseShift&0x7fff) + uint(b&(1<<(e&sizeBits)-1)>>(e>>8&15))
+	return uint(e>>baseShift) + uint(b&(1<<(e&sizeBits)-1)>>(e>>8&sizeBits))
 }
 
 // symbols reads literals and matches until out is full or the input is short,
@@ -356,41 +346,44 @@ func (d *decoder) symbols() uint32 {
 	in, out, lit, dist := &d.in, &d.out, &d.lit, &d.dist
 	pos, w, b, nb := d.pos, d.w, d.bits, d.nb
 	inLim, outLim := min(d.inLim, inSize+8), min(d.outLim, outSize-outPad)
-	stop := uint32(0)
+	pos, b, nb = refill(in, pos, b, nb)
+	e, stop := lit[b&litMask], uint32(0)
 	for pos <= inLim && w <= outLim {
-		// Step 1: up to four entries of literals
-		pos, b, nb = refill(in, pos, b, nb)
-		e := lit[b&litMask]
+		// Step 1: up to three entries of literals. Number 3 can have a long code
 		if e&literals != 0 {
 			w, b, nb = put(out, e, w, b, nb)
-			e, w, b, nb = more(out, lit, lit[b&litMask], w, b, nb)
-			e, w, b, nb = more(out, lit, e, w, b, nb)
-			if e&literals != 0 {
+			if e = lit[b&litMask]; e&literals != 0 {
 				w, b, nb = put(out, e, w, b, nb)
-				continue
+				e = lit[b&litMask]
 			}
-			pos, b, nb = refill(in, pos, b, nb)
 		}
-		// Step 2: a literal with a long code, or the end
 		e = second(lit, e, b, litWidth)
 		if e&literals != 0 {
 			w, b, nb = put(out, e, w, b, nb)
+			e = lit[b&litMask]
+			pos, b, nb = refill(in, pos, b, nb)
 			continue
 		}
+		// Step 2: the length, or the end
 		size := value(e, b)
 		b, nb = b>>(e&sizeBits), nb-uint(e)
 		if e >= bad {
 			stop = e & (end | bad)
 			break
 		}
-		// Step 3: a match
-		e = second(dist, dist[b&distMask], b, distWidth)
+		// Step 3: the distance
+		e = dist[b&distMask]
+		pos, b, nb = refill(in, pos, b, nb)
+		e = second(dist, e, b, distWidth)
 		back := value(e, b)
 		b, nb = b>>(e&sizeBits), nb-uint(e)
 		if e >= bad || back > w {
 			stop = bad
 			break
 		}
+		// Step 4: the next entry, and then the copy
+		e = lit[b&litMask]
+		pos, b, nb = refill(in, pos, b, nb)
 		w = match(out, w, back, size)
 	}
 	d.pos, d.w, d.bits, d.nb = pos, w, b, nb&63
@@ -398,18 +391,20 @@ func (d *decoder) symbols() uint32 {
 }
 
 // match copies size bytes from back bytes before w, and gives the place after
-// them. It can write up to 15 bytes more.
+// them. It can write up to 31 bytes more.
 func match(out *[outSize]byte, w, back, size uint) uint {
 	stop, from := w+size, w-back
-	if back < 8 {
-		for i := range uint(8) {
-			out[w+i] = out[from+i]
-		}
-		w += 8
-		from = w - (7/back+1)*back
-	}
-	for ; w < stop; w, from = w+8, from+8 {
+	for ; back < 8; back *= 2 {
 		binary.LittleEndian.PutUint64(out[w:w+8], binary.LittleEndian.Uint64(out[from:from+8]))
+		w += back
 	}
-	return stop
+	for {
+		dst, src := (*[24]byte)(out[w:w+24]), (*[24]byte)(out[from:from+24])
+		binary.LittleEndian.PutUint64(dst[:8], binary.LittleEndian.Uint64(src[:8]))
+		binary.LittleEndian.PutUint64(dst[8:16], binary.LittleEndian.Uint64(src[8:16]))
+		binary.LittleEndian.PutUint64(dst[16:], binary.LittleEndian.Uint64(src[16:]))
+		if w, from = w+24, from+24; w >= stop {
+			return stop
+		}
+	}
 }
