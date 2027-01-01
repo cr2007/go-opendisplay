@@ -412,10 +412,16 @@ func vRow(p, q []byte, acc []uint64, kk []int32, rows [][]uint64) {
 // spread runs f on parts of 0 to n, on 4 threads at most. It makes out from in, and
 // stays on one thread when both are small.
 func spread(out *image.RGBA, in picture, n int, f func(lo, hi int)) {
-	parts := min(n, 4)
+	parts := 4
 	if int64(in.w)*int64(in.h)+int64(len(out.Pix)/4) < 1<<15 {
 		parts = 1
 	}
+	share(n, parts, f)
+}
+
+// share runs f on 0 to n, in the given number of parts at most.
+func share(n, parts int, f func(lo, hi int)) {
+	parts = max(1, min(n, parts))
 	par.For(parts, func(lo, hi int) { f(lo*n/parts, hi*n/parts) })
 }
 
