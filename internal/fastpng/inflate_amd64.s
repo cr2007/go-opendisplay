@@ -19,13 +19,13 @@
 	BZHIL CX, BX, AX                        \
 	MOVL table(R12)(AX*4), AX
 
-#define SECOND(table, width) \
+#define SECOND(table, width, size) \
 	MOVQ BX, CX                             \
 	SHRQ $width, CX                         \
 	ANDL $((1<<(const_maxLen-width))-1), CX \
 	SHRL $const_baseShift, AX               \
 	ADDL CX, AX                             \
-	ANDL $(const_tableSize-1), AX           \
+	ANDL $(size-1), AX                      \
 	MOVL table(R12)(AX*4), AX
 
 #define TAKE \
@@ -51,22 +51,22 @@
 	ADDQ CX, to                             \
 	TAKE
 
-// func symbolsBMI2(d *decoder, out *byte) uint32
-TEXT ·symbolsBMI2(SB), NOSPLIT, $0-20
-	MOVQ d+0(FP), R12
+// func symbolsBMI2(r *reader, out *byte, w, outLim uint) (stop uint32, to uint)
+TEXT ·symbolsBMI2(SB), NOSPLIT, $0-48
+	MOVQ r+0(FP), R12
 	MOVQ out+8(FP), R11
-	LEAQ decoder_in(R12), SI
-	MOVQ decoder_inLim(R12), R9
+	LEAQ reader_in(R12), SI
+	MOVQ reader_inLim(R12), R9
 	ADDQ SI, R9
-	ADDQ decoder_pos(R12), SI
-	MOVQ decoder_outLim(R12), R10
+	ADDQ reader_pos(R12), SI
+	MOVQ outLim+24(FP), R10
 	ADDQ R11, R10
-	MOVQ decoder_w(R12), DI
+	MOVQ w+16(FP), DI
 	ADDQ R11, DI
-	MOVQ decoder_bits(R12), BX
-	MOVQ decoder_nb(R12), DX
+	MOVQ reader_bits(R12), BX
+	MOVQ reader_nb(R12), DX
 	REFILL
-	ENTRY(decoder_lit, const_litWidth)
+	ENTRY(reader_lit, const_litWidth)
 
 loop:
 	CMPQ SI, R9
@@ -78,17 +78,17 @@ loop:
 	TESTB $const_literals, AX
 	JZ    long
 	PUT
-	ENTRY(decoder_lit, const_litWidth)
+	ENTRY(reader_lit, const_litWidth)
 	TESTB $const_literals, AX
 	JZ    long
 	PUT
-	ENTRY(decoder_lit, const_litWidth)
+	ENTRY(reader_lit, const_litWidth)
 	TESTB $const_literals, AX
 	JZ    long
 
 literal:
 	PUT
-	ENTRY(decoder_lit, const_litWidth)
+	ENTRY(reader_lit, const_litWidth)
 	REFILL
 	JMP loop
 
@@ -98,7 +98,7 @@ long:
 
 length:
 	VALUE(R8)
-	ENTRY(decoder_dist, const_distWidth)
+	ENTRY(reader_dist, const_distWidth)
 	REFILL
 	TESTL $(const_link|const_end|const_bad), AX
 	JNZ   far
@@ -109,7 +109,7 @@ distance:
 	SUBQ R14, R13
 	CMPQ R13, R11
 	JB   fault
-	ENTRY(decoder_lit, const_litWidth)
+	ENTRY(reader_lit, const_litWidth)
 	REFILL
 	ADDQ DI, R8
 	CMPQ R14, $8
@@ -142,7 +142,7 @@ near:
 rare:
 	TESTL AX, AX
 	JNS   stop
-	SECOND(decoder_lit, const_litWidth)
+	SECOND(reader_lit, const_litWidth, const_litSize)
 	TESTB $const_literals, AX
 	JNZ   literal
 	CMPL  AX, $const_bad
@@ -156,7 +156,7 @@ stop:
 far:
 	TESTL AX, AX
 	JNS   fault
-	SECOND(decoder_dist, const_distWidth)
+	SECOND(reader_dist, const_distWidth, const_distSize)
 	CMPL  AX, $const_bad
 	JB    distance
 
@@ -168,13 +168,13 @@ full:
 	XORL AX, AX
 
 done:
-	MOVL AX, ret+16(FP)
-	LEAQ decoder_in(R12), CX
+	MOVL AX, stop+32(FP)
+	LEAQ reader_in(R12), CX
 	SUBQ CX, SI
-	MOVQ SI, decoder_pos(R12)
+	MOVQ SI, reader_pos(R12)
 	SUBQ R11, DI
-	MOVQ DI, decoder_w(R12)
-	MOVQ BX, decoder_bits(R12)
+	MOVQ DI, to+40(FP)
+	MOVQ BX, reader_bits(R12)
 	ANDL $63, DX
-	MOVQ DX, decoder_nb(R12)
+	MOVQ DX, reader_nb(R12)
 	RET

@@ -51,7 +51,7 @@ func decode(file []byte, threads int, batch uint) (image.Image, bool) {
 	if raw > int64(stored)*maxRatio {
 		return nil, false
 	}
-	d := &decoder{chunks: h.idat, size: uint(size), left: uint(h.height)}
+	d := &decoder{reader: &reader{chunks: h.idat}, size: uint(size), left: uint(h.height)}
 	batch = max(d.size, min(batch, max(minBatch, uint(raw/16))))
 	d.outLim = min(window+batch, uint(raw))
 	d.part = d.newPart()

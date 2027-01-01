@@ -7,17 +7,18 @@ import (
 )
 
 const (
-	window    = 32 << 10
-	maxBatch  = 192 << 10
-	minBatch  = 64 << 10
-	inSize    = 32 << 10
-	inPad     = 64
-	inMargin  = 64
-	outPad    = 512
-	slack     = 8
-	parts     = 3
-	maxLen    = 15
-	tableSize = 8192
+	window   = 32 << 10
+	maxBatch = 192 << 10
+	minBatch = 64 << 10
+	inSize   = 32 << 10
+	inPad    = 64
+	inMargin = 64
+	outPad   = 512
+	slack    = 8
+	parts    = 3
+	maxLen   = 15
+	litSize  = 8192
+	distSize = 2048
 
 	litWidth  = 12
 	litMask   = 1<<litWidth - 1
@@ -106,21 +107,27 @@ func makeFixedLens() (v [288 + 32]uint8) {
 	return v
 }
 
-type decoder struct {
+type reader struct {
 	chunks     [][]byte
+	next       int
+	off        uint
 	pos, inLim uint
 	inEnd      uint
-	w, outLim  uint
 	bits       uint64
 	nb         uint
-	size, left uint
-	sum        uint32
 	codes      codes
 	fixed      bool
-	lit        [tableSize]uint32
-	dist       [tableSize]uint32
+	lit        [litSize]uint32
+	dist       [distSize]uint32
 	lens       [286 + 30]uint8
 	in         [inSize + inPad]byte
+}
+
+type decoder struct {
+	*reader
+	w, outLim  uint
+	size, left uint
+	sum        uint32
 	*part
 	rows        rows
 	full, empty chan *part
@@ -222,62 +229,67 @@ func (d *decoder) hand(p *part) bool {
 // fill moves the input that is left to the start of in and adds more. Zeros
 // follow the last byte. The whole bytes in bits go back to the input first, so
 // that align finds them after the move.
-func (d *decoder) fill() {
-	d.pos -= d.nb >> 3
-	d.nb &= 7
-	d.bits &= 1<<d.nb - 1
-	n := uint(copy(d.in[:], d.in[d.pos:d.inEnd]))
-	d.pos = 0
-	for n < inSize && len(d.chunks) > 0 {
-		k := copy(d.in[n:inSize], d.chunks[0])
-		n += uint(k)
-		if d.chunks[0] = d.chunks[0][k:]; len(d.chunks[0]) == 0 {
-			d.chunks = d.chunks[1:]
+func (r *reader) fill() {
+	r.pos -= r.nb >> 3
+	r.nb &= 7
+	r.bits &= 1<<r.nb - 1
+	n := uint(copy(r.in[:], r.in[r.pos:r.inEnd]))
+	r.pos = 0
+	for n < inSize && r.next < len(r.chunks) {
+		k := uint(copy(r.in[n:inSize], r.chunks[r.next][r.off:]))
+		n, r.off = n+k, r.off+k
+		if r.off == uint(len(r.chunks[r.next])) {
+			r.next, r.off = r.next+1, 0
 		}
 	}
-	d.inEnd, d.inLim = n, n-inMargin
-	if len(d.chunks) == 0 {
-		clear(d.in[n:])
-		d.inLim = n + 8
+	r.inEnd, r.inLim = n, n-inMargin
+	if r.next == len(r.chunks) {
+		clear(r.in[n:])
+		r.inLim = n + 8
 	}
+}
+
+// more gets input when it is short. It gives false at the end of the input.
+func (r *reader) more() bool {
+	if r.pos > r.inLim {
+		if r.next == len(r.chunks) {
+			return false
+		}
+		r.fill()
+	}
+	return true
 }
 
 // ready makes room in out and gets input when one of them is short. It gives
 // false when the input is at its end or the rows have a fault.
 func (d *decoder) ready() bool {
-	if d.pos > d.inLim {
-		if len(d.chunks) == 0 {
-			return false
-		}
-		d.fill()
-	}
-	return d.w <= d.outLim || d.flush()
+	return d.more() && (d.w <= d.outLim || d.flush())
 }
 
 // ended tells if the steps took the whole input, and no byte after it.
-func (d *decoder) ended() bool {
-	return len(d.chunks) == 0 && d.pos == d.inEnd+d.nb>>3
+func (r *reader) ended() bool {
+	return r.next == len(r.chunks) && r.pos == r.inEnd+r.nb>>3
 }
 
 // refill makes at least 56 bits ready.
-func (d *decoder) refill() {
-	d.pos, d.bits, d.nb = refill(&d.in, d.pos, d.bits, d.nb)
+func (r *reader) refill() {
+	r.pos, r.bits, r.nb = refill(&r.in, r.pos, r.bits, r.nb)
 }
 
 // take gives the next n bits.
-func (d *decoder) take(n uint) uint64 {
-	v := d.bits & (1<<(n&63) - 1)
-	d.bits >>= n & 63
-	d.nb -= n
+func (r *reader) take(n uint) uint64 {
+	v := r.bits & (1<<(n&63) - 1)
+	r.bits >>= n & 63
+	r.nb -= n
 	return v
 }
 
 // align drops the bits up to the next byte, and the bits that refill has above
 // its count.
-func (d *decoder) align() {
-	d.take(d.nb & 7)
-	d.pos -= d.nb >> 3
-	d.bits, d.nb = 0, 0
+func (r *reader) align() {
+	r.take(r.nb & 7)
+	r.pos -= r.nb >> 3
+	r.bits, r.nb = 0, 0
 }
 
 // block reads one block of a deflate stream after its 3 head bits.
@@ -292,18 +304,22 @@ func (d *decoder) block(kind uint64) bool {
 	case 2:
 		ok = d.dynamic()
 	}
-	for ok && d.ready() {
-		if e := d.symbols(); e != 0 {
-			return e == end
-		}
+	return ok && d.codesToEnd() == end
+}
+
+// codesToEnd reads the codes of a block up to its end. It gives end, or another value
+// for a fault.
+func (d *decoder) codesToEnd() (stop uint32) {
+	for stop == 0 && d.ready() {
+		stop = d.symbols()
 	}
-	return false
+	return stop
 }
 
 // tables makes the tables of a block from its code lengths.
-func (d *decoder) tables(lit, dist []uint8) bool {
-	return d.codes.table(d.lit[:], litWidth, lit, litValues[:]) &&
-		d.codes.table(d.dist[:], distWidth, dist, distValues[:])
+func (r *reader) tables(lit, dist []uint8) bool {
+	return r.codes.table(r.lit[:], litWidth, lit, litValues[:]) &&
+		r.codes.table(r.dist[:], distWidth, dist, distValues[:])
 }
 
 // stored copies a block without compression. Each step fills out above outLim at
@@ -327,34 +343,34 @@ func (d *decoder) stored() bool {
 }
 
 // dynamic reads the head of a block and makes its tables.
-func (d *decoder) dynamic() bool {
-	d.fixed = false
-	nlit, ndist, ncode := int(d.take(5))+257, int(d.take(5))+1, int(d.take(4))+4
+func (r *reader) dynamic() bool {
+	r.fixed = false
+	nlit, ndist, ncode := int(r.take(5))+257, int(r.take(5))+1, int(r.take(4))+4
 	if nlit > 286 || ndist > 30 {
 		return false
 	}
 	var lens [19]uint8
 	for _, s := range codeOrder[:ncode] {
-		d.refill()
-		lens[s] = uint8(d.take(3))
+		r.refill()
+		lens[s] = uint8(r.take(3))
 	}
-	if !d.codes.table(d.dist[:], codeWidth, lens[:], codeValues[:]) || !d.lengths(nlit+ndist) {
+	if !r.codes.table(r.dist[:], codeWidth, lens[:], codeValues[:]) || !r.lengths(nlit+ndist) {
 		return false
 	}
-	return d.tables(d.lens[:nlit], d.lens[nlit:nlit+ndist])
+	return r.tables(r.lens[:nlit], r.lens[nlit:nlit+ndist])
 }
 
 // lengths reads n code lengths, some of them repeated, with the table in dist.
-func (d *decoder) lengths(n int) bool {
+func (r *reader) lengths(n int) bool {
 	last := uint8(0)
 	for i := 0; i < n; {
-		if !d.ready() {
+		if !r.more() {
 			return false
 		}
-		d.refill()
-		e := d.dist[d.bits&codeMask]
+		r.refill()
+		e := r.dist[r.bits&codeMask]
 		s := uint8(e>>baseShift) % 32
-		to := i + int(codeRepeat[s]) + int(d.extra(e))
+		to := i + int(codeRepeat[s]) + int(r.extra(e))
 		nothingBefore := s == 16 && i == 0
 		unusable := e >= bad || nothingBefore || to > n
 		if unusable {
@@ -366,15 +382,15 @@ func (d *decoder) lengths(n int) bool {
 			last = 0
 		}
 		for ; i < to; i++ {
-			d.lens[i] = last
+			r.lens[i] = last
 		}
 	}
 	return true
 }
 
 // extra takes the code of e and gives the value of the extra bits after it.
-func (d *decoder) extra(e uint32) uint64 {
-	return d.take(uint(e&sizeBits)) >> (e >> 8 & 15)
+func (r *reader) extra(e uint32) uint64 {
+	return r.take(uint(e&sizeBits)) >> (e >> 8 & 15)
 }
 
 // refill makes at least 56 bits ready in b. nb counts them modulo 64.
@@ -394,10 +410,10 @@ func put(out []byte, e uint32, w uint, b uint64, nb uint) (uint, uint64, uint) {
 
 // second gives the entry of a code that is longer than width bits. Other
 // entries stay as they are.
-func second(t *[tableSize]uint32, e uint32, b uint64, width uint) uint32 {
+func second[T [litSize]uint32 | [distSize]uint32](t *T, e uint32, b uint64, width uint) uint32 {
 	if e >= link {
 		rest := b >> width & (1<<(maxLen-width) - 1)
-		e = t[(uint64(e>>baseShift)+rest)%tableSize]
+		e = (*t)[(uint64(e>>baseShift)+rest)%uint64(len(*t))]
 	}
 	return e
 }

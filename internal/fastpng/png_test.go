@@ -316,7 +316,7 @@ func TestDecodeRefusesDamage(t *testing.T) {
 // TestFixedTablesAreKept reads empty fixed blocks, and looks if the second one makes the
 // tables again. After a dynamic block they are made again.
 func TestFixedTablesAreKept(t *testing.T) {
-	d := &decoder{chunks: [][]byte{make([]byte, 99)}, outLim: 1}
+	d := &decoder{reader: &reader{chunks: [][]byte{make([]byte, 99)}}, outLim: 1}
 	d.part = d.newPart()
 	if !d.block(1) {
 		t.Fatal("the first fixed block is refused")
