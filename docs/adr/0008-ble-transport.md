@@ -66,7 +66,7 @@
    - With no key file or with several, the rule of item 31 stays. `FindTarget` with "" is the same as before, because its caller can have an own key.
    - What changes: with that display and another one in range, the result was a `SeveralError`, and is now the display of the key.
    - The CLI keeps the old rule for `-key-file` and `$OPENDISPLAY_KEY_FILE`, which can be for the other display, and for `claim`, `rotate-key`, `unclaim` and `write-config` (`strictFlags`). These four write a key or a config. With two displays in range, the person must say which one (`TestFindDefaultStopsAtTheDisplayOfTheOnlyKey`, `TestTheOnlyKeyEndsTheSearchEarly`, `TestOpenTakesTheDisplayOfTheOnlyKey`).
-38. **A bus that closes in a connect (2027-01-01).** When the D-Bus connection closes, godbus v5.1.0 closes each signal channel (`default_handler.go:271-284`). tinygo v0.17.0 `Adapter.Connect` closes its channel again at its end (`gap_linux.go:459`), so the process ended with "close of closed channel". The stress runs of `FuzzBlueZFaults` found it. `connectTinygo` gives an error for this panic. Test: `TestBusThatClosesInAConnectIsAnError`.
+38. **A bus that closes in a connect (2027-01-01).** When the D-Bus connection closes, godbus v5.1.0 closes each signal channel (`default_handler.go:271-284`). tinygo v0.17.0 `Adapter.Connect` closes its channel again at its end (`gap_linux.go:459`), so the process ended with "close of closed channel". The stress runs of `FuzzBlueZFaults` found it. `connectTinygo` gives an error for this panic and lets each other panic pass. It also sends a `Disconnect`, because BlueZ can have the link already, and the next connect starts the adapter again with a new D-Bus connection. Test: `TestBusThatClosesInAConnectIsAnError`.
 
 ## Consequences
 

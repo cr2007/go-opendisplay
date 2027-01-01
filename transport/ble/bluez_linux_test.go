@@ -370,16 +370,30 @@ func TestCancelEndsTheSharedLinkCheck(t *testing.T) {
 	inChild(t, addr)
 }
 
-type poweredProps struct{ asked chan struct{} }
+type poweredProps struct {
+	asked chan struct{}
+	calls *atomic.Int32
+}
 
-// Get gives the properties of a linked device, but never answers for Powered.
+// Disconnect counts the calls that end the link.
+func (p poweredProps) Disconnect() *dbus.Error {
+	p.calls.Add(1)
+	return nil
+}
+
+// Get gives the properties of a linked device, but never answers the first question for Powered.
 func (p poweredProps) Get(_, name string) (dbus.Variant, *dbus.Error) {
 	switch name {
 	case "Connected":
 		return dbus.MakeVariant(true), nil
 	case "Powered":
-		close(p.asked)
-		select {}
+		select {
+		case <-p.asked:
+			return dbus.MakeVariant(true), nil
+		default:
+			close(p.asked)
+			select {}
+		}
 	}
 	return dbus.MakeVariant("00:00:00:00:00:00"), nil
 }
@@ -391,24 +405,35 @@ func TestBusThatClosesInAConnectIsAnError(t *testing.T) {
 		return
 	}
 	// Step 1: Hold tinygo in its first call of a connect.
-	bluez, p := fakeBlueZ(t, addr, &fakeAdapter{}), poweredProps{make(chan struct{})}
+	bluez, p := fakeBlueZ(t, addr, &fakeAdapter{}), poweredProps{make(chan struct{}), new(atomic.Int32)}
 	for _, path := range []dbus.ObjectPath{adapterPath, macPath("00:00:00:00:00:00")} {
 		if err := bluez.Export(p, path, "org.freedesktop.DBus.Properties"); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err := bluez.Export(p, macPath("00:00:00:00:00:00"), "org.bluez.Device1"); err != nil {
+		t.Fatal(err)
+	}
 	if err := enable(); err != nil {
 		t.Fatal(err)
 	}
-	// Step 2: Close the bus; the connect must give an error.
+	// Step 2: Close the bus; the connect must give an error and end the link that BlueZ has.
 	go func() {
 		<-p.asked
 		if bus, err := dbus.SystemBus(); err == nil {
 			_ = bus.Close()
 		}
 	}()
-	if _, err := connect(t.Context(), Found{}); err == nil {
-		t.Error("a connect on a bus that closed gave no error")
+	const want = "the D-Bus connection closed in the connect"
+	if _, err := connect(t.Context(), Found{}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("a connect on a bus that closed gave %v, want %q", err, want)
+	}
+	if n := p.calls.Load(); n != 1 {
+		t.Errorf("%d Disconnect calls after the bus closed, want 1", n)
+	}
+	// Step 3: The next connect must use a new connection to the bus.
+	if _, err := connect(t.Context(), Found{}); err == nil || errors.Is(err, dbus.ErrClosed) {
+		t.Errorf("the next connect gave %v, want an error of this fake, which has no service", err)
 	}
 }
 

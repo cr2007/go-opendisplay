@@ -565,6 +565,9 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
 	dev, err := connectWithin(ctx, func() (bluetooth.Device, error) {
+		if err := enable(); err != nil {
+			return bluetooth.Device{}, err
+		}
 		if !shared {
 			if err := linkUp(f.addr); err != nil {
 				return bluetooth.Device{}, err
@@ -588,13 +591,23 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	return c, nil
 }
 
-// connectTinygo connects tinygo to addr. It gives an error for the panic of tinygo when
-// the D-Bus connection closes in the connect.
+// connectTinygo connects tinygo to addr. tinygo panics when the D-Bus connection closes
+// in the connect. That gives an error here: the link ends, and the next connect starts
+// the adapter again (ADR 8 item 38).
 func connectTinygo(addr bluetooth.Address) (dev bluetooth.Device, err error) {
 	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("the Bluetooth system stopped in the connect: %v", r)
+		r := recover()
+		if r == nil {
+			return
 		}
+		if e, ok := r.(runtime.Error); !ok || e.Error() != "close of closed channel" {
+			panic(r)
+		}
+		enableMu.Lock()
+		enabled = false
+		enableMu.Unlock()
+		cancelConnect(addr)
+		err = errors.New("the D-Bus connection closed in the connect")
 	}()
 	return adapter.Connect(addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
 }
