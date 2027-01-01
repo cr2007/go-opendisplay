@@ -379,14 +379,14 @@ var bayer4 = [4][4]float64{
 
 func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
 	out := make([]uint8, len(pix)/3)
-	m := newMatcher(paletteLab(pal), len(out))
+	m := newMatcher(paletteLab(pal))
 	for i := range out {
 		if snap != nil && snap[i] != 0 {
 			out[i] = uint8(snap[i] - 1)
 			continue
 		}
-		p := pix[3*i:][:3]
-		out[i] = uint8(m.nearest(p[0], p[1], p[2]))
+		p := (*[3]uint8)(pix[3*i:])
+		out[i] = m.match(colorKey(p[0], p[1], p[2]))
 	}
 	return out
 }
@@ -412,7 +412,7 @@ func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16) []uint8 {
 		}
 	}
 	out := make([]uint8, len(pix)/3)
-	m := newMatcher(paletteLab(pal), len(out))
+	m := newMatcher(paletteLab(pal))
 	for i := range out {
 		if snap != nil && snap[i] != 0 {
 			out[i] = uint8(snap[i] - 1)
@@ -467,7 +467,7 @@ func workBuffer(pix []byte) []float64 {
 // kernel. A pixel adds its incoming errors in the order of ADR 9 item 8j.
 func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
 	// Step 1: Sort the taps, and make a ring of three error rows with zero padding.
-	d := diffuser{m: newMatcher(paletteLab(pal), w*h)}
+	d := diffuser{m: newMatcher(paletteLab(pal))}
 	for i, c := range pal {
 		d.pal[i] = [3]float64{float64(c[0]), float64(c[1]), float64(c[2])}
 	}
@@ -521,12 +521,7 @@ func (d *diffuser) row(out []uint8, sums, errs []float64, snap []uint16, reverse
 			s0 := clamp(s[0]+float64(q0*w2)+float64(p0*w1), 0, 255)
 			s1 := clamp(s[1]+float64(q1*w2)+float64(p1*w1), 0, 255)
 			s2 := clamp(s[2]+float64(q2*w2)+float64(p2*w1), 0, 255)
-			r, g, b := roundByte(s0), roundByte(s1), roundByte(s2)
-			w, ok := d.m.blockWinner(r, g, b)
-			if !ok {
-				w = uint8(d.m.nearest(r, g, b))
-			}
-			best = w
+			best = d.m.match(colorKey(roundByte(s0), roundByte(s1), roundByte(s2)))
 			c := &d.pal[best]
 			e0, e1, e2 = s0-c[0], s1-c[1], s2-c[2]
 		}
@@ -597,7 +592,7 @@ var dizzyNeighbours = [8]kernelTap{
 // dizzyDither maps the pixels in the fixed order of dizzyIndex and spreads
 // each error to the neighbours that are not done.
 func dizzyDither(pix []byte, w, h int, pal [][3]uint8, snap []uint16) []uint8 {
-	m := newMatcher(paletteLab(pal), w*h)
+	m := newMatcher(paletteLab(pal))
 	buf := workBuffer(pix)
 	n := w * h
 	out := make([]uint8, n)

@@ -8,7 +8,7 @@ import (
 )
 
 func scatterDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
-	m := newMatcher(paletteLab(pal), w*h)
+	m := newMatcher(paletteLab(pal))
 	buf := workBuffer(pix)
 	out := make([]uint8, w*h)
 	for y := range h {
@@ -140,7 +140,7 @@ func TestRowSumsAddTapsInOrder(t *testing.T) {
 	for mode, kernel := range kernels {
 		taps := gatherTaps(kernel)
 		near := slices.IndexFunc(taps, func(k kernelTap) bool { return k.dy == 0 })
-		d := diffuser{m: newMatcher(paletteLab(pal), 0)}
+		d := diffuser{m: newMatcher(paletteLab(pal))}
 		for i, c := range pal {
 			d.pal[i] = [3]float64{float64(c[0]), float64(c[1]), float64(c[2])}
 		}
