@@ -466,99 +466,129 @@ func workBuffer(pix []byte) []float64 {
 // errorDiffusion maps each pixel to its nearest entry and spreads the error by
 // kernel. A pixel adds its incoming errors in the order of ADR 9 item 8j.
 func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
-	// Step 1: Sort the taps, and make a ring of three error rows with zero padding.
-	d := diffuser{m: newMatcher(paletteLab(pal))}
-	for i, c := range pal {
-		d.pal[i] = [3]float64{float64(c[0]), float64(c[1]), float64(c[2])}
-	}
-	taps := gatherTaps(kernel)
-	for taps[len(taps)-1].dy == 0 {
-		k := taps[len(taps)-1]
-		d.near[k.dx-1], taps = k.w, taps[:len(taps)-1]
-	}
+	// Step 1: Make a ring of three error rows, with two zero pixels at each end of a row.
+	d, taps := newDiffuser(pal, kernel)
 	stride := 3 * (w + 4)
 	errs := make([]float64, 3*stride)
-	sums := make([]float64, 3*w)
+	sums := make([]float64, stride)
 	out := make([]uint8, w*h)
+	skip := snap
+	if snap == nil {
+		skip = make([]uint16, w)
+	}
 	for y := range h {
-		// Step 2: Add the errors of the earlier rows to the pixels of the row.
-		for i, v := range pix[3*y*w:][:3*w] {
-			sums[i] = float64(v)
-		}
-		addTaps(sums, errs, y, stride, taps, serpentine)
-		// Step 3: Match the pixels one by one.
-		var skip []uint16
 		if snap != nil {
-			skip = snap[y*w:][:w]
+			skip = snap[y*w:]
 		}
-		d.row(out[y*w:][:w], sums, errs[y%3*stride:][6:stride], skip, serpentine && y%2 == 1)
+		// Step 2: Add the errors of the earlier rows to the pixels of the row.
+		addTaps(sums[6:][:3*w], pix[3*y*w:][:3*w], errs, y, stride, taps, serpentine)
+		// Step 3: Match the pixels one by one.
+		d.row(out[y*w:][:w], sums, errs[y%3*stride:][:stride], skip[:w], serpentine && y%2 == 1)
 	}
 	return out
 }
 
 type diffuser struct {
 	m    *matcher
-	pal  [256][3]float64
+	pal  [256][4]float64
 	near [2]float64
 }
 
+// newDiffuser returns a diffuser, and the taps of kernel that read earlier
+// rows, in the order in which a pixel adds them.
+func newDiffuser(pal [][3]uint8, kernel []kernelTap) (*diffuser, []kernelTap) {
+	d := &diffuser{m: newMatcher(paletteLab(pal))}
+	for i, c := range pal {
+		d.pal[i] = [4]float64{float64(c[0]), float64(c[1]), float64(c[2])}
+	}
+	taps := gatherTaps(kernel)
+	for taps[len(taps)-1].dy == 0 {
+		k := taps[len(taps)-1]
+		d.near[k.dx-1], taps = k.w, taps[:len(taps)-1]
+	}
+	return d, taps
+}
+
 // row matches one row, from right to left when reverse is set. sums holds the
-// pixels plus the errors of the earlier rows. It stores the errors in errs.
+// pixels plus the errors of the earlier rows, and errs gets the errors. Both
+// have two pixels of space at each end.
 func (d *diffuser) row(out []uint8, sums, errs []float64, snap []uint16, reverse bool) {
 	x, step := 0, 1
 	if reverse {
 		x, step = len(out)-1, -1
 	}
-	w1, w2 := d.near[0], d.near[1]
+	m, w1, w2 := d.m, d.near[0], d.near[1]
 	var p0, p1, p2, q0, q1, q2 float64
-	for range out {
-		s, e := sums[3*x:][:3], errs[3*x:][:3]
-		var best uint8
-		var e0, e1, e2 float64
-		if snap != nil && snap[x] != 0 {
-			best = uint8(snap[x] - 1)
-		} else {
-			s0 := clamp(s[0]+float64(q0*w2)+float64(p0*w1), 0, 255)
-			s1 := clamp(s[1]+float64(q1*w2)+float64(p1*w1), 0, 255)
-			s2 := clamp(s[2]+float64(q2*w2)+float64(p2*w1), 0, 255)
-			best = d.m.match(colorKey(roundByte(s0), roundByte(s1), roundByte(s2)))
-			c := &d.pal[best]
-			e0, e1, e2 = s0-c[0], s1-c[1], s2-c[2]
+	for ; uint(x) < uint(len(out)) && uint(x) < uint(len(snap)); x += step {
+		s, e := (*[3]float64)(sums[3*x+6:]), (*[3]float64)(errs[3*x+6:])
+		if k := snap[x]; k != 0 {
+			out[x] = uint8(k - 1)
+			*e = [3]float64{}
+			q0, q1, q2, p0, p1, p2 = p0, p1, p2, 0, 0, 0
+			continue
 		}
+		// Step 1: Add the errors of the last two pixels, the older one first.
+		b0, b1, b2 := s[0]+float64(q0*w2), s[1]+float64(q1*w2), s[2]+float64(q2*w2)
+		q0, q1, q2 = p0, p1, p2
+		p0, p1, p2 = float64(p0*w1), float64(p1*w1), float64(p2*w1)
+		v0, v1, v2 := b0+p0, b1+p1, b2+p2
+		// Step 2: Round to bytes: in t, bit 40 is 1, and a half is already added.
+		t0, t1, t2 := math.Float64bits(b0+6144.5+p0), math.Float64bits(b1+6144.5+p1), math.Float64bits(b2+6144.5+p2)
+		key := spots[t0>>40&2047]<<10 | spots[t1>>40&2047]<<5 | spots[t2>>40&2047]
+		unsure := nearHalf(t0) || nearHalf(t1) || nearHalf(t2)
+		if unsure {
+			key = spot(v0)<<10 | spot(v1)<<5 | spot(v2)
+		}
+		// Step 3: Match the colour and keep its error.
+		best := m.match(key)
 		out[x] = best
-		e[0], e[1], e[2] = e0, e1, e2
-		q0, q1, q2, p0, p1, p2 = p0, p1, p2, e0, e1, e2
-		x += step
+		c := &d.pal[best]
+		p0, p1, p2 = min(max(v0, 0), 255)-c[0], min(max(v1, 0), 255)-c[1], min(max(v2, 0), 255)-c[2]
+		e[0], e[1], e[2] = p0, p1, p2
 	}
 }
 
-// addTaps adds to sums, for each pixel of row y, the errors that taps read
-// from earlier rows, in the order of taps.
-func addTaps(sums, errs []float64, y, stride int, taps []kernelTap, serpentine bool) {
-	n := len(sums)
-	src := func(i int) ([]float64, float64) {
-		if i >= len(taps) {
-			return errs[:n], 0
+// nearHalf reports whether the value plus a half in t, with 40 bits for the
+// fraction, is so near to a whole number that its own rounding can be wrong.
+func nearHalf(t uint64) bool { return (t+2)<<24 < 4<<24 }
+
+type tapRow struct {
+	errs []float64
+	w    float64
+}
+
+// addTaps sets sums to the bytes of pix plus, for each pixel of row y, the
+// errors that taps read from earlier rows, in the order of taps.
+func addTaps(sums []float64, pix []byte, errs []float64, y, stride int, taps []kernelTap, serpentine bool) {
+	// Step 1: Find the errors that each tap reads. A missing tap has weight 0.
+	var t [10]tapRow
+	for i := range t {
+		t[i].errs = errs[:len(sums)]
+		if i < len(taps) {
+			k := taps[i]
+			t[i] = tapRow{errs[tapOffset(y-k.dy, k.dx, stride, serpentine):][:len(sums)], k.w}
 		}
-		k := taps[i]
-		return errs[tapOffset(y-k.dy, k.dx, stride, serpentine):][:n], k.w
 	}
-	for i := 0; i < len(taps); {
-		a, wa := src(i)
-		b, wb := src(i + 1)
-		c, wc := src(i + 2)
-		if len(taps)-i <= 3 {
-			for j := range sums {
-				sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc)
-			}
-			return
-		}
-		d, wd := src(i + 3)
-		e, we := src(i + 4)
+	// Step 2: Add three or five taps in one step.
+	pix = pix[:len(sums)]
+	a, b, c, d, e := t[0].errs, t[1].errs, t[2].errs, t[3].errs, t[4].errs
+	wa, wb, wc, wd, we := t[0].w, t[1].w, t[2].w, t[3].w, t[4].w
+	if len(taps) <= 3 {
 		for j := range sums {
-			sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc) + float64(d[j]*wd) + float64(e[j]*we)
+			sums[j] = float64(pix[j]) + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc)
 		}
-		i += 5
+		return
+	}
+	for j := range sums {
+		sums[j] = float64(pix[j]) + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc) + float64(d[j]*wd) + float64(e[j]*we)
+	}
+	if len(taps) <= 5 {
+		return
+	}
+	a, b, c, d, e = t[5].errs, t[6].errs, t[7].errs, t[8].errs, t[9].errs
+	wa, wb, wc, wd, we = t[5].w, t[6].w, t[7].w, t[8].w, t[9].w
+	for j := range sums {
+		sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc) + float64(d[j]*wd) + float64(e[j]*we)
 	}
 }
 

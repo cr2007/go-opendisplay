@@ -33,6 +33,9 @@ func makeSpots() (t [2048]uint32) {
 	return t
 }
 
+// spot returns the entry of spots for the channel value v, rounded.
+func spot(v float64) uint32 { return spots[int(v+0.49999999999999994)&2047] }
+
 // colorKey returns the key of a byte colour for match.
 func colorKey(r, g, b uint8) uint32 { return spots[r]<<10 | spots[g]<<5 | spots[b] }
 
