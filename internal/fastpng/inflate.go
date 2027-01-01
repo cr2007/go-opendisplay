@@ -340,9 +340,9 @@ func value(e uint32, b uint64) uint {
 	return uint(e>>baseShift) + uint(b&(1<<(e&sizeBits)-1)>>(e>>8&sizeBits))
 }
 
-// symbols reads literals and matches until out is full or the input is short,
+// plainSymbols reads literals and matches until out is full or the input is short,
 // and then gives 0. At the end of the block it gives end, at a fault bad.
-func (d *decoder) symbols() uint32 {
+func (d *decoder) plainSymbols() uint32 {
 	in, out, lit, dist := &d.in, &d.out, &d.lit, &d.dist
 	pos, w, b, nb := d.pos, d.w, d.bits, d.nb
 	inLim, outLim := min(d.inLim, inSize+8), min(d.outLim, outSize-outPad)
