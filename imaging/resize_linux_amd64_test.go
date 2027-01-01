@@ -7,6 +7,7 @@ import (
 	"image"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"syscall"
 	"testing"
 )
@@ -136,6 +137,20 @@ func TestFastPassMatchesPlain(t *testing.T) {
 	heavy := filter{1, make([]int, 2), []int32{-maxWeights - 1}}
 	if fastPass(image.NewRGBA(in.Rect), in, 0, filter{}, heavy) {
 		t.Error("the fast pass took weights over the limit")
+	}
+	// Step 5: Stop at a source row that is not whole, on one thread.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	short := image.NewRGBA(image.Rect(0, 0, 16, 4))
+	short.Pix = short.Pix[: len(short.Pix)-1 : len(short.Pix)-1]
+	for _, size := range []image.Point{{8, 4}, {16, 2}, {8, 2}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Fit to %v read after the source", size)
+				}
+			}()
+			_, _ = Fit(short, size.X, size.Y, FitStretch)
+		}()
 	}
 	if hasAVX2 && done < 1000 {
 		t.Errorf("the fast pass took %d of 3000 cases, want 1000 at least", done)

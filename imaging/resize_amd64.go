@@ -42,6 +42,7 @@ func (f filter) fits() bool {
 
 type hTaps struct {
 	w, groups int
+	last      int
 	start     []int32
 	k         []uint32
 }
@@ -58,7 +59,7 @@ func newHTaps(f filter, w, inW int) (hTaps, bool) {
 	if 4*groups > inW {
 		return hTaps{}, false
 	}
-	t := hTaps{w, groups, make([]int32, n), make([]uint32, 3*n*groups)}
+	t := hTaps{w, groups, 4*inW - 1, make([]int32, n), make([]uint32, 3*n*groups)}
 	taps := make([]int32, 4*groups)
 	for i := range n {
 		// Step 1: Move the first tap to the left when the last group ends after the row.
@@ -81,8 +82,10 @@ func newHTaps(f filter, w, inW int) (hTaps, bool) {
 	return t, true
 }
 
-// rows filters the source rows a and b into the pixels of p and of q.
+// rows filters the source rows a and b into the pixels of p and of q. It panics
+// when a source row is not whole.
 func (t hTaps) rows(p, q, a, b []byte) {
+	_, _ = a[t.last], b[t.last]
 	p, q = p[:4*t.w], q[:4*t.w]
 	hRowsAVX2(&p[0], &q[0], &a[0], &b[0], &t.start[0], &t.k[0], t.groups, t.w/4)
 	if n := t.w / 4 * 4; n != t.w {
@@ -177,7 +180,9 @@ func fastRing(out, in *image.RGBA, y0, y1, offset int, ht hTaps, fv filter, vt v
 				ht.rows(ring[y%n*stride:], ring[next%n*stride:], in.Pix[(y+offset)*in.Stride:], in.Pix[(next+offset)*in.Stride:])
 				tag[y%n], tag[next%n] = y+1, next+1
 			}
-			rows = append(rows, &ring[y%n*stride])
+			row := ring[y%n*stride:]
+			_ = row[size-1]
+			rows = append(rows, &row[0])
 		}
 		// Step 2: Filter the columns.
 		vt.row(out.Pix[yy*out.Stride:][:size], rows, yy)
