@@ -143,7 +143,8 @@ func rawRows(r *rand.Rand, size, h int, filter byte) []byte {
 }
 
 // FuzzDecode compares Decode with image/png for a file and for a deflate stream
-// in a right file, and the fast ways to undo a filter with the plain ones.
+// in a right file, and the fast ways to undo a filter with the plain ones. With bytes
+// after the stream, image/png takes some files, and Decode none.
 func FuzzDecode(f *testing.F) {
 	r := rand.New(rand.NewPCG(1, 2))
 	blocks := map[byte]bool{}
@@ -177,13 +178,22 @@ func FuzzDecode(f *testing.F) {
 	for edge := range 64 {
 		f.Add(parts.Bytes(), byte(4*edge), byte(0))
 	}
+	tail := binary.BigEndian.AppendUint32(deflated(make([]byte, 11), 6), adler32.Checksum(make([]byte, 11)))
+	f.Add(append(tail, 1, 2, 3), byte(0), byte(0))
 	if len(blocks) != 3 {
 		f.Fatal("the seeds do not have each kind of block")
 	}
 	f.Fuzz(func(t *testing.T, data []byte, kind, width byte) {
 		sameAsPNG(t, data)
-		file := wrap(data, kinds[int(kind)%len(kinds)], int(width), int(kind)/len(kinds))
-		if fast, std := sameAsPNG(t, file); fast != std {
+		file := func(stream []byte) []byte {
+			return wrap(stream, kinds[int(kind)%len(kinds)], int(width), int(kind)/len(kinds))
+		}
+		rest := bytes.NewReader(data)
+		io.Copy(io.Discard, io.LimitReader(flate.NewReader(rest), 1<<20))
+		if rest.Len() > 0 {
+			sameAsPNG(t, file(data))
+		}
+		if fast, std := sameAsPNG(t, file(data[:len(data)-rest.Len()])); fast != std {
 			t.Fatalf("Decode takes the file: %v, image/png: %v", fast, std)
 		}
 		if got, want := adler(1, data), adler32.Checksum(data); got != want {
