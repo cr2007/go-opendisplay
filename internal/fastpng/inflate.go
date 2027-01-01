@@ -1,0 +1,410 @@
+package fastpng
+
+import (
+	"encoding/binary"
+	"math/bits"
+)
+
+const (
+	window    = 32 << 10
+	batch     = 96 << 10
+	inSize    = 32 << 10
+	inPad     = 64
+	inMargin  = 64
+	outPad    = 512
+	outSize   = window + 4*maxSide + 1 + outPad
+	slack     = 8
+	maxLen    = 15
+	tableSize = 8192
+
+	litWidth  = 12
+	litMask   = 1<<litWidth - 1
+	distWidth = 9
+	distMask  = 1<<distWidth - 1
+	codeWidth = 7
+	codeMask  = 1<<codeWidth - 1
+)
+
+const (
+	sizeBits  = 63
+	literals  = 3 << 6
+	oneLit    = 1 << 6
+	baseShift = 12
+	link      = 1 << 31
+	end       = 1 << 30
+	bad       = 1 << 29
+)
+
+var (
+	litValues  = makeLitValues()
+	distValues = makeDistValues()
+	fixedLens  = makeFixedLens()
+	codeOrder  = [19]uint8{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15}
+	codeRepeat = [32]uint8{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 11}
+	codeValues = makeCodeValues()
+)
+
+// step gives the base and the number of extra bits of value i, when each group
+// of g values has one extra bit more than the group before.
+func step(i, g uint32) (base, extra uint32) {
+	if i < 2*g {
+		return i, 0
+	}
+	extra = i/g - 1
+	return (g + i%g) << extra, extra
+}
+
+func makeLitValues() (v [288]uint32) {
+	for s := range uint32(256) {
+		v[s] = oneLit | s<<8
+	}
+	v[256] = end
+	for s := range uint32(28) {
+		base, extra := step(s, 4)
+		v[257+s] = (base+3)<<baseShift | extra
+	}
+	v[285], v[286], v[287] = 258<<baseShift, bad, bad
+	return v
+}
+
+func makeDistValues() (v [32]uint32) {
+	for s := range uint32(30) {
+		base, extra := step(s, 2)
+		v[s] = (base+1)<<baseShift | extra
+	}
+	v[30], v[31] = bad, bad
+	return v
+}
+
+func makeCodeValues() (v [19]uint32) {
+	for s := range v {
+		v[s] = uint32(s) << baseShift
+	}
+	v[16] |= 2
+	v[17] |= 3
+	v[18] |= 7
+	return v
+}
+
+func makeFixedLens() (v [288 + 32]uint8) {
+	for s := range v {
+		switch {
+		case s < 144:
+			v[s] = 8
+		case s < 256:
+			v[s] = 9
+		case s < 280:
+			v[s] = 7
+		case s < 288:
+			v[s] = 8
+		default:
+			v[s] = 5
+		}
+	}
+	return v
+}
+
+type decoder struct {
+	chunks     [][]byte
+	pos, inLim uint
+	inEnd      uint
+	w, outLim  uint
+	bits       uint64
+	nb         uint
+	codes      codes
+	lit        [tableSize]uint32
+	dist       [tableSize]uint32
+	lens       [286 + 30]uint8
+	in         [inSize + inPad]byte
+	out        [outSize]byte
+	rows
+}
+
+// decode reads the zlib stream in chunks into the rows. It gives false for each
+// fault, and for data that is not as long as the picture.
+func (d *decoder) decode() bool {
+	// Step 1: the header of zlib
+	d.outLim, d.sum = window+max(batch, uint(d.size)), 1
+	d.fill()
+	d.refill()
+	head := uint32(d.take(16))
+	noPreset := head&0x208f == 0x0008
+	if !noPreset || (head&0xff<<8|head>>8)%31 != 0 {
+		return false
+	}
+	// Step 2: the blocks
+	for last := false; !last; {
+		if !d.ready() {
+			return false
+		}
+		d.refill()
+		last = d.take(1) == 1
+		if !d.block(d.take(2)) {
+			return false
+		}
+	}
+	// Step 3: the end of the rows and of the file
+	d.align()
+	if !d.ready() || !d.flush() {
+		return false
+	}
+	d.refill()
+	sum := bits.ReverseBytes32(uint32(d.take(32)))
+	whole := d.y == d.height && d.r == d.w
+	return whole && d.sum == sum && d.ended()
+}
+
+// fill moves the input that is left to the start of in and adds more. Zeros
+// follow the last byte.
+func (d *decoder) fill() {
+	n := uint(copy(d.in[:], d.in[d.pos:d.inEnd]))
+	d.pos = 0
+	for n < inSize && len(d.chunks) > 0 {
+		k := copy(d.in[n:inSize], d.chunks[0])
+		n += uint(k)
+		if d.chunks[0] = d.chunks[0][k:]; len(d.chunks[0]) == 0 {
+			d.chunks = d.chunks[1:]
+		}
+	}
+	d.inEnd, d.inLim = n, n-inMargin
+	if len(d.chunks) == 0 {
+		clear(d.in[n:])
+		d.inLim = n + 8
+	}
+}
+
+// ready makes room in out and gets input when one of them is short. It gives
+// false when the input is at its end or the rows have a fault.
+func (d *decoder) ready() bool {
+	if d.pos > d.inLim {
+		if len(d.chunks) == 0 {
+			return false
+		}
+		d.fill()
+	}
+	return d.w <= d.outLim || d.flush()
+}
+
+// ended tells if the steps took the whole input, and no byte after it.
+func (d *decoder) ended() bool {
+	return len(d.chunks) == 0 && d.pos == d.inEnd+d.nb>>3
+}
+
+// refill makes at least 56 bits ready.
+func (d *decoder) refill() {
+	d.pos, d.bits, d.nb = refill(&d.in, d.pos, d.bits, d.nb)
+}
+
+// take gives the next n bits.
+func (d *decoder) take(n uint) uint64 {
+	v := d.bits & (1<<(n&63) - 1)
+	d.bits >>= n & 63
+	d.nb -= n
+	return v
+}
+
+// align drops the bits up to the next byte, and the bits that refill has above
+// its count.
+func (d *decoder) align() {
+	d.take(d.nb & 7)
+	d.pos -= d.nb >> 3
+	d.bits, d.nb = 0, 0
+}
+
+// block reads one block of a deflate stream after its 3 head bits.
+func (d *decoder) block(kind uint64) bool {
+	ok := false
+	switch kind {
+	case 0:
+		return d.stored()
+	case 1:
+		ok = d.tables(fixedLens[:288], fixedLens[288:])
+	case 2:
+		ok = d.dynamic()
+	}
+	for ok && d.ready() {
+		if e := d.symbols(); e != 0 {
+			return e == end
+		}
+	}
+	return false
+}
+
+// tables makes the tables of a block from its code lengths.
+func (d *decoder) tables(lit, dist []uint8) bool {
+	return d.codes.table(d.lit[:], litWidth, lit, litValues[:]) &&
+		d.codes.table(d.dist[:], distWidth, dist, distValues[:])
+}
+
+// stored copies a block without compression.
+func (d *decoder) stored() bool {
+	d.align()
+	d.refill()
+	n := uint(d.take(16))
+	if uint(d.take(16)) != n^0xffff {
+		return false
+	}
+	d.align()
+	for n > 0 {
+		if !d.ready() || d.pos >= d.inEnd {
+			return false
+		}
+		k := uint(copy(d.out[d.w:min(d.w+n, outSize-outPad)], d.in[d.pos:d.inEnd]))
+		d.pos, d.w, n = d.pos+k, d.w+k, n-k
+	}
+	return true
+}
+
+// dynamic reads the head of a block and makes its tables.
+func (d *decoder) dynamic() bool {
+	nlit, ndist, ncode := int(d.take(5))+257, int(d.take(5))+1, int(d.take(4))+4
+	if nlit > 286 || ndist > 30 {
+		return false
+	}
+	var lens [19]uint8
+	for _, s := range codeOrder[:ncode] {
+		d.refill()
+		lens[s] = uint8(d.take(3))
+	}
+	if !d.codes.table(d.dist[:], codeWidth, lens[:], codeValues[:]) || !d.lengths(nlit+ndist) {
+		return false
+	}
+	return d.tables(d.lens[:nlit], d.lens[nlit:nlit+ndist])
+}
+
+// lengths reads n code lengths, some of them repeated, with the table in dist.
+func (d *decoder) lengths(n int) bool {
+	last := uint8(0)
+	for i := 0; i < n; {
+		if !d.ready() {
+			return false
+		}
+		d.refill()
+		e := d.dist[d.bits&codeMask]
+		s := uint8(e>>baseShift) % 32
+		to := i + int(codeRepeat[s]) + int(d.extra(e))
+		nothingBefore := s == 16 && i == 0
+		unusable := e >= bad || nothingBefore || to > n
+		if unusable {
+			return false
+		}
+		if s < 16 {
+			last = s
+		} else if s > 16 {
+			last = 0
+		}
+		for ; i < to; i++ {
+			d.lens[i] = last
+		}
+	}
+	return true
+}
+
+// extra takes the code of e and gives the value of the extra bits after it.
+func (d *decoder) extra(e uint32) uint64 {
+	return d.take(uint(e&sizeBits)) >> (e >> 8 & 15)
+}
+
+// refill makes at least 56 bits ready in b. nb counts them modulo 64.
+func refill(in *[inSize + inPad]byte, pos uint, b uint64, nb uint) (uint, uint64, uint) {
+	b |= binary.LittleEndian.Uint64(in[pos:pos+8]) << (nb & 63)
+	return pos + ^nb>>3&7, b, nb | 56
+}
+
+// put writes the literals of e, and gives the place, the bits and their count
+// after them.
+func put(out *[outSize]byte, e uint32, w uint, b uint64, nb uint) (uint, uint64, uint) {
+	b >>= e & sizeBits
+	nb -= uint(e)
+	binary.LittleEndian.PutUint32(out[w:w+4], bits.RotateLeft32(e, -8))
+	return w + uint(e>>6&3), b, nb
+}
+
+// more is put for an entry that can have no literals. It gives the entry after
+// it too.
+func more(out *[outSize]byte, lit *[tableSize]uint32, e uint32, w uint, b uint64, nb uint) (uint32, uint, uint64, uint) {
+	if e&literals != 0 {
+		w, b, nb = put(out, e, w, b, nb)
+		e = lit[b&litMask]
+	}
+	return e, w, b, nb
+}
+
+// second gives the entry of a code that is longer than width bits. Other
+// entries stay as they are.
+func second(t *[tableSize]uint32, e uint32, b uint64, width uint) uint32 {
+	if e >= link {
+		rest := b >> width & (1<<(maxLen-width) - 1)
+		e = t[(uint64(e&^link>>baseShift)+rest)%tableSize]
+	}
+	return e
+}
+
+// value gives the length or the distance of e with its extra bits from b.
+func value(e uint32, b uint64) uint {
+	return uint(e>>baseShift&0x7fff) + uint(b&(1<<(e&sizeBits)-1)>>(e>>8&15))
+}
+
+// symbols reads literals and matches until out is full or the input is short,
+// and then gives 0. At the end of the block it gives end, at a fault bad.
+func (d *decoder) symbols() uint32 {
+	in, out, lit, dist := &d.in, &d.out, &d.lit, &d.dist
+	pos, w, b, nb := d.pos, d.w, d.bits, d.nb
+	inLim, outLim := min(d.inLim, inSize+8), min(d.outLim, outSize-outPad)
+	stop := uint32(0)
+	for pos <= inLim && w <= outLim {
+		// Step 1: up to four entries of literals
+		pos, b, nb = refill(in, pos, b, nb)
+		e := lit[b&litMask]
+		if e&literals != 0 {
+			w, b, nb = put(out, e, w, b, nb)
+			e, w, b, nb = more(out, lit, lit[b&litMask], w, b, nb)
+			e, w, b, nb = more(out, lit, e, w, b, nb)
+			if e&literals != 0 {
+				w, b, nb = put(out, e, w, b, nb)
+				continue
+			}
+			pos, b, nb = refill(in, pos, b, nb)
+		}
+		// Step 2: a literal with a long code, or the end
+		e = second(lit, e, b, litWidth)
+		if e&literals != 0 {
+			w, b, nb = put(out, e, w, b, nb)
+			continue
+		}
+		size := value(e, b)
+		b, nb = b>>(e&sizeBits), nb-uint(e)
+		if e >= bad {
+			stop = e & (end | bad)
+			break
+		}
+		// Step 3: a match
+		e = second(dist, dist[b&distMask], b, distWidth)
+		back := value(e, b)
+		b, nb = b>>(e&sizeBits), nb-uint(e)
+		if e >= bad || back > w {
+			stop = bad
+			break
+		}
+		w = match(out, w, back, size)
+	}
+	d.pos, d.w, d.bits, d.nb = pos, w, b, nb&63
+	return stop
+}
+
+// match copies size bytes from back bytes before w, and gives the place after
+// them. It can write up to 15 bytes more.
+func match(out *[outSize]byte, w, back, size uint) uint {
+	stop, from := w+size, w-back
+	if back < 8 {
+		for i := range uint(8) {
+			out[w+i] = out[from+i]
+		}
+		w += 8
+		from = w - (7/back+1)*back
+	}
+	for ; w < stop; w, from = w+8, from+8 {
+		binary.LittleEndian.PutUint64(out[w:w+8], binary.LittleEndian.Uint64(out[from:from+8]))
+	}
+	return stop
+}
