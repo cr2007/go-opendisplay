@@ -31,11 +31,24 @@ func FuzzSecretsRedacted(f *testing.F) {
 	})
 }
 
-// printAll formats the secrets and every value that holds them with each
-// print verb. The key of the result names the verb and the type.
+func TestTwoVerbsShowSecrets(t *testing.T) {
+	for _, verb := range []string{"%p", "%w"} {
+		if fmt.Sprintf(verb, EncryptionKey{1}) == fmt.Sprintf(verb, EncryptionKey{2}) {
+			t.Errorf("%s hides the key now: correct ADR 5 item 4", verb)
+		}
+	}
+}
+
+// printAll formats the secrets and every value that holds them with each print
+// verb but %p and %w, and with the letter y, which is no verb. The key of the
+// result names the verb and the type.
 func printAll(c *Config) map[string]string {
 	out := map[string]string{}
-	for _, verb := range []string{"%v", "%+v", "%#v", "%x", "%X", "%s", "%d", "%q"} {
+	verbs := []string{"%+v", "%#v"}
+	for _, r := range "vTtbcdoOqxXUeEfFgGsy" {
+		verbs = append(verbs, "%"+string(r))
+	}
+	for _, verb := range verbs {
 		for _, v := range []any{c.Wifi.Password, *c.Wifi, c.Wifi, c.Security.EncryptionKey, *c.Security, c.Security, *c, c} {
 			out[fmt.Sprintf("%s of %T", verb, v)] = fmt.Sprintf(verb, v)
 		}

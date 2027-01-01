@@ -29,13 +29,14 @@ type endRun struct {
 	free       func()
 	mu         sync.Mutex
 	events     []string
+	lastWrite  time.Time
 }
 
 // startEndRun starts the CLI on a fake BlueZ that holds the first call of method
 // until free or a Disconnect. stdout and stderr are two pipes, read into out and err.
 func startEndRun(t *testing.T, method string, args ...string) *endRun {
 	t.Helper()
-	s := bluezsim.Start(t, mono.config())
+	s := bluezsim.Start(t, small.config())
 	release, held := make(chan struct{}), make(chan struct{})
 	r := &endRun{out: &lockedBuffer{}, err: &lockedBuffer{}, held: held}
 	r.free = sync.OnceFunc(func() { close(release) })
@@ -43,8 +44,13 @@ func startEndRun(t *testing.T, method string, args ...string) *endRun {
 	drop := sync.OnceFunc(func() { close(gone) })
 	var calls atomic.Int32
 	s.Hook(func(_ uint32, m string) *dbus.Error {
-		if m == "Disconnect" {
+		switch m {
+		case "Disconnect":
 			drop()
+		case "WriteValue":
+			r.mu.Lock()
+			r.lastWrite = time.Now()
+			r.mu.Unlock()
 		}
 		if m != method || calls.Add(1) != 1 {
 			return nil
@@ -178,11 +184,18 @@ func wantEnd(command, state, end string) string {
 
 // check waits for the end of the process and compares it with the rule: a
 // Disconnect before the end, the end in 5 s, the wanted status and no error text.
+// A closed pipe does not stop an upload, so its 5 s start at the last write.
 func (r *endRun) check(t *testing.T, command, state, end string) {
 	t.Helper()
 	start := time.Now()
 	_ = r.cmd.Wait()
-	took, text := time.Since(start), r.err.String()
+	ended, text := time.Now(), r.err.String()
+	r.mu.Lock()
+	if strings.HasPrefix(end, "closed") && r.lastWrite.After(start) {
+		start = r.lastWrite
+	}
+	r.mu.Unlock()
+	took := ended.Sub(start)
 	if left := r.linkLeft(); left {
 		t.Errorf("%v: BlueZ got no Disconnect, so the display stays connected\n%s", r.cmd.ProcessState, text)
 	}
@@ -196,7 +209,7 @@ func (r *endRun) check(t *testing.T, command, state, end string) {
 
 func TestEachEndClosesTheLink(t *testing.T) {
 	t.Parallel()
-	image, dir := stripes(t, mono, "a.png"), t.TempDir()
+	image, dir := stripes(t, small, "a.png"), t.TempDir()
 	for _, args := range [][]string{{"info"}, {"info", "-json"}, {"buzz"}, {"volume"}, {"raw", "-cmd", "0043"},
 		{"upload", image}, {"export-config"}, {"reboot"}, {"sleep", "-s", "60"}} {
 		for state, method := range map[string]string{"connect": "StartNotify", "reply": "WriteValue"} {

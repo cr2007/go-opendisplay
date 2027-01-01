@@ -58,6 +58,22 @@ func TestPreviewSendShowsTheRefreshStage(t *testing.T) {
 	}
 }
 
+func TestPreviewSendPostsEachPercentOnce(t *testing.T) {
+	sh, err := fakePreviewShell(t.Context(), panel{3, 800, 480}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := onShell(t, sh)
+	var posts []progMsg
+	m.post = func(msg tea.Msg) { posts = append(posts, msg.(progMsg)) }
+	if sent, ok := m.send()().(sentMsg); !ok || sent.err != nil {
+		t.Fatalf("the send gave %+v", sent)
+	}
+	if last := posts[len(posts)-1]; len(posts) != 101 || last.n != last.total {
+		t.Errorf("%d messages, the last one %+v; want one for each percent, and the end", len(posts), last)
+	}
+}
+
 func TestPreviewSendShowsTheReconnect(t *testing.T) {
 	m := sendingPreview(t, &link{conn: &ble.Conn{}, closing: true})
 	if row := statusRow(m); !strings.Contains(row, "reconnecting") || strings.Contains(row, "0%") {

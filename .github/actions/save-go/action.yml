@@ -1,0 +1,23 @@
+name: save-go
+description: Save the Go caches for the next runs, without the entries that this run did not use
+inputs:
+  paths:
+    description: The output paths of the go action
+    required: true
+  key:
+    description: The output key of the go action
+    required: true
+runs:
+  using: composite
+  steps:
+    # Go sets a new time on an entry that it uses, when the old time is more than 1 h ago.
+    - shell: bash
+      run: |
+        dir=$(go env GOCACHE)
+        du -sh "$dir"
+        find "$dir" -type f -mmin +90 -delete
+        du -sh "$dir"
+    - uses: actions/cache/save@v6
+      with:
+        path: ${{ inputs.paths }}
+        key: ${{ inputs.key }}

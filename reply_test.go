@@ -9,16 +9,17 @@ import (
 
 type wrongReply struct {
 	*fakeFW
-	data []byte
+	status byte
+	data   []byte
 }
 
-// Write answers each command after the open with the opcode of the command, a
-// status that no firmware sends, and data.
+// Write answers each command after the open with status, the opcode of the
+// command, and data.
 func (l *wrongReply) Write(frame []byte, noResponse bool) error {
 	if l.data == nil {
 		return l.fakeFW.Write(frame, noResponse)
 	}
-	l.reply(append([]byte{0x01, frame[1]}, l.data...))
+	l.reply(append([]byte{l.status, frame[1]}, l.data...))
 	return nil
 }
 
@@ -41,7 +42,7 @@ func TestErrorsHideReplyData(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		l.data = secret
+		l.status, l.data = 0x01, secret
 		if err := call(d); err == nil || strings.Contains(err.Error(), fmt.Sprintf("% x", secret[:2])) {
 			t.Errorf("%s: error %v; want an error with no reply data", name, err)
 		}

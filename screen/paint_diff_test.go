@@ -5,6 +5,8 @@ import (
 	"image"
 	"math/rand/v2"
 	"testing"
+
+	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
 func (c *Canvas) paintOracle(area image.Rectangle, g Gray, origin image.Point, clip image.Rectangle, radius int) {
@@ -48,18 +50,28 @@ func TestPaintMatchesOracle(t *testing.T) {
 }
 
 func TestSpanMatchesInRounded(t *testing.T) {
+	type rounded struct {
+		rect   image.Rectangle
+		radius int
+	}
 	r := rand.New(rand.NewPCG(3, 4))
-	for i := range 20000 {
-		rect, radius := randRect(r, 70, 70), r.IntN(50)-5
-		for y := rect.Min.Y - 2; y < rect.Max.Y+2; y++ {
-			x0, x1 := span(rect, radius, y)
-			for x := rect.Min.X - 2; x < rect.Max.X+2; x++ {
-				if got, want := x >= x0 && x < x1, inRounded(rect, radius, x, y); got != want {
-					t.Fatalf("case %d %v radius %d at (%d,%d): span %v, inRounded %v", i, rect, radius, x, y, got, want)
+	cases := make([]rounded, 20000)
+	for i := range cases {
+		cases[i] = rounded{randRect(r, 70, 70), r.IntN(50) - 5}
+	}
+	par.For(len(cases), func(lo, hi int) {
+		for i, c := range cases[lo:hi] {
+			for y := c.rect.Min.Y - 2; y < c.rect.Max.Y+2; y++ {
+				x0, x1 := span(c.rect, c.radius, y)
+				for x := c.rect.Min.X - 2; x < c.rect.Max.X+2; x++ {
+					if got, want := x >= x0 && x < x1, inRounded(c.rect, c.radius, x, y); got != want {
+						t.Errorf("case %d %v radius %d at (%d,%d): span %v, inRounded %v", lo+i, c.rect, c.radius, x, y, got, want)
+						return
+					}
 				}
 			}
 		}
-	}
+	})
 }
 
 func TestStrokeMatchesOracle(t *testing.T) {

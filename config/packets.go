@@ -186,10 +186,11 @@ type WifiConfig struct {
 	Reserved       [29]byte
 }
 
-// WifiPassword is the NUL-padded Wi-Fi password. All print verbs redact it.
+// WifiPassword is the NUL-padded Wi-Fi password. All print verbs redact it, but
+// not %p and %w: never use these two for a value that holds a password.
 type WifiPassword [32]byte
 
-// Format writes a fixed placeholder so that fmt and log never show the password.
+// Format writes a fixed placeholder so that fmt and log do not show the password.
 func (WifiPassword) Format(f fmt.State, _ rune) { io.WriteString(f, "[redacted]") }
 
 type wifiView struct {
@@ -207,10 +208,11 @@ func (w WifiConfig) Format(f fmt.State, verb rune) {
 	fmt.Fprintf(f, fmt.FormatString(f, verb), v)
 }
 
-// EncryptionKey is the 16-byte AES-128 master key. All print verbs redact it.
+// EncryptionKey is the 16-byte AES-128 master key. All print verbs redact it, but
+// not %p and %w: never use these two for a value that holds a key.
 type EncryptionKey [16]byte
 
-// Format writes a fixed placeholder so that fmt and log never show the key.
+// Format writes a fixed placeholder so that fmt and log do not show the key.
 func (EncryptionKey) Format(f fmt.State, _ rune) { io.WriteString(f, "[redacted]") }
 
 // SecurityConfig is packet 0x27.

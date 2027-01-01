@@ -3,6 +3,8 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -51,6 +53,9 @@ func TestImportJSONRefusesOutOfRangeValues(t *testing.T) {
 	}{
 		{"server_port", "80", []string{"65536", "70000", "-1"}},
 		{"battery_capacity_mah", `"0x4b0"`, []string{`"0x1000000"`, "-1"}},
+		{"version", "1", []string{"256", "257", "-1"}},
+		{"number", `"0x7"`, []string{"256", `"0x107"`, "-1"}},
+		{"id", "176", []string{"127", "256", "432", "-1"}},
 	} {
 		for _, v := range c.bad {
 			bad := bytes.Replace(data, []byte(`"`+c.field+`": `+c.good), []byte(`"`+c.field+`": `+v), 1)
@@ -89,6 +94,28 @@ func TestImportJSONSkipsNullRawKeys(t *testing.T) {
 func TestImportJSONNeedsAPacketID(t *testing.T) {
 	if _, err := ImportJSON([]byte(`{"packets": [{"fields": {}}]}`)); err == nil || !strings.Contains(err.Error(), "packet has no id") {
 		t.Fatalf("got %v, want \"packet has no id\"", err)
+	}
+}
+
+// TestImportJSONSkipsPacketIDsOfTwoBytes checks that the low byte of an id
+// never selects a packet.
+func TestImportJSONSkipsPacketIDsOfTwoBytes(t *testing.T) {
+	data := readGolden(t, "builder_lenient.import.json")
+	want, err := ImportJSON(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for typ, spec := range packetSpecs {
+		for _, id := range []int{typ + 256, typ - 256} {
+			if spec.field == "" {
+				continue
+			}
+			pkt := fmt.Appendf(nil, `"packets": [{"id": %d, "fields": {}},`, id)
+			got, err := ImportJSON(bytes.Replace(data, []byte(`"packets": [`), pkt, 1))
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("packet id %d changes the config, or fails: %v", id, err)
+			}
+		}
 	}
 }
 

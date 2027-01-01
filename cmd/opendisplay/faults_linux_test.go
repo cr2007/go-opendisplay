@@ -59,7 +59,7 @@ func TestScanFaultGetsAHint(t *testing.T) {
 		}
 		return nil
 	})
-	code, out := output(t, cliOn(t, s)("scan", "-t", fmt.Sprint(10*slow, "s")))
+	code, out := output(t, cliOn(t, s)("scan", "-t", fmt.Sprint(3*slow, "s")))
 	noHint := code != 1 || !strings.Contains(out, "error: cannot use Bluetooth: scan: ") || !strings.Contains(out, "hint: close other Bluetooth programs")
 	if noHint {
 		t.Errorf("exit %d\n%s\nwant exit 1 and the hint for a busy adapter", code, out)
@@ -135,39 +135,42 @@ func TestCtrlCStopsAScan(t *testing.T) {
 func TestCtrlCStopsAHangingConnect(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ command, held string }{{"buzz", "Connect"}, {"serve", "Connect"}, {"buzz", "StartNotify"}} {
-		// Step 1: Hold the BlueZ call and the Disconnect.
-		s := bluezsim.Start(t, mono.config())
-		connecting, release := make(chan struct{}), make(chan struct{})
-		var cancelled atomic.Bool
-		s.Hook(func(_ uint32, method string) *dbus.Error {
-			if method == c.held {
-				close(connecting)
-				<-release
+		t.Run(c.command+", held "+c.held, func(t *testing.T) {
+			t.Parallel()
+			// Step 1: Hold the BlueZ call and the Disconnect.
+			s := bluezsim.Start(t, mono.config())
+			connecting, release := make(chan struct{}), make(chan struct{})
+			var cancelled atomic.Bool
+			s.Hook(func(_ uint32, method string) *dbus.Error {
+				if method == c.held {
+					close(connecting)
+					<-release
+				}
+				if method == "Disconnect" {
+					cancelled.Store(true)
+					<-release
+				}
+				return nil
+			})
+			cmd := cliOn(t, s)(c.command, "-d", bluezsim.Address)
+			end := begin(t, cmd)
+			select {
+			case <-connecting:
+			case <-time.After(slow * 10 * time.Second):
+				t.Errorf("no %s", c.held)
 			}
-			if method == "Disconnect" {
-				cancelled.Store(true)
-				<-release
+			// Step 2: Send Ctrl-C; the command must end and stop the connect.
+			stopped := time.Now()
+			_ = cmd.Process.Signal(os.Interrupt)
+			code, out := end()
+			close(release)
+			if d := time.Since(stopped); code != 130 || d > slow*8*time.Second {
+				t.Errorf("exit %d %v after Ctrl-C, want 130 at once\n%s", code, d, out)
 			}
-			return nil
+			if !cancelled.Load() {
+				t.Error("BlueZ got no request to stop the connect")
+			}
 		})
-		cmd := cliOn(t, s)(c.command, "-d", bluezsim.Address)
-		end := begin(t, cmd)
-		select {
-		case <-connecting:
-		case <-time.After(slow * 10 * time.Second):
-			t.Errorf("no %s", c.held)
-		}
-		// Step 2: Send Ctrl-C; the command must end and stop the connect.
-		stopped := time.Now()
-		_ = cmd.Process.Signal(os.Interrupt)
-		code, out := end()
-		close(release)
-		if d := time.Since(stopped); code != 130 || d > slow*8*time.Second {
-			t.Errorf("%s, held %s: exit %d %v after Ctrl-C, want 130 at once\n%s", c.command, c.held, code, d, out)
-		}
-		if !cancelled.Load() {
-			t.Errorf("%s, held %s: BlueZ got no request to stop the connect", c.command, c.held)
-		}
 	}
 }
 

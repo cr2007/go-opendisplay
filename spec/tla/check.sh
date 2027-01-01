@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
+trap 'find "$tmp" -delete' EXIT
 bad=0
 [ "$(cut -d' ' -f1 expected.txt)" = "$(ls ./*.cfg | sed 's|./||; s|\.cfg$||' | LC_ALL=C sort)" ] || { echo "expected.txt does not name each .cfg file"; bad=1; }
 while read -r cfg want states; do

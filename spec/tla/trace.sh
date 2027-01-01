@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export TLC=$(realpath "${TLC:-tla2tools.jar}") OD_SEEDS=${OD_SEEDS:-8}
 dir=$(mktemp -d)
+trap 'find "$dir" -delete' EXIT
 (cd ../.. && OD_TRACE=$dir go test ./cmd/opendisplay -run '^TestManyProcessesShareTheDisplay$' -count=1 -timeout 30m)
 bad=0
 for f in "$dir"/*.tla; do

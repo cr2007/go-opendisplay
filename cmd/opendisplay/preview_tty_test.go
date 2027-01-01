@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -30,6 +31,9 @@ func TestMain(m *testing.M) {
 	}
 	if spec := os.Getenv("OD_TUI_FAKE"); spec != "" {
 		exit(previewChild(spec))
+	}
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
 	}
 	os.Exit(m.Run())
 }
@@ -146,7 +150,7 @@ func ready(t *testing.T, term *tuitest.Terminal) {
 		txt := s.Text()
 		return strings.Contains(txt, "OD000000") && !strings.Contains(txt, "waiting for the display") &&
 			!strings.Contains(txt, "dithering")
-	}, 15*time.Second)
+	}, slow*20*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +172,7 @@ var levels = []struct {
 }
 
 func TestPreviewScreens(t *testing.T) {
+	t.Parallel()
 	type tc struct {
 		name       string
 		p          panel
@@ -203,6 +208,7 @@ func TestPreviewScreens(t *testing.T) {
 }
 
 func TestPreviewSendsThePreparedFrame(t *testing.T) {
+	t.Parallel()
 	img := stripes(t, mono, "stripes.png")
 	sent := filepath.Join(t.TempDir(), "sent.bin")
 	term := startPreview(t, mono.String(), 120, 36, img, tuitest.WithEnv("OD_TUI_SENT="+sent))
@@ -233,6 +239,7 @@ func TestPreviewSendsThePreparedFrame(t *testing.T) {
 }
 
 func TestPreviewQuitDuringASendSaysTheResult(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ hold, stage, line string }{
 		{"start", "sending", "The send was stopped. The display keeps its old image."},
 		{"end", "refreshing", "Result not known: the display may show the new image."},
@@ -254,26 +261,28 @@ func TestPreviewQuitDuringASendSaysTheResult(t *testing.T) {
 }
 
 func TestPreviewVolumeOnTerminal(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
 	ready(t, term)
 	if err := term.SendKeys(tuitest.Up, tuitest.Left); err != nil {
 		t.Fatal(err)
 	}
-	if err := term.WaitForText("enter set volume", 5*time.Second); err != nil {
+	if err := term.WaitForText("enter set volume", slow*20*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	if err := term.SendKeys(tuitest.Enter); err != nil {
 		t.Fatal(err)
 	}
-	if err := term.WaitForText("Volume 49%.", 10*time.Second); err != nil {
+	if err := term.WaitForText("Volume 49%.", slow*20*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	quit(t, term)
 }
 
 func TestPreviewLinkError(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, "fail:no display in range", 120, 36, stripes(t, mono, "s.png"))
-	if err := term.WaitForText("no display in range", 10*time.Second); err != nil {
+	if err := term.WaitForText("no display in range", slow*20*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	term.AssertGoldenStyled(t, "preview-link-error")
@@ -281,9 +290,10 @@ func TestPreviewLinkError(t *testing.T) {
 }
 
 func TestPreviewLinkHintBeforeQuit(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, "bt:"+blueZNotReady, 64, 14, stripes(t, mono, "s.png"))
 	want := squash("hint: " + hint(bluetoothErr(blueZNotReady)))
-	err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(squash(s.Text()), want) }, 15*time.Second)
+	err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(squash(s.Text()), want) }, slow*20*time.Second)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, term.Screen().Text())
 	}
@@ -291,6 +301,7 @@ func TestPreviewLinkHintBeforeQuit(t *testing.T) {
 }
 
 func TestPreviewConnectsAgainInTheTerminal(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, "late:no display in range", 120, 36, stripes(t, mono, "s.png"))
 	if err := term.WaitForText("s connect", slow*10*time.Second); err != nil {
 		t.Fatal(err)
@@ -306,8 +317,10 @@ func TestPreviewConnectsAgainInTheTerminal(t *testing.T) {
 }
 
 func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
+	t.Parallel()
 	for _, spec := range []string{"slow:", "late-slow:"} {
 		t.Run(spec, func(t *testing.T) {
+			t.Parallel()
 			closed := filepath.Join(t.TempDir(), "closed")
 			term := startPreview(t, spec+closed, 120, 36, stripes(t, mono, "s.png"))
 			if spec == "late-slow:" {
@@ -330,6 +343,7 @@ func TestPreviewQuitDuringConnectClosesLink(t *testing.T) {
 }
 
 func TestPreviewCtrlCShowsTheLinkClose(t *testing.T) {
+	t.Parallel()
 	// Step 1: Quit a preview on a link with Ctrl-C.
 	var out lockedBuffer
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"), tuitest.WithOutputMirror(&out))
@@ -337,7 +351,7 @@ func TestPreviewCtrlCShowsTheLinkClose(t *testing.T) {
 	if err := term.SendKeys(tuitest.Ctrl('c')); err != nil {
 		t.Fatal(err)
 	}
-	if code, err := term.WaitExit(10 * time.Second); err != nil || code != 0 {
+	if code, err := term.WaitExit(slow * 10 * time.Second); err != nil || code != 0 {
 		t.Fatalf("exit %d, %v; want 0\n%s", code, err, term.Snapshot())
 	}
 	// Step 2: After the alt screen ends, a status line names the link close.
@@ -349,12 +363,13 @@ func TestPreviewCtrlCShowsTheLinkClose(t *testing.T) {
 }
 
 func TestPreviewSIGTERMRestoresTheTerminal(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
 	ready(t, term)
 	if err := syscall.Kill(term.Pid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := term.WaitExit(10 * time.Second); err != nil {
+	if _, err := term.WaitExit(slow * 10 * time.Second); err != nil {
 		t.Fatalf("%v\n%s", err, term.Snapshot())
 	}
 	if end, _ := term.ExitStatus(); !end.Signaled || end.Signal != syscall.SIGTERM {
@@ -370,19 +385,20 @@ func quitWith(t *testing.T, term *tuitest.Terminal, code int, text string) {
 	if err := term.SendKeys("q"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := term.WaitExit(10 * time.Second)
+	got, err := term.WaitExit(slow * 10 * time.Second)
 	if err != nil || got != code {
 		t.Fatalf("exit %d, %v; want %d\n%s", got, err, code, term.Snapshot())
 	}
 	if st := term.TermState(); st.Dirty() {
 		t.Fatalf("the terminal is not restored: %s", st.Describe())
 	}
-	if err := term.WaitForText(text, 5*time.Second); err != nil {
+	if err := term.WaitForText(text, slow*20*time.Second); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestPreviewWorstCase(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, fake, file string
 		cols, rows       int
@@ -413,7 +429,7 @@ func TestPreviewWorstCase(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(s.Text(), c.wait) }, 15*time.Second)
+			err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(s.Text(), c.wait) }, slow*20*time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -436,6 +452,7 @@ func TestPreviewWorstCase(t *testing.T) {
 }
 
 func TestPreviewResize(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "stripes.png"), tuitest.WithTrueColor())
 	ready(t, term)
 	for _, sz := range [][2]int{{63, 30}, {40, 10}, {1, 1}} {
@@ -444,7 +461,7 @@ func TestPreviewResize(t *testing.T) {
 		}
 		err := term.WaitForDesc("the request for a larger window", func(s tuitest.Screen) bool {
 			return strings.HasPrefix(s.Line(0), "Make the window larger"[:min(sz[0], 22)])
-		}, 5*time.Second)
+		}, slow*20*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -458,6 +475,7 @@ func TestPreviewResize(t *testing.T) {
 }
 
 func TestPreviewCompareOnTerminal(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 200, 60, stripes(t, mono, "s.png"))
 	ready(t, term)
 	if err := term.SendKeys("c"); err != nil {
@@ -465,7 +483,7 @@ func TestPreviewCompareOnTerminal(t *testing.T) {
 	}
 	err := term.WaitForStable(func(s tuitest.Screen) bool {
 		return strings.Contains(s.Text(), "4 ordered") && !strings.Contains(s.Text(), "dithering")
-	}, 15*time.Second)
+	}, slow*20*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,6 +492,7 @@ func TestPreviewCompareOnTerminal(t *testing.T) {
 }
 
 func TestPreviewKeyBytes(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "s.png"))
 	ready(t, term)
 	for _, k := range []struct {
@@ -490,7 +509,7 @@ func TestPreviewKeyBytes(t *testing.T) {
 		if err := term.SendKeys(k.key); err != nil {
 			t.Fatal(err)
 		}
-		if err := term.WaitForOutput(5 * time.Second); err != nil {
+		if err := term.WaitForOutput(slow * 20 * time.Second); err != nil {
 			t.Fatal(err)
 		}
 		ready(t, term)
@@ -504,6 +523,7 @@ func TestPreviewKeyBytes(t *testing.T) {
 }
 
 func TestPreviewKittyFreesImages(t *testing.T) {
+	t.Parallel()
 	var out lockedBuffer
 	term := startPreviewMode(t, "kitty", mono.String(), 120, 36, stripes(t, mono, "s.png"),
 		tuitest.WithOutputMirror(&out))
@@ -516,7 +536,7 @@ func TestPreviewKittyFreesImages(t *testing.T) {
 		err := term.WaitForDesc("a new kitty image", func(tuitest.Screen) bool {
 			now, _ := kittyIDs(out.String())
 			return len(now) > len(sent)
-		}, 10*time.Second)
+		}, slow*20*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -535,8 +555,10 @@ func TestPreviewKittyFreesImages(t *testing.T) {
 }
 
 func TestPreviewKittyNeeds256Colours(t *testing.T) {
+	t.Parallel()
 	for _, l := range levels {
 		t.Run(l.name, func(t *testing.T) {
+			t.Parallel()
 			var out lockedBuffer
 			term := startPreviewMode(t, "kitty", mono.String(), 120, 36, stripes(t, mono, "s.png"),
 				append(l.opts, tuitest.WithOutputMirror(&out))...)
@@ -551,12 +573,13 @@ func TestPreviewKittyNeeds256Colours(t *testing.T) {
 }
 
 func TestPreviewHintsKeepQuit(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 64, 14, stripes(t, mono, "s.png"))
 	ready(t, term)
 	if err := term.SendKeys(tuitest.Up, tuitest.Left); err != nil {
 		t.Fatal(err)
 	}
-	if err := term.WaitForText("enter", 5*time.Second); err != nil {
+	if err := term.WaitForText("enter", slow*20*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	if last := term.Screen().Line(13); !strings.Contains(last, "q quit") {
@@ -566,6 +589,7 @@ func TestPreviewHintsKeepQuit(t *testing.T) {
 }
 
 func TestPreviewSurvivesLongCSI(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 80, 24, stripes(t, mono, "s.png"))
 	ready(t, term)
 	if err := term.Type("\x1b[" + strings.Repeat("1;", 37)); err != nil {
@@ -575,6 +599,7 @@ func TestPreviewSurvivesLongCSI(t *testing.T) {
 }
 
 func TestPreviewAnswersAfterTinyWindow(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 80, 24, stripes(t, mono, "s.png"), tuitest.WithEnv("NO_COLOR=1"))
 	ready(t, term)
 	if err := term.Resize(1, 1); err != nil {
@@ -586,13 +611,14 @@ func TestPreviewAnswersAfterTinyWindow(t *testing.T) {
 	if err := term.Resize(80, 24); err != nil {
 		t.Fatal(err)
 	}
-	if err := term.WaitForText("‹ dizzy ›", 5*time.Second); err != nil {
+	if err := term.WaitForText("‹ dizzy ›", slow*20*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	quit(t, term)
 }
 
 func TestPreviewDrawsOnlyPanelInks(t *testing.T) {
+	t.Parallel()
 	bwry := panel{3, 800, 480}
 	tg := bwry.target(t)
 	pal, err := palettes.ForDisplay(tg.PanelIC, bwry.scheme, true)
@@ -608,18 +634,21 @@ func TestPreviewDrawsOnlyPanelInks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, keys := range [][]any{nil, {"z"}} {
-		term := startPreview(t, bwry.String(), 120, 36, photo, tuitest.WithTrueColor())
-		ready(t, term)
-		if keys != nil {
-			if err := term.SendKeys(keys...); err != nil {
+	// Step 1: read the photo here too, because the Go test cache does not see the reads of a child.
+	if _, err := os.Stat(photo); err != nil {
+		t.Fatal(err)
+	}
+	term := startPreview(t, bwry.String(), 120, 36, photo, tuitest.WithTrueColor())
+	for _, view := range []string{"fit", "1:1 at"} {
+		if view != "fit" {
+			if err := term.SendKeys("z"); err != nil {
 				t.Fatal(err)
 			}
-			if err := term.WaitForText("1:1", 5*time.Second); err != nil {
+			if err := term.WaitForText(view, slow*20*time.Second); err != nil {
 				t.Fatal(err)
 			}
-			ready(t, term)
 		}
+		ready(t, term)
 		s, bad, n := term.Screen(), 0, 0
 		for row := 2; row < 33; row++ {
 			for col := range 83 {
@@ -635,20 +664,21 @@ func TestPreviewDrawsOnlyPanelInks(t *testing.T) {
 			}
 		}
 		if n == 0 || bad > 0 {
-			t.Errorf("keys %v: %d of %d cell colours are not panel inks", keys, bad, n)
+			t.Errorf("view %s: %d of %d cell colours are not panel inks", view, bad, n)
 		}
-		quit(t, term)
 	}
+	quit(t, term)
 }
 
 func TestPreviewZoomOnTerminal(t *testing.T) {
+	t.Parallel()
 	term := startPreview(t, mono.String(), 120, 36, stripes(t, mono, "stripes.png"), tuitest.WithTrueColor())
 	ready(t, term)
 	for _, k := range []struct{ key, wait string }{{"z", "1:1 at 358,209"}, {"L", "1:1 at 378,209"}} {
 		if err := term.SendKeys(k.key); err != nil {
 			t.Fatal(err)
 		}
-		if err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(s.Text(), k.wait) }, 5*time.Second); err != nil {
+		if err := term.WaitForStable(func(s tuitest.Screen) bool { return strings.Contains(s.Text(), k.wait) }, slow*20*time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}
