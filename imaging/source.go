@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/draw"
 	"math"
+	"slices"
 
 	"github.com/cr2007/go-opendisplay/internal/onepass"
 	"github.com/cr2007/go-opendisplay/internal/par"
@@ -120,13 +121,14 @@ func Fit(img *image.RGBA, w, h int, mode FitMode) (*image.RGBA, error) {
 
 func init() { onepass.Fit = fitAny }
 
-// fitAny is Fit of Normalize of img. It converts the rows of a common image type
-// only when the filter needs them.
-func fitAny(img image.Image, w, h, mode int) (*image.RGBA, error) {
+// fitAny is Fit of Rotate of Normalize of img. It converts the rows of a common image
+// type only when the filter needs them, and it turns the small image, not img.
+func fitAny(img image.Image, turn, w, h, mode int) (*image.RGBA, error) {
 	p, ok := pictureOf(img)
 	if !ok {
 		p = pixels(Normalize(img))
 	}
+	p.turn = Rotation(turn)
 	// Step 1: Read the last row here, so the caller gets the panic of an image that is not whole.
 	if p.w > 0 && p.h > 0 {
 		p.row(p.buffer(), p.h-1)
@@ -134,29 +136,30 @@ func fitAny(img image.Image, w, h, mode int) (*image.RGBA, error) {
 	return p.fit(w, h, FitMode(mode))
 }
 
-// fit is Fit for a picture.
+// fit is Fit for a picture, after its turn.
 func (p picture) fit(w, h int, mode FitMode) (*image.RGBA, error) {
 	if w < 1 || h < 1 {
 		return nil, fmt.Errorf("imaging: bad target size %dx%d", w, h)
 	}
-	if p.w < 1 || p.h < 1 {
-		return nil, fmt.Errorf("imaging: empty source image %dx%d", p.w, p.h)
+	sw, sh := p.size()
+	if sw < 1 || sh < 1 {
+		return nil, fmt.Errorf("imaging: empty source image %dx%d", sw, sh)
 	}
-	if p.w > MaxSide || p.h > MaxSide {
-		return nil, fmt.Errorf("imaging: source image %dx%d has a side above the %d px limit", p.w, p.h, MaxSide)
+	if sw > MaxSide || sh > MaxSide {
+		return nil, fmt.Errorf("imaging: source image %dx%d has a side above the %d px limit", sw, sh, MaxSide)
 	}
 	switch mode {
 	case FitStretch:
-		return resize(p, w, h, [4]float32{0, 0, float32(p.w), float32(p.h)}), nil
+		return resize(p, w, h, [4]float32{0, 0, float32(sw), float32(sh)}), nil
 	case FitContain:
 		return pad(p, w, h), nil
 	case FitCover:
 		return cover(p, w, h), nil
 	case FitCrop:
-		cw, ch := min(p.w, w), min(p.h, h)
+		cw, ch := min(sw, w), min(sh, h)
 		out := whiteCanvas(w, h)
 		at := image.Rect(0, 0, cw, ch).Add(image.Pt((w-cw)/2, (h-ch)/2))
-		p.copyTo(out.SubImage(at).(*image.RGBA), (p.w-cw)/2, (p.h-ch)/2)
+		p.copyTo(out.SubImage(at).(*image.RGBA), (sw-cw)/2, (sh-ch)/2)
 		return out, nil
 	}
 	return nil, fmt.Errorf("imaging: unknown fit mode %d", mode)
@@ -173,20 +176,21 @@ func whiteCanvas(w, h int) *image.RGBA {
 // pad scales in to fit inside w x h with its aspect ratio kept, and centres it
 // on a white image of w x h.
 func pad(in picture, w, h int) *image.RGBA {
+	sw, sh := in.size()
 	rw, rh := w, h
-	imRatio, destRatio := float64(in.w)/float64(in.h), float64(w)/float64(h)
+	imRatio, destRatio := float64(sw)/float64(sh), float64(w)/float64(h)
 	if imRatio != destRatio {
 		if imRatio > destRatio {
-			rh = int(math.RoundToEven(float64(in.h) / float64(in.w) * float64(w)))
+			rh = int(math.RoundToEven(float64(sh) / float64(sw) * float64(w)))
 		} else {
-			rw = int(math.RoundToEven(float64(in.w) / float64(in.h) * float64(h)))
+			rw = int(math.RoundToEven(float64(sw) / float64(sh) * float64(h)))
 		}
 	}
 	out := whiteCanvas(w, h)
 	if rw == 0 || rh == 0 {
 		return out
 	}
-	resized := resize(in, rw, rh, [4]float32{0, 0, float32(in.w), float32(in.h)})
+	resized := resize(in, rw, rh, [4]float32{0, 0, float32(sw), float32(sh)})
 	var off image.Point
 	if rw != w {
 		off.X = int(math.RoundToEven(float64(w-rw) * 0.5))
@@ -200,7 +204,8 @@ func pad(in picture, w, h int) *image.RGBA {
 // cover scales the centre part of in that has the aspect ratio of w x h to
 // w x h.
 func cover(in picture, w, h int) *image.RGBA {
-	lw, lh := float64(in.w), float64(in.h)
+	sw, sh := in.size()
+	lw, lh := float64(sw), float64(sh)
 	liveRatio, outRatio := lw/lh, float64(w)/float64(h)
 	cw, ch := lw, lh
 	if liveRatio != outRatio {
@@ -214,8 +219,8 @@ func cover(in picture, w, h int) *image.RGBA {
 	return resize(in, w, h, [4]float32{float32(left), float32(top), float32(left + cw), float32(top + ch)})
 }
 
-// resize resamples the box of in to w x h with the Lanczos filter of Pillow,
-// byte for byte.
+// resize resamples the box of in, after its turn, to w x h with the Lanczos filter
+// of Pillow, byte for byte.
 func resize(in picture, w, h int, box [4]float32) *image.RGBA {
 	wholePixelCrop := box[0] == float32(int(box[0])) && box[2]-box[0] == float32(w) &&
 		box[1] == float32(int(box[1])) && box[3]-box[1] == float32(h)
@@ -224,36 +229,62 @@ func resize(in picture, w, h int, box [4]float32) *image.RGBA {
 		in.copyTo(out, int(box[0]), int(box[1]))
 		return out
 	}
-
-	needH := w != in.w || box[0] != 0 || box[2] != float32(w)
-	needV := h != in.h || box[1] != 0 || box[3] != float32(h)
-	hFirst := !(in.h-h > 0 && in.h-h > (in.w-w)*2)
-
-	var bv, bh []int
-	var kv, kh []int32
-	var ksv, ksh int
-	needsVerticalCoeffs := (needH && hFirst) || needV
-	if needsVerticalCoeffs {
-		ksv, bv, kv = coeffs(in.h, box[1], box[3], h)
+	// Step 1: Make the filters that are needed, and find the order of Pillow.
+	sw, sh := in.size()
+	fh, fv := filterFor(sw, box[0], box[2], w), filterFor(sh, box[1], box[3], h)
+	hFirst := !(sh-h > 0 && sh-h > (sw-w)*2)
+	// Step 2: Filter in before its turn: a turn swaps the filters or reverses their order.
+	switch in.turn {
+	case Rotate90:
+		fh, fv, hFirst, w, h = fv, fh.reversed(sw), !hFirst, h, w
+	case Rotate180:
+		fh, fv = fh.reversed(sw), fv.reversed(sh)
+	case Rotate270:
+		fh, fv, hFirst, w, h = fv.reversed(sh), fh, !hFirst, h, w
 	}
-	yFirst, yLast := 0, in.h
-	if needH {
-		if hFirst {
-			yFirst = bv[0]
-			yLast = bv[h*2-2] + bv[h*2-1]
-			for i := range h {
-				bv[i*2] -= yFirst
-			}
+	out, _ := Rotate(in.passes(w, h, fh, fv, hFirst), in.turn)
+	return out
+}
+
+// filterFor gives the filter of the span in0..in1 of inSize pixels to outSize pixels.
+// It is empty when the pixels stay as they are.
+func filterFor(inSize int, in0, in1 float32, outSize int) (f filter) {
+	samePixels := outSize == inSize && in0 == 0 && in1 == float32(outSize)
+	if !samePixels {
+		f.ksize, f.bounds, f.kk = coeffs(inSize, in0, in1, outSize)
+	}
+	return f
+}
+
+// reversed gives f for a line of n input pixels in the opposite order, for the output
+// pixels in the opposite order.
+func (f filter) reversed(n int) filter {
+	r := filter{f.ksize, slices.Clone(f.bounds), slices.Clone(f.kk)}
+	slices.Reverse(r.kk)
+	for i, last := 0, len(f.bounds)-2; i <= last; i += 2 {
+		first, count := f.bounds[last-i], f.bounds[last-i+1]
+		r.bounds[i], r.bounds[i+1] = n-first-count, count
+		// Step 1: The unused weights are now before the used ones.
+		k := r.kk[i/2*f.ksize:][:f.ksize]
+		clear(k[copy(k, k[f.ksize-count:]):])
+	}
+	return r
+}
+
+// passes runs the filters that are not empty.
+func (p picture) passes(w, h int, fh, fv filter, hFirst bool) *image.RGBA {
+	if fv.ksize == 0 {
+		return passH(p, w, h, 0, fh)
+	}
+	if fh.ksize > 0 && hFirst {
+		first := fv.bounds[0]
+		for i := range h {
+			fv.bounds[2*i] -= first
 		}
-		ksh, bh, kh = coeffs(in.w, box[0], box[2], w)
+		return passHV(p, w, h, first, fh, fv)
 	}
-	// Step 1: Run the passes in the order of Pillow.
-	fh, fv := filter{ksh, bh, kh}, filter{ksv, bv, kv}
-	if hFirst {
-		return passesHFirst(in, w, h, yFirst, yLast, needH, needV, fh, fv)
-	}
-	out := passV(in, h, fv)
-	if needH {
+	out := passV(p, h, fv)
+	if fh.ksize > 0 {
 		out = passH(pixels(out), w, h, 0, fh)
 	}
 	return out
@@ -449,17 +480,6 @@ type filter struct {
 	kk     []int32
 }
 
-// passesHFirst runs the needed passes, horizontal before vertical.
-func passesHFirst(in picture, w, h, yFirst, yLast int, needH, needV bool, fh, fv filter) *image.RGBA {
-	switch {
-	case needH && needV:
-		return passHV(in, w, h, yFirst, fh, fv)
-	case needH:
-		return passH(in, w, yLast-yFirst, yFirst, fh)
-	}
-	return passV(in, h, fv)
-}
-
 // passHV is passH then a filter of the columns to h pixels each, with a ring of
 // filtered rows for each worker, so the middle image is never built.
 func passHV(in picture, w, h, offset int, fh, fv filter) *image.RGBA {
@@ -478,9 +498,6 @@ const stripW = 256
 func passV(in picture, h int, f filter) *image.RGBA {
 	w := in.w
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	if _, ok := in.src.(*image.RGBA); ok {
-		in = pixels(in.whole())
-	}
 	if fastPass(out, in, 0, filter{}, f) {
 		return out
 	}

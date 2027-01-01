@@ -197,7 +197,7 @@ func TestFitErrors(t *testing.T) {
 				t.Error("the fit of an image that is not whole gave no panic")
 			}
 		}()
-		_, _ = fitAny(short, 80, 48, int(FitStretch))
+		_, _ = fitAny(short, 0, 80, 48, int(FitStretch))
 	}()
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	if _, err := Fit(img, 0, 4, FitStretch); err == nil {

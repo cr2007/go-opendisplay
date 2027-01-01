@@ -39,6 +39,7 @@ func opaqueRow(row []byte) bool {
 
 type picture struct {
 	w, h int
+	turn Rotation
 	src  image.Image
 	raw  bool
 	row  func(buf []byte, y int) []byte
@@ -70,6 +71,14 @@ func pictureOf(src image.Image) (picture, bool) {
 	return p, p.row != nil
 }
 
+// size gives the size of p after its turn.
+func (p picture) size() (w, h int) {
+	if p.turn%180 != 0 {
+		return p.h, p.w
+	}
+	return p.w, p.h
+}
+
 // buffer gives the space that pair needs.
 func (p picture) buffer() []byte {
 	if p.raw {
@@ -83,15 +92,19 @@ func (p picture) pair(buf []byte, y, z int) (a, b []byte) {
 	return p.row(buf[:len(buf)/2], y), p.row(buf[len(buf)/2:], z)
 }
 
-// copyTo fills out with the pixels of p from x0, y0 on.
+// copyTo fills out with the pixels of p from x0, y0 on, after its turn.
 func (p picture) copyTo(out *image.RGBA, x0, y0 int) {
+	if p.turn != Rotate0 {
+		turned, _ := Rotate(p.whole(), p.turn)
+		p = pixels(turned)
+	}
 	buf := p.buffer()
 	for y := range out.Rect.Dy() {
 		copy(out.Pix[y*out.Stride:][:4*out.Rect.Dx()], p.row(buf, y0+y)[4*x0:])
 	}
 }
 
-// whole gives all pixels of p in one image.
+// whole gives all pixels of p in one image, before its turn.
 func (p picture) whole() *image.RGBA {
 	if p.raw {
 		return p.src.(*image.RGBA)

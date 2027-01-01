@@ -148,7 +148,7 @@ func TestTallSourceNeedsLittleMemory(t *testing.T) {
 	} {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		if _, err := fitAny(c.in, 100, 50, int(FitStretch)); err != nil {
+		if _, err := fitAny(c.in, 0, 100, 50, int(FitStretch)); err != nil {
 			t.Fatal(err)
 		}
 		runtime.ReadMemStats(&after)

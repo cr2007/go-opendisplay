@@ -1,8 +1,8 @@
-// Package onepass joins two steps of package imaging for the root package.
+// Package onepass joins some steps of package imaging for the root package.
 package onepass
 
 import "image"
 
-// Fit gives imaging.Fit(imaging.Normalize(img), w, h, mode), and does not build the
-// picture between the two steps. Package imaging sets it.
-var Fit func(img image.Image, w, h, mode int) (*image.RGBA, error)
+// Fit gives imaging.Fit of imaging.Rotate of imaging.Normalize of img, and does not
+// build the images between the steps. turn is a Rotation value. Package imaging sets it.
+var Fit func(img image.Image, turn, w, h, mode int) (*image.RGBA, error)

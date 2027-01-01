@@ -92,15 +92,15 @@ func fitted(img image.Image, t Target, o PrepareOptions) (image.Image, error) {
 	if asIs {
 		return p, nil
 	}
-	sizeFits := func(b image.Rectangle) bool { return b.Dx() == t.Width && b.Dy() == t.Height }
-	if rot == 0 && !sizeFits(img.Bounds()) {
-		return onepass.Fit(img, t.Width, t.Height, int(o.Fit))
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	if rot%180 != 0 {
+		w, h = h, w
 	}
-	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation(rot))
-	if err != nil || sizeFits(rgba.Rect) {
-		return rgba, err
+	sizeFits := w == t.Width && h == t.Height
+	if rot%90 == 0 && !sizeFits {
+		return onepass.Fit(img, rot, t.Width, t.Height, int(o.Fit))
 	}
-	return imaging.Fit(rgba, t.Width, t.Height, o.Fit)
+	return imaging.Rotate(imaging.Normalize(img), imaging.Rotation(rot))
 }
 
 func u8x4(v [4]int) *[4]uint8 { return &[4]uint8{uint8(v[0]), uint8(v[1]), uint8(v[2]), uint8(v[3])} }
