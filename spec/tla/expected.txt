@@ -23,6 +23,10 @@ LinkFree BusyIsTrue
 LinkGhost NoGhost
 LinkScan ScanHasLock
 LinkSocket Reachable
+Parts pass 4249
+PartsLate NoLateWrite
+PartsOne WindowKept
+PartsStop Ends
 Pipe pass 5320511
 PipeForge AckedTrue
 PipeReorder AckedTrue

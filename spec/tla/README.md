@@ -48,6 +48,10 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | | `KeysNoDirSync.cfg` | Fails (open, Windows only): no folder sync, so a power loss just after a claim can lose the new key. |
 | | `KeysReorder.cfg` | Fails (open): POSIX lets a file system keep a late rename and lose an earlier one. A stop just after a rename, then a new rotation and a power loss, can then lose the key. File systems with an ordered journal, such as ext4, do not do this. |
 | | `KeysReorderFix.cfg` | Passes: a folder sync before each rename too. |
+| `Parts.tla`: the PNG reader with two threads, and the buffers that go round between them (`internal/fastpng`) | `Parts.cfg` | Passes: the rows come in order, the caller never writes to a buffer that the second goroutine still needs, a fault in the file or in a filter gives `false`, and each call ends with no goroutine left. |
+| | `PartsOne.cfg` | Fails on purpose: with one buffer, the copy of the window reads the buffer that it writes. |
+| | `PartsStop.cfg` | Fails on purpose: when the second goroutine ends at a fault, the caller waits with no end. |
+| | `PartsLate.cfg` | Fails on purpose: when the caller does not wait, rows are written after the return. |
 
 `./check.sh` runs all of them and compares each result with `expected.txt`: the broken rule, or "pass" with the exact count of distinct states. A count that changes with no change of the model means that a config lost a part of its runs. It needs Java, and `$TLC` names the `tla2tools.jar` file of the tlaplus releases. Last run: TLC 2026.12.06, about 7 minutes on two cores; `Pipe.cfg` takes 4 of them.
 
