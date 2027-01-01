@@ -167,8 +167,8 @@ func (p picture) fit(w, h int, mode FitMode) (*image.RGBA, error) {
 
 func whiteCanvas(w, h int) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	for i := range out.Pix {
-		out.Pix[i] = 255
+	for n := copy(out.Pix, "\xff"); n < len(out.Pix); {
+		n += copy(out.Pix[n:], out.Pix[:n])
 	}
 	return out
 }
