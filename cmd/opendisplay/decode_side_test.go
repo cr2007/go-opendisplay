@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"strings"
 	"testing"
@@ -21,15 +23,18 @@ func TestDecodeRefusesALongSideBeforeDecode(t *testing.T) {
 	}
 }
 
-// TestDecodeTakesAPNGFromHead gives a reader that holds only the start of a PNG
+// TestDecodeTakesTheFileFromHead gives a reader that holds only the header of a
 // file, and the whole file as head.
-func TestDecodeTakesAPNGFromHead(t *testing.T) {
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 40, 30))); err != nil {
+func TestDecodeTakesTheFileFromHead(t *testing.T) {
+	var asPNG, asJPEG bytes.Buffer
+	src := image.NewNRGBA(image.Rect(0, 0, 40, 30))
+	if err := errors.Join(png.Encode(&asPNG, src), jpeg.Encode(&asJPEG, src, nil)); err != nil {
 		t.Fatal(err)
 	}
-	img, err := decodeFrom(bytes.NewReader(buf.Bytes()[:40]), buf.Bytes(), "a.png")
-	if err != nil || img.Bounds() != image.Rect(0, 0, 40, 30) {
-		t.Fatalf("decode of a PNG in head: %v, error %v", img, err)
+	for name, file := range map[string][]byte{"a.png": asPNG.Bytes(), "a.jpg": asJPEG.Bytes()} {
+		img, err := decodeFrom(bytes.NewReader(file[:len(file)-20]), file, name)
+		if err != nil || img.Bounds() != src.Rect {
+			t.Errorf("decode of %s in head: error %v", name, err)
+		}
 	}
 }
