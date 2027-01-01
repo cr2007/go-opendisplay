@@ -11,14 +11,12 @@ func opaque(m *image.RGBA) bool {
 	if m.Rect.Empty() {
 		return true
 	}
-	const alphas = 0xff000000ff000000
 	w := 4 * m.Rect.Dx()
 	for y := range m.Rect.Dy() {
 		row := m.Pix[y*m.Stride:][:w]
 		for ; len(row) >= 32; row = row[32:] {
-			all := binary.LittleEndian.Uint64(row) & binary.LittleEndian.Uint64(row[8:]) &
-				binary.LittleEndian.Uint64(row[16:]) & binary.LittleEndian.Uint64(row[24:])
-			if all&alphas != alphas {
+			all := row[3] & row[7] & row[11] & row[15] & row[19] & row[23] & row[27] & row[31]
+			if all != 255 {
 				return false
 			}
 		}
