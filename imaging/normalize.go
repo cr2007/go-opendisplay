@@ -8,6 +8,9 @@ import (
 
 // opaque reports if each pixel of m has alpha 255.
 func opaque(m *image.RGBA) bool {
+	if m.Rect.Empty() {
+		return true
+	}
 	const alphas = 0xff000000ff000000
 	w := 4 * m.Rect.Dx()
 	for y := range m.Rect.Dy() {

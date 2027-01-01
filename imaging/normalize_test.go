@@ -115,6 +115,24 @@ func FuzzNormalizeAndRotate(f *testing.F) {
 	})
 }
 
+// TestNormalizeOfOddImages gives images with no pixels but a stride, and one with
+// no palette.
+func TestNormalizeOfOddImages(t *testing.T) {
+	none, some := image.Rect(0, 0, 0, 2), image.Rect(0, 0, 3, 2)
+	for _, src := range []image.Image{
+		&image.RGBA{Stride: 12, Rect: none},
+		&image.NRGBA{Stride: 12, Rect: none},
+		&image.Paletted{Stride: 3, Rect: none},
+		&image.YCbCr{YStride: 4, CStride: 4, Rect: none},
+		image.NewPaletted(some, nil),
+	} {
+		got, want := Normalize(src), image.NewRGBA(src.Bounds())
+		if got.Rect != want.Rect || !bytes.Equal(got.Pix, want.Pix) {
+			t.Errorf("Normalize(%T %v) gives %v %v, want %v", src, src.Bounds(), got.Rect, got.Pix, want.Pix)
+		}
+	}
+}
+
 func TestOnWhiteMatchesPillow(t *testing.T) {
 	for i := range uint32(1 << 16) {
 		a, r, g, b := uint8(i>>8), uint8(i), uint8(i)^0x55, 255-uint8(i)

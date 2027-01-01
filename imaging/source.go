@@ -47,6 +47,9 @@ func Normalize(src image.Image) *image.RGBA {
 	}
 	b := src.Bounds()
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	if b.Empty() {
+		return out
+	}
 	// Step 1: Convert the common image types directly.
 	switch s := src.(type) {
 	case *image.YCbCr:
@@ -57,8 +60,10 @@ func Normalize(src image.Image) *image.RGBA {
 		fromNRGBA(out, s)
 		return out
 	case *image.Paletted:
-		fromPaletted(out, s)
-		return out
+		if len(s.Palette) > 0 {
+			fromPaletted(out, s)
+			return out
+		}
 	}
 	// Step 2: Convert each other type with its own methods.
 	if o, ok := src.(interface{ Opaque() bool }); ok && o.Opaque() {
