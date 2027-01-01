@@ -61,9 +61,10 @@ func FuzzFind(f *testing.F) {
 		}
 		// Step 2: Compare each search, and leave out some positions as lz77 does.
 		m := newMatcher(data)
+		m.link(margin, m.end)
 		for i := 0; i < len(data); i += 1 + r.IntN(4)*r.IntN(9) {
 			prevLen := max(0, r.IntN(2*lazyLimit)-lazyLimit)
-			length, dist := m.find(ringSize+i, prevLen)
+			length, dist := m.find(margin+i, prevLen)
 			wantLength, wantDist := plainFind(data, i, prevLen)
 			if length != wantLength || dist != wantDist {
 				t.Fatalf("find(%d, %d) of %d bytes gives length %d, distance %d, want %d, %d", i, prevLen, len(data), length, dist, wantLength, wantDist)
