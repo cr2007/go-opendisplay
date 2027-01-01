@@ -89,7 +89,7 @@ func TestPassHVMatchesPasses(t *testing.T) {
 		}
 		ksh, bh, kh := coeffs(inW, x0, x1, w)
 		want := oldPassV(oldPassH(in, w, yLast-yFirst, yFirst, ksh, bh, kh), w, h, ksv, bv, kv)
-		got := passHV(in, w, h, yFirst, filter{ksh, bh, kh}, filter{ksv, bv, kv})
+		got := passHV(pixels(in), w, h, yFirst, filter{ksh, bh, kh}, filter{ksv, bv, kv})
 		if !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("%dx%d to %dx%d box %v %v %v %v: pixels differ", inW, inH, w, h, x0, y0, x1, y1)
 		}
@@ -104,11 +104,11 @@ func TestOnePassMatchesOldPass(t *testing.T) {
 		inW, inH, w, h := 1+r.IntN(3*stripW), 1+r.IntN(40), 1+r.IntN(40), 1+r.IntN(40)
 		in := noiseRGBA(inW, inH, uint64(r.IntN(256)))
 		ks, b, k := coeffs(inW, 0, float32(inW), w)
-		if got, want := passH(in, w, inH, 0, filter{ks, b, k}), oldPassH(in, w, inH, 0, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
+		if got, want := passH(pixels(in), w, inH, 0, filter{ks, b, k}), oldPassH(in, w, inH, 0, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("passH %dx%d to %d columns: pixels differ", inW, inH, w)
 		}
 		ks, b, k = coeffs(inH, 0, float32(inH), h)
-		if got, want := passV(in, h, filter{ks, b, k}), oldPassV(in, inW, h, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
+		if got, want := passV(pixels(in), h, filter{ks, b, k}), oldPassV(in, inW, h, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("columns of %dx%d to %d rows: pixels differ", inW, inH, h)
 		}
 	}
@@ -136,16 +136,25 @@ func TestCoeffsReuseIsExact(t *testing.T) {
 }
 
 // TestTallSourceNeedsLittleMemory checks that the rings of the workers do not
-// grow with the width of the source.
+// grow with the width of the source, and that a YCbCr source is not copied whole.
 func TestTallSourceNeedsLittleMemory(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(8))
-	in := noiseRGBA(600, 4000, 255)
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	resize(in, 100, 50, [4]float32{0, 0, 600, 4000})
-	runtime.ReadMemStats(&after)
-	if grew := after.TotalAlloc - before.TotalAlloc; grew > 8<<20 {
-		t.Errorf("a resize of 600x4000 to 100x50 needs %d bytes, want 8 MiB at most", grew)
+	for _, c := range []struct {
+		in    image.Image
+		limit uint64
+	}{
+		{noiseRGBA(600, 4000, 255), 8 << 20},
+		{image.NewYCbCr(image.Rect(0, 0, 2000, 1500), image.YCbCrSubsampleRatio420), 3 << 20},
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if _, err := fitAny(c.in, 100, 50, int(FitStretch)); err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&after)
+		if grew := after.TotalAlloc - before.TotalAlloc; grew > c.limit {
+			t.Errorf("a resize of %T %v to 100x50 needs %d bytes, want %d at most", c.in, c.in.Bounds(), grew, c.limit)
+		}
 	}
 }
 

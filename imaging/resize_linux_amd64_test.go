@@ -118,7 +118,7 @@ func TestFastPassMatchesPlain(t *testing.T) {
 		for j := range out.Pix {
 			out.Pix[j] = fill
 		}
-		if !fastPass(out, in, offset, fh, fv) {
+		if !fastPass(out, pixels(in), offset, fh, fv) {
 			continue
 		}
 		done++
@@ -135,7 +135,7 @@ func TestFastPassMatchesPlain(t *testing.T) {
 	// Step 4: Refuse weights that can overflow a sum.
 	in := image.NewRGBA(image.Rect(0, 0, 8, 1))
 	heavy := filter{1, make([]int, 2), []int32{-maxWeights - 1}}
-	if fastPass(image.NewRGBA(in.Rect), in, 0, filter{}, heavy) {
+	if fastPass(image.NewRGBA(in.Rect), pixels(in), 0, filter{}, heavy) {
 		t.Error("the fast pass took weights over the limit")
 	}
 	// Step 5: Stop at a source row that is not whole, on one thread.

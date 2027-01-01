@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"slices"
 )
 
 // opaque reports if each pixel of m has alpha 255.
@@ -13,20 +14,89 @@ func opaque(m *image.RGBA) bool {
 	}
 	w := 4 * m.Rect.Dx()
 	for y := range m.Rect.Dy() {
-		row := m.Pix[y*m.Stride:][:w]
-		for ; len(row) >= 32; row = row[32:] {
-			all := row[3] & row[7] & row[11] & row[15] & row[19] & row[23] & row[27] & row[31]
-			if all != 255 {
-				return false
-			}
-		}
-		for i := 3; i < len(row); i += 4 {
-			if row[i] != 255 {
-				return false
-			}
+		if !opaqueRow(m.Pix[y*m.Stride:][:w]) {
+			return false
 		}
 	}
 	return true
+}
+
+// opaqueRow reports if each RGBA pixel of row has alpha 255.
+func opaqueRow(row []byte) bool {
+	for ; len(row) >= 32; row = row[32:] {
+		all := row[3] & row[7] & row[11] & row[15] & row[19] & row[23] & row[27] & row[31]
+		if all != 255 {
+			return false
+		}
+	}
+	for i := 3; i < len(row); i += 4 {
+		if row[i] != 255 {
+			return false
+		}
+	}
+	return true
+}
+
+type picture struct {
+	w, h int
+	src  image.Image
+	raw  bool
+	row  func(buf []byte, y int) []byte
+}
+
+// pixels gives the rows of m as they are: each row is a part of m. The source image has
+// its first pixel at 0,0, also when m is a part of an image.
+func pixels(m *image.RGBA) picture {
+	w, h, pix := m.Rect.Dx(), m.Rect.Dy(), slices.Clip(m.Pix)
+	row := func(_ []byte, y int) []byte { return pix[y*m.Stride:][:4*w] }
+	src := &image.RGBA{Pix: pix, Stride: m.Stride, Rect: image.Rect(0, 0, w, h)}
+	return picture{w: w, h: h, src: src, raw: true, row: row}
+}
+
+// pictureOf gives the rows of src as Normalize gives them: a part of src, or buf with
+// the converted pixels. It reports false for an image with no fast way to read a row.
+func pictureOf(src image.Image) (picture, bool) {
+	p := picture{w: src.Bounds().Dx(), h: src.Bounds().Dy(), src: src}
+	switch s := src.(type) {
+	case *image.RGBA:
+		pix := slices.Clip(s.Pix)
+		p.row = func(buf []byte, y int) []byte { return rgbaRow(buf, pix[y*s.Stride:][:4*p.w]) }
+	case *image.NRGBA:
+		pix := slices.Clip(s.Pix)
+		p.row = func(buf []byte, y int) []byte { return nrgbaRow(buf, pix[y*s.Stride:][:4*p.w]) }
+	case *image.YCbCr:
+		p.row = ycbcrRows(s)
+	}
+	return p, p.row != nil
+}
+
+// buffer gives the space that pair needs.
+func (p picture) buffer() []byte {
+	if p.raw {
+		return nil
+	}
+	return make([]byte, 8*p.w)
+}
+
+// pair gives the rows y and z.
+func (p picture) pair(buf []byte, y, z int) (a, b []byte) {
+	return p.row(buf[:len(buf)/2], y), p.row(buf[len(buf)/2:], z)
+}
+
+// copyTo fills out with the pixels of p from x0, y0 on.
+func (p picture) copyTo(out *image.RGBA, x0, y0 int) {
+	buf := p.buffer()
+	for y := range out.Rect.Dy() {
+		copy(out.Pix[y*out.Stride:][:4*out.Rect.Dx()], p.row(buf, y0+y)[4*x0:])
+	}
+}
+
+// whole gives all pixels of p in one image.
+func (p picture) whole() *image.RGBA {
+	if p.raw {
+		return p.src.(*image.RGBA)
+	}
+	return Normalize(p.src)
 }
 
 // onWhite puts the NRGBA pixel p on white, with the result of Pillow
@@ -46,23 +116,32 @@ func colorOnWhite(c color.Color) uint32 {
 	return onWhite(uint32(n.A)<<24 | uint32(n.B)<<16 | uint32(n.G)<<8 | uint32(n.R))
 }
 
-// fromNRGBA fills out with src on white.
-func fromNRGBA(out *image.RGBA, src *image.NRGBA) {
-	const alphas = 0xff000000ff000000
-	w := 4 * out.Rect.Dx()
-	for y := range out.Rect.Dy() {
-		s, d := src.Pix[y*src.Stride:][:w], out.Pix[y*out.Stride:][:w]
-		for ; len(s) >= 8 && len(d) >= 8; s, d = s[8:], d[8:] {
-			p := binary.LittleEndian.Uint64(s)
-			if p&alphas != alphas {
-				p = uint64(onWhite(uint32(p))) | uint64(onWhite(uint32(p>>32)))<<32
-			}
-			binary.LittleEndian.PutUint64(d, p)
-		}
-		if len(s) > 0 {
-			binary.LittleEndian.PutUint32(d, onWhite(binary.LittleEndian.Uint32(s)))
-		}
+// rgbaRow gives the pixels of s on white: s itself when it is opaque, else buf.
+func rgbaRow(buf, s []byte) []byte {
+	if opaqueRow(s) {
+		return s
 	}
+	for i := 0; i < len(s); i += 4 {
+		binary.LittleEndian.PutUint32(buf[i:], colorOnWhite(color.RGBA{s[i], s[i+1], s[i+2], s[i+3]}))
+	}
+	return buf[:len(s)]
+}
+
+// nrgbaRow puts the pixels of s on white into buf.
+func nrgbaRow(buf, s []byte) []byte {
+	const alphas = 0xff000000ff000000
+	d := buf
+	for ; len(s) >= 8 && len(d) >= 8; s, d = s[8:], d[8:] {
+		p := binary.LittleEndian.Uint64(s)
+		if p&alphas != alphas {
+			p = uint64(onWhite(uint32(p))) | uint64(onWhite(uint32(p>>32)))<<32
+		}
+		binary.LittleEndian.PutUint64(d, p)
+	}
+	if len(s) > 0 {
+		binary.LittleEndian.PutUint32(d, onWhite(binary.LittleEndian.Uint32(s)))
+	}
+	return buf
 }
 
 // fromPaletted fills out with src on white. It converts a palette entry at its
@@ -81,26 +160,26 @@ func fromPaletted(out *image.RGBA, src *image.Paletted) {
 	}
 }
 
-// fromYCbCr fills out with src, with the integer math of color.YCbCrToRGB. It
-// gives false, and does nothing, for a layout that it does not know.
-func fromYCbCr(out *image.RGBA, src *image.YCbCr) bool {
+// ycbcrRows gives the rows of src, with the integer math of color.YCbCrToRGB. It
+// gives nil for a layout that it does not know.
+func ycbcrRows(src *image.YCbCr) func(buf []byte, y int) []byte {
 	b := src.Rect
 	w, cw := b.Dx(), b.Dx()
 	switch src.SubsampleRatio {
 	case image.YCbCrSubsampleRatio444:
 	case image.YCbCrSubsampleRatio422, image.YCbCrSubsampleRatio420:
 		if b.Min.X < 0 || b.Min.X%2 != 0 {
-			return false
+			return nil
 		}
 		cw = (w + 1) / 2
 	default:
-		return false
+		return nil
 	}
-	for y := range b.Dy() {
+	return func(buf []byte, y int) []byte {
 		yi, ci := src.YOffset(b.Min.X, b.Min.Y+y), src.COffset(b.Min.X, b.Min.Y+y)
-		ycbcrRow(out.Pix[y*out.Stride:][:4*w], src.Y[yi:][:w], src.Cb[ci:][:cw], src.Cr[ci:][:cw])
+		ycbcrRow(buf[:4*w], src.Y[yi:][:w], src.Cb[ci:][:cw], src.Cr[ci:][:cw])
+		return buf[:4*w]
 	}
-	return true
 }
 
 // ycbcrPixels writes the pixels of y to dst as RGBA. cb and cr have one value

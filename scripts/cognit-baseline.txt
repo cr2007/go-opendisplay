@@ -12,7 +12,7 @@ icc.fromJPEG 22
 icc.fromPNG 16
 imaging.clTokens 18
 imaging.huffLengths 17
-imaging.resize 21
+imaging.resize 16
 imaging.writeBlock 21
 main.(*command).parse 17
 main.(*previewModel).Update 19
