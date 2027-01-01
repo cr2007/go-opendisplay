@@ -3,6 +3,7 @@ package fastjpeg
 import (
 	"bytes"
 	"math/rand/v2"
+	"slices"
 )
 
 type layout struct {
@@ -57,9 +58,13 @@ type codes struct {
 }
 
 // newCodes gives the symbols, in a random order, codes with the counts of each length.
+// The symbol of a small value without zeros before it often has the shortest code.
 func newCodes(r *rand.Rand, counts, vals []byte) *codes {
 	t := &codes{counts: counts, vals: vals}
 	r.Shuffle(len(vals), func(i, j int) { vals[i], vals[j] = vals[j], vals[i] })
+	if small := slices.Index(vals, 1); r.IntN(2) == 0 {
+		vals[0], vals[small] = vals[small], vals[0]
+	}
 	code, at := uint32(0), 0
 	for n, count := range counts {
 		for range count {
@@ -87,13 +92,14 @@ func (w *writer) symbol(t *codes, run int, v int32) {
 }
 
 // block writes the difference diff, then random coefficients of none, few, many or
-// all places, from -most to most.
+// all places, from -most to most, with few or many zeros.
 func (w *writer) block(dc, ac *codes, diff, most int32) {
 	w.symbol(dc, 0, diff)
 	run, count := 0, []int{0, w.r.IntN(6), w.r.IntN(64), 63}[w.r.IntN(4)]
+	zeros := w.r.IntN(10)
 	for range count {
 		v := w.r.Int32N(2*most+1) - most
-		if w.r.IntN(3) == 0 {
+		if w.r.IntN(10) < zeros {
 			v = 0
 		}
 		if v == 0 {

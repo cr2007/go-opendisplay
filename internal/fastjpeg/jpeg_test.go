@@ -81,9 +81,14 @@ func FuzzDecode(f *testing.F) {
 	f.Fuzz(func(t *testing.T, file []byte) { compare(t, file) })
 }
 
-// TestDecodeTakesUsualFiles reads random pictures of each layout and size.
+// TestDecodeTakesUsualFiles reads random pictures of each layout and size. Only the
+// large ones use the tables with two symbols.
 func TestDecodeTakesUsualFiles(t *testing.T) {
-	for i, file := range usual(t) {
+	files, large := usual(t), rand.New(rand.NewPCG(5, 6))
+	for most := range int32(12) {
+		files = append(files, randomFile(large, layout{w: 260, h: 210, luma: 0x22, most: 1 + most/3, quant: 30}))
+	}
+	for i, file := range files {
 		if !compare(t, file) {
 			t.Errorf("refused the file %d", i)
 		}

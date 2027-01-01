@@ -23,16 +23,18 @@ const (
 	com   = 0xfe
 
 	maxBlocks = 1 << 24
-	padding   = 8 + 6*64*4
+	pairCount = 768
+	padding   = 16 + 6*64*4
 )
 
 type component struct {
 	id, hv byte
 	h, v   int
 	tq     byte
-	quant  [128]int32
+	scale  [128]uint32
 	coeffs [64]int32
 	dc, ac *table
+	pairs  *acLookup
 	pred   int32
 	pix    []byte
 	stride int
@@ -50,7 +52,7 @@ type decoder struct {
 // Decode gives the picture that image/jpeg gives for file. It takes baseline files of
 // 8 bits: grey, 4:2:0, 4:2:2 and 4:4:4. It reports false for other files and for each
 // fault: the caller then uses image/jpeg. It allocates 260 bytes at most for each byte
-// of file, and 50 KB.
+// of file, and 80 KB.
 func Decode(file []byte) (image.Image, bool) {
 	if !bytes.HasPrefix(file, []byte{0xff, soi}) {
 		return nil, false
@@ -177,9 +179,13 @@ func (d *decoder) scanHeader(body []byte) bool {
 		if id != d.comps[i].id || t&^0x11 != 0 {
 			return false
 		}
-		d.comps[i].dc, d.comps[i].ac = &d.tables[t>>4], &d.tables[2|t&1]
-		for k, q := range d.quants[d.comps[i].tq] {
-			d.comps[i].quant[k+1] = int32(q)
+		c := &d.comps[i]
+		c.dc, c.ac = &d.tables[t>>4], &d.tables[2|t&1]
+		if c.dc.lut == nil || c.ac.lut == nil {
+			return false
+		}
+		for k, q := range d.quants[c.tq] {
+			c.scale[k+1] = uint32(q)<<8 | uint32(place[k+1])
 		}
 	}
 	return n == 1 || !d.rgb
@@ -195,6 +201,7 @@ func (d *decoder) scan(file []byte) (image.Image, bool) {
 	if blocks > maxBlocks || blocks/4 > len(file) {
 		return nil, false
 	}
+	d.lookups(blocks >= pairCount)
 	img := d.picture(cols, rows)
 	// Step 2: Read each restart interval.
 	total := cols * rows
@@ -217,6 +224,19 @@ func (d *decoder) scan(file []byte) (image.Image, bool) {
 		}
 	}
 	return img, true
+}
+
+// lookups selects the table of each component. Pairs pay only for many blocks.
+func (d *decoder) lookups(many bool) {
+	for i := range d.comps {
+		c := &d.comps[i]
+		c.pairs = (*acLookup)(c.ac.lut)
+		if i > 0 && c.ac == d.comps[i-1].ac {
+			c.pairs = d.comps[i-1].pairs
+		} else if many {
+			c.pairs = c.pairs.pairs()
+		}
+	}
 }
 
 // picture makes the image, with full blocks at the right and bottom edges.
@@ -250,14 +270,14 @@ func (d *decoder) interval(r *reader, first, end, cols int) bool {
 	}
 	x, y := first%cols, first/cols
 	for range end - first {
-		if r.pos > r.size+7 || !d.unit(r, x, y) {
+		if r.bit() > 8*r.size || !d.unit(r, x, y) {
 			return false
 		}
 		if x++; x == cols {
 			x, y = 0, y+1
 		}
 	}
-	return r.atEnd()
+	return (r.bit()+7)/8 == r.size
 }
 
 // unit reads the blocks of the unit at column x and row y and stores their samples.
@@ -266,7 +286,7 @@ func (d *decoder) unit(r *reader, x, y int) bool {
 		c := &d.comps[i]
 		for by := range c.v {
 			for bx := range c.h {
-				end := r.block(c)
+				end := r.block(c, &c.coeffs)
 				if end > 64 {
 					return false
 				}
