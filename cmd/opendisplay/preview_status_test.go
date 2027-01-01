@@ -69,7 +69,7 @@ func TestPreviewSendPostsEachPercentOnce(t *testing.T) {
 	if sent, ok := m.send()().(sentMsg); !ok || sent.err != nil {
 		t.Fatalf("the send gave %+v", sent)
 	}
-	if last := posts[len(posts)-1]; len(posts) > 101 || last.n != last.total {
+	if last := posts[len(posts)-1]; len(posts) != 101 || last.n != last.total {
 		t.Errorf("%d messages, the last one %+v; want one for each percent, and the end", len(posts), last)
 	}
 }
