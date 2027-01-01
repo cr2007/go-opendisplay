@@ -82,14 +82,18 @@ TEXT ·idctAVX2(SB), NOSPLIT, $0-24
 
 	// Transform the 8 rows: one register for each column.
 	VPBROADCASTD k<>+48(SB), Y8
-	VPSLLD       $17, 0(SI), Y0
-	VPSLLD       $7, 32(SI), Y7
+	VMOVDQU      0(SI), Y0
+	VMOVDQU      32(SI), Y7
 	VMOVDQU      64(SI), Y2
-	VPMULLD      96(SI), Y8, Y5
-	VPSLLD       $17, 128(SI), Y1
-	VPMULLD      160(SI), Y8, Y6
+	VMOVDQU      128(SI), Y1
 	VMOVDQU      192(SI), Y3
-	VPSLLD       $7, 224(SI), Y4
+	VMOVDQU      224(SI), Y4
+	VPSLLD       $17, Y0, Y0
+	VPSLLD       $7, Y7, Y7
+	VPMULLD      96(SI), Y8, Y5
+	VPSLLD       $17, Y1, Y1
+	VPMULLD      160(SI), Y8, Y6
+	VPSLLD       $7, Y4, Y4
 	BUTTERFLY(Y0, Y1, Y8)
 	ROTATE(Y2, Y3, 0, Y8, Y9)
 	BUTTERFLY(Y1, Y2, Y8)

@@ -145,6 +145,8 @@ The image pipeline must give the same panel bytes as py-opendisplay. Its referen
    - If a later Go changes the steps of its transform, `FuzzDecode` fails. The reader then still gives the pictures of Go 1.27.5.
    - Not kept: two symbols for each refill (0.9 % more time), all blocks of a unit before the transform (0.7 % more), a skip of empty rows in the plain transform (5 % more), tables of 9 bits (7.6 % more) and of 12 bits (0.5 % more).
 27. **Rules for assembly (2027-01-01).** Each assembly function has a plain Go twin that gives the same bytes. The build tag `purego` and each other CPU use the twin, so the 386, ARM and RISC-V jobs of CI test it. Go checks the lengths before each call, because assembly has no bounds checks. This includes each source row that the caller gives (`TestFastPassMatchesPlain` step 5). AVX2 code looks at the CPU at run time (golang.org/x/sys/cpu, which was an indirect module before).
+   - The Go assembler takes the AVX-512 form of an instruction without a warning when no AVX2 form exists. An example is VPSLLD with a value in memory. A CPU with AVX-512 runs it, and each other CPU stops with an illegal instruction.
+   - `idctAVX2` had four such lines. No test on a computer with AVX-512 could see them, and an independent review missed them. CI found them, because some of its computers have no AVX-512. `TestAssemblyNeedsNoAVX512` reads the code bytes, so it fails on each computer.
 ## Consequences
 
 - A change to float code needs the arm64 FMA check and the golden tests.
