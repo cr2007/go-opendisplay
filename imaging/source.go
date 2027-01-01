@@ -401,6 +401,9 @@ func vRow(p, q []byte, acc []uint64, kk []int32, rows [][]uint64) {
 // passH filters h rows of in to w pixels each, from the source row offset.
 func passH(in *image.RGBA, w, h, offset int, f filter) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	if fastPass(out, in, offset, f, filter{}) {
+		return out
+	}
 	par.For(h, func(y0, y1 int) {
 		pair := make([]uint64, 3*in.Rect.Dx())
 		for y := y0; y < y1; y += 2 {
@@ -433,6 +436,9 @@ func passesHFirst(in *image.RGBA, w, h, yFirst, yLast int, needH, needV bool, fh
 // filtered rows for each worker, so the middle image is never built.
 func passHV(in *image.RGBA, w, h, offset int, fh, fv filter) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	if fastPass(out, in, offset, fh, fv) {
+		return out
+	}
 	par.For(h, func(y0, y1 int) { ringRows(out, in, y0, y1, offset, fh, fv) })
 	return out
 }
@@ -444,6 +450,9 @@ const stripW = 256
 func passV(in *image.RGBA, h int, f filter) *image.RGBA {
 	w := in.Rect.Dx()
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	if fastPass(out, in, 0, filter{}, f) {
+		return out
+	}
 	par.For((w+stripW-1)/stripW, func(s0, s1 int) {
 		for x := s0 * stripW; x < min(s1*stripW, w); x += stripW {
 			strip := image.Rect(x, 0, min(x+stripW, w), max(h, in.Rect.Dy()))
