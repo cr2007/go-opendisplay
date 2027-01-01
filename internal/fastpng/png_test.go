@@ -168,6 +168,7 @@ func FuzzDecode(f *testing.F) {
 	}
 	w.Write(rawRows(r, 1000, 1, 5))
 	w.Close()
+	f.Add(bytes.Repeat([]byte{255}, 2*adlerBlock), byte(0), byte(0))
 	for edge := range 64 {
 		f.Add(parts.Bytes(), byte(4*edge), byte(0))
 	}
@@ -179,6 +180,9 @@ func FuzzDecode(f *testing.F) {
 		file := wrap(data, kinds[int(kind)%len(kinds)], int(width), int(kind)/len(kinds))
 		if fast, std := sameAsPNG(t, file); fast != std {
 			t.Fatalf("Decode takes the file: %v, image/png: %v", fast, std)
+		}
+		if got, want := adler(1, data), adler32.Checksum(data); got != want {
+			t.Fatalf("the Adler-32 is %08x, want %08x", got, want)
 		}
 		samePairs(t, data, 3, 0xff<<24)
 		samePairs(t, data, 4, 0)
