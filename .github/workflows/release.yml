@@ -83,6 +83,13 @@ jobs:
           V: ${{ steps.version.outputs.version }}
         run: gh release edit "$V" --draft=false --latest
 
+      - name: update the Homebrew tap
+        if: steps.version.outputs.skip != 'true'
+        env:
+          V: ${{ steps.version.outputs.version }}
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+        run: scripts/homebrew-tap.sh "$V"
+
       - name: ask the Go proxy for the new version
         if: steps.version.outputs.skip != 'true'
         env:

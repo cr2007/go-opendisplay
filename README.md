@@ -31,7 +31,18 @@ It is a port of [py-opendisplay](https://github.com/OpenDisplay/py-opendisplay).
 
 ## Install
 
-CLI:
+CLI with Homebrew, on macOS or Linux:
+
+```sh
+brew install cr2007/tap/go-opendisplay          # builds from source
+brew install --cask cr2007/tap/go-opendisplay   # the release binary
+```
+
+The formula needs no setup on Linux. On macOS it needs the Xcode command line tools
+(`xcode-select --install`); the cask needs no build tools. To use the short name
+`go-opendisplay`, first run `brew tap cr2007/tap` and `brew trust cr2007/tap`.
+
+CLI with Go:
 
 ```sh
 go install github.com/cr2007/go-opendisplay/cmd/opendisplay@latest
