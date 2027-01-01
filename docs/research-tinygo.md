@@ -101,7 +101,7 @@ Each row was built with `tinygo build -target=<target> -o <file>` in a scratch m
 
 | Package | ESP32-S3 board target | ESP32-C3 board target | nRF52840 board target | Verdict | Reason |
 |---|---|---|---|---|---|
-| `payload` (buzzer, LED, ident) | built (191 584 B) | built (189 632 B) | built (172 080 B) | likely | Uses `regexp`, `strconv`, `strings`. All compiled. |
+| `payload` (buzzer, LED, ident) | built (191 584 B) | built (189 632 B) | built (172 080 B) | likely | Used `regexp` until 2027-01-01, and `strconv`, `strings`. All compiled. |
 | `protocol` | built (7 080 B) | built (4 872 B) | built (8 836 B) | likely | `encoding/binary`, `errors`, `fmt`. |
 | `advert` | built (7 064 B) | built (4 840 B) | built (8 852 B) | likely | `bytes`, `encoding/binary`, `math`. |
 | `config` | built (7 064 B) | built (4 840 B) | built (8 852 B) | likely with a caveat | Uses `encoding/json`. Builds. Runtime JSON is not tested. TinyGo lists encoding/json as failing its tests on linux/amd64 (section 2). |
