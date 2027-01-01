@@ -53,7 +53,7 @@ func randomFilter(r *rand.Rand, in, out int) filter {
 	for xx := range out {
 		count := 1 + r.IntN(min(ksize, in))
 		f.bounds[2*xx], f.bounds[2*xx+1] = r.IntN(in-count+1), count
-		left := maxWeights
+		left := int32(maxWeights)
 		k := f.kk[xx*ksize:][:count]
 		for i := range k {
 			v := r.Int32N(left + 1)
@@ -130,6 +130,12 @@ func TestFastPassMatchesPlain(t *testing.T) {
 				t.Fatalf("case %d: a write after row %d of %dx%d", i, y, w, h)
 			}
 		}
+	}
+	// Step 4: Refuse weights that can overflow a sum.
+	in := image.NewRGBA(image.Rect(0, 0, 8, 1))
+	heavy := filter{1, make([]int, 2), []int32{-maxWeights - 1}}
+	if fastPass(image.NewRGBA(in.Rect), in, 0, filter{}, heavy) {
+		t.Error("the fast pass took weights over the limit")
 	}
 	if hasAVX2 && done < 1000 {
 		t.Errorf("the fast pass took %d of 3000 cases, want 1000 at least", done)

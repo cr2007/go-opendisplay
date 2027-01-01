@@ -324,6 +324,8 @@ func weights(kk []int32, k []float64, xmin int, center, inv float64) {
 	}
 }
 
+const maxWeights = 127 << 16
+
 const laneInit = (1<<(precBits-1) + 256<<precBits) * (1 + 1<<32)
 
 var clipped = func() (t [1 << (32 - precBits)]uint8) {

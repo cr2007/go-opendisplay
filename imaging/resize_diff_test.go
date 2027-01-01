@@ -149,8 +149,6 @@ func TestTallSourceNeedsLittleMemory(t *testing.T) {
 	}
 }
 
-const maxWeights int32 = 127 << 16
-
 // TestLaneSumsStayInRange checks that the worst pixels keep each sum of a lane
 // word from 0 to 2^32-1, so that one lane never changes the other. It also checks that
 // the weights add up to maxWeights at most, so the sums of fastPass fit an int32.
@@ -170,7 +168,7 @@ func TestLaneSumsStayInRange(t *testing.T) {
 				lo += 255 * int64(min(k, 0))
 				hi += 255 * int64(max(k, 0))
 			}
-			if sum := (hi - lo) / 255; sum > int64(maxWeights) {
+			if sum := (hi - lo) / 255; sum > maxWeights {
 				t.Fatalf("%d of [%v,%v] to %d, pixel %d: the weights add up to %d", in, in0, in1, out, xx, sum)
 			}
 			if lo < 0 || hi > math.MaxUint32 {

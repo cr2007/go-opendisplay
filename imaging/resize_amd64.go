@@ -25,6 +25,21 @@ func split(k int32) (low, high uint32) {
 	return uint32(uint16(l)), uint32(uint8((k - int32(l)) >> 16))
 }
 
+// fits reports whether the absolute weights of each output pixel add up to
+// maxWeights at most, so that no sum of the AVX2 code overflows.
+func (f filter) fits() bool {
+	for i := 0; i < len(f.kk); i += f.ksize {
+		sum := int64(0)
+		for _, k := range f.kk[i:][:f.ksize] {
+			sum += max(int64(k), -int64(k))
+		}
+		if sum > maxWeights {
+			return false
+		}
+	}
+	return true
+}
+
 type hTaps struct {
 	w, groups int
 	start     []int32
@@ -115,6 +130,9 @@ func (t vTaps) row(dst []byte, rows []*byte, yy int) {
 func fastPass(out, in *image.RGBA, offset int, fh, fv filter) bool {
 	w, h := out.Rect.Dx(), out.Rect.Dy()
 	if !hasAVX2 || w < 8 {
+		return false
+	}
+	if !fh.fits() || !fv.fits() {
 		return false
 	}
 	var ht hTaps
