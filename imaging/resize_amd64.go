@@ -125,44 +125,43 @@ func (t vTaps) row(dst []byte, rows []*byte, yy int) {
 	}
 }
 
-// fastPass makes out from in with AVX2: it filters the rows with fh, then the
-// columns with fv. An empty filter skips its pass. It reports false, and does
-// nothing, when the processor or the size does not allow it.
-func fastPass(out *image.RGBA, in picture, offset int, fh, fv filter) bool {
-	w, h := out.Rect.Dx(), out.Rect.Dy()
+// fastPass is passHV with AVX2: it filters the rows of in with fh to w pixels, then the
+// columns with fv. An empty filter skips its pass. It gives nil when the processor
+// or the size does not allow it.
+func fastPass(in picture, w, offset int, fh, fv filter) rowMaker {
 	if !hasAVX2 || w < 8 {
-		return false
+		return nil
 	}
 	if !fh.fits() || !fv.fits() {
-		return false
+		return nil
 	}
 	var ht hTaps
 	if fh.ksize > 0 {
 		var ok bool
 		if ht, ok = newHTaps(fh, w, in.w); !ok {
-			return false
+			return nil
 		}
 	}
 	if fv.ksize == 0 {
-		spread(out, in, h, func(y0, y1 int) {
+		return func() func(out *image.RGBA, y0, y1 int) {
 			buf := in.buffer()
-			for y := y0; y < y1; y += 2 {
-				next := min(y+1, y1-1)
-				a, b := in.pair(buf, y+offset, next+offset)
-				ht.rows(out.Pix[y*out.Stride:], out.Pix[next*out.Stride:], a, b)
+			return func(out *image.RGBA, y0, y1 int) {
+				for y := y0; y < y1; y += 2 {
+					next := min(y+1, y1-1)
+					a, b := in.pair(buf, y+offset, next+offset)
+					ht.rows(out.Pix[(y-y0)*out.Stride:], out.Pix[(next-y0)*out.Stride:], a, b)
+				}
 			}
-		})
-		return true
+		}
 	}
-	vt := newVTaps(fv, h)
-	spread(out, in, h, func(y0, y1 int) { fastRing(out, in, y0, y1, offset, ht, fv, vt) })
-	return true
+	vt := newVTaps(fv, len(fv.bounds)/2)
+	return func() func(out *image.RGBA, y0, y1 int) { return fastRing(in, w, offset, ht, fv, vt) }
 }
 
 // fastRing is ringRows with AVX2. The ring holds RGBA rows; with no ht, they are
 // the rows of in.
-func fastRing(out *image.RGBA, in picture, y0, y1, offset int, ht hTaps, fv filter, vt vTaps) {
-	size := 4 * out.Rect.Dx()
+func fastRing(in picture, w, offset int, ht hTaps, fv filter, vt vTaps) func(out *image.RGBA, y0, y1 int) {
+	size := 4 * w
 	last := in.h - offset - 1
 	n := fv.ksize + 1
 	var space, buf []byte
@@ -172,15 +171,16 @@ func fastRing(out *image.RGBA, in picture, y0, y1, offset int, ht hTaps, fv filt
 		space = make([]byte, n*size)
 	}
 	ring, tag := make([]*byte, n), make([]int, n)
-	slot := func(y int) []byte { return space[y%n*size:][:size] }
+	slot := func(y int) []byte {
+		if space == nil {
+			return nil
+		}
+		return space[y%n*size:][:size]
+	}
 	// Step 1: Make a function that puts the row y, or the rows y and y+1, into the ring.
 	fill := func(y int) {
 		if ht.groups == 0 {
-			var to []byte
-			if space != nil {
-				to = slot(y)
-			}
-			ring[y%n], tag[y%n] = &in.row(to, y+offset)[:size][0], y+1
+			ring[y%n], tag[y%n] = &in.row(slot(y), y+offset)[:size][0], y+1
 			return
 		}
 		next := min(y+1, last)
@@ -192,14 +192,16 @@ func fastRing(out *image.RGBA, in picture, y0, y1, offset int, ht hTaps, fv filt
 	}
 	// Step 2: Filter the columns.
 	rows := make([]*byte, 0, fv.ksize+1)
-	for yy := y0; yy < y1; yy++ {
-		rows = rows[:0]
-		for y := fv.bounds[yy*2]; y < fv.bounds[yy*2]+fv.bounds[yy*2+1]; y++ {
-			if tag[y%n] != y+1 {
-				fill(y)
+	return func(out *image.RGBA, y0, y1 int) {
+		for yy := y0; yy < y1; yy++ {
+			rows = rows[:0]
+			for y := fv.bounds[yy*2]; y < fv.bounds[yy*2]+fv.bounds[yy*2+1]; y++ {
+				if tag[y%n] != y+1 {
+					fill(y)
+				}
+				rows = append(rows, ring[y%n])
 			}
-			rows = append(rows, ring[y%n])
+			vt.row(out.Pix[(yy-y0)*out.Stride:][:size], rows, yy)
 		}
-		vt.row(out.Pix[yy*out.Stride:][:size], rows, yy)
 	}
 }

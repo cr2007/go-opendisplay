@@ -123,14 +123,19 @@ const MaxSide = 65535
 
 // Fit fits img to w x h, as py-opendisplay fit_image does.
 func Fit(img *image.RGBA, w, h int, mode FitMode) (*image.RGBA, error) {
-	return pixels(img).fit(w, h, mode)
+	p := pixels(img)
+	out, err := p.fit(w, h, mode)
+	if err != nil {
+		return nil, err
+	}
+	return finish(out), nil
 }
 
 func init() { onepass.Fit = fitAny }
 
 // fitAny is Fit of Rotate of Normalize of img. It converts the rows of a common image
 // type only when the filter needs them, and it turns the small image, not img.
-func fitAny(img image.Image, turn, w, h, mode int) (*image.RGBA, error) {
+func fitAny(img image.Image, turn, w, h, mode int) (*onepass.Picture, error) {
 	p, ok := pictureOf(img)
 	if !ok {
 		p = pixels(Normalize(img))
@@ -139,8 +144,33 @@ func fitAny(img image.Image, turn, w, h, mode int) (*image.RGBA, error) {
 	return p.fit(w, h, FitMode(mode))
 }
 
+type rowMaker = func() func(out *image.RGBA, y0, y1 int)
+
+// later gives the picture of w x h pixels that rows makes from in.
+func later(w, h int, in picture, rows rowMaker) *onepass.Picture {
+	size := image.Rect(0, 0, w, h)
+	return &onepass.Picture{RGBA: &image.RGBA{Stride: 4 * w, Rect: size}, Threads: threads(size, in), Rows: rows}
+}
+
+// threads gives how many threads make an image of this size from in.
+func threads(size image.Rectangle, in picture) int {
+	return par.Threads(int64(in.w)*int64(in.h) + int64(size.Dx())*int64(size.Dy()))
+}
+
+// finish gives the whole image of p.
+func finish(p *onepass.Picture) *image.RGBA {
+	if p.Rows == nil {
+		return p.RGBA
+	}
+	out := image.NewRGBA(p.Rect)
+	share(p.Rect.Dy(), p.Threads, func(y0, y1 int) {
+		p.Rows()(out.SubImage(image.Rect(0, y0, p.Rect.Dx(), y1)).(*image.RGBA), y0, y1)
+	})
+	return out
+}
+
 // fit is Fit for a picture, after its turn.
-func (p picture) fit(w, h int, mode FitMode) (*image.RGBA, error) {
+func (p picture) fit(w, h int, mode FitMode) (*onepass.Picture, error) {
 	if w < 1 || h < 1 {
 		return nil, fmt.Errorf("imaging: bad target size %dx%d", w, h)
 	}
@@ -165,22 +195,31 @@ func (p picture) fit(w, h int, mode FitMode) (*image.RGBA, error) {
 		out := whiteCanvas(w, h)
 		at := image.Rect(0, 0, cw, ch).Add(image.Pt((w-cw)/2, (h-ch)/2))
 		p.copyTo(out.SubImage(at).(*image.RGBA), (sw-cw)/2, (sh-ch)/2)
-		return out, nil
+		return &onepass.Picture{RGBA: out}, nil
 	}
 	return nil, fmt.Errorf("imaging: unknown fit mode %d", mode)
 }
 
 func whiteCanvas(w, h int) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	for n := copy(out.Pix, "\xff"); n < len(out.Pix); {
-		n += copy(out.Pix[n:], out.Pix[:n])
-	}
+	white(out)
 	return out
+}
+
+// white makes all pixels of out white.
+func white(out *image.RGBA) {
+	first := out.Pix[:4*out.Rect.Dx()]
+	for n := copy(first, "\xff"); n < len(first); {
+		n += copy(first[n:], first[:n])
+	}
+	for y := range out.Rect.Dy() {
+		copy(out.Pix[y*out.Stride:], first)
+	}
 }
 
 // pad scales in to fit inside w x h with its aspect ratio kept, and centres it
 // on a white image of w x h.
-func pad(in picture, w, h int) *image.RGBA {
+func pad(in picture, w, h int) *onepass.Picture {
 	sw, sh := in.size()
 	rw, rh := w, h
 	imRatio, destRatio := float64(sw)/float64(sh), float64(w)/float64(h)
@@ -191,24 +230,37 @@ func pad(in picture, w, h int) *image.RGBA {
 			rw = int(math.RoundToEven(float64(sw) / float64(sh) * float64(h)))
 		}
 	}
-	out := whiteCanvas(w, h)
 	if rw == 0 || rh == 0 {
-		return out
+		return &onepass.Picture{RGBA: whiteCanvas(w, h)}
 	}
-	resized := resize(in, rw, rh, [4]float32{0, 0, float32(sw), float32(sh)})
 	var off image.Point
 	if rw != w {
 		off.X = int(math.RoundToEven(float64(w-rw) * 0.5))
 	} else {
 		off.Y = int(math.RoundToEven(float64(h-rh) * 0.5))
 	}
-	draw.Draw(out, image.Rect(0, 0, rw, rh).Add(off), resized, resized.Rect.Min, draw.Src)
-	return out
+	// Step 1: Put the scaled rows on white rows.
+	small := resize(in, rw, rh, [4]float32{0, 0, float32(sw), float32(sh)})
+	if small.Rows == nil {
+		out := whiteCanvas(w, h)
+		draw.Draw(out, small.Rect.Add(off), small.RGBA, image.Point{}, draw.Src)
+		return &onepass.Picture{RGBA: out}
+	}
+	return later(w, h, in, func() func(out *image.RGBA, y0, y1 int) {
+		f := small.Rows()
+		return func(out *image.RGBA, y0, y1 int) {
+			white(out)
+			from, to := max(y0, off.Y), min(y1, off.Y+rh)
+			if from < to {
+				at := image.Rect(off.X, from-y0, off.X+rw, to-y0).Add(out.Rect.Min)
+				f(out.SubImage(at).(*image.RGBA), from-off.Y, to-off.Y)
+			}
+		}
+	})
 }
 
-// cover scales the centre part of in that has the aspect ratio of w x h to
-// w x h.
-func cover(in picture, w, h int) *image.RGBA {
+// cover scales the centre part of in that has the aspect ratio of w x h to w x h.
+func cover(in picture, w, h int) *onepass.Picture {
 	sw, sh := in.size()
 	lw, lh := float64(sw), float64(sh)
 	liveRatio, outRatio := lw/lh, float64(w)/float64(h)
@@ -224,15 +276,15 @@ func cover(in picture, w, h int) *image.RGBA {
 	return resize(in, w, h, [4]float32{float32(left), float32(top), float32(left + cw), float32(top + ch)})
 }
 
-// resize resamples the box of in, after its turn, to w x h with the Lanczos filter
-// of Pillow, byte for byte.
-func resize(in picture, w, h int, box [4]float32) *image.RGBA {
+// resize resamples the box of in, after its turn, to w x h with the Lanczos filter of
+// Pillow, byte for byte.
+func resize(in picture, w, h int, box [4]float32) *onepass.Picture {
 	wholePixelCrop := box[0] == float32(int(box[0])) && box[2]-box[0] == float32(w) &&
 		box[1] == float32(int(box[1])) && box[3]-box[1] == float32(h)
 	if wholePixelCrop {
 		out := image.NewRGBA(image.Rect(0, 0, w, h))
 		in.copyTo(out, int(box[0]), int(box[1]))
-		return out
+		return &onepass.Picture{RGBA: out}
 	}
 	// Step 1: Make the filters that are needed, and find the order of Pillow.
 	sw, sh := in.size()
@@ -240,6 +292,8 @@ func resize(in picture, w, h int, box [4]float32) *image.RGBA {
 	hFirst := !(sh-h > 0 && sh-h > (sw-w)*2)
 	// Step 2: Filter in before its turn: a turn swaps the filters or reverses their order.
 	switch in.turn {
+	case Rotate0:
+		return in.passes(w, h, fh, fv, hFirst)
 	case Rotate90:
 		fh, fv, hFirst, w, h = fv, fh.reversed(sw), !hFirst, h, w
 	case Rotate180:
@@ -247,8 +301,8 @@ func resize(in picture, w, h int, box [4]float32) *image.RGBA {
 	case Rotate270:
 		fh, fv, hFirst, w, h = fv.reversed(sh), fh, !hFirst, h, w
 	}
-	out, _ := Rotate(in.passes(w, h, fh, fv, hFirst), in.turn)
-	return out
+	out, _ := Rotate(finish(in.passes(w, h, fh, fv, hFirst)), in.turn)
+	return &onepass.Picture{RGBA: out}
 }
 
 // filterFor gives the filter of the span in0..in1 of inSize pixels to outSize pixels.
@@ -276,23 +330,22 @@ func (f filter) reversed(n int) filter {
 	return r
 }
 
-// passes runs the filters that are not empty.
-func (p picture) passes(w, h int, fh, fv filter, hFirst bool) *image.RGBA {
+// passes runs the filters that are not empty, to w x h pixels.
+func (p picture) passes(w, h int, fh, fv filter, hFirst bool) *onepass.Picture {
 	if fv.ksize == 0 {
 		return passH(p, w, h, 0, fh)
 	}
-	if fh.ksize > 0 && hFirst {
+	if fh.ksize == 0 {
+		return passV(p, h, fv)
+	}
+	if hFirst {
 		first := fv.bounds[0]
 		for i := range h {
 			fv.bounds[2*i] -= first
 		}
 		return passHV(p, w, h, first, fh, fv)
 	}
-	out := passV(p, h, fv)
-	if fh.ksize > 0 {
-		out = passH(pixels(out), w, h, 0, fh)
-	}
-	return out
+	return passH(pixels(finish(passV(p, h, fv))), w, h, 0, fh)
 }
 
 const precBits = 32 - 8 - 2
@@ -449,11 +502,7 @@ func vRow(p, q []byte, acc []uint64, kk []int32, rows [][]uint64) {
 // spread runs f on parts of 0 to n, on 4 threads at most. It makes out from in, and
 // stays on one thread when both are small.
 func spread(out *image.RGBA, in picture, n int, f func(lo, hi int)) {
-	parts := 4
-	if int64(in.w)*int64(in.h)+int64(len(out.Pix)/4) < 1<<15 {
-		parts = 1
-	}
-	share(n, parts, f)
+	share(n, threads(out.Rect, in), f)
 }
 
 // share runs f on 0 to n, in the given number of parts at most.
@@ -462,22 +511,22 @@ func share(n, parts int, f func(lo, hi int)) {
 	par.For(parts, func(lo, hi int) { f(lo*n/parts, hi*n/parts) })
 }
 
-// passH filters h rows of in to w pixels each, from the source row offset.
-func passH(in picture, w, h, offset int, f filter) *image.RGBA {
-	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	if fastPass(out, in, offset, f, filter{}) {
-		return out
+// passH filters h rows of in, from the row offset on, to w pixels.
+func passH(in picture, w, h, offset int, f filter) *onepass.Picture {
+	if rows := fastPass(in, w, offset, f, filter{}); rows != nil {
+		return later(w, h, in, rows)
 	}
-	spread(out, in, h, func(y0, y1 int) {
+	return later(w, h, in, func() func(out *image.RGBA, y0, y1 int) {
 		pair, buf := make([]uint64, 3*in.w), in.buffer()
-		for y := y0; y < y1; y += 2 {
-			next := min(y+1, y1-1)
-			p, q := in.pair(buf, y+offset, next+offset)
-			pairPixels(pair, p, q)
-			hRows(out.Pix[y*out.Stride:], out.Pix[next*out.Stride:], pair, w, f)
+		return func(out *image.RGBA, y0, y1 int) {
+			for y := y0; y < y1; y += 2 {
+				next := min(y+1, y1-1)
+				p, q := in.pair(buf, y+offset, next+offset)
+				pairPixels(pair, p, q)
+				hRows(out.Pix[(y-y0)*out.Stride:], out.Pix[(next-y0)*out.Stride:], pair, w, f)
+			}
 		}
 	})
-	return out
 }
 
 type filter struct {
@@ -486,41 +535,40 @@ type filter struct {
 	kk     []int32
 }
 
-// passHV is passH then a filter of the columns to h pixels each, with a ring of
-// filtered rows for each worker, so the middle image is never built.
-func passHV(in picture, w, h, offset int, fh, fv filter) *image.RGBA {
-	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	if fastPass(out, in, offset, fh, fv) {
-		return out
+// passHV is passH then a filter of the columns, with a ring of filtered rows for each
+// worker, so the middle image is never built.
+func passHV(in picture, w, h, offset int, fh, fv filter) *onepass.Picture {
+	rows := fastPass(in, w, offset, fh, fv)
+	if rows == nil {
+		rows = func() func(out *image.RGBA, y0, y1 int) { return ringRows(in, w, offset, fh, fv) }
 	}
-	spread(out, in, h, func(y0, y1 int) { ringRows(out, in, y0, y1, offset, fh, fv) })
-	return out
+	return later(w, h, in, rows)
 }
 
 const stripW = 256
 
-// passV filters the columns of in to h pixels each, in strips of stripW columns.
-// So the ring of a worker does not grow with the width of in (ADR 9 item 10e).
-func passV(in picture, h int, f filter) *image.RGBA {
+// passV filters the columns of in to h rows, in strips of stripW columns. So the ring of
+// a worker does not grow with the width of in (ADR 9 item 10e). Strips leave no rows to do.
+func passV(in picture, h int, f filter) *onepass.Picture {
 	w := in.w
-	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	if fastPass(out, in, 0, filter{}, f) {
-		return out
+	if rows := fastPass(in, w, 0, filter{}, f); rows != nil {
+		return later(w, h, in, rows)
 	}
-	src := in.whole()
+	out, src := image.NewRGBA(image.Rect(0, 0, w, h)), in.whole()
 	spread(out, in, (w+stripW-1)/stripW, func(s0, s1 int) {
 		for x := s0 * stripW; x < min(s1*stripW, w); x += stripW {
 			strip := image.Rect(x, 0, min(x+stripW, w), max(h, in.h))
-			ringRows(out.SubImage(strip).(*image.RGBA), pixels(src.SubImage(strip).(*image.RGBA)), 0, h, 0, filter{}, f)
+			part := pixels(src.SubImage(strip).(*image.RGBA))
+			ringRows(part, part.w, 0, filter{}, f)(out.SubImage(strip).(*image.RGBA), 0, h)
 		}
 	})
-	return out
+	return &onepass.Picture{RGBA: out}
 }
 
-// ringRows makes the rows y0 to y1 of out from in: it filters the rows with fh,
-// keeps them in a ring, and filters the columns with fv. An empty fh copies the rows.
-func ringRows(out *image.RGBA, in picture, y0, y1, offset int, fh, fv filter) {
-	w := out.Rect.Dx()
+// ringRows gives a function that puts the rows y0 to y1 into out: it filters the rows of
+// in with fh to w pixels, keeps them in a ring, and filters the columns with fv. An empty
+// fh copies the rows.
+func ringRows(in picture, w, offset int, fh, fv filter) func(out *image.RGBA, y0, y1 int) {
 	last := in.h - offset - 1
 	half := (w + 1) / 2
 	right := 4 * (w - half)
@@ -545,16 +593,18 @@ func ringRows(out *image.RGBA, in picture, y0, y1, offset int, fh, fv filter) {
 	}
 	// Step 2: Filter the columns, with the left and the right half of a row as a pair.
 	acc, rows := make([]uint64, 3*half), make([][]uint64, 0, n)
-	for yy := y0; yy < y1; yy++ {
-		ymin, ymax := fv.bounds[yy*2], fv.bounds[yy*2+1]
-		rows = rows[:0]
-		for y := ymin; y < ymin+ymax; y++ {
-			if tag[y%n] != y {
-				fill(y)
+	return func(out *image.RGBA, y0, y1 int) {
+		for yy := y0; yy < y1; yy++ {
+			ymin, ymax := fv.bounds[yy*2], fv.bounds[yy*2+1]
+			rows = rows[:0]
+			for y := ymin; y < ymin+ymax; y++ {
+				if tag[y%n] != y {
+					fill(y)
+				}
+				rows = append(rows, ring[y%n*3*half:][:3*half])
 			}
-			rows = append(rows, ring[y%n*3*half:][:3*half])
+			line := out.Pix[(yy-y0)*out.Stride:]
+			vRow(line, line[right:], acc, fv.kk[yy*fv.ksize:][:ymax], rows)
 		}
-		line := out.Pix[yy*out.Stride:]
-		vRow(line, line[right:], acc, fv.kk[yy*fv.ksize:][:ymax], rows)
 	}
 }

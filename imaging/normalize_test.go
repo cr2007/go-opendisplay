@@ -126,7 +126,7 @@ func FuzzNormalizeAndRotate(f *testing.F) {
 			}
 			turned, _ := Rotate(want, Rotation(turn))
 			plain, _ := Fit(turned, fw, fh, FitMode(mode))
-			if err != nil || !bytes.Equal(fitted.Pix, plain.Pix) {
+			if err != nil || !bytes.Equal(makePicture(r, fitted).Pix, plain.Pix) {
 				t.Fatalf("fit mode %d of %T %v, turned by %d, to %dx%d, not as Fit of Rotate of Normalize: %v", mode, img, img.Bounds(), turn, fw, fh, err)
 			}
 		}
