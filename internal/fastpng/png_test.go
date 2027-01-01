@@ -77,8 +77,15 @@ func zlibStream(deflate, raw []byte) []byte {
 }
 
 // wrap puts a deflate stream in a file of a size that its bytes fill. Width 0
-// gives one long row.
-func wrap(deflate []byte, kind byte, width int) []byte {
+// gives one long row. An edge above 0 puts a stored block before the stream, so
+// that the stream starts edge bytes after a place near the end of in.
+func wrap(deflate []byte, kind byte, width, edge int) []byte {
+	if edge > 0 {
+		n := uint16(inSize - 2*inMargin + edge)
+		block := binary.LittleEndian.AppendUint16([]byte{0}, n)
+		block = binary.LittleEndian.AppendUint16(block, ^n)
+		deflate = slices.Concat(block, make([]byte, n), deflate)
+	}
 	raw, _ := io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(deflate)), 1<<20))
 	channels := (&header{kind: kind}).channels()
 	w := width
@@ -153,12 +160,23 @@ func FuzzDecode(f *testing.F) {
 	fixed := deflated(make([]byte, 300), 6)
 	blocks[fixed[0]>>1&3] = true
 	f.Add(fixed, byte(0), byte(0))
+	var parts bytes.Buffer
+	w, _ := flate.NewWriter(&parts, 6)
+	for i := range 3 {
+		w.Write(bytes.Repeat([]byte{byte(i)}, 300))
+		w.Flush()
+	}
+	w.Write(rawRows(r, 1000, 1, 5))
+	w.Close()
+	for edge := range 64 {
+		f.Add(parts.Bytes(), byte(4*edge), byte(0))
+	}
 	if len(blocks) != 3 {
 		f.Fatal("the seeds do not have each kind of block")
 	}
 	f.Fuzz(func(t *testing.T, data []byte, kind, width byte) {
 		sameAsPNG(t, data)
-		file := wrap(data, kinds[int(kind)%len(kinds)], int(width))
+		file := wrap(data, kinds[int(kind)%len(kinds)], int(width), int(kind)/len(kinds))
 		if fast, std := sameAsPNG(t, file); fast != std {
 			t.Fatalf("Decode takes the file: %v, image/png: %v", fast, std)
 		}
@@ -252,6 +270,20 @@ func TestDecodeRefusesDamage(t *testing.T) {
 			}
 		}
 		clear(files)
+	}
+}
+
+// TestDecodeTakesTheWidestRows reads rows that fill out to its limit.
+func TestDecodeTakesTheWidestRows(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	for _, kind := range kinds {
+		raw := rawRows(r, 1+maxSide*(&header{kind: kind}).channels(), 3, 5)
+		for _, level := range []int{0, 6} {
+			file := pngFile(kind, maxSide, 3, zlibStream(deflated(raw, level), raw), 1<<16)
+			if fast, std := sameAsPNG(t, file); !fast || !std {
+				t.Errorf("kind %d, level %d: Decode takes the file: %v, image/png: %v", kind, level, fast, std)
+			}
+		}
 	}
 }
 

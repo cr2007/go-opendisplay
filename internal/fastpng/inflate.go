@@ -155,8 +155,12 @@ func (d *decoder) decode() bool {
 }
 
 // fill moves the input that is left to the start of in and adds more. Zeros
-// follow the last byte.
+// follow the last byte. The whole bytes in bits go back to the input first, so
+// that align finds them after the move.
 func (d *decoder) fill() {
+	d.pos -= d.nb >> 3
+	d.nb &= 7
+	d.bits &= 1<<d.nb - 1
 	n := uint(copy(d.in[:], d.in[d.pos:d.inEnd]))
 	d.pos = 0
 	for n < inSize && len(d.chunks) > 0 {
@@ -236,7 +240,8 @@ func (d *decoder) tables(lit, dist []uint8) bool {
 		d.codes.table(d.dist[:], distWidth, dist, distValues[:])
 }
 
-// stored copies a block without compression.
+// stored copies a block without compression. Each step fills out above outLim at
+// most by one byte, so that ready then makes room.
 func (d *decoder) stored() bool {
 	d.align()
 	d.refill()
@@ -249,7 +254,7 @@ func (d *decoder) stored() bool {
 		if !d.ready() || d.pos >= d.inEnd {
 			return false
 		}
-		k := uint(copy(d.out[d.w:min(d.w+n, outSize-outPad)], d.in[d.pos:d.inEnd]))
+		k := uint(copy(d.out[d.w:min(d.w+n, d.outLim+1)], d.in[d.pos:d.inEnd]))
 		d.pos, d.w, n = d.pos+k, d.w+k, n-k
 	}
 	return true
