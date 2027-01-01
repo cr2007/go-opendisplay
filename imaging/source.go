@@ -96,17 +96,24 @@ func Rotate(img *image.RGBA, r Rotation) (*image.RGBA, error) {
 	default:
 		return nil, fmt.Errorf("imaging: unknown rotation %d", r)
 	}
-	// Step 2: Copy the pixels in strips of 8 rows.
+	// Step 2: Read the last byte here, so the caller gets the panic of an image that is not whole.
 	out := image.NewRGBA(size)
+	if !size.Empty() {
+		_ = img.Pix[(h-1)*img.Stride+4*w-1]
+	}
+	// Step 3: Copy the pixels in strips of 8 rows.
 	const strip = 8
-	for y0 := 0; y0 < size.Max.Y; y0 += strip {
-		for x := range size.Max.X {
-			for y := y0; y < min(y0+strip, size.Max.Y); y++ {
-				p := binary.LittleEndian.Uint32(img.Pix[first+x*dx+y*dy:])
-				binary.LittleEndian.PutUint32(out.Pix[y*out.Stride+4*x:], p)
+	spread(out, pixels(img), (size.Max.Y+strip-1)/strip, func(lo, hi int) {
+		for y0 := lo * strip; y0 < min(hi*strip, size.Max.Y); y0 += strip {
+			for x := range size.Max.X {
+				from, to := first+x*dx+y0*dy, y0*out.Stride+4*x
+				for range min(strip, size.Max.Y-y0) {
+					binary.LittleEndian.PutUint32(out.Pix[to:], binary.LittleEndian.Uint32(img.Pix[from:]))
+					from, to = from+dy, to+out.Stride
+				}
 			}
 		}
-	}
+	})
 	return out, nil
 }
 
@@ -129,10 +136,6 @@ func fitAny(img image.Image, turn, w, h, mode int) (*image.RGBA, error) {
 		p = pixels(Normalize(img))
 	}
 	p.turn = Rotation(turn)
-	// Step 1: Read the last row here, so the caller gets the panic of an image that is not whole.
-	if p.w > 0 && p.h > 0 {
-		p.row(p.buffer(), p.h-1)
-	}
 	return p.fit(w, h, FitMode(mode))
 }
 
@@ -148,6 +151,8 @@ func (p picture) fit(w, h int, mode FitMode) (*image.RGBA, error) {
 	if sw > MaxSide || sh > MaxSide {
 		return nil, fmt.Errorf("imaging: source image %dx%d has a side above the %d px limit", sw, sh, MaxSide)
 	}
+	// Step 1: Read the last row here, so the caller gets the panic of an image that is not whole.
+	p.row(p.buffer(), p.h-1)
 	switch mode {
 	case FitStretch:
 		return resize(p, w, h, [4]float32{0, 0, float32(sw), float32(sh)}), nil

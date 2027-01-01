@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -189,16 +190,29 @@ func TestFitOfAPart(t *testing.T) {
 }
 
 func TestFitErrors(t *testing.T) {
+	// Step 1: Take images that are not whole. The panic must come back to the caller.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
 	short := image.NewYCbCr(image.Rect(0, 0, 400, 400), image.YCbCrSubsampleRatio420)
 	short.Cr = slices.Clip(short.Cr[:len(short.Cr)-1])
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Error("the fit of an image that is not whole gave no panic")
-			}
+	rgba := image.NewRGBA(image.Rect(0, 0, 400, 300))
+	rgba.Pix = rgba.Pix[:len(rgba.Pix)-1]
+	for name, f := range map[string]func(){
+		"fitAny":     func() { _, _ = fitAny(short, 0, 80, 48, int(FitStretch)) },
+		"Fit":        func() { _, _ = Fit(rgba, 80, 48, FitStretch) },
+		"Rotate 90":  func() { _, _ = Rotate(rgba, Rotate90) },
+		"Rotate 180": func() { _, _ = Rotate(rgba, Rotate180) },
+		"Rotate 270": func() { _, _ = Rotate(rgba, Rotate270) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s of an image that is not whole gave no panic", name)
+				}
+			}()
+			f()
 		}()
-		_, _ = fitAny(short, 0, 80, 48, int(FitStretch))
-	}()
+	}
+	// Step 2: Take bad arguments.
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	if _, err := Fit(img, 0, 4, FitStretch); err == nil {
 		t.Error("Fit accepted width 0")
