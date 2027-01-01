@@ -20,3 +20,16 @@ func TestDecodeRefusesALongSideBeforeDecode(t *testing.T) {
 		t.Fatalf("decode of a 1x65536 PNG (%d bytes): error %v, want the 65535 px side limit", buf.Len(), err)
 	}
 }
+
+// TestDecodeTakesAPNGFromHead gives a reader that holds only the start of a PNG
+// file, and the whole file as head.
+func TestDecodeTakesAPNGFromHead(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 40, 30))); err != nil {
+		t.Fatal(err)
+	}
+	img, err := decodeFrom(bytes.NewReader(buf.Bytes()[:40]), buf.Bytes(), "a.png")
+	if err != nil || img.Bounds() != image.Rect(0, 0, 40, 30) {
+		t.Fatalf("decode of a PNG in head: %v, error %v", img, err)
+	}
+}

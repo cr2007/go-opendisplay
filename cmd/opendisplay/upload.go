@@ -22,6 +22,7 @@ import (
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/icc"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/fastpng"
 	"github.com/cr2007/go-opendisplay/internal/safefile"
 	"github.com/cr2007/go-opendisplay/protocol"
 )
@@ -362,8 +363,9 @@ func readLimited(in io.Reader, name string) ([]byte, error) {
 	return data, err
 }
 
-// decodeFrom decodes the image in r and converts it to sRGB with the ICC
-// profile in head. It fails above maxImagePixels.
+// decodeFrom decodes the image in r, or in head when that holds all of a PNG,
+// and converts it to sRGB with the ICC profile in head. It fails above
+// maxImagePixels.
 func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -377,6 +379,9 @@ func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) 
 	}
 	if cfg.Width > imaging.MaxSide || cfg.Height > imaging.MaxSide {
 		return nil, fmt.Errorf("image %s is %dx%d, a side above the %d px limit", name, cfg.Width, cfg.Height, imaging.MaxSide)
+	}
+	if img, ok := fastpng.Decode(head); ok {
+		return applyProfile(img, head, name), nil
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
