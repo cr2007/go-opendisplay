@@ -87,7 +87,7 @@ func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
 	if codes == nil {
 		codes = &[4]uint8{0, 1, 2, 3}
 	}
-	return packRows(p, 0, p.Rect.Dx(), 2, func(v uint8) uint8 { return codes[v&3] })
+	return packRows(p, 0, p.Rect.Dx(), 2, func(v uint8) uint8 { return codes[v&3] & 3 })
 }
 
 // Encode4bpp packs 2 pixels per byte, high nibble first. bwgbry applies the
