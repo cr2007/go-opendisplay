@@ -10,10 +10,10 @@ const (
 	window   = 32 << 10
 	maxBatch = 192 << 10
 	minBatch = 64 << 10
-	inSize   = 32 << 10
+	inSize   = 8 << 10
 	inPad    = 64
 	inMargin = 64
-	outPad   = 512
+	outPad   = 576
 	slack    = 8
 	parts    = 3
 	maxLen   = 15
@@ -110,7 +110,7 @@ func makeFixedLens() (v [288 + 32]uint8) {
 type reader struct {
 	chunks     [][]byte
 	next       int
-	off        uint
+	off, base  uint
 	pos, inLim uint
 	inEnd      uint
 	bits       uint64
@@ -131,6 +131,7 @@ type decoder struct {
 	*part
 	rows        rows
 	full, empty chan *part
+	crew        crew
 }
 
 type part struct {
@@ -142,24 +143,36 @@ type part struct {
 // after outLim.
 func (d *decoder) newPart() *part { return &part{out: make([]byte, d.outLim+outPad)} }
 
-// decodeTwo reads the blocks here, and makes the rows in a second goroutine. It
-// gives false for each fault, when both are done.
-func (d *decoder) decodeTwo(h *header) bool {
+// decodeMore reads the blocks here, and makes the rows in a second goroutine. The
+// other threads read blocks of a large picture before their turn. It gives false for
+// each fault, when all are done.
+func (d *decoder) decodeMore(h *header, threads int) bool {
 	d.full, d.empty = make(chan *part, parts), make(chan *part, parts)
-	failed := false
+	failed, over := false, make(chan struct{})
 	var wg sync.WaitGroup
+	// Step 1: the threads that only help
+	for range threads - 2 {
+		wg.Go(func() { help(&d.crew, &reader{chunks: d.chunks}, over) })
+	}
+	// Step 2: the rows
 	wg.Go(func() {
 		for range parts - 1 {
 			d.empty <- d.newPart()
 		}
 		d.rows = h.blank()
-		for p := range d.full {
+		var r *reader
+		if threads > 2 {
+			r = &reader{chunks: d.chunks}
+		}
+		for p := help(&d.crew, r, d.full); p != nil; p = help(&d.crew, r, d.full) {
 			failed = failed || !d.rows.write(p)
 			d.empty <- p
 		}
 	})
+	// Step 3: the blocks
 	ok := func() bool {
 		defer wg.Wait()
+		defer close(over)
 		defer close(d.full)
 		return d.blocks()
 	}()
@@ -177,7 +190,14 @@ func (d *decoder) blocks() bool {
 		return false
 	}
 	// Step 2: the blocks
+	d.crew.pass(d.reader, d.at())
 	for last := false; !last; {
+		if b := d.crew.ahead(d.reader); b != nil {
+			if last = b.last; !d.apply(b) {
+				return false
+			}
+			continue
+		}
 		if !d.ready() {
 			return false
 		}
@@ -186,6 +206,7 @@ func (d *decoder) blocks() bool {
 		if !d.block(d.take(2)) {
 			return false
 		}
+		d.crew.pass(d.reader, d.at())
 	}
 	// Step 3: the end of the rows and of the file
 	d.align()
@@ -234,6 +255,7 @@ func (r *reader) fill() {
 	r.nb &= 7
 	r.bits &= 1<<r.nb - 1
 	n := uint(copy(r.in[:], r.in[r.pos:r.inEnd]))
+	r.base += r.pos
 	r.pos = 0
 	for n < inSize && r.next < len(r.chunks) {
 		k := uint(copy(r.in[n:inSize], r.chunks[r.next][r.off:]))

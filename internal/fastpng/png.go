@@ -32,11 +32,12 @@ type header struct {
 // Decode gives the image in a whole PNG file, equal to the image of image/png.
 // It gives false for a damaged file and for a kind that it does not read.
 func Decode(file []byte) (image.Image, bool) {
-	return decode(file, runtime.GOMAXPROCS(0), maxBatch)
+	return decode(file, min(maxThreads, runtime.GOMAXPROCS(0)), maxBatch)
 }
 
 // decode is Decode with the number of threads that it can use. Two or more make
-// the rows of a large picture in parts of at most batch bytes or one row.
+// the rows of a large picture in parts of at most batch bytes or one row. More than two
+// need 12 parts, and IDAT chunks of 1/192 of a part (1 KB) on average.
 func decode(file []byte, threads int, batch uint) (image.Image, bool) {
 	h, ok := parse(file)
 	if !ok {
@@ -52,11 +53,17 @@ func decode(file []byte, threads int, batch uint) (image.Image, bool) {
 		return nil, false
 	}
 	d := &decoder{reader: &reader{chunks: h.idat}, size: uint(size), left: uint(h.height)}
+	helpersPay := raw > 12*int64(batch) && uint(stored) >= batch/192*uint(len(h.idat))
+	if threads > 2 && helpersPay {
+		d.crew.start(int(min(maxLists, raw/(2*int64(batch)))), max(2*listPad, batch/2))
+	} else {
+		threads = min(threads, 2)
+	}
 	batch = max(d.size, min(batch, max(minBatch, uint(raw/16))))
 	d.outLim = min(window+batch, uint(raw))
 	d.part = d.newPart()
 	if threads > 1 && raw > 2*int64(batch) {
-		ok = d.decodeTwo(h)
+		ok = d.decodeMore(h, threads)
 	} else {
 		d.rows = h.blank()
 		ok = d.blocks()
