@@ -1,7 +1,7 @@
 ------------------------------ MODULE Parts ------------------------------
 (* The PNG reader with two threads, and the buffers that go round between them.
 
-   Code: internal/fastpng inflate.go (decodeTwo, blocks, flush, hand) and filter.go
+   Code: internal/fastpng inflate.go (decodeMore, blocks, flush, hand) and filter.go
    (write). The caller unpacks the file into a part, sends it in the channel
    full, takes the next part from the channel empty, and copies the window (the
    last 32 KiB) from the old part to the new one. The second goroutine makes

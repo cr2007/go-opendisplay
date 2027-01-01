@@ -51,6 +51,9 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | `Crew.tla`: the JPEG reader with several threads, and the lock that they share (`internal/fastjpeg`) | `Crew.cfg` | Passes: the parts join in order, two threads never hold one buffer, each good part is painted one time, and no thread waits with no end. |
 | | `CrewSilent.cfg` | Fails on purpose: when a thread gives back its part and wakes nobody, another thread waits with no end. |
 | | `CrewAnyOrder.cfg` | Fails on purpose: when any part can join, a part joins before the one before it. |
+| `Ahead.tla`: the PNG reader with four threads, and the blocks that they read before their turn (`internal/fastpng`) | `Ahead.cfg` | Passes: the blocks go to the output in order, a wrong guess never gives a wrong block, a list has one reader at most, no send waits, and each call ends with no goroutine left. |
+| | `AheadAnyStart.cfg` | Fails on purpose: when the caller does not compare the start of a list with its own place, a wrong block goes to the output. |
+| | `AheadLost.cfg` | Fails on purpose: when a list that the caller does not take is lost, the caller waits with no end. |
 | `Parts.tla`: the PNG reader with two threads, and the buffers that go round between them (`internal/fastpng`) | `Parts.cfg` | Passes: the rows come in order, the caller never writes to a buffer that the second goroutine still needs, a fault in the file or in a filter gives `false`, and each call ends with no goroutine left. |
 | | `PartsOne.cfg` | Fails on purpose: with one buffer, the copy of the window reads the buffer that it writes. |
 | | `PartsStop.cfg` | Fails on purpose: when the second goroutine ends at a fault, the caller waits with no end. |
