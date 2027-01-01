@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	"math"
 
@@ -42,41 +41,36 @@ const (
 // does. It does not apply an embedded ICC profile; package icc does that.
 func Normalize(src image.Image) *image.RGBA {
 	r, ok := src.(*image.RGBA)
-	alreadyNormal := ok && r.Rect.Min == (image.Point{}) && r.Opaque()
+	alreadyNormal := ok && r.Rect.Min == (image.Point{}) && opaque(r)
 	if alreadyNormal {
 		return r
 	}
 	b := src.Bounds()
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	// Step 1: Convert the common image types directly.
+	switch s := src.(type) {
+	case *image.YCbCr:
+		if fromYCbCr(out, s) {
+			return out
+		}
+	case *image.NRGBA:
+		fromNRGBA(out, s)
+		return out
+	case *image.Paletted:
+		fromPaletted(out, s)
+		return out
+	}
+	// Step 2: Convert each other type with its own methods.
 	if o, ok := src.(interface{ Opaque() bool }); ok && o.Opaque() {
 		draw.Draw(out, out.Rect, src, b.Min, draw.Src)
 		return out
 	}
 	for y := 0; y < b.Dy(); y++ {
 		for x := 0; x < b.Dx(); x++ {
-			c := color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
-			i := out.PixOffset(x, y)
-			out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] =
-				overWhite(c.R, c.A), overWhite(c.G, c.A), overWhite(c.B, c.A), 255
+			binary.LittleEndian.PutUint32(out.Pix[out.PixOffset(x, y):], colorOnWhite(src.At(b.Min.X+x, b.Min.Y+y)))
 		}
 	}
 	return out
-}
-
-// overWhite gives the channel value s at alpha a on white, with the integer
-// math of Pillow Image.alpha_composite.
-func overWhite(s, a uint8) uint8 {
-	if a == 0 {
-		return 255
-	}
-	const prec = 7
-	sa := uint32(a)
-	blend := 255 * (255 - sa)
-	outa255 := sa*255 + blend
-	coef1 := sa * 255 * 255 * (1 << prec) / outa255
-	coef2 := 255*(1<<prec) - coef1
-	tmp := uint32(s)*coef1 + 255*coef2 + (0x80 << prec)
-	return uint8((((tmp >> 8) + tmp) >> 8) >> prec)
 }
 
 // Rotate rotates img clockwise, as py-opendisplay _rotate_source_image does.

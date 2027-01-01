@@ -118,12 +118,19 @@ func TestNormalize(t *testing.T) {
 }
 
 func TestNormalizeKeepsOpaqueRGBA(t *testing.T) {
-	opaque := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	opaque := image.NewRGBA(image.Rect(0, 0, 11, 3))
 	for i := range opaque.Pix {
 		opaque.Pix[i] = 0xff
 	}
 	if Normalize(opaque) != opaque {
 		t.Error("an opaque RGBA image is copied")
+	}
+	for i := 3; i < len(opaque.Pix); i += 4 {
+		opaque.Pix[i] = 0xfe
+		if Normalize(opaque) == opaque {
+			t.Errorf("an RGBA image with alpha 254 at byte %d is not composited", i)
+		}
+		opaque.Pix[i] = 0xff
 	}
 	clear := image.NewRGBA(image.Rect(0, 0, 4, 3))
 	if got := Normalize(clear); got == clear || got.Pix[3] != 0xff {
