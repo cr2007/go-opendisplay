@@ -303,6 +303,36 @@ func TestDecodeRefusesDamage(t *testing.T) {
 	}
 }
 
+// TestFixedTablesAreKept reads empty fixed blocks, and looks if the second one makes the
+// tables again. After a dynamic block they are made again.
+func TestFixedTablesAreKept(t *testing.T) {
+	d := &decoder{chunks: [][]byte{make([]byte, 99)}, outLim: 1}
+	d.part = d.newPart()
+	if !d.block(1) {
+		t.Fatal("the first fixed block is refused")
+	}
+	d.lit[litMask] = 0
+	if d.block(1); d.lit[litMask] != 0 {
+		t.Error("the second fixed block makes the tables again")
+	}
+	var stream bytes.Buffer
+	w, _ := flate.NewWriter(&stream, 6)
+	found := []byte{}
+	for _, raw := range [][]byte{make([]byte, 300), rawRows(rand.New(rand.NewPCG(9, 9)), 100, 60, 5), make([]byte, 300)} {
+		at := stream.Len()
+		w.Write(raw)
+		w.Flush()
+		found = append(found, stream.Bytes()[at]>>1&3)
+	}
+	w.Close()
+	if !bytes.Equal(found, []byte{1, 2, 1}) {
+		t.Fatalf("the blocks have the kinds %d, want 1, 2 and 1", found)
+	}
+	if fast, std := sameAsPNG(t, wrap(stream.Bytes(), grey, 99, 0)); !fast || !std {
+		t.Errorf("Decode takes the file: %v, image/png: %v", fast, std)
+	}
+}
+
 // TestPartsEndAtEachByte ends the parts at each byte of a row, with a good file
 // and with one fault at a time. No goroutine stays in the bubble.
 func TestPartsEndAtEachByte(t *testing.T) {

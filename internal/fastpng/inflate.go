@@ -116,6 +116,7 @@ type decoder struct {
 	size, left uint
 	sum        uint32
 	codes      codes
+	fixed      bool
 	lit        [tableSize]uint32
 	dist       [tableSize]uint32
 	lens       [286 + 30]uint8
@@ -286,7 +287,8 @@ func (d *decoder) block(kind uint64) bool {
 	case 0:
 		return d.stored()
 	case 1:
-		ok = d.tables(fixedLens[:288], fixedLens[288:])
+		ok = d.fixed || d.tables(fixedLens[:288], fixedLens[288:])
+		d.fixed = ok
 	case 2:
 		ok = d.dynamic()
 	}
@@ -326,6 +328,7 @@ func (d *decoder) stored() bool {
 
 // dynamic reads the head of a block and makes its tables.
 func (d *decoder) dynamic() bool {
+	d.fixed = false
 	nlit, ndist, ncode := int(d.take(5))+257, int(d.take(5))+1, int(d.take(4))+4
 	if nlit > 286 || ndist > 30 {
 		return false
