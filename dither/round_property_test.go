@@ -21,9 +21,10 @@ func TestRoundByteMatchesRound(t *testing.T) {
 	}
 }
 
-// TestRowRoundsAsRoundByte gives row values next to a half where the bytes
-// below and above have different entries.
+// TestRowRoundsAsRoundByte gives row, with and without AVX2, values next to a
+// half where the bytes below and above have different entries.
 func TestRowRoundsAsRoundByte(t *testing.T) {
+	defer func(fast bool) { useAVX2 = fast }(useAVX2)
 	r := rand.New(rand.NewPCG(5, 6))
 	tried := 0
 	for range 300 {
@@ -44,11 +45,14 @@ func TestRowRoundsAsRoundByte(t *testing.T) {
 			}
 			for range 9 {
 				want := d.m.nearest(roundByte(x), g, b)
-				sums, out := make([]float64, 16), make([]uint8, 1)
-				sums[6], sums[7], sums[8] = x, float64(g), float64(b)
-				d.row(out, sums, make([]float64, 15), make([]uint16, 1), false)
-				if int(out[0]) != want {
-					t.Fatalf("palette %v, color %v %d %d: entry %d, want %d", pal, x, g, b, out[0], want)
+				for _, fast := range [2]bool{false, useAVX2} {
+					useAVX2 = fast
+					sums, out := make([]float64, 16), make([]uint8, 1)
+					sums[6], sums[7], sums[8] = x, float64(g), float64(b)
+					d.row(out, sums, make([]float64, 15), make([]uint16, 1), false)
+					if int(out[0]) != want {
+						t.Fatalf("palette %v, color %v %d %d, AVX2 %v: entry %d, want %d", pal, x, g, b, fast, out[0], want)
+					}
 				}
 				x = math.Nextafter(x, 256)
 			}

@@ -470,7 +470,7 @@ func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel 
 	d, taps := newDiffuser(pal, kernel)
 	stride := 3 * (w + 4)
 	errs := make([]float64, 3*stride)
-	sums := make([]float64, stride)
+	sums := make([]float64, stride+1)
 	out := make([]uint8, w*h)
 	skip := snap
 	if snap == nil {
@@ -511,8 +511,11 @@ func newDiffuser(pal [][3]uint8, kernel []kernelTap) (*diffuser, []kernelTap) {
 
 // row matches one row, from right to left when reverse is set. sums holds the
 // pixels plus the errors of the earlier rows, and errs gets the errors. Both
-// have two pixels of space at each end.
+// have two pixels of space at each end, and sums has one value more.
 func (d *diffuser) row(out []uint8, sums, errs []float64, snap []uint16, reverse bool) {
+	if d.fastRow(out, sums, errs, snap, reverse) {
+		return
+	}
 	x, step := 0, 1
 	if reverse {
 		x, step = len(out)-1, -1
@@ -569,8 +572,15 @@ func addTaps(sums []float64, pix []byte, errs []float64, y, stride int, taps []k
 			t[i] = tapRow{errs[tapOffset(y-k.dy, k.dx, stride, serpentine):][:len(sums)], k.w}
 		}
 	}
+	done := fastSums(sums, pix, t[:len(taps)])
+	if done == len(sums) {
+		return
+	}
 	// Step 2: Add three or five taps in one step.
-	pix = pix[:len(sums)]
+	sums, pix = sums[done:], pix[done:len(sums)]
+	for i := range t {
+		t[i].errs = t[i].errs[done:]
+	}
 	a, b, c, d, e := t[0].errs, t[1].errs, t[2].errs, t[3].errs, t[4].errs
 	wa, wb, wc, wd, we := t[0].w, t[1].w, t[2].w, t[3].w, t[4].w
 	if len(taps) <= 3 {
