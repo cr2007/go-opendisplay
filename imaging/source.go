@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	"math"
 
@@ -42,69 +41,71 @@ const (
 // does. It does not apply an embedded ICC profile; package icc does that.
 func Normalize(src image.Image) *image.RGBA {
 	r, ok := src.(*image.RGBA)
-	alreadyNormal := ok && r.Rect.Min == (image.Point{}) && r.Opaque()
+	alreadyNormal := ok && r.Rect.Min == (image.Point{}) && opaque(r)
 	if alreadyNormal {
 		return r
 	}
 	b := src.Bounds()
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	if b.Empty() {
+		return out
+	}
+	// Step 1: Convert the common image types directly.
+	switch s := src.(type) {
+	case *image.YCbCr:
+		if fromYCbCr(out, s) {
+			return out
+		}
+	case *image.NRGBA:
+		fromNRGBA(out, s)
+		return out
+	case *image.Paletted:
+		if len(s.Palette) > 0 {
+			fromPaletted(out, s)
+			return out
+		}
+	}
+	// Step 2: Convert each other type with its own methods.
 	if o, ok := src.(interface{ Opaque() bool }); ok && o.Opaque() {
 		draw.Draw(out, out.Rect, src, b.Min, draw.Src)
 		return out
 	}
 	for y := 0; y < b.Dy(); y++ {
 		for x := 0; x < b.Dx(); x++ {
-			c := color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
-			i := out.PixOffset(x, y)
-			out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] =
-				overWhite(c.R, c.A), overWhite(c.G, c.A), overWhite(c.B, c.A), 255
+			binary.LittleEndian.PutUint32(out.Pix[out.PixOffset(x, y):], colorOnWhite(src.At(b.Min.X+x, b.Min.Y+y)))
 		}
 	}
 	return out
 }
 
-// overWhite gives the channel value s at alpha a on white, with the integer
-// math of Pillow Image.alpha_composite.
-func overWhite(s, a uint8) uint8 {
-	if a == 0 {
-		return 255
-	}
-	const prec = 7
-	sa := uint32(a)
-	blend := 255 * (255 - sa)
-	outa255 := sa*255 + blend
-	coef1 := sa * 255 * 255 * (1 << prec) / outa255
-	coef2 := 255*(1<<prec) - coef1
-	tmp := uint32(s)*coef1 + 255*coef2 + (0x80 << prec)
-	return uint8((((tmp >> 8) + tmp) >> 8) >> prec)
-}
-
 // Rotate rotates img clockwise, as py-opendisplay _rotate_source_image does.
 func Rotate(img *image.RGBA, r Rotation) (*image.RGBA, error) {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
-	var out *image.RGBA
-	var at func(x, y int) (int, int)
+	size := image.Rect(0, 0, h, w)
+	// Step 1: Find the first source byte, and the step to the next one in x and in y.
+	var first, dx, dy int
 	switch r {
 	case Rotate0:
 		return img, nil
 	case Rotate90:
-		out = image.NewRGBA(image.Rect(0, 0, h, w))
-		at = func(x, y int) (int, int) { return y, h - 1 - x }
+		first, dx, dy = (h-1)*img.Stride, -img.Stride, 4
 	case Rotate180:
-		out = image.NewRGBA(image.Rect(0, 0, w, h))
-		at = func(x, y int) (int, int) { return w - 1 - x, h - 1 - y }
+		size = image.Rect(0, 0, w, h)
+		first, dx, dy = (h-1)*img.Stride+4*(w-1), -4, -img.Stride
 	case Rotate270:
-		out = image.NewRGBA(image.Rect(0, 0, h, w))
-		at = func(x, y int) (int, int) { return w - 1 - y, x }
+		first, dx, dy = 4*(w-1), img.Stride, -4
 	default:
 		return nil, fmt.Errorf("imaging: unknown rotation %d", r)
 	}
-	ow, oh := out.Rect.Dx(), out.Rect.Dy()
-	for y := range oh {
-		for x := range ow {
-			sx, sy := at(x, y)
-			s := img.PixOffset(img.Rect.Min.X+sx, img.Rect.Min.Y+sy)
-			copy(out.Pix[out.PixOffset(x, y):][:4], img.Pix[s:s+4])
+	// Step 2: Copy the pixels in strips of 8 rows.
+	out := image.NewRGBA(size)
+	const strip = 8
+	for y0 := 0; y0 < size.Max.Y; y0 += strip {
+		for x := range size.Max.X {
+			for y := y0; y < min(y0+strip, size.Max.Y); y++ {
+				p := binary.LittleEndian.Uint32(img.Pix[first+x*dx+y*dy:])
+				binary.LittleEndian.PutUint32(out.Pix[y*out.Stride+4*x:], p)
+			}
 		}
 	}
 	return out, nil
@@ -281,34 +282,50 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	bounds := make([]int, outSize*2)
 	kk := make([]int32, outSize*ksize)
 	k := make([]float64, ksize)
-	inv := 1.0 / filterscale
-	// Step 2: make the weights of each output pixel.
+	seen := map[[2]float64]int{}
 	for xx := range outSize {
 		center := float64(in0) + float64((float64(xx)+0.5)*scale)
-		ww := 0.0
 		xmin := max(int(center-support+0.5), 0)
 		xmax := min(int(center+support+0.5), inSize) - xmin
-		for x := range xmax {
-			wt := lanczos(float64(float64(x+xmin)-center+0.5) * inv)
-			k[x] = wt
-			ww += wt
-		}
-		// Step 2.1: normalise to fixed point.
-		for x := range xmax {
-			if ww != 0 {
-				k[x] /= ww
-			}
-			v := float64(k[x] * (1 << precBits))
-			if k[x] < 0 {
-				kk[xx*ksize+x] = int32(-0.5 + v)
-			} else {
-				kk[xx*ksize+x] = int32(0.5 + v)
-			}
-		}
 		bounds[xx*2], bounds[xx*2+1] = xmin, xmax
+		// Step 2: copy the weights of an output pixel at the same exact place between its taps.
+		place := [2]float64{float64(xmin) - center, float64(xmax)}
+		fine := float64(center * 1024)
+		exact := fine == math.Trunc(fine)
+		if same, ok := seen[place]; ok && exact {
+			copy(kk[xx*ksize:][:xmax], kk[same*ksize:])
+			continue
+		}
+		if exact {
+			seen[place] = xx
+		}
+		weights(kk[xx*ksize:][:xmax], k, xmin, center, 1.0/filterscale)
 	}
 	return ksize, bounds, kk
 }
+
+// weights puts the weights of the input pixels from xmin on into kk, in fixed point,
+// for an output pixel at center. k is scratch space.
+func weights(kk []int32, k []float64, xmin int, center, inv float64) {
+	ww := 0.0
+	for x := range kk {
+		k[x] = lanczos(float64(float64(x+xmin)-center+0.5) * inv)
+		ww += k[x]
+	}
+	for x := range kk {
+		if ww != 0 {
+			k[x] /= ww
+		}
+		v := float64(k[x] * (1 << precBits))
+		if k[x] < 0 {
+			kk[x] = int32(-0.5 + v)
+		} else {
+			kk[x] = int32(0.5 + v)
+		}
+	}
+}
+
+const maxWeights = 127 << 16
 
 const laneInit = (1<<(precBits-1) + 256<<precBits) * (1 + 1<<32)
 
@@ -387,6 +404,9 @@ func vRow(p, q []byte, acc []uint64, kk []int32, rows [][]uint64) {
 // passH filters h rows of in to w pixels each, from the source row offset.
 func passH(in *image.RGBA, w, h, offset int, f filter) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	if fastPass(out, in, offset, f, filter{}) {
+		return out
+	}
 	par.For(h, func(y0, y1 int) {
 		pair := make([]uint64, 3*in.Rect.Dx())
 		for y := y0; y < y1; y += 2 {
@@ -419,6 +439,9 @@ func passesHFirst(in *image.RGBA, w, h, yFirst, yLast int, needH, needV bool, fh
 // filtered rows for each worker, so the middle image is never built.
 func passHV(in *image.RGBA, w, h, offset int, fh, fv filter) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	if fastPass(out, in, offset, fh, fv) {
+		return out
+	}
 	par.For(h, func(y0, y1 int) { ringRows(out, in, y0, y1, offset, fh, fv) })
 	return out
 }
@@ -430,6 +453,9 @@ const stripW = 256
 func passV(in *image.RGBA, h int, f filter) *image.RGBA {
 	w := in.Rect.Dx()
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	if fastPass(out, in, 0, filter{}, f) {
+		return out
+	}
 	par.For((w+stripW-1)/stripW, func(s0, s1 int) {
 		for x := s0 * stripW; x < min(s1*stripW, w); x += stripW {
 			strip := image.Rect(x, 0, min(x+stripW, w), max(h, in.Rect.Dy()))

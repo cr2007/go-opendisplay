@@ -1,6 +1,7 @@
 package imaging
 
 import (
+	"encoding/binary"
 	"fmt"
 	"image"
 
@@ -39,28 +40,40 @@ func rows(p *image.Paletted, f func(row []uint8)) {
 	}
 }
 
-// packRows gives each row of p and its zeroed stride-byte line of one output
-// buffer to pack, and returns the buffer.
-func packRows(p *image.Paletted, stride int, pack func(row []uint8, line []byte)) []byte {
-	out := make([]byte, stride*p.Rect.Dy())
-	i := 0
-	rows(p, func(row []uint8) {
-		pack(row, out[i:i+stride])
-		i += stride
-	})
-	return out
+// packRows packs the columns x0 to x1 of p at bpp bits per pixel, MSB first,
+// with each row padded to a byte. code gives the bits of an index.
+func packRows(p *image.Paletted, x0, x1, bpp int, code func(v uint8) uint8) []byte {
+	// Step 1: Look up the code of each index once.
+	var codes [256]uint32
+	for v := range codes {
+		codes[v] = uint32(code(uint8(v)))
+	}
+	// Step 2: Pack 8 pixels at a time. Each write has 4 bytes.
+	const spare = 4
+	stride := ((x1-x0)*bpp + 7) / 8
+	out := make([]byte, stride*p.Rect.Dy()+spare)
+	s := bpp & 7
+	for y := range p.Rect.Dy() {
+		row, line := p.Pix[y*p.Stride:][x0:x1], out[y*stride:]
+		for ; len(row) >= 8; row, line = row[8:], line[bpp:] {
+			a, b := codes[row[0]]<<s|codes[row[1]], codes[row[2]]<<s|codes[row[3]]
+			c, d := codes[row[4]]<<s|codes[row[5]], codes[row[6]]<<s|codes[row[7]]
+			word := (a<<(2*s&31)|b)<<(4*s&31) | c<<(2*s&31) | d
+			binary.BigEndian.PutUint32(line, word<<(-8*s&31))
+		}
+		// Step 2.1: Pack the last 0 to 7 pixels.
+		var word uint32
+		for x, v := range row {
+			word |= codes[v] << (32 - s*(x+1))
+		}
+		binary.BigEndian.PutUint32(line, word)
+	}
+	return out[:len(out)-spare]
 }
 
-// packBits packs p at 1 bit per pixel, MSB first, with each row padded to a
-// byte. A pixel is 1 when bit gives true.
+// packBits packs p at 1 bit per pixel. A pixel is 1 when bit gives true.
 func packBits(p *image.Paletted, bit func(v uint8) bool) []byte {
-	return packRows(p, (p.Rect.Dx()+7)/8, func(row []uint8, line []byte) {
-		for x, v := range row {
-			if bit(v) {
-				line[x/8] |= 0x80 >> (x % 8)
-			}
-		}
-	})
+	return packRows(p, 0, p.Rect.Dx(), 1, func(v uint8) uint8 { return uint8(btoi(bit(v))) })
 }
 
 // Encode1bpp packs 8 pixels per byte, MSB first. A non-zero index is white (1).
@@ -71,15 +84,10 @@ func Encode1bpp(p *image.Paletted) []byte {
 // Encode2bpp packs 4 pixels per byte, MSB first. codes maps index to the
 // stored 2-bit code. A nil codes table is the identity.
 func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
-	return packRows(p, (p.Rect.Dx()+3)/4, func(row []uint8, line []byte) {
-		for x, v := range row {
-			c := v & 3
-			if codes != nil {
-				c = codes[c]
-			}
-			line[x/4] |= c << (6 - 2*(x%4))
-		}
-	})
+	if codes == nil {
+		codes = &[4]uint8{0, 1, 2, 3}
+	}
+	return packRows(p, 0, p.Rect.Dx(), 2, func(v uint8) uint8 { return codes[v&3] & 3 })
 }
 
 // Encode4bpp packs 2 pixels per byte, high nibble first. bwgbry applies the
@@ -87,21 +95,16 @@ func Encode2bpp(p *image.Paletted, codes *[4]uint8) []byte {
 // right half plane; it leaves out the last column of an odd width.
 func Encode4bpp(p *image.Paletted, bwgbry, halfPlanes bool) []byte {
 	w := p.Rect.Dx()
-	pack := func(x0, x1 int) []byte {
-		return packRows(p, (x1-x0+1)/2, func(row []uint8, line []byte) {
-			for x, v := range row[x0:x1] {
-				v &= 0x0F
-				if bwgbry {
-					v = bwgbryLUT[v]
-				}
-				line[x/2] |= v << (4 - 4*(x%2))
-			}
-		})
+	code := func(v uint8) uint8 {
+		if bwgbry {
+			return bwgbryLUT[v&0x0F]
+		}
+		return v & 0x0F
 	}
 	if halfPlanes {
-		return append(pack(0, w/2), pack(w/2, w/2*2)...)
+		return append(packRows(p, 0, w/2, 4, code), packRows(p, w/2, w/2*2, 4, code)...)
 	}
-	return pack(0, w)
+	return packRows(p, 0, w, 4, code)
 }
 
 // EncodeBitplanes encodes a BWR or BWY image to the BW plane and the
@@ -183,14 +186,13 @@ func EncodeMultipass(p *image.Paletted, entryCodes []uint16, passes int) ([]byte
 		return nil, fmt.Errorf("imaging: palette index %d is outside the %d-color palette", maxIdx, len(entryCodes))
 	}
 	var out []byte
-	codes := image.NewPaletted(p.Rect, nil)
 	for pass := range passes {
-		for y := p.Rect.Min.Y; y < p.Rect.Max.Y; y++ {
-			for x := p.Rect.Min.X; x < p.Rect.Max.X; x++ {
-				codes.SetColorIndex(x, y, config.PassCode(entryCodes[p.ColorIndexAt(x, y)], pass))
+		out = append(out, packRows(p, 0, p.Rect.Dx(), 2, func(v uint8) uint8 {
+			if int(v) >= len(entryCodes) {
+				return 0
 			}
-		}
-		out = append(out, Encode2bpp(codes, nil)...)
+			return config.PassCode(entryCodes[v], pass)
+		})...)
 	}
 	return out, nil
 }

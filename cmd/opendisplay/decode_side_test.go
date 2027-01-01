@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"strings"
 	"testing"
@@ -18,5 +20,21 @@ func TestDecodeRefusesALongSideBeforeDecode(t *testing.T) {
 	_, err := decodeFrom(bytes.NewReader(buf.Bytes()), nil, "tall.png")
 	if err == nil || !strings.Contains(err.Error(), "65535") {
 		t.Fatalf("decode of a 1x65536 PNG (%d bytes): error %v, want the 65535 px side limit", buf.Len(), err)
+	}
+}
+
+// TestDecodeTakesTheFileFromHead gives a reader that holds only the header of a
+// file, and the whole file as head.
+func TestDecodeTakesTheFileFromHead(t *testing.T) {
+	var asPNG, asJPEG bytes.Buffer
+	src := image.NewNRGBA(image.Rect(0, 0, 40, 30))
+	if err := errors.Join(png.Encode(&asPNG, src), jpeg.Encode(&asJPEG, src, nil)); err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range map[string][]byte{"a.png": asPNG.Bytes(), "a.jpg": asJPEG.Bytes()} {
+		img, err := decodeFrom(bytes.NewReader(file[:len(file)-20]), file, name)
+		if err != nil || img.Bounds() != src.Rect {
+			t.Errorf("decode of %s in head: error %v", name, err)
+		}
 	}
 }

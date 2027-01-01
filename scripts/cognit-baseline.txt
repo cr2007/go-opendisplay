@@ -10,7 +10,6 @@ icc.Parse 17
 icc.curve 21
 icc.fromJPEG 22
 icc.fromPNG 16
-imaging.(*matcher).find 16
 imaging.clTokens 18
 imaging.huffLengths 17
 imaging.resize 21

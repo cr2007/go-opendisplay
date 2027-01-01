@@ -7,26 +7,26 @@ import (
 )
 
 const (
-	blockShift  = 3
-	blockSide   = 256 >> blockShift
-	blockMixed  = 0x8000
-	boundSlack  = 1e-11
-	tablePixels = 1 << 14
+	blockShift = 3
+	blockSide  = 256 >> blockShift
+	boundSlack = 1e-11
 )
 
 type matcher struct {
 	plab   []oklab
 	pair   []pairBound
-	block  *[blockSide * blockSide * blockSide]uint16
-	spans  []uint32
-	cands  []uint8
+	block  *[blocks]uint16
+	forms  []blockForm
+	low    uint32
+	colors uint16
+	lane   []plane
 	all    []uint8
-	corner []gridPoint
+	roots  [][3]float32
 }
 
 type pairBound struct {
-	pos, neg [3]float64
-	b        float64
+	grad, size [3]float64
+	b          float64
 }
 
 type gridPoint struct {
@@ -35,63 +35,20 @@ type gridPoint struct {
 
 var blockCorners = sync.OnceValue(cornerGrid)
 
-// newMatcher returns a matcher for the palette plab. An image of tablePixels
-// pixels or more gets the block table; a smaller one matches each pixel
-// against all entries (ADR 9 items 8e and 8g).
-func newMatcher(plab []oklab, pixels int) *matcher {
-	m := &matcher{plab: plab, pair: pairBounds(plab), corner: blockCorners()}
+// newMatcher returns a matcher for the palette plab.
+func newMatcher(plab []oklab) *matcher {
+	m := &matcher{plab: plab, pair: pairBounds(plab), roots: cornerRoots(), block: new([blocks]uint16)}
 	m.all = make([]uint8, len(plab))
 	for i := range m.all {
 		m.all[i] = uint8(i)
 	}
-	if pixels < tablePixels {
-		return m
+	m.forms, m.low = newForms(len(plab))
+	m.colors = uint16(len(plab))
+	for i := range m.block {
+		m.block[i] = m.colors
 	}
-	// Step 1: Classify each coarse block of 16^3 bytes and its eight blocks.
-	m.block = new([blockSide * blockSide * blockSide]uint16)
-	m.spans = append(make([]uint32, 0, blockSide*blockSide*blockSide/8), 0)
-	m.cands = make([]uint8, 0, blockSide*blockSide*blockSide/2)
-	for r := 0; r < blockSide; r += 2 {
-		for g := 0; g < blockSide; g += 2 {
-			for b := 0; b < blockSide; b += 2 {
-				m.coarse(r, g, b)
-			}
-		}
-	}
+	m.lane = make([]plane, len(plab))
 	return m
-}
-
-// coarse classifies the eight blocks of 8^3 bytes in the coarse block at
-// r, g, b.
-func (m *matcher) coarse(r, g, b int) {
-	lo, hi := m.box(r, g, b, 2)
-	w := nearestIn(oklabOf(lo[0], lo[1], lo[2]), m.plab, m.all)
-	var buf, tmp [256]uint8
-	cand := m.contenders(w, m.all, lo, hi, buf[:0])
-	for i := range 8 {
-		cr, cg, cb := r+i>>2, g+i>>1&1, b+i&1
-		idx := (cr*blockSide+cg)*blockSide + cb
-		if len(cand) == 1 {
-			m.block[idx] = uint16(w)
-			continue
-		}
-		lo, hi := m.box(cr, cg, cb, 1)
-		m.classify(idx, cand, lo, hi, tmp[:0])
-	}
-}
-
-// classify stores the winner of block i, or the list of the entries of cand
-// that can win in it. tmp is scratch space.
-func (m *matcher) classify(i int, cand []uint8, lo, hi *[3]float64, tmp []uint8) {
-	w := nearestIn(oklabOf(lo[0], lo[1], lo[2]), m.plab, cand)
-	c := m.contenders(w, cand, lo, hi, tmp)
-	if len(c) == 1 {
-		m.block[i] = uint16(w)
-		return
-	}
-	m.block[i] = blockMixed | uint16(len(m.spans)-1)
-	m.cands = append(m.cands, c...)
-	m.spans = append(m.spans, uint32(len(m.cands)))
 }
 
 // contenders appends to out, in index order, w and each entry of cand that
@@ -109,40 +66,44 @@ func (m *matcher) contenders(w int, cand []uint8, lo, hi *[3]float64, out []uint
 // box returns the corner roots of the block of size*8 bytes at r, g, b.
 func (m *matcher) box(r, g, b, size int) (lo, hi *[3]float64) {
 	const side = blockSide + 1
-	return &m.corner[(r*side+g)*side+b].root, &m.corner[((r+size)*side+g+size)*side+b+size].root
+	c := blockCorners()
+	return &c[(r*side+g)*side+b].root, &c[((r+size)*side+g+size)*side+b+size].root
 }
 
 // nearest returns the palette index nearest to the sRGB bytes r, g, b, as the
 // full search over all entries does.
-func (m *matcher) nearest(r, g, b uint8) int {
-	if w, ok := m.blockWinner(r, g, b); ok {
-		return int(w)
-	}
-	return m.nearestAt(srgbLUT[r], srgbLUT[g], srgbLUT[b], int(r>>blockShift), int(g>>blockShift), int(b>>blockShift))
-}
-
-// blockWinner returns the entry that wins in the whole block of r, g, b. It
-// returns false when there is no table or no such entry.
-func (m *matcher) blockWinner(r, g, b uint8) (uint8, bool) {
-	if m.block == nil {
-		return 0, false
-	}
-	e := m.block[(int(r>>blockShift)*blockSide+int(g>>blockShift))*blockSide+int(b>>blockShift)]
-	return uint8(e), e&blockMixed == 0
-}
+func (m *matcher) nearest(r, g, b uint8) int { return int(m.match(colorKey(r, g, b))) }
 
 // nearestAt returns the palette index nearest to the linear colour x, y, z,
 // which is in block r, g, b.
 func (m *matcher) nearestAt(x, y, z float64, r, g, b int) int {
-	if m.block == nil {
-		return m.nearestMixed(x, y, z, r, g, b, m.all)
+	i := uint32((r*blockSide+g)*blockSide + b)
+	e := m.block[i]
+	if e == m.colors {
+		e = m.classifyBox(i, r, g, b)
 	}
-	e := m.block[(r*blockSide+g)*blockSide+b]
-	if e&blockMixed == 0 {
+	if e < m.colors {
 		return int(e)
 	}
-	i := e &^ blockMixed
-	return m.nearestMixed(x, y, z, r, g, b, m.cands[m.spans[i]:m.spans[i+1]])
+	return m.nearestMixed(x, y, z, r, g, b, m.list(&m.forms[e]))
+}
+
+// classifyBox stores and returns the index of the form of block i at r, g, b,
+// for linear colours: the form has the entries, but no planes.
+func (m *matcher) classifyBox(i uint32, r, g, b int) uint16 {
+	lo, hi := m.box(r, g, b, 1)
+	w := nearestIn(oklabOf(lo[0], lo[1], lo[2]), m.plab, m.all)
+	var buf [256]uint8
+	c := m.contenders(w, m.all, lo, hi, buf[:0])
+	e := uint16(w)
+	if len(c) > 1 {
+		f := blockForm{n: uint16(len(c))}
+		copy(f.cand[:], c)
+		e = uint16(len(m.forms))
+		m.forms = append(m.forms, f)
+	}
+	m.block[i] = e
+	return e
 }
 
 // nearestMixed returns the entry of cand nearest to the linear colour x, y, z
@@ -150,7 +111,8 @@ func (m *matcher) nearestAt(x, y, z float64, r, g, b int) int {
 func (m *matcher) nearestMixed(x, y, z float64, r, g, b int, cand []uint8) int {
 	l0, l1, l2 := dot(&mRGBToLMS[0], x, y, z), dot(&mRGBToLMS[1], x, y, z), dot(&mRGBToLMS[2], x, y, z)
 	const side = blockSide + 1
-	fa, fb := &m.corner[(r*side+g)*side+b], &m.corner[((r+1)*side+g+1)*side+b+1]
+	c := blockCorners()
+	fa, fb := &c[(r*side+g)*side+b], &c[((r+1)*side+g+1)*side+b+1]
 	var lo, hi [3]float64
 	lo[0], hi[0] = rootBounds(l0, fa, fb, 0)
 	lo[1], hi[1] = rootBounds(l1, fa, fb, 1)
@@ -218,9 +180,7 @@ func nearestIn(px oklab, pal []oklab, cand []uint8) int {
 // min returns the lowest value of the distance difference over the root box
 // lo to hi (ADR 9 item 8c).
 func (p *pairBound) min(lo, hi *[3]float64) float64 {
-	s := float64(p.pos[0]*lo[0]) + float64(p.pos[1]*lo[1]) + float64(p.pos[2]*lo[2])
-	t := float64(p.neg[0]*hi[0]) + float64(p.neg[1]*hi[1]) + float64(p.neg[2]*hi[2])
-	return p.b + s + t
+	return p.b + float64(0.5*(dot(&p.grad, lo[0]+hi[0], lo[1]+hi[1], lo[2]+hi[2])-dot(&p.size, hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2])))
 }
 
 // pairBounds returns, at index i*len(plab)+j, the distance difference of
@@ -242,9 +202,9 @@ func pairBounds(plab []oklab) []pairBound {
 					a[m] = math.FMA(g, mLMSToLab[ax][m], a[m])
 				}
 			}
-			// Step 2: Split the gradient by sign for the box minimum.
+			// Step 2: Store the gradient and its size.
 			for m := range 3 {
-				p.pos[m], p.neg[m] = max(a[m], 0), min(a[m], 0)
+				p.grad[m], p.size[m] = a[m], math.Abs(a[m])
 			}
 			out[i*k+j] = p
 		}

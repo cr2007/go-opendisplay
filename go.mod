@@ -16,6 +16,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/godbus/dbus/v5 v5.1.0
 	golang.org/x/image v0.48.0
+	golang.org/x/sys v0.50.0
 	tinygo.org/x/bluetooth v0.17.0
 )
 
@@ -46,7 +47,6 @@ require (
 	go.mitchellh.com/libghostty v0.0.0-20260920220152-31b65cdc24cf // indirect
 	golang.org/x/exp v0.0.0-20260727155853-b88d891fe743 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	tinygo.org/x/espradio v0.5.0 // indirect
 	tuios.dev/progstatus v0.1.0 // indirect

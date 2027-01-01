@@ -3,6 +3,7 @@ package imaging
 import (
 	"bytes"
 	"compress/zlib"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -118,12 +119,19 @@ func TestNormalize(t *testing.T) {
 }
 
 func TestNormalizeKeepsOpaqueRGBA(t *testing.T) {
-	opaque := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	opaque := image.NewRGBA(image.Rect(0, 0, 11, 3))
 	for i := range opaque.Pix {
 		opaque.Pix[i] = 0xff
 	}
 	if Normalize(opaque) != opaque {
 		t.Error("an opaque RGBA image is copied")
+	}
+	for i := 3; i < len(opaque.Pix); i += 4 {
+		opaque.Pix[i] = 0xfe
+		if Normalize(opaque) == opaque {
+			t.Errorf("an RGBA image with alpha 254 at byte %d is not composited", i)
+		}
+		opaque.Pix[i] = 0xff
 	}
 	clear := image.NewRGBA(image.Rect(0, 0, 4, 3))
 	if got := Normalize(clear); got == clear || got.Pix[3] != 0xff {
@@ -459,12 +467,14 @@ func TestCompress(t *testing.T) {
 	g := loadGolden(t)
 	write := os.Getenv("WRITE_GO_Z") == "1"
 	goTotal, pyTotal := 0, 0
+	all := sha256.New()
 	for _, c := range g.Zlib {
 		raw, err := os.ReadFile(filepath.Join("testdata/zlib", c.Name+".bin"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		z := Compress(raw)
+		all.Write(z)
 		if bits, ok := ZlibWindowBits(z); !ok || bits != FirmwareWindowBits {
 			t.Errorf("%s: header window %d bits (ok %v), want %d", c.Name, bits, ok, FirmwareWindowBits)
 		}
@@ -487,6 +497,9 @@ func TestCompress(t *testing.T) {
 		t.Logf("%-20s raw %6d  go %6d  python %6d  ratio %.3f", c.Name, c.Size, len(z), c.PythonSize, float64(len(z))/float64(c.PythonSize))
 		goTotal += len(z)
 		pyTotal += c.PythonSize
+	}
+	if got, want := fmt.Sprintf("%x", all.Sum(nil)), "e9c4e4ac9bac215cb3e5cdbc463f8906ca87868a17ae74d15fd05a8be14bed15"; got != want {
+		t.Errorf("the streams have the hash %s, want %s: Compress gives other bytes than before", got, want)
 	}
 	t.Logf("total go %d, python %d, ratio %.3f", goTotal, pyTotal, float64(goTotal)/float64(pyTotal))
 }
