@@ -130,7 +130,13 @@ The image pipeline must give the same panel bytes as py-opendisplay. Its referen
    - Read of six files, medians of A B B A on a busy host: 69 ms to 122 ms before, 17.2 ms to 19.5 ms now. Without the assembly, a read took about 41 % more time than with it (prototype).
    - `FuzzDecode` compares it with image/png, for files and for DEFLATE streams in a right file. Use `-fuzzminimizetime 5x`.
    - Not kept: three literals for each entry (0.6 % less time), tables of 11 or 13 bits (0.3 % and 1.3 % more), copies of 16 bytes (0.3 % less), literal steps without a branch (2 % to 5 % more).
-26. **Rules for assembly (2027-01-01).** Each assembly function has a plain Go twin that gives the same bytes. The build tag `purego` and each other CPU use the twin, so the 386, ARM and RISC-V jobs of CI test it. Go checks the lengths before each call, because assembly has no bounds checks. AVX2 code looks at the CPU at run time (golang.org/x/sys/cpu, which was an indirect module before).
+26. **Own JPEG reader (2027-01-01).** `internal/fastjpeg` reads baseline files of 8 bits: grey, 4:2:0, 4:2:2 and 4:4:4. It gives the same samples as image/jpeg of Go 1.27.5, or it gives up, and image.Decode reads the file as before. Progressive files, other layouts and each fault go that way.
+   - One table lookup of 11 bits gives the run, the size and, for a short code, the value of a coefficient. The transform keeps the integer steps of image/jpeg, and `idctAVX2` does eight rows or columns at once. A block with only the first coefficient is one flat value.
+   - It allocates at most 260 bytes for each byte of the file, plus 50 KB (`TestDecodeAllocatesForTheData` in that package).
+   - Read of six photos of 1600x1200, sum of the medians of A B B A on a busy host: 177.9 ms to 42.5 ms. Without AVX2 the time is 57 % lower than before.
+   - If a later Go changes the steps of its transform, `FuzzDecode` fails. The reader then still gives the pictures of Go 1.27.5.
+   - Not kept: two symbols for each refill (0.9 % more time), all blocks of a unit before the transform (0.7 % more), a skip of empty rows in the plain transform (5 % more), tables of 9 bits (7.6 % more) and of 12 bits (0.5 % more).
+27. **Rules for assembly (2027-01-01).** Each assembly function has a plain Go twin that gives the same bytes. The build tag `purego` and each other CPU use the twin, so the 386, ARM and RISC-V jobs of CI test it. Go checks the lengths before each call, because assembly has no bounds checks. AVX2 code looks at the CPU at run time (golang.org/x/sys/cpu, which was an indirect module before).
 ## Consequences
 
 - A change to float code needs the arm64 FMA check and the golden tests.

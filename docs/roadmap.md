@@ -87,7 +87,6 @@ No item in this table can be finished before the test display runs firmware 3.x.
 
 | # | Item | Today |
 |---|---|---|
-| 23 | Shrink the photo on one processor core | Go needs 31.6 ms and Python 18.2 ms. With all cores Go is faster (10.9 against 19.4 ms). |
 | 24 | The slow search (`dbs`) | One core: Go 690 ms, Python 520 ms. All cores: Go 254 ms, Python 184 ms. |
 
 ### 5. Tests and upstream
@@ -102,6 +101,9 @@ No item in this table can be finished before the test display runs firmware 3.x.
 - [x] Detect a disconnect that the display starts. On Linux, tinygo bluetooth reports only disconnects that this program starts, so the BLE transport watches the BlueZ `Connected` property.
 - [x] Reconnect after a dropped link: `shell` and `serve` connect again before the next command. Checked on the display with a reboot that the client did not ask for.
 - [x] Research a shorter BLE connection interval. Result: a program without root cannot set it on Linux, and 2.x firmware asks for none. The lever is the firmware. See [roadmap-research.md](roadmap-research.md) section 1.
+
+**Speed**
+- [x] Shrink the photo on one processor core (item 23): 16.3 ms before, 2.7 ms now, with AVX2 on amd64. Python needs 18.2 ms. See [ADR 9](adr/0009-image-pipeline-parity.md), item 10f.
 
 **CLI**
 - [x] `opendisplay shell`: an interactive prompt that connects once and runs commands on the same link.
