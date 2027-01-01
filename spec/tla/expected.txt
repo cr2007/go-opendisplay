@@ -6,6 +6,9 @@ BuzzFix pass 37662
 BuzzHeld NoHeldOnLink
 BuzzNewLink NoHeldTone
 BuzzStop SilentAfterStop
+Crew pass 213737
+CrewAnyOrder InOrder
+CrewSilent Ends
 Keys pass 16119
 KeysCheck Kept
 KeysEarly Opens

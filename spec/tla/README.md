@@ -48,6 +48,9 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | | `KeysNoDirSync.cfg` | Fails (open, Windows only): no folder sync, so a power loss just after a claim can lose the new key. |
 | | `KeysReorder.cfg` | Fails (open): POSIX lets a file system keep a late rename and lose an earlier one. A stop just after a rename, then a new rotation and a power loss, can then lose the key. File systems with an ordered journal, such as ext4, do not do this. |
 | | `KeysReorderFix.cfg` | Passes: a folder sync before each rename too. |
+| `Crew.tla`: the JPEG reader with several threads, and the lock that they share (`internal/fastjpeg`) | `Crew.cfg` | Passes: the parts join in order, two threads never hold one buffer, each good part is painted one time, and no thread waits with no end. |
+| | `CrewSilent.cfg` | Fails on purpose: when a thread gives back its part and wakes nobody, another thread waits with no end. |
+| | `CrewAnyOrder.cfg` | Fails on purpose: when any part can join, a part joins before the one before it. |
 | `Parts.tla`: the PNG reader with two threads, and the buffers that go round between them (`internal/fastpng`) | `Parts.cfg` | Passes: the rows come in order, the caller never writes to a buffer that the second goroutine still needs, a fault in the file or in a filter gives `false`, and each call ends with no goroutine left. |
 | | `PartsOne.cfg` | Fails on purpose: with one buffer, the copy of the window reads the buffer that it writes. |
 | | `PartsStop.cfg` | Fails on purpose: when the second goroutine ends at a fault, the caller waits with no end. |
