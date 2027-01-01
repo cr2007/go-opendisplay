@@ -11,8 +11,6 @@ import (
 	"math"
 	"math/bits"
 	"slices"
-
-	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
 // Mode is a dithering algorithm. The zero value is Burkes, the default.
@@ -99,7 +97,7 @@ func Dither(img image.Image, p Palette, o Options) (*image.Paletted, error) {
 	// Step 1: Map the pixels: with o.Snap, a paletted image of inks by its palette, else as RGB.
 	pix := snapPaletted(img, p, o)
 	if pix == nil {
-		pix = ditherRGB(toRGB(img), w, h, p, o)
+		pix = ditherRGB(img, w, h, p, o)
 	}
 	return &image.Paletted{Pix: pix, Stride: w, Rect: image.Rect(0, 0, w, h), Palette: p.Preview()}, nil
 }
@@ -116,10 +114,8 @@ func snapPaletted(img image.Image, p Palette, o Options) []uint8 {
 		n := color.NRGBAModel.Convert(c).(color.NRGBA)
 		rgb[3*i], rgb[3*i+1], rgb[3*i+2] = n.R, n.G, n.B
 	}
-	ink := snapMask(rgb, p)
-	if ink == nil {
-		return nil
-	}
+	ink := make([]uint16, len(src.Palette))
+	snapMask(ink, rgb, p)
 	for i, c := range src.Palette {
 		if _, _, _, a := c.RGBA(); a != 0xffff {
 			ink[i] = 0
@@ -184,14 +180,14 @@ func checkDBS(d DBSParams) error {
 	return nil
 }
 
-// toRGB returns the pixels of img as RGB bytes, with alpha put on white.
-func toRGB(img image.Image) []byte {
+// toRGB puts the rows of img from y0 on into pix as RGB bytes, with alpha on white.
+func toRGB(pix []byte, img image.Image, y0 int) {
 	b := img.Bounds()
 	w := b.Dx()
-	pix := make([]byte, 3*w*b.Dy())
 	rgba, _ := img.(*image.RGBA)
-	for y := range b.Dy() {
-		row := pix[3*w*y:][:3*w]
+	for y := y0; len(pix) > 0; y++ {
+		row := pix[:3*w]
+		pix = pix[3*w:]
 		if rgba != nil && opaqueRow(row, rgba.Pix[y*rgba.Stride:][:4*w]) {
 			continue
 		}
@@ -207,7 +203,6 @@ func toRGB(img image.Image) []byte {
 			}
 		}
 	}
-	return pix
 }
 
 // opaqueRow copies the RGBA pixels of src to the RGB pixels of dst. It returns
@@ -237,24 +232,24 @@ func needsPreprocess(o Options) bool {
 		o.Shadows > 0 || o.Highlights > 0 || o.Tone > 0 || o.Gamut > 0
 }
 
-// snapMask returns, for each pixel, 1 plus the index of the ink whose nominal
-// colour it has, or 0. It returns nil when p has no ink (ADR 9 item 8i).
-func snapMask(pix []byte, p Palette) []uint16 {
-	var has [3][256]uint64
-	inks := false
+// inkBits sets bit i%64 of the word for each channel and value that the ink i has.
+func inkBits(has *[3][256]uint64, p Palette) {
 	for i, e := range p.entries {
 		if e.isInk() {
-			inks = true
 			for c, v := range e.nominal {
 				has[c][v] |= 1 << (i % 64)
 			}
 		}
 	}
-	if !inks {
-		return nil
-	}
-	mask := make([]uint16, len(pix)/3)
-	red := &has[0]
+}
+
+// snapMask sets mask, for each pixel, to 1 plus the index of the ink whose nominal
+// colour it has, and does not change the other values. It reports false when no pixel can
+// have such a colour (ADR 9 item 8i).
+func snapMask(mask []uint16, pix []byte, p Palette) (found bool) {
+	var has [3][256]uint64
+	inkBits(&has, p)
+	red, last, ink := &has[0], [3]uint8{}, uint16(0)
 	for i := 0; i < len(mask); {
 		q := pix[3*i:]
 		if len(q) >= 12 && red[q[0]]|red[q[3]]|red[q[6]]|red[q[9]] == 0 {
@@ -262,11 +257,14 @@ func snapMask(pix []byte, p Palette) []uint16 {
 			continue
 		}
 		if h := red[q[0]] & has[1][q[1]] & has[2][q[2]]; h != 0 {
-			mask[i] = inkIn(h, [3]uint8(q), p.entries)
+			if c := [3]uint8(q); !found || c != last {
+				last, ink, found = c, inkIn(h, c, p.entries), true
+			}
+			mask[i] = ink
 		}
 		i++
 	}
-	return mask
+	return found
 }
 
 // inkIn returns 1 plus the index of the ink with the nominal colour c, or 0.
@@ -282,84 +280,42 @@ func inkIn(h uint64, c [3]uint8, entries []paletteEntry) uint16 {
 	return 0
 }
 
-func ditherRGB(pix []byte, w, h int, p Palette, o Options) []uint8 {
-	var snap []uint16
-	if o.Snap {
-		snap = snapMask(pix, p)
-	}
-	if all := allSnapped(snap); all != nil {
-		return all
-	}
-	// Step 1: Preprocess the pixels for the options and the ink anchors.
-	var anchors []anchor
-	if o.Anchor {
-		anchors = anchorMapping(p)
-	}
-	if needsPreprocess(o) || anchors != nil {
-		pix = preprocess(pix, p, o, anchors)
-	}
-	idx := dispatch(pix, w, h, p.srgb, snap, o)
-	if o.DBS != nil {
-		dbsRefine(pix, w, h, p.srgb, idx, snap, *o.DBS)
-	}
-	return idx
-}
-
-// allSnapped returns the ink index of each pixel of snap, or nil when snap is
-// nil or a pixel has no ink.
-func allSnapped(snap []uint16) []uint8 {
-	if snap == nil || slices.Contains(snap, 0) {
-		return nil
-	}
-	all := make([]uint8, len(snap))
-	for i, s := range snap {
-		all[i] = uint8(s - 1)
-	}
-	return all
-}
-
-// preprocess returns pix after the exposure, saturation, shadow, highlight, tone,
-// anchor and gamut steps of o, in parallel chunks.
-func preprocess(pix []byte, p Palette, o Options, anchors []anchor) []byte {
+// preprocess puts pix through the exposure, saturation, shadow, highlight, tone,
+// anchor and gamut steps of o. lin is scratch space for the pixels.
+func preprocess(pix []byte, lin [][3]float64, p Palette, o Options, anchors []anchor) {
 	pal := make([][3]float64, len(p.srgb))
 	for i, c := range p.srgb {
 		pal[i] = linearRGB(c)
 	}
-	n := len(pix) / 3
-	lin := make([][3]float64, n)
-	out := make([]byte, 3*n)
-	par.For(n, func(lo, hi int) {
-		lin := lin[lo:hi]
-		for i := range lin {
-			j := 3 * (lo + i)
-			lin[i] = linearRGB([3]uint8{pix[j], pix[j+1], pix[j+2]})
-		}
-		applyExposure(lin, o.Exposure)
-		adjustSaturation(lin, o.Saturation)
-		applyShadowsHighlights(lin, o.Shadows, o.Highlights)
-		compressDynamicRange(lin, pal, math.Min(o.Tone, 1))
-		if anchors != nil {
-			anchorMap(lin, anchors)
-		}
-		gamutCompress(lin, pal, math.Min(o.Gamut, 1))
-		for i, c := range lin {
-			j := 3 * (lo + i)
-			out[j], out[j+1], out[j+2] = linearToByte(c[0]), linearToByte(c[1]), linearToByte(c[2])
-		}
-	})
-	return out
+	lin = lin[:len(pix)/3]
+	for i := range lin {
+		lin[i] = linearRGB([3]uint8(pix[3*i:]))
+	}
+	applyExposure(lin, o.Exposure)
+	adjustSaturation(lin, o.Saturation)
+	applyShadowsHighlights(lin, o.Shadows, o.Highlights)
+	compressDynamicRange(lin, pal, math.Min(o.Tone, 1))
+	if anchors != nil {
+		anchorMap(lin, anchors)
+	}
+	gamutCompress(lin, pal, math.Min(o.Gamut, 1))
+	for i, c := range lin {
+		pix[3*i], pix[3*i+1], pix[3*i+2] = linearToByte(c[0]), linearToByte(c[1]), linearToByte(c[2])
+	}
 }
 
-func dispatch(pix []byte, w, h int, pal [][3]uint8, snap []uint16, o Options) []uint8 {
+type matchRows func(y0 int, out []uint8, pix []byte, snap []uint16)
+
+func dispatch(w int, pal [][3]uint8, o Options) matchRows {
 	switch o.Mode {
 	case None:
-		return directMatch(pix, pal, snap)
+		return directMatch(pal)
 	case Ordered:
-		return orderedDither(pix, w, pal, snap)
+		return orderedDither(w, pal)
 	case Dizzy:
-		return dizzyDither(pix, w, h, pal, snap)
+		return func(int, []uint8, []byte, []uint16) {}
 	}
-	return errorDiffusion(pix, w, h, pal, snap, kernels[o.Mode], o.Serpentine)
+	return errorDiffusion(w, pal, kernels[o.Mode], o.Serpentine)
 }
 
 func paletteLab(pal [][3]uint8) []oklab {
@@ -377,23 +333,23 @@ var bayer4 = [4][4]float64{
 	{0.46875, -0.03125, 0.34375, -0.15625},
 }
 
-func directMatch(pix []byte, pal [][3]uint8, snap []uint16) []uint8 {
-	out := make([]uint8, len(pix)/3)
+func directMatch(pal [][3]uint8) matchRows {
 	m := newMatcher(paletteLab(pal))
-	for i := range out {
-		if snap != nil && snap[i] != 0 {
-			out[i] = uint8(snap[i] - 1)
-			continue
+	return func(_ int, out []uint8, pix []byte, snap []uint16) {
+		for i := range out {
+			if snap != nil && snap[i] != 0 {
+				out[i] = uint8(snap[i] - 1)
+				continue
+			}
+			p := (*[3]uint8)(pix[3*i:])
+			out[i] = m.match(colorKey(p[0], p[1], p[2]))
 		}
-		p := (*[3]uint8)(pix[3*i:])
-		out[i] = m.match(colorKey(p[0], p[1], p[2]))
 	}
-	return out
 }
 
 // orderedDither maps each pixel to its nearest entry after a 4x4 Bayer
 // threshold. A gray palette gets a smaller threshold.
-func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16) []uint8 {
+func orderedDither(w int, pal [][3]uint8) matchRows {
 	spread := 1.0
 	gray := len(pal) >= 3
 	for _, c := range pal {
@@ -411,18 +367,18 @@ func orderedDither(pix []byte, w int, pal [][3]uint8, snap []uint16) []uint8 {
 			blocks[t][v] = linearBlock(luts[t][v])
 		}
 	}
-	out := make([]uint8, len(pix)/3)
 	m := newMatcher(paletteLab(pal))
-	for i := range out {
-		if snap != nil && snap[i] != 0 {
-			out[i] = uint8(snap[i] - 1)
-			continue
+	return func(y0 int, out []uint8, pix []byte, snap []uint16) {
+		for i := range out {
+			if snap != nil && snap[i] != 0 {
+				out[i] = uint8(snap[i] - 1)
+				continue
+			}
+			t := ((y0+i/w)%4)*4 + i%w%4
+			lut, blk, p := &luts[t], &blocks[t], pix[3*i:][:3]
+			out[i] = uint8(m.nearestAt(lut[p[0]], lut[p[1]], lut[p[2]], int(blk[p[0]]), int(blk[p[1]]), int(blk[p[2]])))
 		}
-		t := (i/w%4)*4 + i%w%4
-		lut, blk, p := &luts[t], &blocks[t], pix[3*i:][:3]
-		out[i] = uint8(m.nearestAt(lut[p[0]], lut[p[1]], lut[p[2]], int(blk[p[0]]), int(blk[p[1]]), int(blk[p[2]])))
 	}
-	return out
 }
 
 type kernelTap struct {
@@ -465,32 +421,30 @@ func workBuffer(pix []byte) []float64 {
 
 // errorDiffusion maps each pixel to its nearest entry and spreads the error by
 // kernel. A pixel adds its incoming errors in the order of ADR 9 item 8j.
-func errorDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kernel []kernelTap, serpentine bool) []uint8 {
+func errorDiffusion(w int, pal [][3]uint8, kernel []kernelTap, serpentine bool) matchRows {
 	// Step 1: Make a ring of three error rows, with two zero pixels at each end of a row.
 	d, taps := newDiffuser(pal, kernel)
 	stride := 3 * (w + 4)
 	errs := make([]float64, 3*stride)
 	sums := make([]float64, stride+1)
-	out := make([]uint8, w*h)
-	skip := snap
-	if snap == nil {
-		skip = make([]uint16, w)
-	}
+	none := make([]uint16, w)
 	fast := newLanes(w, pal, kernel, serpentine)
-	for y := range h {
-		if snap != nil {
-			skip = snap[y*w:]
+	return func(y int, out []uint8, pix []byte, snap []uint16) {
+		for ; len(out) > 0; y++ {
+			skip := none
+			if snap != nil {
+				skip, snap = snap[:w], snap[w:]
+			}
+			// Step 2: Match the row in parts, if that is possible.
+			if !fast.row(out[:w], pix[:3*w], skip, errs, y) {
+				// Step 3: Add the errors of the earlier rows to the pixels of the row.
+				addTaps(sums[6:][:3*w], pix[:3*w], errs, y, stride, taps, serpentine)
+				// Step 4: Match the pixels one by one.
+				d.row(out[:w], sums, errs[y%3*stride:][:stride], skip, serpentine && y%2 == 1)
+			}
+			out, pix = out[w:], pix[3*w:]
 		}
-		// Step 2: Match the row in parts, if that is possible.
-		if fast.row(out[y*w:][:w], pix[3*y*w:][:3*w], skip[:w], errs, y) {
-			continue
-		}
-		// Step 3: Add the errors of the earlier rows to the pixels of the row.
-		addTaps(sums[6:][:3*w], pix[3*y*w:][:3*w], errs, y, stride, taps, serpentine)
-		// Step 4: Match the pixels one by one.
-		d.row(out[y*w:][:w], sums, errs[y%3*stride:][:stride], skip[:w], serpentine && y%2 == 1)
 	}
-	return out
 }
 
 type diffuser struct {

@@ -133,7 +133,8 @@ func FuzzGatherMatchesScatter(f *testing.F) {
 			}
 		}
 		kernel := kernels[modes[int(mode)%len(modes)]]
-		got := errorDiffusion(pix, w, h, pal, snap, kernel, serpentine)
+		got := make([]uint8, w*h)
+		errorDiffusion(w, pal, kernel, serpentine)(0, got, pix, snap)
 		if want := scatterDiffusion(pix, w, h, pal, snap, kernel, serpentine); !slices.Equal(got, want) {
 			t.Fatalf("%dx%d, mode %d, serpentine %v: the gather differs from the scatter", w, h, int(mode)%len(modes), serpentine)
 		}

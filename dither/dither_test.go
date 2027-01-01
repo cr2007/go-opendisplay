@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -208,7 +209,8 @@ func TestLoadPaletteErrors(t *testing.T) {
 func TestAlphaOnWhite(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 3, 1))
 	copy(img.Pix, []byte{10, 20, 30, 255, 0, 0, 0, 0, 100, 0, 200, 128})
-	got := toRGB(img)
+	got := make([]byte, 9)
+	toRGB(got, img, 0)
 	want := []byte{10, 20, 30, 255, 255, 255, 177, 127, 227}
 	if !bytes.Equal(got, want) {
 		t.Errorf("toRGB = %v, want %v", got, want)
@@ -242,6 +244,24 @@ func TestDitherRejectsBadOptions(t *testing.T) {
 	movedToOrigin := err == nil && out.Bounds() == image.Rect(0, 0, 2, 1) && len(out.Palette) == p.Len()
 	if !movedToOrigin {
 		t.Errorf("Dither on an offset image: %v, %v", out.Bounds(), err)
+	}
+}
+
+// TestDitherPanicsOnTheCaller gives Dither images that are not whole. The caller must be
+// able to recover, so the panic must not be in another goroutine.
+func TestDitherPanicsOnTheCaller(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	r := image.Rect(0, 0, 400, 300)
+	pix := make([]byte, 4*400*300-1)
+	for _, img := range []image.Image{&image.RGBA{Pix: pix, Stride: 1600, Rect: r}, &image.NRGBA{Pix: pix, Stride: 1600, Rect: r}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%T that is not whole gave no panic", img)
+				}
+			}()
+			_, _ = Dither(img, loadTestPalette(t, "ideal_bwr.json"), DefaultOptions())
+		}()
 	}
 }
 
