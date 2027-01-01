@@ -409,13 +409,23 @@ func vRow(p, q []byte, acc []uint64, kk []int32, rows [][]uint64) {
 	}
 }
 
+// spread runs f on parts of 0 to n, on 4 threads at most. It makes out from in, and
+// stays on one thread when both are small.
+func spread(out *image.RGBA, in picture, n int, f func(lo, hi int)) {
+	parts := min(n, 4)
+	if int64(in.w)*int64(in.h)+int64(len(out.Pix)/4) < 1<<15 {
+		parts = 1
+	}
+	par.For(parts, func(lo, hi int) { f(lo*n/parts, hi*n/parts) })
+}
+
 // passH filters h rows of in to w pixels each, from the source row offset.
 func passH(in picture, w, h, offset int, f filter) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	if fastPass(out, in, offset, f, filter{}) {
 		return out
 	}
-	par.For(h, func(y0, y1 int) {
+	spread(out, in, h, func(y0, y1 int) {
 		pair, buf := make([]uint64, 3*in.w), in.buffer()
 		for y := y0; y < y1; y += 2 {
 			next := min(y+1, y1-1)
@@ -451,7 +461,7 @@ func passHV(in picture, w, h, offset int, fh, fv filter) *image.RGBA {
 	if fastPass(out, in, offset, fh, fv) {
 		return out
 	}
-	par.For(h, func(y0, y1 int) { ringRows(out, in, y0, y1, offset, fh, fv) })
+	spread(out, in, h, func(y0, y1 int) { ringRows(out, in, y0, y1, offset, fh, fv) })
 	return out
 }
 
@@ -469,7 +479,7 @@ func passV(in picture, h int, f filter) *image.RGBA {
 		return out
 	}
 	src := in.whole()
-	par.For((w+stripW-1)/stripW, func(s0, s1 int) {
+	spread(out, in, (w+stripW-1)/stripW, func(s0, s1 int) {
 		for x := s0 * stripW; x < min(s1*stripW, w); x += stripW {
 			strip := image.Rect(x, 0, min(x+stripW, w), max(h, in.h))
 			ringRows(out.SubImage(strip).(*image.RGBA), pixels(src.SubImage(strip).(*image.RGBA)), 0, h, 0, filter{}, f)

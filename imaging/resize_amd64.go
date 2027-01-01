@@ -6,8 +6,6 @@ import (
 	"image"
 
 	"golang.org/x/sys/cpu"
-
-	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
 var hasAVX2 = cpu.X86.HasAVX2
@@ -146,7 +144,7 @@ func fastPass(out *image.RGBA, in picture, offset int, fh, fv filter) bool {
 		}
 	}
 	if fv.ksize == 0 {
-		par.For(h, func(y0, y1 int) {
+		spread(out, in, h, func(y0, y1 int) {
 			buf := in.buffer()
 			for y := y0; y < y1; y += 2 {
 				next := min(y+1, y1-1)
@@ -157,7 +155,7 @@ func fastPass(out *image.RGBA, in picture, offset int, fh, fv filter) bool {
 		return true
 	}
 	vt := newVTaps(fv, h)
-	par.For(h, func(y0, y1 int) { fastRing(out, in, y0, y1, offset, ht, fv, vt) })
+	spread(out, in, h, func(y0, y1 int) { fastRing(out, in, y0, y1, offset, ht, fv, vt) })
 	return true
 }
 
