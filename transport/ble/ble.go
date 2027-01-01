@@ -564,17 +564,8 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
-	dev, err := connectWithin(ctx, func() (bluetooth.Device, error) {
-		if err := enable(); err != nil {
-			return bluetooth.Device{}, err
-		}
-		if !shared {
-			if err := linkUp(f.addr); err != nil {
-				return bluetooth.Device{}, err
-			}
-		}
-		return linked(connectTinygo(f.addr))
-	}, func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = d.Disconnect() })
+	dev, err := connectWithin(ctx, func() (bluetooth.Device, error) { return link(f.addr, shared) },
+		func() { cancelConnect(f.addr) }, func(d bluetooth.Device) { _ = hangUp(d) })
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", f.Address, err)
 	}
@@ -584,17 +575,45 @@ func connectOnce(ctx context.Context, f Found) (*Conn, error) {
 	track(c)
 	if err := c.setup(ctx); err != nil {
 		untrack(c)
-		_ = disconnectWithin(dev.Disconnect)
+		_ = disconnectWithin(func() error { return hangUp(dev) })
 		return nil, err
 	}
 	c.stop = watch(c)
 	return c, nil
 }
 
-// connectTinygo connects tinygo to addr. tinygo panics when the D-Bus connection closes
-// in the connect. That gives an error here: the link ends, and the next connect starts
-// the adapter again (ADR 8 item 38).
-func connectTinygo(addr bluetooth.Address) (dev bluetooth.Device, err error) {
+// link connects BlueZ and tinygo to addr. BlueZ can keep the link when the D-Bus connection
+// closes in the connect, so link then ends it (ADR 8 item 38).
+func link(addr bluetooth.Address, shared bool) (dev bluetooth.Device, err error) {
+	a, err := newAdapter()
+	if err != nil {
+		return dev, err
+	}
+	defer func() {
+		if err != nil && !refused(err) {
+			cancelConnect(addr)
+		}
+	}()
+	if !shared {
+		if err := linkUp(addr); err != nil {
+			return dev, err
+		}
+	}
+	return linked(connectTinygo(a, addr))
+}
+
+// hangUp ends the link of dev, on a new D-Bus connection when BlueZ gave no answer.
+func hangUp(dev bluetooth.Device) error {
+	err := dev.Disconnect()
+	if err != nil && !refused(err) {
+		cancelConnect(dev.Address)
+	}
+	return err
+}
+
+// connectTinygo connects a to addr. tinygo panics when the D-Bus connection closes in the
+// connect. That gives an error here (ADR 8 item 38).
+func connectTinygo(a *bluetooth.Adapter, addr bluetooth.Address) (dev bluetooth.Device, err error) {
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -603,13 +622,9 @@ func connectTinygo(addr bluetooth.Address) (dev bluetooth.Device, err error) {
 		if e, ok := r.(runtime.Error); !ok || e.Error() != "close of closed channel" {
 			panic(r)
 		}
-		enableMu.Lock()
-		enabled = false
-		enableMu.Unlock()
-		cancelConnect(addr)
 		err = errors.New("the D-Bus connection closed in the connect")
 	}()
-	return adapter.Connect(addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
+	return a.Connect(addr, bluetooth.ConnectionParams{ConnectionTimeout: bluetooth.NewDuration(15 * time.Second)})
 }
 
 // linked gives dev, or an error when a connect gave neither a device nor an
@@ -626,20 +641,21 @@ var (
 	conns   = map[string]*Conn{}
 )
 
-var listenDrops = sync.OnceFunc(func() {
-	adapter.SetConnectionStateHandler(func(d bluetooth.Device, s bluetooth.ConnectionState) {
-		if s.Connected {
-			return
-		}
-		connsMu.Lock()
-		c, ok := conns[d.Address.String()]
-		delete(conns, d.Address.String())
-		connsMu.Unlock()
-		if ok {
-			c.shut()
-		}
-	})
-})
+var listenDrops = sync.OnceFunc(func() { adapter.SetConnectionStateHandler(onDrop) })
+
+// onDrop closes the link of d when s says that it dropped.
+func onDrop(d bluetooth.Device, s bluetooth.ConnectionState) {
+	if s.Connected {
+		return
+	}
+	connsMu.Lock()
+	c, ok := conns[d.Address.String()]
+	delete(conns, d.Address.String())
+	connsMu.Unlock()
+	if ok {
+		c.shut()
+	}
+}
 
 // track records c as the link of its address, so that a drop closes it.
 func track(c *Conn) {
@@ -801,7 +817,7 @@ func (c *Conn) disconnect() error {
 		if c.quiet != nil {
 			c.quiet()
 		}
-		return c.dev.Disconnect()
+		return hangUp(c.dev)
 	})
 	c.shut()
 	if dropped {

@@ -27,12 +27,37 @@ func call(ctx context.Context, o dbus.BusObject, method string, args ...any) *db
 	return c
 }
 
+// newAdapter starts a tinygo adapter on the present D-Bus connection. tinygo keeps that
+// connection, so each connect takes a new adapter (ADR 8 item 38).
+func newAdapter() (*bluetooth.Adapter, error) {
+	a := bluetooth.NewAdapter("hci0")
+	a.SetConnectionStateHandler(onDrop)
+	return a, a.Enable()
+}
+
+// refused reports whether err is an answer of BlueZ, and not a fault of the D-Bus connection.
+func refused(err error) bool {
+	var answer dbus.Error
+	return errors.As(err, &answer)
+}
+
+// linkDown reports whether the link of c is down, or its D-Bus connection is closed.
+func linkDown(c *Conn) bool {
+	up, err := c.dev.Connected()
+	if err != nil {
+		return !refused(err)
+	}
+	return !up
+}
+
 // watch closes c when BlueZ says that its device lost the link, or when the
-// signal channel closes. The function it gives stops the watch.
+// signal channel closes, or at once when it cannot watch. The function it gives
+// stops the watch.
 func watch(c *Conn) func() {
 	// Step 1: match the property changes of the device.
 	bus, err := dbus.SystemBus()
 	if err != nil {
+		c.shut()
 		return func() {}
 	}
 	path, owner := devicePath(c), bluezOwner(bus)
@@ -41,6 +66,7 @@ func watch(c *Conn) func() {
 	restart := []dbus.MatchOption{dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchInterface("org.freedesktop.DBus"),
 		dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, "org.bluez")}
 	if bus.AddMatchSignal(match...) != nil {
+		c.shut()
 		return func() {}
 	}
 	_ = bus.AddMatchSignal(restart...)
@@ -54,7 +80,7 @@ func watch(c *Conn) func() {
 			_ = bus.RemoveMatchSignal(match...)
 			_ = bus.RemoveMatchSignal(restart...)
 		}()
-		if ok, err := c.dev.Connected(); err == nil && !ok {
+		if linkDown(c) {
 			c.shut()
 			return
 		}
@@ -114,14 +140,16 @@ func linkUp(addr bluetooth.Address) error {
 	return nil
 }
 
-// cancelConnect asks BlueZ to stop a connect to addr. It waits 5 s at most.
+// cancelConnect asks BlueZ to stop a connect to addr, on a D-Bus connection of its own. It
+// waits disconnectGrace at most.
 func cancelConnect(addr bluetooth.Address) {
-	bus, err := dbus.SystemBus()
+	ctx, cancel := context.WithTimeout(context.Background(), disconnectGrace)
+	defer cancel()
+	bus, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
 	if err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	defer bus.Close()
 	_ = call(ctx, bus.Object("org.bluez", macPath(addr.MAC.String())), "org.bluez.Device1.Disconnect").Err
 }
 

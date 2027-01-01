@@ -8,6 +8,12 @@ import (
 	"tinygo.org/x/bluetooth"
 )
 
+// newAdapter gives the one adapter of this system, started.
+func newAdapter() (*bluetooth.Adapter, error) { return adapter, enable() }
+
+// refused gives true on this system, which has no D-Bus.
+func refused(error) bool { return true }
+
 // watch does nothing on this system.
 func watch(*Conn) func() { return func() {} }
 
