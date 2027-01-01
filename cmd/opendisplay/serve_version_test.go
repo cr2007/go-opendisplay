@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 // scriptedCall runs buzz through a serve that answers with the frames of stream.
@@ -52,6 +54,11 @@ func TestForwardNamesAServeOfAnotherBuild(t *testing.T) {
 }
 
 func TestForwardSaysThatAStartedCommandWasCut(t *testing.T) {
+	t.Cleanup(func() { dialUnix = net.DialTimeout })
+	dialUnix = func(network, path string, limit time.Duration) (net.Conn, error) {
+		c, err := net.DialTimeout(network, path, limit)
+		return &missedClose{Conn: c, t: t}, err
+	}
 	var b bytes.Buffer
 	_ = writeFrame(&b, frameVersion, []byte(clientVersion()))
 	_, ok, _, _, err := scriptedCall(t, b.Bytes())

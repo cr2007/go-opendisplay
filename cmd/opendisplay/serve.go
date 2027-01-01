@@ -184,13 +184,15 @@ func dial() (net.Conn, error) {
 	return dialSocket(path)
 }
 
+var dialUnix = net.DialTimeout
+
 // dialSocket connects to the serve socket at path. It refuses a socket of
 // another user: in the shared temp folder, anyone can make one.
 func dialSocket(path string) (net.Conn, error) {
 	if !ownSocket(path) {
 		return nil, fmt.Errorf("%s is missing or belongs to another user", path)
 	}
-	return net.DialTimeout("unix", path, time.Second)
+	return dialUnix("unix", path, time.Second)
 }
 
 // listenSocket listens on the serve socket path and replaces a stale socket
@@ -240,6 +242,8 @@ var keepAlive = time.Minute
 
 var writeTimeout = 5 * time.Second
 
+var readAgain = time.Second
+
 type timedConn struct{ net.Conn }
 
 // Write writes p within writeTimeout.
@@ -250,6 +254,18 @@ func (c timedConn) Write(p []byte) (int, error) {
 		_ = c.Close()
 	}
 	return n, err
+}
+
+// Read reads into p and starts the read again each readAgain, so that it also
+// ends when Windows loses the close of the other side for a read that waits.
+func (c timedConn) Read(p []byte) (int, error) {
+	for {
+		_ = c.SetReadDeadline(time.Now().Add(readAgain))
+		n, err := c.Conn.Read(p)
+		if n > 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+			return n, err
+		}
+	}
 }
 
 type request struct {
@@ -344,7 +360,7 @@ func (s *shell) handle(ctx context.Context, c net.Conn) {
 	if err == nil {
 		sigs := make(chan os.Signal, 1)
 		go func() {
-			_, _ = io.Copy(io.Discard, c)
+			_, _ = io.Copy(io.Discard, w)
 			sigs <- os.Interrupt
 		}()
 		defer context.AfterFunc(ctx, func() {
@@ -408,7 +424,7 @@ func forward(ctx context.Context, c *command, args []string, out, errOut io.Writ
 		return 0, true, lost()
 	}
 	// Step 4: copy the output until the exit code
-	r := bufio.NewReader(conn)
+	r := bufio.NewReader(timedConn{conn})
 	serveVersion := ""
 	for {
 		typ, p, err := readFrame(r)
