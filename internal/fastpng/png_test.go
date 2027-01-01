@@ -143,7 +143,7 @@ func rawRows(r *rand.Rand, size, h int, filter byte) []byte {
 }
 
 // FuzzDecode compares Decode with image/png for a file and for a deflate stream
-// in a right file, and two Paeth rows at once with one after the other.
+// in a right file, and the fast ways to undo a filter with the plain ones.
 func FuzzDecode(f *testing.F) {
 	r := rand.New(rand.NewPCG(1, 2))
 	blocks := map[byte]bool{}
@@ -189,27 +189,43 @@ func FuzzDecode(f *testing.F) {
 		if got, want := adler(1, data), adler32.Checksum(data); got != want {
 			t.Fatalf("the Adler-32 is %08x, want %08x", got, want)
 		}
-		samePairs(t, data, 3, 0xff<<24)
-		samePairs(t, data, 4, 0)
+		for _, w := range []int{1, 2, 7, 8, 9, len(data) / 20} {
+			sameRows(t, data, w, 3, 0xff<<24)
+			sameRows(t, data, w, 4, 0)
+		}
 	})
 }
 
-// samePairs cuts data into the row above and two rows, and compares paethPair
-// with paeth.
-func samePairs(t *testing.T, data []byte, channels int, alpha uint32) {
+// sameRows cuts data into the row above and four rows of w pixels. It compares
+// the ways to undo a filter of more rows or pixels at once with the plain code.
+func sameRows(t *testing.T, data []byte, w, channels int, alpha uint32) {
 	t.Helper()
-	w := (len(data) - 2*slack) / (pixel + 2*channels)
-	if w < 1 {
+	size, stride := 1+channels*w, pixel*w
+	if w < 1 || len(data) < stride+4*size+slack {
 		return
 	}
-	up, rows := data[:pixel*w], data[pixel*w:]
-	row, next := rows[:channels*w+slack], rows[channels*w:][:channels*w+slack]
-	got, want := make([]byte, 2*pixel*w), make([]byte, 2*pixel*w)
-	paethPair(got, up, row, next, channels, alpha)
-	paeth(want[:pixel*w], up, row, channels, alpha, 0)
-	paeth(want[pixel*w:], want[:pixel*w], next, channels, alpha, 0)
-	if !bytes.Equal(got, want) {
-		t.Fatalf("two rows of %d pixels with %d channels at once differ", w, channels)
+	blank, rows := make([]byte, 5*stride), data[stride:]
+	for i := range w {
+		binary.LittleEndian.PutUint32(blank[pixel*i:], binary.LittleEndian.Uint32(data[pixel*i:])|alpha)
+	}
+	want, pairs, four := bytes.Clone(blank), bytes.Clone(blank), bytes.Clone(blank)
+	for i := range 4 {
+		paeth(want[(i+1)*stride:][:stride], want[i*stride:], rows[i*size+1:], channels, alpha, 0)
+	}
+	for i := 0; i < 4; i += 2 {
+		paethPair(pairs[(i+1)*stride:][:2*stride], pairs[i*stride:][:stride], rows[i*size+1:], rows[(i+1)*size+1:], channels, alpha)
+	}
+	wrongFour := paethFour(four, rows, size, channels, alpha) && !bytes.Equal(four, want)
+	if wrongFour || !bytes.Equal(pairs, want) {
+		t.Fatalf("two or four rows of %d pixels with %d channels at once differ", w, channels)
+	}
+	for filter := 1; filter < 4; filter++ {
+		one, plain := make([]byte, stride), make([]byte, stride)
+		undoRow(one, blank[:stride], rows[1:], filter, channels, alpha)
+		plainRow(plain, blank[:stride], rows[1:], filter, channels, alpha)
+		if !bytes.Equal(one, plain) {
+			t.Fatalf("filter %d of a row of %d pixels with %d channels differs", filter, w, channels)
+		}
 	}
 }
 

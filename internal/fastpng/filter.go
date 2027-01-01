@@ -40,33 +40,51 @@ func (s *rows) write(p *part) bool {
 	return true
 }
 
-// undo writes the pixels of the first row in data, and gives the number of rows
-// that it did: 2 when it can do a pair at once, 0 for a bad filter.
+// undo writes the pixels of the first rows in data, and gives their number: 1 to
+// 4, or 0 for a bad filter.
 func (s *rows) undo(data []byte) int {
-	dst, filter, row := s.pix[s.y*s.stride:], data[0], data[1:]
-	one := dst[:s.stride]
+	one, filter, row := s.pix[s.y*s.stride:][:s.stride], data[0], data[1:]
 	switch {
 	case filter > 4:
 		return 0
 	case s.channels == 1:
 		undoBytes(one, s.up, row, filter)
 	case filter == 4:
-		two := s.y+1 < s.height && len(data)-slack >= 2*s.size
-		if two && data[s.size] == 4 {
-			paethPair(dst[:2*s.stride], s.up, row, row[s.size:], s.channels, s.alpha)
-			return 2
-		}
-		paeth(one, s.up, row, s.channels, s.alpha, 0)
+		return s.paeths(data)
 	case filter == 0:
 		widen(one, row, s.channels, s.alpha)
 	default:
-		widen(one, row, s.channels, 0)
-		unfilter[filter](one, s.up, s.alpha)
+		undoRow(one, s.up, row, int(filter), s.channels, s.alpha)
 	}
 	return 1
 }
 
+// paeths undoes the Paeth filter of the first rows in data, and gives their
+// number: 4 or 2 rows at once where that is possible.
+func (s *rows) paeths(data []byte) int {
+	n, dst := 1, s.pix[s.y*s.stride:]
+	for n < 4 && s.y+n < s.height && len(data)-slack >= (n+1)*s.size && data[n*s.size] == 4 {
+		n++
+	}
+	four := n == 4 && s.y > 0
+	if four && paethFour(s.pix[(s.y-1)*s.stride:][:5*s.stride], data, s.size, s.channels, s.alpha) {
+		return 4
+	}
+	if n > 1 {
+		paethPair(dst[:2*s.stride], s.up, data[1:], data[1+s.size:], s.channels, s.alpha)
+		return 2
+	}
+	paeth(dst[:s.stride], s.up, data[1:], s.channels, s.alpha, 0)
+	return 1
+}
+
 var unfilter = [4]func(dst, up []byte, left uint32){1: undoSub, 2: undoUp, 3: undoAverage}
+
+// plainRow undoes filter 1, 2 or 3 of a row.
+func plainRow(dst, up, row []byte, filter, channels int, alpha uint32) {
+	widen(dst, row, channels, 0)
+	unfilter[filter](dst, up, alpha)
+}
 
 // widen copies row to dst and gives each pixel of 3 bytes alpha as byte 4.
 func widen(dst, row []byte, channels int, alpha uint32) {
