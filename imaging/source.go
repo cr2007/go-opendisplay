@@ -326,22 +326,23 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	bounds := make([]int, outSize*2)
 	kk := make([]int32, outSize*ksize)
 	k := make([]float64, ksize)
-	seen := map[[2]float64]int{}
+	places := make([][2]float64, outSize)
+	period := 1
+	for period < outSize && float64(period)*scale != math.Trunc(float64(period)*scale) {
+		period++
+	}
 	for xx := range outSize {
 		center := float64(in0) + float64((float64(xx)+0.5)*scale)
 		xmin := max(int(center-support+0.5), 0)
 		xmax := min(int(center+support+0.5), inSize) - xmin
 		bounds[xx*2], bounds[xx*2+1] = xmin, xmax
 		// Step 2: copy the weights of an output pixel at the same exact place between its taps.
-		place := [2]float64{float64(xmin) - center, float64(xmax)}
+		places[xx] = [2]float64{float64(xmin) - center, float64(xmax)}
 		fine := float64(center * 1024)
-		exact := fine == math.Trunc(fine)
-		if same, ok := seen[place]; ok && exact {
-			copy(kk[xx*ksize:][:xmax], kk[same*ksize:])
+		samePlace := xx >= period && places[xx] == places[xx-period] && fine == math.Trunc(fine)
+		if samePlace {
+			copy(kk[xx*ksize:][:xmax], kk[(xx-period)*ksize:])
 			continue
-		}
-		if exact {
-			seen[place] = xx
 		}
 		weights(kk[xx*ksize:][:xmax], k, xmin, center, 1.0/filterscale)
 	}
