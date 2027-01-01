@@ -281,33 +281,47 @@ func coeffs(inSize int, in0, in1 float32, outSize int) (int, []int, []int32) {
 	bounds := make([]int, outSize*2)
 	kk := make([]int32, outSize*ksize)
 	k := make([]float64, ksize)
-	inv := 1.0 / filterscale
-	// Step 2: make the weights of each output pixel.
+	seen := map[[2]float64]int{}
 	for xx := range outSize {
 		center := float64(in0) + float64((float64(xx)+0.5)*scale)
-		ww := 0.0
 		xmin := max(int(center-support+0.5), 0)
 		xmax := min(int(center+support+0.5), inSize) - xmin
-		for x := range xmax {
-			wt := lanczos(float64(float64(x+xmin)-center+0.5) * inv)
-			k[x] = wt
-			ww += wt
-		}
-		// Step 2.1: normalise to fixed point.
-		for x := range xmax {
-			if ww != 0 {
-				k[x] /= ww
-			}
-			v := float64(k[x] * (1 << precBits))
-			if k[x] < 0 {
-				kk[xx*ksize+x] = int32(-0.5 + v)
-			} else {
-				kk[xx*ksize+x] = int32(0.5 + v)
-			}
-		}
 		bounds[xx*2], bounds[xx*2+1] = xmin, xmax
+		// Step 2: copy the weights of an output pixel at the same exact place between its taps.
+		place := [2]float64{float64(xmin) - center, float64(xmax)}
+		fine := float64(center * 1024)
+		exact := fine == math.Trunc(fine)
+		if same, ok := seen[place]; ok && exact {
+			copy(kk[xx*ksize:][:xmax], kk[same*ksize:])
+			continue
+		}
+		if exact {
+			seen[place] = xx
+		}
+		weights(kk[xx*ksize:][:xmax], k, xmin, center, 1.0/filterscale)
 	}
 	return ksize, bounds, kk
+}
+
+// weights puts the weights of the input pixels from xmin on into kk, in fixed point,
+// for an output pixel at center. k is scratch space.
+func weights(kk []int32, k []float64, xmin int, center, inv float64) {
+	ww := 0.0
+	for x := range kk {
+		k[x] = lanczos(float64(float64(x+xmin)-center+0.5) * inv)
+		ww += k[x]
+	}
+	for x := range kk {
+		if ww != 0 {
+			k[x] /= ww
+		}
+		v := float64(k[x] * (1 << precBits))
+		if k[x] < 0 {
+			kk[x] = int32(-0.5 + v)
+		} else {
+			kk[x] = int32(0.5 + v)
+		}
+	}
 }
 
 const laneInit = (1<<(precBits-1) + 256<<precBits) * (1 + 1<<32)

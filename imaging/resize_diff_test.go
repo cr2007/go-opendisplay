@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/internal/par"
@@ -109,6 +110,27 @@ func TestOnePassMatchesOldPass(t *testing.T) {
 		ks, b, k = coeffs(inH, 0, float32(inH), h)
 		if got, want := passV(in, h, filter{ks, b, k}), oldPassV(in, inW, h, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("columns of %dx%d to %d rows: pixels differ", inW, inH, h)
+		}
+	}
+}
+
+// TestCoeffsReuseIsExact compares each output pixel with weights made for it alone,
+// also for scales that come back to the same place after some pixels.
+func TestCoeffsReuseIsExact(t *testing.T) {
+	r := rand.New(rand.NewPCG(8, 9))
+	for range 500 {
+		out := 1 + r.IntN(200)
+		in := max(out*(1+r.IntN(20))/4, 1)
+		in0 := float32(r.IntN(2*in)) / 4
+		in1 := in0 + max((float32(in)-in0)/float32(1+r.IntN(2)), 0.25)
+		ks, b, kk := coeffs(in, in0, in1, out)
+		scale := float64(in1-in0) / float64(out)
+		for xx := range out {
+			want := make([]int32, b[xx*2+1])
+			weights(want, make([]float64, ks), b[xx*2], float64(in0)+float64((float64(xx)+0.5)*scale), 1/max(scale, 1))
+			if got := kk[xx*ks:][:len(want)]; !slices.Equal(got, want) {
+				t.Fatalf("%d of [%v,%v] to %d, pixel %d: weights %v, want %v", in, in0, in1, out, xx, got, want)
+			}
 		}
 	}
 }
