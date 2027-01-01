@@ -3,17 +3,19 @@ package fastpng
 import (
 	"encoding/binary"
 	"math/bits"
+	"sync"
 )
 
 const (
 	window    = 32 << 10
-	batch     = 96 << 10
+	maxBatch  = 192 << 10
+	minBatch  = 64 << 10
 	inSize    = 32 << 10
 	inPad     = 64
 	inMargin  = 64
 	outPad    = 512
-	outSize   = window + 4*maxSide + 1 + outPad
 	slack     = 8
+	parts     = 3
 	maxLen    = 15
 	tableSize = 8192
 
@@ -111,20 +113,54 @@ type decoder struct {
 	w, outLim  uint
 	bits       uint64
 	nb         uint
+	size, left uint
+	sum        uint32
 	codes      codes
 	lit        [tableSize]uint32
 	dist       [tableSize]uint32
 	lens       [286 + 30]uint8
 	in         [inSize + inPad]byte
-	out        [outSize]byte
-	rows
+	*part
+	rows        rows
+	full, empty chan *part
 }
 
-// decode reads the zlib stream in chunks into the rows. It gives false for each
-// fault, and for data that is not as long as the picture.
-func (d *decoder) decode() bool {
+type part struct {
+	r, seen, end uint
+	out          []byte
+}
+
+// newPart gives an empty part. Its output has room for the last step of symbols
+// after outLim.
+func (d *decoder) newPart() *part { return &part{out: make([]byte, d.outLim+outPad)} }
+
+// decodeTwo reads the blocks here, and makes the rows in a second goroutine. It
+// gives false for each fault, when both are done.
+func (d *decoder) decodeTwo(h *header) bool {
+	d.full, d.empty = make(chan *part, parts), make(chan *part, parts)
+	failed := false
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range parts - 1 {
+			d.empty <- d.newPart()
+		}
+		d.rows = h.blank()
+		for p := range d.full {
+			failed = failed || !d.rows.write(p)
+			d.empty <- p
+		}
+	})
+	ok := func() bool {
+		defer wg.Wait()
+		defer close(d.full)
+		return d.blocks()
+	}()
+	return ok && !failed
+}
+
+// blocks reads the zlib stream and hands each full part to the rows.
+func (d *decoder) blocks() bool {
 	// Step 1: the header of zlib
-	d.outLim, d.sum = window+max(batch, uint(d.size)), 1
 	d.fill()
 	d.refill()
 	head := uint32(d.take(16))
@@ -149,9 +185,37 @@ func (d *decoder) decode() bool {
 		return false
 	}
 	d.refill()
-	sum := bits.ReverseBytes32(uint32(d.take(32)))
-	whole := d.y == d.height && d.r == d.w
-	return whole && d.sum == sum && d.ended()
+	d.sum = bits.ReverseBytes32(uint32(d.take(32)))
+	return d.left == 0 && d.ended()
+}
+
+// flush hands the part to the rows, and starts the next one with the window and
+// the row that is not whole. It gives false for a fault and for too many bytes.
+func (d *decoder) flush() bool {
+	p := d.part
+	p.end = d.w
+	whole := min(d.left, (p.end-p.r)/d.size)
+	done := p.r + whole*d.size
+	d.left -= whole
+	tooLong := d.left == 0 && p.end > done
+	if tooLong || !d.hand(p) {
+		return false
+	}
+	keep := min(done, max(p.end, window)-window)
+	d.w = uint(copy(d.out, p.out[keep:p.end]))
+	d.r, d.seen = done-keep, d.w
+	return true
+}
+
+// hand gives p to the rows. It gives false for a fault of the rows, but the
+// other goroutine keeps its faults until the end.
+func (d *decoder) hand(p *part) bool {
+	if d.full == nil {
+		return d.rows.write(p)
+	}
+	d.full <- p
+	d.part = <-d.empty
+	return true
 }
 
 // fill moves the input that is left to the start of in and adds more. Zeros
@@ -318,7 +382,7 @@ func refill(in *[inSize + inPad]byte, pos uint, b uint64, nb uint) (uint, uint64
 
 // put writes the literals of e, and gives the place, the bits and their count
 // after them.
-func put(out *[outSize]byte, e uint32, w uint, b uint64, nb uint) (uint, uint64, uint) {
+func put(out []byte, e uint32, w uint, b uint64, nb uint) (uint, uint64, uint) {
 	b >>= e & sizeBits
 	nb -= uint(e)
 	binary.LittleEndian.PutUint32(out[w:w+4], bits.RotateLeft32(e, -8))
@@ -343,9 +407,9 @@ func value(e uint32, b uint64) uint {
 // plainSymbols reads literals and matches until out is full or the input is short,
 // and then gives 0. At the end of the block it gives end, at a fault bad.
 func (d *decoder) plainSymbols() uint32 {
-	in, out, lit, dist := &d.in, &d.out, &d.lit, &d.dist
+	in, out, lit, dist := &d.in, d.out, &d.lit, &d.dist
 	pos, w, b, nb := d.pos, d.w, d.bits, d.nb
-	inLim, outLim := min(d.inLim, inSize+8), min(d.outLim, outSize-outPad)
+	inLim, outLim := min(d.inLim, inSize+8), d.outLim
 	pos, b, nb = refill(in, pos, b, nb)
 	e, stop := lit[b&litMask], uint32(0)
 	for pos <= inLim && w <= outLim {
@@ -392,7 +456,7 @@ func (d *decoder) plainSymbols() uint32 {
 
 // match copies size bytes from back bytes before w, and gives the place after
 // them. It can write up to 31 bytes more.
-func match(out *[outSize]byte, w, back, size uint) uint {
+func match(out []byte, w, back, size uint) uint {
 	stop, from := w+size, w-back
 	for ; back < 8; back *= 2 {
 		binary.LittleEndian.PutUint64(out[w:w+8], binary.LittleEndian.Uint64(out[from:from+8]))

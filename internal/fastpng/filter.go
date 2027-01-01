@@ -1,6 +1,9 @@
 package fastpng
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"image"
+)
 
 const (
 	low8  = 0x00ff00ff00ff00ff
@@ -9,6 +12,7 @@ const (
 )
 
 type rows struct {
+	img      image.Image
 	pix      []byte
 	up       []byte
 	stride   int
@@ -17,55 +21,47 @@ type rows struct {
 	size     int
 	alpha    uint32
 	y        int
-	r, seen  uint
 	sum      uint32
 }
 
-// flush undoes the filter of each whole row in out, and then moves the window
-// to the start of out.
-func (d *decoder) flush() bool {
-	d.sum = adler(d.sum, d.out[d.seen:d.w])
-	for size := uint(d.size); d.y < d.height && d.w-d.r >= size; {
-		n := d.undo(d.out[d.r : d.w+slack])
+// write adds a part to the checksum and undoes the filter of each whole row in
+// it. It gives false for a bad filter.
+func (s *rows) write(p *part) bool {
+	s.sum = adler(s.sum, p.out[p.seen:p.end])
+	for r, size := p.r, uint(s.size); s.y < s.height && p.end-r >= size; {
+		n := s.undo(p.out[r : p.end+slack])
 		if n == 0 {
 			return false
 		}
-		d.r += uint(n) * size
-		d.y += n
-		d.up = d.pix[(d.y-1)*d.stride:][:d.stride]
+		r += uint(n) * size
+		s.y += n
+		s.up = s.pix[(s.y-1)*s.stride:][:s.stride]
 	}
-	if d.y == d.height && d.w > d.r {
-		return false
-	}
-	keep := min(d.r, max(d.w, window)-window)
-	copy(d.out[:], d.out[keep:d.w])
-	d.r, d.w = d.r-keep, d.w-keep
-	d.seen = d.w
 	return true
 }
 
 // undo writes the pixels of the first row in data, and gives the number of rows
 // that it did: 2 when it can do a pair at once, 0 for a bad filter.
-func (d *decoder) undo(data []byte) int {
-	dst, filter, row := d.pix[d.y*d.stride:], data[0], data[1:]
-	one := dst[:d.stride]
+func (s *rows) undo(data []byte) int {
+	dst, filter, row := s.pix[s.y*s.stride:], data[0], data[1:]
+	one := dst[:s.stride]
 	switch {
 	case filter > 4:
 		return 0
-	case d.channels == 1:
-		undoBytes(one, d.up, row, filter)
+	case s.channels == 1:
+		undoBytes(one, s.up, row, filter)
 	case filter == 4:
-		two := d.y+1 < d.height && len(data)-slack >= 2*d.size
-		if two && data[d.size] == 4 {
-			paethPair(dst[:2*d.stride], d.up, row, row[d.size:], d.channels, d.alpha)
+		two := s.y+1 < s.height && len(data)-slack >= 2*s.size
+		if two && data[s.size] == 4 {
+			paethPair(dst[:2*s.stride], s.up, row, row[s.size:], s.channels, s.alpha)
 			return 2
 		}
-		paeth(one, d.up, row, d.channels, d.alpha, 0)
+		paeth(one, s.up, row, s.channels, s.alpha, 0)
 	case filter == 0:
-		widen(one, row, d.channels, d.alpha)
+		widen(one, row, s.channels, s.alpha)
 	default:
-		widen(one, row, d.channels, 0)
-		unfilter[filter](one, d.up, d.alpha)
+		widen(one, row, s.channels, 0)
+		unfilter[filter](one, s.up, s.alpha)
 	}
 	return 1
 }

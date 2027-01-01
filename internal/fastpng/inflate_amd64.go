@@ -14,5 +14,5 @@ func (d *decoder) symbols() uint32 {
 	if !hasBMI2 {
 		return d.plainSymbols()
 	}
-	return symbolsBMI2(d, &d.out[0])
+	return symbolsBMI2(d, &d.out[:d.outLim+outPad][0])
 }

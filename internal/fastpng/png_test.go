@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 var kinds = []byte{grey, rgb, paletted, rgba}
@@ -97,7 +98,8 @@ func wrap(deflate []byte, kind byte, width, edge int) []byte {
 }
 
 // sameAsPNG fails when Decode takes file and gives another image than
-// image/png. It tells if each of the two takes the file.
+// image/png, or when two threads and small parts change the result. It tells if
+// Decode and image/png take the file.
 func sameAsPNG(t *testing.T, file []byte) (fast, std bool) {
 	t.Helper()
 	c, err := png.DecodeConfig(bytes.NewReader(file))
@@ -108,6 +110,9 @@ func sameAsPNG(t *testing.T, file []byte) (fast, std bool) {
 	want, err := png.Decode(bytes.NewReader(file))
 	if ok && !reflect.DeepEqual(got, want) {
 		t.Fatalf("the image is not the one of image/png (its error: %v)", err)
+	}
+	if two, same := decode(file, 2, 1); same != ok || !reflect.DeepEqual(two, got) {
+		t.Fatalf("two threads take the file: %v, one: %v, or the images differ", same, ok)
 	}
 	return ok, err == nil
 }
@@ -279,6 +284,50 @@ func TestDecodeRefusesDamage(t *testing.T) {
 			}
 		}
 		clear(files)
+	}
+}
+
+// TestPartsEndAtEachByte ends the parts at each byte of a row, with a good file
+// and with one fault at a time. No goroutine stays in the bubble.
+func TestPartsEndAtEachByte(t *testing.T) {
+	const w, h, size = 9, 1400, 1 + 3*9
+	raw := rawRows(rand.New(rand.NewPCG(7, 8)), size, h, 5)
+	file := func(raw []byte, level int) []byte {
+		return pngFile(rgb, w, h, zlibStream(deflated(raw, level), raw), 1<<16)
+	}
+	filter := func(row int) []byte {
+		b := bytes.Clone(raw)
+		b[row*size] = 5
+		return b
+	}
+	for _, level := range []int{0, 6} {
+		good := file(raw, level)
+		want, err := png.Decode(bytes.NewReader(good))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bad := map[string][]byte{
+			"first filter":           file(filter(0), level),
+			"filter before the last": file(filter(h-2), level),
+			"last filter":            file(filter(h-1), level),
+			"one byte less":          file(raw[:len(raw)-1], level),
+			"one row less":           file(raw[:len(raw)-size], level),
+			"one byte more":          file(append(bytes.Clone(raw), 0), level),
+			"one row more":           file(append(bytes.Clone(raw), raw[:size]...), level),
+			"checksum":               pngFile(rgb, w, h, zlibStream(deflated(raw, level), raw[1:]), 1<<16),
+		}
+		synctest.Test(t, func(t *testing.T) {
+			for part := uint(size); part <= 2*size; part += 7 {
+				if got, ok := decode(good, 2, part); !ok || !reflect.DeepEqual(got, want) {
+					t.Fatalf("level %d, part of %d: two threads take the file: %v, or the images differ", level, part, ok)
+				}
+				for name, file := range bad {
+					if _, ok := decode(file, 2, part); ok {
+						t.Fatalf("level %d, part of %d: two threads take a file with a fault: %s", level, part, name)
+					}
+				}
+			}
+		})
 	}
 }
 
