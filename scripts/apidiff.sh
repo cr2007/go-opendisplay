@@ -17,6 +17,7 @@ tags=$(git -c versionsort.suffix=- tag --merged HEAD --sort=-version:refname --l
 last=${tags%%$'\n'*}
 [ -n "$last" ] || die "no version tag is reachable from HEAD"
 tmp=$(mktemp -d)
+trap 'find "$tmp" -delete' EXIT
 
 # Compare each library package of the last tag with HEAD. A package that HEAD
 # does not have is removed: an incompatible change.

@@ -3,7 +3,7 @@
 # Usage: scripts/new-tests_test.sh
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-res=$(mktemp -d)
+res=$(mktemp -d) left=$(mktemp -d)
 n=0
 export LOAD=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
@@ -23,7 +23,7 @@ expect() { # name, want (pass or fail), text the output must hold, commit messag
 	check "$@" &
 }
 check() {
-	out=$("$root/scripts/new-tests.sh" HEAD~1 2>&1) && got=pass || got=fail
+	out=$(TMPDIR=$left "$root/scripts/new-tests.sh" HEAD~1 2>&1) && got=pass || got=fail
 	if [ "$got" = "$2" ] && [[ $out == *"$3"* ]]; then
 		echo "ok   $1"
 	else
@@ -77,4 +77,5 @@ many() { for _ in $(seq 60); do "$root/scripts/new-tests.sh" HEAD~62 > /dev/null
 if many; then echo "ok   a trailer in a long history"; else echo "FAIL a trailer in a long history"; : > "$res/many"; fi
 
 wait
+if [ -z "$(ls "$left")" ]; then echo "ok   leaves no folder"; else echo "FAIL leaves a folder"; : > "$res/left"; fi
 [ -z "$(ls "$res")" ]

@@ -11,6 +11,7 @@ export LC_ALL=C
 cd "$(git rev-parse --show-toplevel)"
 base=$(git merge-base "$1" HEAD) head=$(git rev-parse HEAD)
 tmp=$(mktemp -d)
+trap 'find "$tmp" -delete' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
@@ -36,7 +37,7 @@ fi
 # The old code with the test files of now.
 git worktree add -q --detach "$tmp/before" "$base"
 calm() { kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true; }
-trap 'calm; git worktree remove --force "$tmp/before"' EXIT
+trap 'calm; git worktree remove --force "$tmp/before"; find "$tmp" -delete' EXIT
 changed() { git diff --no-renames --name-only -z --diff-filter="$1" "$base" "$head" -- '*_test.go' '*/testdata/*' 'testdata/*'; }
 changed D | xargs -0 -r git -C "$tmp/before" rm -q --
 changed d | xargs -0 git -C "$tmp/before" checkout -q "$head" --
