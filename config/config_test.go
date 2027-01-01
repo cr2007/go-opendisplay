@@ -127,6 +127,20 @@ func TestValidate(t *testing.T) {
 	if err := noDisplay.Validate(); err == nil || err.Error() != "config must have at least one display" {
 		t.Fatalf("no display: got %v", err)
 	}
+	for name, drop := range map[string]func(*Config){
+		"system":       func(c *Config) { c.System = nil },
+		"manufacturer": func(c *Config) { c.Manufacturer = nil },
+		"power":        func(c *Config) { c.Power = nil },
+	} {
+		without := *c
+		drop(&without)
+		if err := without.Validate(); err == nil || err.Error() != "config missing required packets: "+name {
+			t.Errorf("validate with no %s: got %v", name, err)
+		}
+		if b, err := Serialize(&without); err == nil {
+			t.Errorf("serialize with no %s: got %d bytes, want an error", name, len(b))
+		}
+	}
 	empty := Config{Displays: c.Displays}
 	if err := empty.Validate(); err == nil || err.Error() != "config missing required packets: system, manufacturer, power" {
 		t.Fatalf("no packets: got %v", err)

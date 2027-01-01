@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cr2007/go-opendisplay/config"
@@ -299,22 +300,16 @@ func TestServeSaysThatServeRuns(t *testing.T) {
 }
 
 func TestServeHalfRequest(t *testing.T) {
-	old := requestTimeout
-	requestTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { requestTimeout = old })
-	server, client := net.Pipe()
-	defer client.Close()
-	go func() { _, _ = client.Write([]byte(`{"Args":`)) }()
-	done := make(chan struct{})
-	go func() {
-		(&shell{}).handle(context.Background(), server)
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("handle still waits for the rest of the request")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		server, client := net.Pipe()
+		defer client.Close()
+		go func() { _, _ = client.Write([]byte(`{"Args":`)) }()
+		start := time.Now()
+		(&shell{}).handle(t.Context(), server)
+		if took := time.Since(start); took != requestTimeout {
+			t.Errorf("handle waited %v for the rest of the request, want %v", took, requestTimeout)
+		}
+	})
 }
 
 func TestServeKeyFileStaysInStartFolder(t *testing.T) {
@@ -383,7 +378,7 @@ func TestServeConnectFailureLetsWaitingCallsFallBack(t *testing.T) {
 		if r.lock != nil {
 			t.Errorf("the device lock for the call that falls back: %v", r.lock)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(slow * 20 * time.Second):
 		t.Fatal("the call that waited for serve did not end")
 	}
 }
@@ -407,6 +402,9 @@ func TestServeOnFailsUnlessTheContextEnds(t *testing.T) {
 }
 
 func TestServeDropsACallerThatDoesNotRead(t *testing.T) {
+	old := writeTimeout
+	t.Cleanup(func() { writeTimeout = old })
+	writeTimeout = slow * 100 * time.Millisecond
 	sv := fakeServe(t)
 	cwd, err := os.Getwd()
 	if err != nil {

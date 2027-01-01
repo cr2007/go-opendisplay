@@ -1,0 +1,41 @@
+name: go
+description: Go, the caches that main saved, and file times that follow the content
+inputs:
+  cache:
+    description: The cache to restore. A job that saves one on main has its own name.
+    default: test
+outputs:
+  paths:
+    description: The folders of the cache
+    value: ${{ steps.env.outputs.paths }}
+  key:
+    description: The key to save them with
+    value: ${{ steps.env.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+        cache: false
+    # Go does not see the tools that a test starts. The hash gives a full run when a pull request
+    # changes them or the workflow (ADR 15 item 19b).
+    - id: env
+      shell: bash
+      env:
+        SETUP: ${{ hashFiles('scripts/ci-tools.sh', '.github/workflows/test.yml', '.github/actions/**') }}
+      run: |
+        prefix="go-${{ inputs.cache }}-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-${SETUP:0:12}-"
+        {
+          echo "paths<<END"; go env GOCACHE GOMODCACHE; echo END
+          echo "prefix=$prefix"
+          echo "key=$prefix$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+        } >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.env.outputs.paths }}
+        key: ${{ steps.env.outputs.key }}
+        restore-keys: ${{ steps.env.outputs.prefix }}
+    # Go keys a test result on the time of each file that the test opens.
+    - shell: bash
+      run: scripts/stable-times.sh

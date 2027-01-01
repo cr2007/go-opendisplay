@@ -38,6 +38,11 @@ func Start(t testing.TB) *Worker {
 		}
 		root = filepath.Dir(root)
 	}
+	// Step 1: list the worker folder, so that the Go test cache sees a change in it.
+	if _, err := os.ReadDir(filepath.Join(root, "tools", "oracle")); err != nil {
+		t.Fatal(err)
+	}
+	// Step 2: start the worker.
 	cmd := exec.Command("uv", "run", "--frozen", "--project", "tools/oracle", "python", "tools/oracle/diff_worker.py")
 	cmd.Dir, cmd.Stderr = root, os.Stderr
 	in, err := cmd.StdinPipe()

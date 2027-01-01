@@ -835,9 +835,13 @@ func (m *previewModel) send() tea.Cmd {
 			fr.Compressed = imaging.Compress(f.data)
 		}
 		uo.Rebooted = l.rebooted
+		shown := -1
 		uo.Progress = func(n, total int) {
 			left = min(left, total-n)
-			post(progMsg{n, total})
+			if pct := n * 100 / max(total, 1); pct != shown {
+				shown = pct
+				post(progMsg{n, total})
+			}
 		}
 		res, err := l.dev.Update(f.idx, fr, state, uo)
 		if err == nil {

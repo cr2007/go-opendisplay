@@ -147,7 +147,7 @@ func TestPreviewQuitDuringAReconnectClosesTheLink(t *testing.T) {
 // sendWrites gives the number of GATT writes of one full send on a new display.
 func sendWrites(t *testing.T) int32 {
 	t.Helper()
-	s := bluezsim.Start(t, mono.config())
+	s := bluezsim.Start(t, small.config())
 	term := previewOnBlueZ(t, s)
 	var writes atomic.Int32
 	s.Hook(func(_ uint32, method string) *dbus.Error {
@@ -184,7 +184,7 @@ func TestPreviewQuitNoteMatchesTheDisplay(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			// Step 1: Quit while BlueZ holds a write, and let it go after the delay.
-			s := bluezsim.Start(t, mono.config())
+			s := bluezsim.Start(t, small.config())
 			term := previewOnBlueZ(t, s)
 			held, free := holdCall(t, s, "WriteValue", c.write)
 			pressAt(t, term, "s", held)

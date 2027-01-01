@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -315,10 +316,12 @@ func (s *strayRW) roundTrip(frame []byte, timeout time.Duration) ([]byte, error)
 
 func TestSec2ExchangeStopsAtDeadline(t *testing.T) {
 	t.Parallel()
-	_, err := sec2Exchange(&strayRW{}, byte(cmdSecAuth), 0x01, []byte{1}, 18, 20)
-	if !errors.Is(err, ErrTimeout) {
-		t.Fatalf("got %v, want ErrTimeout after %s of other frames", err, sec2AuthTimeout)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		_, err := sec2Exchange(&strayRW{}, byte(cmdSecAuth), 0x01, []byte{1}, 18, 20)
+		if !errors.Is(err, ErrTimeout) {
+			t.Fatalf("got %v, want ErrTimeout after %s of other frames", err, sec2AuthTimeout)
+		}
+	})
 }
 
 func TestSec2UsedUpSendCounterEndsSession(t *testing.T) {

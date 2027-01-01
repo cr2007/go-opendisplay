@@ -10,6 +10,7 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 tmp=$(mktemp -d)
 fail=0
+mkdir "$tmp/left"
 
 # The fake writes an empty export file for -w and logs the package; a compare
 # prints $FAKE_APIDIFF, as apidiff -incompatible prints "- MESSAGE" lines.
@@ -33,7 +34,7 @@ repo() {
 c() { git -C "$d" commit -q --allow-empty -m "$1" ${2:+-m "$2"}; }
 t() { git -C "$d" tag -a -m "$1" "$1"; }
 expect() { # name, want (pass or fail), text the output must hold
-	out=$(cd "$d" && "$script" 2>&1) && got=pass || got=fail
+	out=$(cd "$d" && TMPDIR=$tmp/left "$script" 2>&1) && got=pass || got=fail
 	if [ "$got" = "$2" ] && [[ $out == *"${3:-}"* ]]; then
 		echo "ok   $1"
 	else
@@ -69,4 +70,5 @@ repo prose;     t v0.1.0; c "fix: a" $'This is not a BREAKING CHANGE: it is pros
 repo v1minor;   t v1.2.0; c "feat!: a" "Release-As: 1.3.0"; expect "v1: a minor is not enough" fail "Release-As: 2.0.0"
 repo v1major;   t v1.2.0; c "feat!: a" "Release-As: 2.0.0"; expect "v1: the next major" pass
 
+if [ -z "$(ls "$tmp/left")" ]; then echo "ok   leaves no folder"; else echo "FAIL leaves a folder"; fail=1; fi
 exit $fail

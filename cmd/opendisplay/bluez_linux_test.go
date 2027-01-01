@@ -66,6 +66,7 @@ func output(t *testing.T, cmd *exec.Cmd) (code int, out string) {
 }
 
 func TestFindForgetsASharedLink(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	t.Cleanup(func() { sharedLink = false; freeDeviceLock() })
