@@ -46,6 +46,8 @@ expect "the last good and the first bad commit" "Last commit that passed: aaaaaa
 FAKE_OPEN=5 expect "a comment on the open issue" "issue comment 5"
 expect "not the gate, which only repeats it" "issue create" "### gate"
 FAKE_JOBS=$(job 11 "test (macos-latest)" cancelled ""),$(job 12 gate failure 1) expect "a job that got no runner" ""
+ATTEMPT=3 FAKE_JOBS=$(job 11 "test (macos-latest)" cancelled ""),$(job 12 gate failure 1) expect "no runner in the last attempt" "GitHub gave this job no runner" "TestX"
+FAKE_JOBS=$(job 11 "static" timed_out 1) expect "a job that timed out" "### static"
 FAKE_JOBS=$(job 11 "emulated" cancelled 1),$(job 12 gate failure 1) expect "a job that reached its time limit" "### emulated"
 EVENT=workflow_dispatch FAKE_RUNS='{"event":"push","head_sha":"bbbbbbb"}' expect "a commit that passed before" "Last commit that passed: bbbbbbb." "First commit"
 CONCLUSION=success expect "a pass with no open issue" ""

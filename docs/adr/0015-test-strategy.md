@@ -120,7 +120,7 @@ Fixes with no property: the BLE and BlueZ fixes (the hardware suite covers them)
 
 19d. **New tests.** `scripts/new-tests.sh` runs each new test on the old code, where it must fail, and 20 times under load, where it must pass. A test for behaviour that was right before needs the trailer `Test-Proof: NAME: what was broken to see it fail`; a removed test needs `Test-Removed: NAME: why nothing is lost`. Limits: it does not see a new case in an old test or a test behind a build tag, a test file that does not build on the old code counts as a fail, and 20 runs find a fault of 1 in 48 runs only 1 time in 3.
 
-19e. **Failure on `main`.** `scripts/ci-alert.sh` opens one issue with the failed tests, the last commit that passed and the first commit after it. The next push that passes closes it; a weekly pass does not, because it makes no release.
+19e. **Failure on `main`.** `scripts/ci-alert.sh` opens one issue with the failed tests, the last commit that passed and the first commit after it. The next push that passes closes it; a weekly pass does not, because it makes no release. `scripts/ci-rerun.sh` runs a run again when a job got no runner, at most twice, and only when no other job failed: a repeat of a failed test could turn a flaky pass into a release. When the third attempt gets no runner either, the issue says so.
 
 19f. **Rejected.**
 
@@ -137,7 +137,7 @@ Fixes with no property: the BLE and BlueZ fixes (the hardware suite covers them)
 
     - A test waits for an event, not for a time. A limit that only a hung program reaches is long, and it is multiplied by `slow`.
     - A test of a product time limit runs in a `testing/synctest` bubble (item 13), so it checks the real limit with no wait.
-    - `FuzzBlueZFaults` counts its limits on a clock that moves only while the machine serves the process (`workClock`). Beside two busy loops it failed in 6 of 8 runs before, and in 0 of 16 after.
+    - `FuzzBlueZFaults` counts its limits on a clock that moves only while the machine serves the process (`workClock`). Beside two busy loops on a loaded machine it failed in 6 of 8 runs before, and in 0 of 16 after. A later trial with less load did not repeat the failure (0 of 14 before).
     - The terminal tests run in parallel, because they mostly wait for another process.
 
     Two of the unstable tests showed faults of the program: the preview posted 418 progress messages for one send, and a D-Bus connection that closed in a connect stopped the program (ADR 8 item 38).
