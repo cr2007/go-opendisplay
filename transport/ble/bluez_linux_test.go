@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -420,9 +421,7 @@ func TestBusThatClosesInAConnectIsAnError(t *testing.T) {
 	// Step 2: Close the bus; the connect must give an error and end the link that BlueZ has.
 	go func() {
 		<-p.asked
-		if bus, err := dbus.SystemBus(); err == nil {
-			_ = bus.Close()
-		}
+		closeBus()
 	}()
 	const want = "the D-Bus connection closed in the connect"
 	if _, err := connect(t.Context(), Found{}); err == nil || !strings.Contains(err.Error(), want) {
@@ -435,6 +434,178 @@ func TestBusThatClosesInAConnectIsAnError(t *testing.T) {
 	if _, err := connect(t.Context(), Found{}); err == nil || errors.Is(err, dbus.ErrClosed) {
 		t.Errorf("the next connect gave %v, want an error of this fake, which has no service", err)
 	}
+}
+
+// closeBus closes the D-Bus connection that this process shares.
+func closeBus() {
+	if bus, err := dbus.SystemBus(); err == nil {
+		_ = bus.Close()
+	}
+}
+
+func TestConnectAfterTheBusClosed(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") == "" {
+		inChild(t, startSim(t).Bus)
+		return
+	}
+	// Step 1: Close the bus while a link is open.
+	f := findSim(t)
+	c, err := connect(t.Context(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeBus()
+	if !notesClose(c) {
+		t.Fatal("the link did not see that the bus closed")
+	}
+	_ = c.Close()
+	// Step 2: The next connect must work, and must find no link that is still open.
+	if c, err = connect(t.Context(), f); err != nil {
+		t.Fatalf("the connect after the bus closed gave %v", err)
+	}
+	defer c.Close()
+	if c.Shared() {
+		t.Error("Close left the link of the closed bus open")
+	}
+}
+
+type unlinkedProps struct{ calls *atomic.Int32 }
+
+// Connect closes the D-Bus connection of the caller.
+func (unlinkedProps) Connect() *dbus.Error {
+	closeBus()
+	return nil
+}
+
+// Disconnect counts the calls that end the link.
+func (p unlinkedProps) Disconnect() *dbus.Error {
+	p.calls.Add(1)
+	return nil
+}
+
+// Get says that the device has no link.
+func (unlinkedProps) Get(_, name string) (dbus.Variant, *dbus.Error) {
+	if name == "Address" {
+		return dbus.MakeVariant("00:00:00:00:00:00"), nil
+	}
+	return dbus.MakeVariant(name != "Connected"), nil
+}
+
+func TestBusThatClosesInTheLinkEndsTheLink(t *testing.T) {
+	addr := os.Getenv("DBUS_SYSTEM_BUS_ADDRESS")
+	if os.Getenv("OD_BLE_CHILD") == "" {
+		inChild(t, privateBus(t))
+		return
+	}
+	bluez, p := fakeBlueZ(t, addr, &fakeAdapter{}), unlinkedProps{new(atomic.Int32)}
+	device := macPath("00:00:00:00:00:00")
+	for _, path := range []dbus.ObjectPath{adapterPath, device} {
+		if err := bluez.Export(p, path, "org.freedesktop.DBus.Properties"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := bluez.Export(p, device, "org.bluez.Device1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connect(t.Context(), Found{}); err == nil {
+		t.Error("a connect on a bus that closed gave no error")
+	}
+	if n := p.calls.Load(); n != 1 {
+		t.Errorf("%d Disconnect calls after the bus closed, want 1", n)
+	}
+}
+
+func TestBusThatClosesInTheSetupEndsTheLink(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		ask, f := make(chan os.Signal, 1), findSim(t)
+		signal.Notify(ask, syscall.SIGUSR1)
+		go func() {
+			<-ask
+			closeBus()
+		}()
+		if c, err := connect(t.Context(), f); err == nil {
+			_ = c.Close()
+			t.Error("a setup on a bus that closed gave no error")
+		}
+		if connected(t.Context(), f.addr) {
+			t.Error("the link stays open after the connect failed")
+		}
+		return
+	}
+	// Step 1: Hold StartNotify until the client has closed its bus.
+	s, left := startSim(t), make(chan struct{})
+	closeLeft := sync.OnceFunc(func() { close(left) })
+	t.Cleanup(closeLeft)
+	s.Hook(func(who uint32, method string) *dbus.Error {
+		if method != "StartNotify" {
+			return nil
+		}
+		s.Log(func(_ uint32, event string) {
+			if event == "gone" {
+				closeLeft()
+			}
+		})
+		_ = syscall.Kill(int(who), syscall.SIGUSR1)
+		<-left
+		return nil
+	})
+	inChild(t, s.Bus)
+}
+
+func TestWatchClosesALinkOfAClosedBus(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") == "" {
+		inChild(t, startSim(t).Bus)
+		return
+	}
+	old, err := connect(t.Context(), findSim(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.stop()
+	for _, bus := range []string{os.Getenv("DBUS_SYSTEM_BUS_ADDRESS"), "unix:path=/nonexistent"} {
+		closeBus()
+		t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", bus)
+		c := &Conn{dev: old.dev, notes: make(chan []byte), gone: make(chan struct{}), found: old.found, addr: old.addr}
+		stop := watch(c)
+		if !notesClose(c) {
+			t.Errorf("the watch keeps a link that can send nothing; the next bus is %s", bus)
+		}
+		stop()
+	}
+}
+
+func TestCancelEndsAConnectOnAHungBus(t *testing.T) {
+	if os.Getenv("OD_BLE_CHILD") != "" {
+		f, done := findSim(t), make(chan struct{})
+		disconnectGrace = 200 * time.Millisecond
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		go func() {
+			defer close(done)
+			if _, err := connect(ctx, f); err == nil {
+				t.Error("a connect on a hung bus gave no error")
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			t.Error("a connect with a limit of 500 ms still runs after 20 s")
+		}
+		return
+	}
+	s := startSim(t)
+	var daemon uint32
+	if err := busConn(t, s.Bus).BusObject().Call("org.freedesktop.DBus.GetConnectionUnixProcessID", 0, "org.freedesktop.DBus").Store(&daemon); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(int(daemon), syscall.SIGCONT) })
+	s.Hook(func(_ uint32, method string) *dbus.Error {
+		if method == "Connect" {
+			_ = syscall.Kill(int(daemon), syscall.SIGSTOP)
+		}
+		return nil
+	})
+	inChild(t, s.Bus)
 }
 
 func TestCancelEndsTheDiscovery(t *testing.T) {
