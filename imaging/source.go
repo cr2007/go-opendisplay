@@ -82,29 +82,31 @@ func overWhite(s, a uint8) uint8 {
 // Rotate rotates img clockwise, as py-opendisplay _rotate_source_image does.
 func Rotate(img *image.RGBA, r Rotation) (*image.RGBA, error) {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
-	var out *image.RGBA
-	var at func(x, y int) (int, int)
+	size := image.Rect(0, 0, h, w)
+	// Step 1: Find the first source byte, and the step to the next one in x and in y.
+	var first, dx, dy int
 	switch r {
 	case Rotate0:
 		return img, nil
 	case Rotate90:
-		out = image.NewRGBA(image.Rect(0, 0, h, w))
-		at = func(x, y int) (int, int) { return y, h - 1 - x }
+		first, dx, dy = (h-1)*img.Stride, -img.Stride, 4
 	case Rotate180:
-		out = image.NewRGBA(image.Rect(0, 0, w, h))
-		at = func(x, y int) (int, int) { return w - 1 - x, h - 1 - y }
+		size = image.Rect(0, 0, w, h)
+		first, dx, dy = (h-1)*img.Stride+4*(w-1), -4, -img.Stride
 	case Rotate270:
-		out = image.NewRGBA(image.Rect(0, 0, h, w))
-		at = func(x, y int) (int, int) { return w - 1 - y, x }
+		first, dx, dy = 4*(w-1), img.Stride, -4
 	default:
 		return nil, fmt.Errorf("imaging: unknown rotation %d", r)
 	}
-	ow, oh := out.Rect.Dx(), out.Rect.Dy()
-	for y := range oh {
-		for x := range ow {
-			sx, sy := at(x, y)
-			s := img.PixOffset(img.Rect.Min.X+sx, img.Rect.Min.Y+sy)
-			copy(out.Pix[out.PixOffset(x, y):][:4], img.Pix[s:s+4])
+	// Step 2: Copy the pixels in strips of 8 rows.
+	out := image.NewRGBA(size)
+	const strip = 8
+	for y0 := 0; y0 < size.Max.Y; y0 += strip {
+		for x := range size.Max.X {
+			for y := y0; y < min(y0+strip, size.Max.Y); y++ {
+				p := binary.LittleEndian.Uint32(img.Pix[first+x*dx+y*dy:])
+				binary.LittleEndian.PutUint32(out.Pix[y*out.Stride+4*x:], p)
+			}
 		}
 	}
 	return out, nil
