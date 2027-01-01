@@ -536,9 +536,13 @@ func (d *diffuser) row(out []uint8, sums, errs []float64, snap []uint16, reverse
 		p0, p1, p2 = float64(p0*w1), float64(p1*w1), float64(p2*w1)
 		v0, v1, v2 := b0+p0, b1+p1, b2+p2
 		// Step 2: Round to bytes: in t, bit 40 is 1, and a half is already added.
-		t0, t1, t2 := math.Float64bits(b0+6144.5+p0), math.Float64bits(b1+6144.5+p1), math.Float64bits(b2+6144.5+p2)
-		key := spots[t0>>40&2047]<<10 | spots[t1>>40&2047]<<5 | spots[t2>>40&2047]
-		unsure := nearHalf(t0) || nearHalf(t1) || nearHalf(t2)
+		var key uint32
+		unsure := narrow
+		if !narrow {
+			t0, t1, t2 := math.Float64bits(b0+6144.5+p0), math.Float64bits(b1+6144.5+p1), math.Float64bits(b2+6144.5+p2)
+			key = spots[t0>>40&2047]<<10 | spots[t1>>40&2047]<<5 | spots[t2>>40&2047]
+			unsure = nearHalf(t0) || nearHalf(t1) || nearHalf(t2)
+		}
 		if unsure {
 			key = spot(v0)<<10 | spot(v1)<<5 | spot(v2)
 		}
@@ -546,7 +550,7 @@ func (d *diffuser) row(out []uint8, sums, errs []float64, snap []uint16, reverse
 		best := m.match(key)
 		out[x] = best
 		c := &d.pal[best]
-		p0, p1, p2 = min(max(v0, 0), 255)-c[0], min(max(v1, 0), 255)-c[1], min(max(v2, 0), 255)-c[2]
+		p0, p1, p2 = bound(v0)-c[0], bound(v1)-c[1], bound(v2)-c[2]
 		e[0], e[1], e[2] = p0, p1, p2
 	}
 }
@@ -554,6 +558,17 @@ func (d *diffuser) row(out []uint8, sums, errs []float64, snap []uint16, reverse
 // nearHalf reports whether the value plus a half in t, with 40 bits for the
 // fraction, is so near to a whole number that its own rounding can be wrong.
 func nearHalf(t uint64) bool { return (t+2)<<24 < 4<<24 }
+
+const narrow = bits.UintSize == 32
+
+// bound returns v, at least 0 and at most 255. A 32-bit CPU calls a function
+// for each min and max of floats.
+func bound(v float64) float64 {
+	if narrow {
+		return clamp(v, 0, 255)
+	}
+	return min(max(v, 0), 255)
+}
 
 type tapRow struct {
 	errs []float64
@@ -576,29 +591,23 @@ func addTaps(sums []float64, pix []byte, errs []float64, y, stride int, taps []k
 	if done == len(sums) {
 		return
 	}
-	// Step 2: Add three or five taps in one step.
+	// Step 2: Add three or five taps in one step. pix has its own loop: a 32-bit CPU has few registers.
 	sums, pix = sums[done:], pix[done:len(sums)]
-	for i := range t {
-		t[i].errs = t[i].errs[done:]
+	for j, v := range pix[:len(sums)] {
+		sums[j] = float64(v)
 	}
-	a, b, c, d, e := t[0].errs, t[1].errs, t[2].errs, t[3].errs, t[4].errs
-	wa, wb, wc, wd, we := t[0].w, t[1].w, t[2].w, t[3].w, t[4].w
-	if len(taps) <= 3 {
-		for j := range sums {
-			sums[j] = float64(pix[j]) + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc)
+	for i := 0; i < len(taps); i += 5 {
+		a, b, c, d, e := t[i].errs[done:], t[i+1].errs[done:], t[i+2].errs[done:], t[i+3].errs[done:], t[i+4].errs[done:]
+		wa, wb, wc, wd, we := t[i].w, t[i+1].w, t[i+2].w, t[i+3].w, t[i+4].w
+		if len(taps)-i <= 3 {
+			for j := range sums {
+				sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc)
+			}
+			return
 		}
-		return
-	}
-	for j := range sums {
-		sums[j] = float64(pix[j]) + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc) + float64(d[j]*wd) + float64(e[j]*we)
-	}
-	if len(taps) <= 5 {
-		return
-	}
-	a, b, c, d, e = t[5].errs, t[6].errs, t[7].errs, t[8].errs, t[9].errs
-	wa, wb, wc, wd, we = t[5].w, t[6].w, t[7].w, t[8].w, t[9].w
-	for j := range sums {
-		sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc) + float64(d[j]*wd) + float64(e[j]*we)
+		for j := range sums {
+			sums[j] = sums[j] + float64(a[j]*wa) + float64(b[j]*wb) + float64(c[j]*wc) + float64(d[j]*wd) + float64(e[j]*we)
+		}
 	}
 }
 
