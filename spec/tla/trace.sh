@@ -19,7 +19,7 @@ for f in "$dir"/*.tla; do
   case "$n:$out" in
     good*"Invariant NotAtTheEnd is violated"*) echo "ok   $n: the model allows this run" ;;
     bad*"No error has been found"*) echo "ok   $n: refused" ;;
-    *) echo "FAIL $n"; tail -20 <<< "$out"; bad=1 ;;
+    *) echo "FAIL $n"; tail -20 <<< "$out"; cat "$f"; bad=1 ;;
   esac
 done
 exit $bad
