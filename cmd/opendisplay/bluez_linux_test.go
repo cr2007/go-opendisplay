@@ -433,10 +433,15 @@ func randomRun(t *testing.T, seed uint64, n int) ([]event, []*proc) {
 	start := func(name string) *proc {
 		p := &proc{cmd: cli(name, "-d", bluezsim.Address), name: name, done: make(chan struct{})}
 		p.cmd.Stdout, p.cmd.Stderr = &p.out, &p.out
-		if err := p.cmd.Start(); err != nil {
+		mu.Lock()
+		err := p.cmd.Start()
+		if err == nil {
+			events = append(events, event{uint32(p.cmd.Process.Pid), "start"})
+		}
+		mu.Unlock()
+		if err != nil {
 			t.Fatal(err)
 		}
-		note(p, "start")
 		go func() { _ = p.cmd.Wait(); note(p, "exit"); close(p.done) }()
 		all = append(all, p)
 		return p
@@ -528,17 +533,19 @@ func twoUsers(events []event) []event {
 }
 
 // writeTrace writes the events of a run as the TLA+ module TraceData, for
-// spec/tla/LinkTrace.tla.
+// spec/tla/LinkTrace.tla. A call of a process can arrive after its kill: it is left out.
 func writeTrace(t *testing.T, file string, events []event, all []*proc) {
 	t.Helper()
-	names, sets := map[uint32]string{}, map[string][]string{}
+	names, sets, dead := map[uint32]string{}, map[string][]string{}, map[uint32]bool{}
 	for i, p := range all {
 		n := fmt.Sprintf("%q", fmt.Sprint(p.name[0:1], i))
 		names[uint32(p.cmd.Process.Pid)], sets[p.name] = n, append(sets[p.name], n)
 	}
 	var seq []string
 	for _, e := range events {
-		if n := names[e.who]; n != "" {
+		late := dead[e.who] && e.what != "exit"
+		dead[e.who] = dead[e.who] || e.what == "killed"
+		if n := names[e.who]; n != "" && !late {
 			seq = append(seq, fmt.Sprintf("[who |-> %s, what |-> %q]", n, e.what))
 		}
 	}
