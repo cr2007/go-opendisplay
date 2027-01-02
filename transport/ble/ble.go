@@ -265,7 +265,8 @@ func only(seen []Found) (Found, error) {
 // answered in that time, until 5 s after the first answer.
 func FindTarget(ctx context.Context, target string) (Found, error) {
 	limit := max(15*time.Second, min(20*time.Second, time.Duration(1e9*spare(ctx))))
-	sctx, cancel := context.WithTimeout(ctx, limit)
+	more := max(0, min(15*time.Second, time.Duration(1e9*spare(ctx))))
+	sctx, cancel := context.WithTimeout(ctx, limit+more)
 	defer cancel()
 	var f Found
 	var err error
