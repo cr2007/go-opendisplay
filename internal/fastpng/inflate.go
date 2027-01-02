@@ -1,8 +1,10 @@
 package fastpng
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math/bits"
+	"slices"
 	"sync"
 )
 
@@ -41,7 +43,8 @@ const (
 var (
 	litValues  = makeLitValues()
 	distValues = makeDistValues()
-	fixedLens  = makeFixedLens()
+	fixedLens  = slices.Concat(bytes.Repeat([]byte{8}, 144), bytes.Repeat([]byte{9}, 112),
+		bytes.Repeat([]byte{7}, 24), bytes.Repeat([]byte{8}, 8), bytes.Repeat([]byte{5}, 32))
 	codeOrder  = [19]uint8{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15}
 	codeRepeat = [32]uint8{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 11}
 	codeValues = makeCodeValues()
@@ -86,24 +89,6 @@ func makeCodeValues() (v [19]uint32) {
 	v[16] |= 2
 	v[17] |= 3
 	v[18] |= 7
-	return v
-}
-
-func makeFixedLens() (v [288 + 32]uint8) {
-	for s := range v {
-		switch {
-		case s < 144:
-			v[s] = 8
-		case s < 256:
-			v[s] = 9
-		case s < 280:
-			v[s] = 7
-		case s < 288:
-			v[s] = 8
-		default:
-			v[s] = 5
-		}
-	}
 	return v
 }
 

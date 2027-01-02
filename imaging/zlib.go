@@ -1,6 +1,7 @@
 package imaging
 
 import (
+	"bytes"
 	"encoding/binary"
 	"hash/adler32"
 	"math/bits"
@@ -440,26 +441,11 @@ func canonical(lengths []uint8) []uint64 {
 	return codes
 }
 
-var fixedLit, fixedDist = func() ([]uint8, []uint8) {
-	l := make([]uint8, 288)
-	for i := range l {
-		switch {
-		case i < 144:
-			l[i] = 8
-		case i < 256:
-			l[i] = 9
-		case i < 280:
-			l[i] = 7
-		default:
-			l[i] = 8
-		}
-	}
-	d := make([]uint8, 30)
-	for i := range d {
-		d[i] = 5
-	}
-	return l, d
-}()
+var (
+	fixedLit = slices.Concat(bytes.Repeat([]byte{8}, 144), bytes.Repeat([]byte{9}, 112),
+		bytes.Repeat([]byte{7}, 24), bytes.Repeat([]byte{8}, 8))
+	fixedDist = bytes.Repeat([]byte{5}, 30)
+)
 
 // clTokens gives lengths as run-length symbols (0 to 18) and their extra-bit values.
 func clTokens(lengths []uint8) (syms []uint8, extra []uint8) {
