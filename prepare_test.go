@@ -107,7 +107,7 @@ func TestPrepareRejectsBadPanel(t *testing.T) {
 	half := 1 << (bits.UintSize / 2)
 	quarter := 1 << (bits.UintSize - 2)
 	for _, tg := range []Target{{Width: half, Height: half}, {Width: quarter, Height: 4}, {Width: 65535, Height: 65535}, {Width: 0, Height: 0}, {Width: 800, Height: 0}, {Width: 0, Height: 480}} {
-		if _, _, err := Prepare(src, tg, PrepareOptions{}); err == nil {
+		if _, _, err := Prepare(src, tg, PrepareOptions{Dither: dither.DefaultOptions()}); err == nil {
 			t.Errorf("%dx%d panel accepted", tg.Width, tg.Height)
 		}
 	}
