@@ -375,7 +375,7 @@ func decodeFrom(r io.ReadSeeker, head []byte, name string) (image.Image, error) 
 	if err != nil {
 		return nil, fmt.Errorf("decode %s: %w", name, err)
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+	if (uint(float64(cfg.Width)*float64(cfg.Height)*8)+7)/8 > maxImagePixels {
 		return nil, fmt.Errorf("image %s is %dx%d, above the %d pixel limit", name, cfg.Width, cfg.Height, maxImagePixels)
 	}
 	if cfg.Width > imaging.MaxSide || cfg.Height > imaging.MaxSide {
