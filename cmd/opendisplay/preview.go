@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -470,19 +471,19 @@ func (m *previewModel) ditherCmd() tea.Cmd {
 		if err != nil || !compare {
 			return ditherMsg{gen: gen, f: f, err: err}
 		}
-		var cmp []*frame
-		for _, mode := range compareModes(o.Dither.Mode.String()) {
-			co := o
-			co.Dither.Mode, _ = dither.ParseMode(mode)
-			cf := f
-			if mode != o.Dither.Mode.String() {
-				if cf, err = prepareFrame(src, t, co); err != nil {
-					return ditherMsg{gen: gen, err: err}
-				}
-			}
-			cmp = append(cmp, cf)
+		modes := compareModes(o.Dither.Mode.String())
+		cmp := make([]*frame, len(modes))
+		cmp[0] = f
+		var wg sync.WaitGroup
+		for i, mode := range modes[1:] {
+			wg.Go(func() {
+				co := o
+				co.Dither.Mode, err = dither.ParseMode(mode)
+				cmp[i+1], err = prepareFrame(src, t, co)
+			})
 		}
-		return ditherMsg{gen: gen, f: f, cmp: cmp}
+		wg.Wait()
+		return ditherMsg{gen: gen, f: f, cmp: cmp, err: err}
 	}
 }
 
