@@ -23,7 +23,8 @@ func (f *BatteryFilter) Add(a Advertisement, seen, lastUpload time.Time) {
 		return
 	}
 	f.seen, f.loop = true, a.LoopCounter
-	if !lastUpload.IsZero() && seen.Round(0).Sub(lastUpload.Round(0)) < UploadSag {
+	ms := func(t time.Time) uint { return uint(float64(t.UnixNano()) / 1e6) }
+	if !lastUpload.IsZero() && int(ms(seen)-ms(lastUpload)) < int(UploadSag.Milliseconds()) {
 		return
 	}
 	f.mv = append(f.mv, a.BatteryMV)
