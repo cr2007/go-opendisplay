@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -263,7 +264,8 @@ func only(seen []Found) (Found, error) {
 // in range). It scans for up to 20 s. For "" it scans 5 s, or, when no display
 // answered in that time, until 5 s after the first answer.
 func FindTarget(ctx context.Context, target string) (Found, error) {
-	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	limit := max(15*time.Second, min(20*time.Second, time.Duration(1e9*spare(ctx))))
+	sctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var f Found
 	var err error
@@ -281,6 +283,14 @@ func FindTarget(ctx context.Context, target string) (Found, error) {
 func FindDefault(ctx context.Context) (Found, error) {
 	f, err := findDefault(ctx, Scan)
 	return f, cmp.Or(ctx.Err(), err)
+}
+
+// spare gives the seconds until the deadline of ctx. With no deadline it is +Inf.
+func spare(ctx context.Context) float64 {
+	if end, ok := ctx.Deadline(); ok {
+		return time.Until(end).Seconds()
+	}
+	return math.Inf(1)
 }
 
 func findDefault(ctx context.Context, scan func(context.Context, func(Found)) error) (Found, error) {
