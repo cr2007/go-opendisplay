@@ -556,7 +556,9 @@ func UnknownFields(data []byte) []string {
 			}
 		}
 	}
-	slices.Sort(out)
+	if len(out) > 1 {
+		slices.Sort(out)
+	}
 	return slices.Compact(out)
 }
 
