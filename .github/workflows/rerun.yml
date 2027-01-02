@@ -6,7 +6,7 @@ name: rerun
 # A run on main that fails opens an issue, and the next pass closes it.
 on:
   workflow_run:
-    workflows: [test, release]
+    workflows: [test, release, fuzz]
     types: [completed]
 
 permissions:

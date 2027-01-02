@@ -40,6 +40,7 @@ jobs:
           scripts/apidiff_test.sh
           scripts/ci-alert_test.sh
           scripts/ci-rerun_test.sh
+          scripts/fuzz_test.sh
           scripts/release-check_test.sh
       # An incompatible change to the exported API since the last version tag
       # needs a breaking release, else it ships as a patch (ADR 15 item 16).

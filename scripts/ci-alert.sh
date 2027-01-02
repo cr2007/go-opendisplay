@@ -32,7 +32,11 @@ body=$(mktemp)
 {
 	echo "$NAME ($EVENT) failed on main at $SHA: $URL"
 	echo
-	echo "Last commit that passed: ${good:-not known}.${first:+ First commit after it: $first.}"
+	if [ "$NAME" = fuzz ]; then
+		echo "Random input found this. The fault can be older than the last night that passed."
+	else
+		echo "Last commit that passed: ${good:-not known}.${first:+ First commit after it: $first.}"
+	fi
 	while IFS=$'\t' read -r id steps job; do
 		if [ "$steps" = 0 ]; then
 			printf '\n### %s\n\nGitHub gave this job no runner in %s attempts. Run it again by hand (AGENTS.md).\n' "$job" "$ATTEMPT"
@@ -43,7 +47,12 @@ body=$(mktemp)
 			grep -E -A 6 '^ *--- FAIL|^FAIL|^panic:|DATA RACE|^FAIL |^Skipped, and|^go test says ok|##\[error\]' | cut -c1-300 | sed 60q || true
 		echo '```'
 	done <<< "$jobs"
-	printf '\nA push that fails makes no release. Find the cause first. Do not delete, skip or repeat a test to get a pass (AGENTS.md).\n'
+	if [ "$NAME" = fuzz ]; then
+		printf '\nThe artifact of the run holds each input as a file: put it back in its testdata folder, and go test fails again. A later night that passes proves nothing, so close this issue by hand.\n'
+	else
+		printf '\nA push that fails makes no release.\n'
+	fi
+	printf '\nFind the cause first. Do not delete, skip or repeat a test to get a pass (AGENTS.md).\n'
 } > "$body"
 gh label create "$label" -R "$REPO" --force --description "A run on main failed" > /dev/null
 if [ -n "$open" ]; then

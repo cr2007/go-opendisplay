@@ -54,4 +54,6 @@ EVENT=workflow_dispatch FAKE_RUNS='{"event":"push","head_sha":"bbbbbbb"}' expect
 CONCLUSION=success expect "a pass with no open issue" ""
 CONCLUSION=success FAKE_OPEN=5 expect "a pass closes the issue" "issue close 5"
 CONCLUSION=success FAKE_OPEN=5 EVENT=workflow_dispatch expect "a weekly pass makes no release, so the issue stays" ""
+FAKE_LOG=$'2026-12-31T19:09:18.95Z --- FAIL: FuzzX (0.10s)\n2026-12-31T19:09:19.95Z ##[error]a/testdata/fuzz/FuzzX/1f: []byte("0")' NAME=fuzz EVENT=schedule expect "the input of a fuzz run" 'FuzzX/1f: []byte("0")' "First commit after it"
+NAME=fuzz EVENT=schedule CONCLUSION=success FAKE_OPEN=5 expect "a night that passes leaves the issue open" ""
 exit $fail
