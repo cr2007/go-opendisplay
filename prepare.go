@@ -8,6 +8,7 @@ import (
 	"github.com/cr2007/go-opendisplay/config"
 	"github.com/cr2007/go-opendisplay/dither"
 	"github.com/cr2007/go-opendisplay/imaging"
+	"github.com/cr2007/go-opendisplay/internal/onepass"
 	"github.com/cr2007/go-opendisplay/palettes"
 )
 
@@ -91,15 +92,15 @@ func fitted(img image.Image, t Target, o PrepareOptions) (image.Image, error) {
 	if asIs {
 		return p, nil
 	}
-	rgba, err := imaging.Rotate(imaging.Normalize(img), imaging.Rotation(rot))
-	if err != nil {
-		return rgba, err
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	if rot%180 != 0 {
+		w, h = h, w
 	}
-	sizeFits := rgba.Bounds().Dx() == t.Width && rgba.Bounds().Dy() == t.Height
-	if sizeFits {
-		return rgba, nil
+	sizeFits := w == t.Width && h == t.Height
+	if rot%90 == 0 && !sizeFits {
+		return onepass.Fit(img, rot, t.Width, t.Height, int(o.Fit))
 	}
-	return imaging.Fit(rgba, t.Width, t.Height, o.Fit)
+	return imaging.Rotate(imaging.Normalize(img), imaging.Rotation(rot))
 }
 
 func u8x4(v [4]int) *[4]uint8 { return &[4]uint8{uint8(v[0]), uint8(v[1]), uint8(v[2]), uint8(v[3])} }

@@ -12,6 +12,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -170,7 +172,47 @@ func TestFit(t *testing.T) {
 	t.Logf("fit: %d of %d cases pass", pass, len(g.Fit))
 }
 
+// TestFitOfAPart compares Fit of a part of an image with Fit of a copy of the part.
+func TestFitOfAPart(t *testing.T) {
+	whole := noiseRGBA(400, 300, 3)
+	for _, part := range []image.Rectangle{image.Rect(1, 1, 6, 91), image.Rect(1, 1, 61, 91), image.Rect(50, 20, 390, 290)} {
+		img := whole.SubImage(part).(*image.RGBA)
+		for mode := FitStretch; mode <= FitCrop; mode++ {
+			for _, h := range []int{30, part.Dy()} {
+				got, err := Fit(img, part.Dx(), h, mode)
+				want, _ := Fit(Normalize(img), part.Dx(), h, mode)
+				if err != nil || !bytes.Equal(got.Pix, want.Pix) {
+					t.Errorf("fit mode %d of the part %v to %d rows, not as the fit of a copy: %v", mode, part, h, err)
+				}
+			}
+		}
+	}
+}
+
 func TestFitErrors(t *testing.T) {
+	// Step 1: Take images that are not whole. The panic must come back to the caller.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	short := image.NewYCbCr(image.Rect(0, 0, 400, 400), image.YCbCrSubsampleRatio420)
+	short.Cr = slices.Clip(short.Cr[:len(short.Cr)-1])
+	rgba := image.NewRGBA(image.Rect(0, 0, 400, 300))
+	rgba.Pix = rgba.Pix[:len(rgba.Pix)-1]
+	for name, f := range map[string]func(){
+		"fitAny":     func() { _, _ = fitAny(short, 0, 80, 48, int(FitStretch)) },
+		"Fit":        func() { _, _ = Fit(rgba, 80, 48, FitStretch) },
+		"Rotate 90":  func() { _, _ = Rotate(rgba, Rotate90) },
+		"Rotate 180": func() { _, _ = Rotate(rgba, Rotate180) },
+		"Rotate 270": func() { _, _ = Rotate(rgba, Rotate270) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s of an image that is not whole gave no panic", name)
+				}
+			}()
+			f()
+		}()
+	}
+	// Step 2: Take bad arguments.
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	if _, err := Fit(img, 0, 4, FitStretch); err == nil {
 		t.Error("Fit accepted width 0")

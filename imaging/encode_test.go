@@ -25,6 +25,7 @@ func plainPack(p *image.Paletted, x0, x1, bpp int, code func(v uint8) uint8) (ou
 func FuzzEncoders(f *testing.F) {
 	for w := range uint8(19) {
 		f.Add(w, uint8(3), w%4, uint64(w))
+		f.Add(13*w, uint8(3), 128+w, uint64(w))
 	}
 	f.Fuzz(func(t *testing.T, wb, hb, at uint8, seed uint64) {
 		r := rand.New(rand.NewPCG(seed, 2))
@@ -33,6 +34,9 @@ func FuzzEncoders(f *testing.F) {
 		entries := make([]uint16, 256)
 		for i := range big.Pix {
 			big.Pix[i] = uint8(r.Uint32())
+			if at >= 128 {
+				big.Pix[i] &= 15
+			}
 		}
 		for i := range entries {
 			entries[i] = uint16(r.Uint32())

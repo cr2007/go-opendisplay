@@ -1,7 +1,13 @@
 package imaging
 
 import (
+	"bytes"
+	"compress/zlib"
+	"crypto/sha256"
+	"fmt"
+	"io"
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -61,13 +67,51 @@ func FuzzFind(f *testing.F) {
 		}
 		// Step 2: Compare each search, and leave out some positions as lz77 does.
 		m := newMatcher(data)
+		m.link(margin, m.end)
 		for i := 0; i < len(data); i += 1 + r.IntN(4)*r.IntN(9) {
 			prevLen := max(0, r.IntN(2*lazyLimit)-lazyLimit)
-			length, dist := m.find(ringSize+i, prevLen)
+			length, dist := m.find(margin+i, prevLen)
 			wantLength, wantDist := plainFind(data, i, prevLen)
 			if length != wantLength || dist != wantDist {
 				t.Fatalf("find(%d, %d) of %d bytes gives length %d, distance %d, want %d, %d", i, prevLen, len(data), length, dist, wantLength, wantDist)
 			}
 		}
+		// Step 3: Compare the tokens of some parts with the tokens of one part.
+		want := lz77(data, 1)
+		for parts := 2; parts < 6; parts++ {
+			if got := lz77(data, parts); !slices.Equal(got, want) {
+				t.Fatalf("%d parts of %d bytes give %d tokens, not the %d of one part", parts, len(data), len(got), len(want))
+			}
+		}
 	})
+}
+
+// mixed gives data that needs some dynamic blocks, then stored blocks and then a
+// dynamic block.
+func mixed() []byte {
+	r, data := rand.New(rand.NewPCG(5, 5)), make([]byte, 130000)
+	for i := range data {
+		symbols := 5
+		if i > 40000 && i < 120000 {
+			symbols = 256
+		}
+		data[i] = uint8(r.IntN(symbols))
+	}
+	return data
+}
+
+// TestCompressJoinsBlocks checks the stream of some blocks of each kind.
+func TestCompressJoinsBlocks(t *testing.T) {
+	data := mixed()
+	z := Compress(data)
+	zr, err := zlib.NewReader(bytes.NewReader(z))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back, err := io.ReadAll(zr); err != nil || !bytes.Equal(back, data) {
+		t.Errorf("the stream gives other data: %v", err)
+	}
+	if got, want := fmt.Sprintf("%x", sha256.Sum256(z)), "dcf98e0dcd960cbd8bf2230b1dcd3a43350e645fab64ae2ae867cf84961f012c"; got != want {
+		t.Errorf("the stream has the hash %s, want %s", got, want)
+	}
 }

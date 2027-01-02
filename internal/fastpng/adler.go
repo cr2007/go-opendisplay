@@ -4,7 +4,8 @@ import "encoding/binary"
 
 const (
 	adlerMod   = 65521
-	adlerBlock = 128
+	adlerBlock = 1024
+	laneBlock  = 128
 )
 
 // adler adds p to the Adler-32 sum of the bytes before it.
@@ -22,11 +23,21 @@ func adler(sum uint32, p []byte) uint32 {
 	return uint32(s2%adlerMod<<16 | s1%adlerMod)
 }
 
-// adlerSums gives the sum of the bytes of p, and the sum of each byte times its
-// distance to the end of p. Lanes of 16 bits are wide enough for both.
-func adlerSums(p *[adlerBlock]byte) (one, two uint64) {
+// plainSums gives the sum of the bytes of p, and the sum of each byte times its
+// distance to the end of p.
+func plainSums(p *[adlerBlock]byte) (one, two uint64) {
+	for i := 0; i < adlerBlock; i += laneBlock {
+		a, b := laneSums((*[laneBlock]byte)(p[i:]))
+		two += laneBlock*one + b
+		one += a
+	}
+	return one, two
+}
+
+// laneSums is plainSums for a part. Lanes of 16 bits are wide enough for it.
+func laneSums(p *[laneBlock]byte) (one, two uint64) {
 	var even, odd, evens, odds uint64
-	for i := 0; i < adlerBlock; i += 8 {
+	for i := 0; i < laneBlock; i += 8 {
 		x := binary.LittleEndian.Uint64(p[i : i+8])
 		evens += even
 		odds += odd

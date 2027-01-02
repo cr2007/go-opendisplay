@@ -48,13 +48,15 @@ func packRows(p *image.Paletted, x0, x1, bpp int, code func(v uint8) uint8) []by
 	for v := range codes {
 		codes[v] = uint32(code(uint8(v)))
 	}
-	// Step 2: Pack 8 pixels at a time. Each write has 4 bytes.
-	const spare = 4
+	// Step 2: Pack 8 pixels at a time. Each write has 4 bytes, or 8 in packFast.
+	const spare = 8
 	stride := ((x1-x0)*bpp + 7) / 8
 	out := make([]byte, stride*p.Rect.Dy()+spare)
 	s := bpp & 7
 	for y := range p.Rect.Dy() {
 		row, line := p.Pix[y*p.Stride:][x0:x1], out[y*stride:]
+		n := packFast(line, row, &codes, bpp)
+		row, line = row[n:], line[n/8*bpp:]
 		for ; len(row) >= 8; row, line = row[8:], line[bpp:] {
 			a, b := codes[row[0]]<<s|codes[row[1]], codes[row[2]]<<s|codes[row[3]]
 			c, d := codes[row[4]]<<s|codes[row[5]], codes[row[6]]<<s|codes[row[7]]

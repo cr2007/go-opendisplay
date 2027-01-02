@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"runtime"
 )
 
 const (
@@ -31,35 +32,49 @@ type header struct {
 // Decode gives the image in a whole PNG file, equal to the image of image/png.
 // It gives false for a damaged file and for a kind that it does not read.
 func Decode(file []byte) (image.Image, bool) {
+	return decode(file, min(maxThreads, runtime.GOMAXPROCS(0)), maxBatch)
+}
+
+// decode is Decode with the number of threads that it can use. Two or more make
+// the rows of a large picture in parts of at most batch bytes or one row. More than two
+// need 12 parts, and IDAT chunks of 1/192 of a part (1 KB) on average.
+func decode(file []byte, threads int, batch uint) (image.Image, bool) {
 	h, ok := parse(file)
 	if !ok {
 		return nil, false
 	}
-	channels, stored := h.channels(), int64(0)
+	stored := 0
 	for _, c := range h.idat {
-		stored += int64(len(c))
+		stored += len(c)
 	}
-	size := 1 + h.width*channels
-	if int64(h.height)*int64(size) > stored*maxRatio {
+	size := 1 + h.width*h.channels()
+	raw := int64(h.height) * int64(size)
+	if raw > int64(stored)*maxRatio {
 		return nil, false
 	}
-	img, pix, stride := h.blank()
-	d := &decoder{chunks: h.idat, rows: rows{
-		pix: pix, up: make([]byte, stride), stride: stride, height: h.height, channels: channels, size: size,
-	}}
-	if h.kind == rgb {
-		d.alpha = 0xff << 24
-		for i := 3; i < stride; i += pixel {
-			d.up[i] = 0xff
-		}
+	d := &decoder{reader: &reader{chunks: h.idat}, size: uint(size), left: uint(h.height)}
+	helpersPay := raw > 12*int64(batch) && uint(stored) >= batch/192*uint(len(h.idat))
+	if threads > 2 && helpersPay {
+		d.crew.start(int(min(maxLists, raw/(2*int64(batch)))), max(2*listPad, batch/2))
+	} else {
+		threads = min(threads, 2)
 	}
-	if !d.decode() {
+	batch = max(d.size, min(batch, max(minBatch, uint(raw/16))))
+	d.outLim = min(window+batch, uint(raw))
+	d.part = d.newPart()
+	if threads > 1 && raw > 2*int64(batch) {
+		ok = d.decodeMore(h, threads)
+	} else {
+		d.rows = h.blank()
+		ok = d.blocks()
+	}
+	if !ok || d.rows.sum != d.sum {
 		return nil, false
 	}
-	if p, ok := img.(*image.Paletted); ok {
+	if p, ok := d.rows.img.(*image.Paletted); ok {
 		p.Palette = longer(p.Palette, p.Pix)
 	}
-	return img, true
+	return d.rows.img, true
 }
 
 // channels gives the bytes of a pixel in the file.
@@ -73,23 +88,29 @@ func (h *header) channels() int {
 	return 1
 }
 
-// blank gives an empty image of the type that image/png uses, its pixels and
-// its stride.
-func (h *header) blank() (image.Image, []byte, int) {
+// blank gives the rows of an empty image of the type that image/png uses.
+func (h *header) blank() rows {
 	r := image.Rect(0, 0, h.width, h.height)
+	s := rows{height: h.height, channels: h.channels(), size: 1 + h.width*h.channels(), sum: 1}
 	switch h.kind {
 	case rgb:
 		m := image.NewRGBA(r)
-		return m, m.Pix, m.Stride
+		s.img, s.pix, s.stride, s.alpha = m, m.Pix, m.Stride, 0xff<<24
 	case rgba:
 		m := image.NewNRGBA(r)
-		return m, m.Pix, m.Stride
+		s.img, s.pix, s.stride = m, m.Pix, m.Stride
 	case paletted:
 		m := image.NewPaletted(r, h.palette)
-		return m, m.Pix, m.Stride
+		s.img, s.pix, s.stride = m, m.Pix, m.Stride
+	default:
+		m := image.NewGray(r)
+		s.img, s.pix, s.stride = m, m.Pix, m.Stride
 	}
-	m := image.NewGray(r)
-	return m, m.Pix, m.Stride
+	s.up = make([]byte, s.stride)
+	for i := 3; i < s.stride && h.kind == rgb; i += pixel {
+		s.up[i] = 0xff
+	}
+	return s
 }
 
 // longer makes p longer when a pixel uses an entry after its end, as image/png

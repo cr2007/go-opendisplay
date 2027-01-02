@@ -112,6 +112,24 @@ func FuzzNormalizeAndRotate(f *testing.F) {
 				t.Fatalf("Rotate of %dx%d: pixel (%d,%d) is %v, and %v after 90, 180 and 270 degrees", w, h, x, y, c, turned)
 			}
 		}
+		// Step 3: Compare the fit that converts the rows on demand with Fit of the plain form.
+		r := rand.New(rand.NewPCG(seed, 2))
+		for i := range 16 {
+			mode, turn := i%4, i/4*90
+			fw, fh := 1+r.IntN(120), 1+r.IntN(120)
+			fitted, err := fitAny(img, turn, fw, fh, mode)
+			if w == 0 || h == 0 {
+				if err == nil {
+					t.Fatalf("fit mode %d took an image of %dx%d", mode, w, h)
+				}
+				continue
+			}
+			turned, _ := Rotate(want, Rotation(turn))
+			plain, _ := Fit(turned, fw, fh, FitMode(mode))
+			if err != nil || !bytes.Equal(makePicture(r, fitted).Pix, plain.Pix) {
+				t.Fatalf("fit mode %d of %T %v, turned by %d, to %dx%d, not as Fit of Rotate of Normalize: %v", mode, img, img.Bounds(), turn, fw, fh, err)
+			}
+		}
 	})
 }
 

@@ -43,10 +43,66 @@ func scatterDiffusion(pix []byte, w, h int, pal [][3]uint8, snap []uint16, kerne
 	return out
 }
 
+var mono = [][3]uint8{{0, 0, 0}, {255, 255, 255}}
+
+// drawKind returns a picture of a kind where guesses agree late or soon: noise,
+// one grey, a gradient, doubled pixels, few colours with inks, and two kinds
+// whose errors get smaller than a normal number (blue with dots, rows with inks).
+func drawKind(r *rand.Rand, kind, w, h int) (pix []byte, snap []uint16) {
+	pix, snap = make([]byte, 3*w*h), make([]uint16, w*h)
+	grey, dx, dy := r.IntN(256), r.IntN(5), r.IntN(5)
+	for i := range snap {
+		x, y := i%w, i/w
+		c := pix[3*i:][:3]
+		switch kind % 7 {
+		case 0:
+			c[0], c[1], c[2] = uint8(r.IntN(256)), uint8(r.IntN(256)), uint8(r.IntN(256))
+		case 1:
+			c[0], c[1], c[2] = uint8(grey), uint8(grey), uint8(grey)
+		case 2:
+			v := min((grey+x*dx+y*dy)/4, 255)
+			c[0], c[1], c[2] = uint8(v), uint8(v), uint8(255-v)
+		case 3:
+			if x%2 == 0 {
+				v := uint8(r.IntN(256))
+				c[0], c[1], c[2] = v, v/2, 255-v
+			} else {
+				copy(c, pix[3*i-3:])
+			}
+		case 4:
+			c[0], c[1], c[2] = uint8(r.IntN(4)), uint8(r.IntN(4)), uint8(r.IntN(4))
+			snap[i] = uint16(max(r.IntN(9)-6, 0))
+		case 5:
+			c[2] = uint8(grey)
+			if r.IntN(w*h/2) == 0 {
+				c[0], c[1] = 5, 9
+			}
+		case 6:
+			v, edge := uint8(245), min(x, w-1-x)
+			if y%2 == 1 {
+				v = uint8(7 + min(2*edge, 3))
+			} else if x < 2 {
+				v = uint8(239 + 4*x)
+			}
+			c[0], c[1], c[2] = v, v, v
+			if y%2 == 1 && x >= w-6 {
+				c[0], c[1], c[2] = v+uint8(r.IntN(30)), v+uint8(r.IntN(30)), v+uint8(r.IntN(30))
+			} else if y%2 == 1 && r.IntN(10) == 0 {
+				c[0], c[1], c[2], snap[i] = 0, 0, 0, 1
+			}
+		}
+	}
+	return pix, snap
+}
+
 func FuzzGatherMatchesScatter(f *testing.F) {
 	f.Add(uint64(1), uint8(7), uint8(5), uint8(0), true)
 	f.Add(uint64(2), uint8(1), uint8(9), uint8(6), false)
 	f.Add(uint64(3), uint8(40), uint8(30), uint8(3), true)
+	for i := range uint8(40) {
+		f.Add(uint64(i), 134+i%3*8+i/20, i*13, i/3%7, i%8 != 0)
+		f.Add(uint64(i), 134+i%5*8, i*7, uint8(2), i%4 != 0)
+	}
 	modes := []Mode{FloydSteinberg, Atkinson, Burkes, Stucki, Sierra, SierraLite, JarvisJudiceNinke}
 	f.Fuzz(func(t *testing.T, seed uint64, w8, h8, mode uint8, serpentine bool) {
 		w, h := 1+int(w8)%64, 1+int(h8)%64
@@ -68,8 +124,17 @@ func FuzzGatherMatchesScatter(f *testing.F) {
 				}
 			}
 		}
+		// Step 1: Take a wide picture for the code that matches parts of a row.
+		if w8 >= 128 {
+			w, h = 122+int(w8), 1+int(h8)%16
+			pix, snap = drawKind(r, int(h8), w, h)
+			if r.IntN(3) > 0 {
+				pal = mono
+			}
+		}
 		kernel := kernels[modes[int(mode)%len(modes)]]
-		got := errorDiffusion(pix, w, h, pal, snap, kernel, serpentine)
+		got := make([]uint8, w*h)
+		errorDiffusion(w, pal, kernel, serpentine)(0, got, pix, snap)
 		if want := scatterDiffusion(pix, w, h, pal, snap, kernel, serpentine); !slices.Equal(got, want) {
 			t.Fatalf("%dx%d, mode %d, serpentine %v: the gather differs from the scatter", w, h, int(mode)%len(modes), serpentine)
 		}

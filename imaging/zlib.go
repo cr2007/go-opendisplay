@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"hash/adler32"
 	"math/bits"
+	"runtime"
 	"slices"
 )
 
@@ -31,21 +32,32 @@ func Compress(data []byte) []byte {
 	cmf := byte((FirmwareWindowBits-8)<<4 | 8)
 	flg := byte(2 << 6)
 	flg += byte(31 - (uint(cmf)<<8|uint(flg))%31)
-	w := &bitWriter{out: []byte{cmf, flg}}
-	toks := lz77(data)
-	pos := 0
-	for start := 0; start == 0 || start < len(toks); start += blockToks {
-		end := min(start+blockToks, len(toks))
-		n := 0
-		for _, t := range toks[start:end] {
-			n += t.size()
+	parts := min(runtime.GOMAXPROCS(0), 4, 1+len(data)>>12)
+	toks := lz77(data, parts)
+	// Step 1: Write each block to its own writer, and the first one after the header.
+	blocks := make([]block, max(1, (len(toks)+blockToks-1)/blockToks))
+	blocks[0].out = []byte{cmf, flg}
+	share(len(blocks), parts, func(lo, hi int) {
+		for b := lo; b < hi; b++ {
+			part := toks[b*blockToks : min((b+1)*blockToks, len(toks))]
+			blocks[b].write(part, b == len(blocks)-1)
 		}
-		writeBlock(w, toks[start:end], data[pos:pos+n], end == len(toks))
-		pos += n
+	})
+	// Step 2: Join the blocks.
+	w, pos := &blocks[0].bitWriter, 0
+	for i := range blocks {
+		b := &blocks[i]
+		raw := data[pos:][:b.size]
+		pos += b.size
+		switch {
+		case b.stored:
+			w.writeStored(raw, i == len(blocks)-1)
+		case i > 0:
+			w.join(&b.bitWriter)
+		}
 	}
 	w.flush()
-	s := adler32.Checksum(data)
-	return append(w.out, byte(s>>24), byte(s>>16), byte(s>>8), byte(s))
+	return binary.BigEndian.AppendUint32(w.out, adler32.Checksum(data))
 }
 
 // ZlibWindowBits returns the window size in bits that a zlib header
@@ -63,76 +75,74 @@ func ZlibWindowBits(data []byte) (bits int, ok bool) {
 	return bits, bits <= 15
 }
 
-type token struct{ length, dist uint16 }
+type token struct{ sym, dist uint16 }
 
-// size gives the number of input bytes that the token covers.
-func (t token) size() int {
-	if t.length == 0 {
-		return 1
-	}
-	return int(t.length)
-}
-
-const ringSize = 2 * window
+const margin = window + 4
 
 type matcher struct {
-	data     []byte
-	end      int
-	head     [1 << hashBits]int32
-	prev     [ringSize]int32
-	inserted int
+	data  []byte
+	end   int
+	links []uint16
 }
 
-// newMatcher puts data at the position ringSize. So the zero of an empty chain
-// is outside each window, and a read of 8 bytes stays in the slice.
+// newMatcher puts data at the position margin, with zero bytes before and after it. So
+// each window and each read of 8 bytes stays in the slice.
 func newMatcher(data []byte) *matcher {
-	m := &matcher{data: make([]byte, ringSize+len(data)+8), end: ringSize + len(data), inserted: ringSize}
-	copy(m.data[ringSize:], data)
+	m := &matcher{data: make([]byte, margin+len(data)+8), end: margin + len(data)}
+	copy(m.data[margin:], data)
+	m.links = make([]uint16, m.end)
 	return m
 }
 
-// insert adds the next position to its hash chain, and gives the one before it
-// in the chain.
-func (m *matcher) insert() int {
-	i := m.inserted
-	h := binary.BigEndian.Uint32(m.data[i:]) >> 8 * 2654435761 >> (32 - hashBits)
-	last := m.head[h]
-	m.prev[i&(ringSize-1)], m.head[h] = last, int32(i)
-	m.inserted = i + 1
-	return int(last)
+// link sets the links of the positions from lo to hi: the distance to the last
+// position with the same hash, or 0 when that is outside the window.
+func (m *matcher) link(lo, hi int) {
+	var head [1 << hashBits]uint16
+	for i := max(margin, lo-window); i < lo; i++ {
+		head[hash(m.data[i:])] = uint16(i)
+	}
+	src, links, at := m.data[lo:hi+4], m.links[lo:hi], uint16(lo)
+	for i := range links {
+		h := hash(src)
+		d := at - head[h]
+		head[h] = at
+		if d > window {
+			d = 0
+		}
+		links[i] = d
+		src, at = src[1:], at+1
+	}
+}
+
+// hash gives the chain of the first 3 bytes of b.
+func hash(b []byte) uint32 {
+	return binary.BigEndian.Uint32(b) >> 8 * 2654435761 >> (32 - hashBits)
 }
 
 // find gives the length and distance of the longest match at i that is longer
 // than prevLen, or 0, 0. A prevLen of at least goodMatch shortens the search.
-func (m *matcher) find(i, prevLen int) (int, int) {
-	limit := min(maxMatch, m.end-i)
-	if limit <= max(prevLen, minMatch-1) {
-		return 0, 0
-	}
-	for m.inserted < i {
-		m.insert()
-	}
-	c := m.insert()
-	if i-c > window {
+func (m *matcher) find(i, prevLen int) (length, dist int) {
+	limit, best, chain := min(maxMatch, m.end-i), max(prevLen, minMatch-1), maxChain
+	if limit <= best {
 		return 0, 0
 	}
 	if prevLen >= goodMatch {
-		return m.longest(c, i, limit, prevLen, maxChain/4)
+		chain = maxChain / 4
 	}
-	return m.longest(c, i, limit, max(prevLen, minMatch-1), maxChain)
-}
-
-// longest looks for a match at i that is longer than best, in at most chain
-// positions of the hash chain from c.
-func (m *matcher) longest(c, i, limit, best, chain int) (length, dist int) {
 	// Step 1: Get the 4 bytes that end at the first byte after best. With a best of 2 there are only 3.
-	tail, mask := binary.LittleEndian.Uint32(m.data[i+best-3:]), ^uint32(0)
+	data, links := m.data, m.links
+	tail, mask := binary.LittleEndian.Uint32(data[i+best-3:]), ^uint32(0)
 	if best < minMatch {
 		mask <<= 8
 	}
-	// Step 2: Compare each position that has the same bytes there.
-	for ; i-c <= window && chain > 0; c, chain = int(m.prev[c&(ringSize-1)]), chain-1 {
-		if (binary.LittleEndian.Uint32(m.data[c+best-3:])^tail)&mask != 0 {
+	// Step 2: Compare each position of the chain that has the same bytes there.
+	for c := i; chain > 0; chain-- {
+		d := int(links[c])
+		c -= d
+		if d == 0 || i-c > window {
+			break
+		}
+		if (binary.LittleEndian.Uint32(data[c+best-3:])^tail)&mask != 0 {
 			continue
 		}
 		if l := m.common(c, i, limit); l > best {
@@ -140,7 +150,7 @@ func (m *matcher) longest(c, i, limit, best, chain int) (length, dist int) {
 			if l >= min(niceMatch, limit) {
 				break
 			}
-			tail, mask = binary.LittleEndian.Uint32(m.data[i+best-3:]), ^uint32(0)
+			tail, mask = binary.LittleEndian.Uint32(data[i+best-3:]), ^uint32(0)
 		}
 	}
 	return length, dist
@@ -157,31 +167,91 @@ func (m *matcher) common(a, b, limit int) int {
 	return limit
 }
 
-// lz77 gives the tokens of data, with lazy matching.
-// A token with length 0 is a literal, and its dist field holds the byte.
-func lz77(data []byte) []token {
-	m := newMatcher(data)
-	var toks []token
-	for i := ringSize; i < m.end; {
-		l, d := m.find(i, 0)
-		for l > 0 && l < lazyLimit && i+1 < m.end {
+type start struct{ pos, tok int }
+
+type part struct {
+	toks   []token
+	to     int
+	end    int
+	starts [256]start
+}
+
+// lz77 gives the tokens of data, with lazy matching. It looks for them in the given
+// number of parts at the same time. The tokens do not change with that number.
+func lz77(data []byte, parts int) []token {
+	m, all := newMatcher(data), make([]part, parts)
+	share(len(data), parts, func(lo, hi int) { m.link(margin+lo, margin+hi) })
+	// Step 1: Find the tokens of each part, as if a token starts at its first byte.
+	share(parts, parts, func(lo, hi int) {
+		for k := lo; k < hi; k++ {
+			m.read(&all[k], k, parts)
+		}
+	})
+	// Step 2: Join the parts.
+	toks, i := all[0].toks, all[0].end
+	for k := 1; k < parts; k++ {
+		toks, i = m.join(toks, i, &all[k])
+	}
+	return toks
+}
+
+// read finds the tokens of the part k of parts. It keeps the places of the first ones
+// for join, but not in part 0, which gets the space for all tokens.
+func (m *matcher) read(p *part, k, parts int) {
+	n := m.end - margin
+	i := margin + k*n/parts
+	p.to = margin + (k+1)*n/parts
+	if k == 0 {
+		p.toks, p.end = m.parse(make([]token, 0, n), i, p.to)
+		return
+	}
+	p.toks = make([]token, 0, n/parts+lazyLimit)
+	for s := 0; s < len(p.starts) && i < p.to; s++ {
+		p.starts[s] = start{i, len(p.toks)}
+		p.toks, i = m.parse(p.toks, i, i+1)
+	}
+	p.toks, p.end = m.parse(p.toks, i, p.to)
+}
+
+// join adds the tokens of p to toks, which end at i. It looks for tokens from i on,
+// until one starts where a token of p starts: from there on all tokens are equal.
+func (m *matcher) join(toks []token, i int, p *part) ([]token, int) {
+	for _, s := range p.starts {
+		toks, i = m.parse(toks, i, s.pos)
+		if i == s.pos {
+			return append(toks, p.toks[s.tok:]...), p.end
+		}
+	}
+	return m.parse(toks, i, p.to)
+}
+
+// parse adds the tokens from i to end to toks: a byte with the distance 0, or 256 and
+// the length of a match with its distance. It gives the position after the last token,
+// which can be after end.
+func (m *matcher) parse(toks []token, i, end int) ([]token, int) {
+	for i < end {
+		l, d := 0, 0
+		if m.links[i] != 0 {
+			l, d = m.find(i, 0)
+		}
+		for l > 0 && l < lazyLimit && i+1 < m.end && m.links[i+1] != 0 {
 			l2, d2 := m.find(i+1, l)
 			if l2 <= l {
 				break
 			}
-			toks = append(toks, token{0, uint16(m.data[i])})
+			toks = append(toks, token{uint16(m.data[i]), 0})
 			i++
 			l, d = l2, d2
 		}
 		if l == 0 {
-			toks = append(toks, token{0, uint16(m.data[i])})
+			toks = append(toks, token{uint16(m.data[i]), 0})
 			i++
 			continue
 		}
-		toks = append(toks, token{uint16(l), uint16(d)})
+		toks = append(toks, token{uint16(256 + l), uint16(d)})
 		i += l
 	}
-	return toks
+	return toks, i
 }
 
 type bitWriter struct {
@@ -205,6 +275,34 @@ func (w *bitWriter) flush() {
 		w.out = append(w.out, byte(w.bits))
 	}
 	w.bits, w.nbits = 0, 0
+}
+
+// join adds the bits of p.
+func (w *bitWriter) join(p *bitWriter) {
+	pos, b := len(w.out), p.out
+	out := slices.Grow(w.out, len(b)+8)[:pos+len(b)+8]
+	for ; len(b) >= 8; b, pos = b[8:], pos+8 {
+		v := binary.LittleEndian.Uint64(b)
+		binary.LittleEndian.PutUint64(out[pos:], w.bits|v<<w.nbits)
+		w.bits = v >> (64 - w.nbits)
+	}
+	w.out = out[:pos]
+	for _, v := range b {
+		w.write(uint64(v), 8)
+	}
+	w.write(p.bits, p.nbits)
+}
+
+// writeStored adds raw as stored blocks. final marks the last one.
+func (w *bitWriter) writeStored(raw []byte, final bool) {
+	for first := true; first || len(raw) > 0; first = false {
+		n := min(len(raw), 65535)
+		w.write(uint64(btoi(final && n == len(raw))), 3)
+		w.flush()
+		w.out = append(w.out, byte(n), byte(n>>8), ^byte(n), ^byte(n>>8))
+		w.out = append(w.out, raw[:n]...)
+		raw = raw[n:]
+	}
 }
 
 var (
@@ -419,20 +517,41 @@ func bitsCost(lit, dist []uint8, litF, distF []int) int {
 	return n
 }
 
-// writeBlock writes one DEFLATE block: stored, fixed or dynamic, as the sizes select.
-// final marks the last block.
-func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
-	// Step 1: count the symbols.
-	litF, distF := make([]int, 286), make([]int, len(distBase))
+// count gives how often toks use each DEFLATE symbol, and the count of bytes that
+// toks cover.
+func count(toks []token) (litF, distF []int, size int) {
+	var syms [256 + maxMatch + 1]int
+	var dists [window + 1]int
 	for _, t := range toks {
-		if t.length == 0 {
-			litF[t.dist]++
-		} else {
-			litF[257+int(lenCode[t.length])]++
-			distF[distCode[t.dist]]++
-		}
+		syms[t.sym]++
+		dists[t.dist]++
 	}
+	litF, distF = make([]int, 286), make([]int, len(distBase))
+	size = len(toks)
+	copy(litF, syms[:256])
 	litF[256] = 1
+	for l, n := range syms[256:] {
+		litF[257+int(lenCode[l])] += n
+		size += n * (l - 1)
+	}
+	for d, n := range dists[1:] {
+		distF[distCode[d+1]] += n
+	}
+	return litF, distF, size
+}
+
+type block struct {
+	bitWriter
+	size   int
+	stored bool
+}
+
+// write writes toks as one DEFLATE block: fixed or dynamic, as the sizes select. When
+// a stored block is smaller, it only sets stored. final marks the last block.
+func (b *block) write(toks []token, final bool) {
+	// Step 1: count the symbols.
+	litF, distF, size := count(toks)
+	b.size = size
 	// Step 2: make the dynamic Huffman codes.
 	lit, dist := huffLengths(litF, 15), huffLengths(distF, 15)
 	hlit, hdist := 286, len(distBase)
@@ -459,20 +578,13 @@ func writeBlock(w *bitWriter, toks []token, raw []byte, final bool) {
 		dynCost += int(cl[s]) + int(clExtra[s])
 	}
 	fixedCost := bitsCost(fixedLit, fixedDist, litF, distF)
-	storedCost := (len(raw)/65535+1)*40 + len(raw)*8
+	storedCost := (size/65535+1)*40 + size*8
 
 	// Step 5: write the selected block type.
-	finalBit := uint64(btoi(final))
+	w, finalBit := &b.bitWriter, uint64(btoi(final))
 	switch {
 	case storedCost < fixedCost && storedCost < dynCost+3:
-		for first := true; first || len(raw) > 0; first = false {
-			n := min(len(raw), 65535)
-			w.write(finalBit*uint64(btoi(n == len(raw))), 3)
-			w.flush()
-			w.out = append(w.out, byte(n), byte(n>>8), ^byte(n), ^byte(n>>8))
-			w.out = append(w.out, raw[:n]...)
-			raw = raw[n:]
-		}
+		b.stored = true
 	case fixedCost <= dynCost:
 		w.write(finalBit|1<<1, 3)
 		writeTokens(w, toks, fixedLit, fixedDist, fixedCost)
@@ -503,27 +615,34 @@ func btoi(b bool) int {
 // writeTokens writes each token and then the end-of-block symbol. size is their
 // count of bits.
 func writeTokens(w *bitWriter, toks []token, lit, dist []uint8, size int) {
+	// Step 1: Put the code and the extra bits of each symbol and distance in one word, with their count in the low byte.
 	litC, distC := canonical(lit), canonical(dist)
-	// Step 1: Get the space for all tokens, and for the last write of 8 bytes.
+	var syms [256 + maxMatch + 1]uint32
+	var dists [window + 1]uint32
+	for s := range 256 {
+		syms[s] = uint32(litC[s])<<8 | uint32(lit[s])
+	}
+	for l := minMatch; l <= maxMatch; l++ {
+		c := lenCode[l]
+		n := lit[257+int(c)]
+		syms[256+l] = (uint32(litC[257+int(c)])|uint32(l-int(lenBase[c]))<<n)<<8 | uint32(n+lenExtra[c])
+	}
+	for d := 1; d <= window; d++ {
+		c := distCode[d]
+		n := dist[c]
+		dists[d] = (uint32(distC[c])|uint32(d-int(distBase[c]))<<n)<<8 | uint32(n+distExtra[c])
+	}
+	// Step 2: Get the space for all tokens, and for the last write of 8 bytes.
 	out, pos := slices.Grow(w.out, size/8+9), len(w.out)
 	out = out[:cap(out)]
 	acc, used := w.bits, w.nbits
 	for _, t := range toks {
-		// Step 2: Put the code and the extra bits of the token in one word.
-		var v uint64
-		var n uint
-		if t.length == 0 {
-			v, n = litC[t.dist], uint(lit[t.dist])
-		} else {
-			lc, dc := lenCode[t.length], distCode[t.dist]
-			v, n = litC[257+int(lc)], uint(lit[257+int(lc)])
-			v, n = v|uint64(t.length-lenBase[lc])<<n, n+uint(lenExtra[lc])
-			v, n = v|distC[dc]<<n, n+uint(dist[dc])
-			v, n = v|uint64(t.dist-distBase[dc])<<n, n+uint(distExtra[dc])
-		}
-		// Step 3: Write the full bytes.
-		acc |= v << (used & 63)
-		used += n
+		// Step 3: Add the two words of the token, and write the full bytes.
+		a, b := syms[t.sym], dists[t.dist]
+		acc |= uint64(a>>8) << (used & 63)
+		used += uint(a & 255)
+		acc |= uint64(b>>8) << (used & 63)
+		used += uint(b & 255)
 		binary.LittleEndian.PutUint64(out[pos:], acc)
 		pos += int(used / 8)
 		acc >>= used & 56

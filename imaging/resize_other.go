@@ -2,7 +2,5 @@
 
 package imaging
 
-import "image"
-
-// fastPass reports that there is no fast code for this processor.
-func fastPass(_, _ *image.RGBA, _ int, _, _ filter) bool { return false }
+// fastPass gives nil: there is no fast code for this processor.
+func fastPass(_ picture, _, _ int, _, _ filter) rowMaker { return nil }

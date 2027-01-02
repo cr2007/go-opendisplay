@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/cr2007/go-opendisplay/internal/onepass"
 	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
@@ -70,6 +71,26 @@ func oldPassV(in *image.RGBA, w, h, ksize int, bounds []int, kk []int32) *image.
 	return out
 }
 
+// makeRows puts all rows into out with one thread, in bands in a random order.
+func makeRows(r *rand.Rand, out *image.RGBA, rows rowMaker) {
+	h := out.Rect.Dy()
+	f, size := rows(), 1+r.IntN(h)
+	for _, i := range r.Perm((h + size - 1) / size) {
+		y0, y1 := i*size, min((i+1)*size, h)
+		f(out.SubImage(image.Rect(0, y0, out.Rect.Dx(), y1)).(*image.RGBA), y0, y1)
+	}
+}
+
+// makePicture gives the whole image of p.
+func makePicture(r *rand.Rand, p *onepass.Picture) *image.RGBA {
+	if p.Rows == nil {
+		return p.RGBA
+	}
+	out := image.NewRGBA(p.Rect)
+	makeRows(r, out, p.Rows)
+	return out
+}
+
 func TestPassHVMatchesPasses(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 9))
 	for range 300 {
@@ -89,7 +110,7 @@ func TestPassHVMatchesPasses(t *testing.T) {
 		}
 		ksh, bh, kh := coeffs(inW, x0, x1, w)
 		want := oldPassV(oldPassH(in, w, yLast-yFirst, yFirst, ksh, bh, kh), w, h, ksv, bv, kv)
-		got := passHV(in, w, h, yFirst, filter{ksh, bh, kh}, filter{ksv, bv, kv})
+		got := makePicture(r, passHV(pixels(in), w, h, yFirst, filter{ksh, bh, kh}, filter{ksv, bv, kv}))
 		if !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("%dx%d to %dx%d box %v %v %v %v: pixels differ", inW, inH, w, h, x0, y0, x1, y1)
 		}
@@ -104,11 +125,13 @@ func TestOnePassMatchesOldPass(t *testing.T) {
 		inW, inH, w, h := 1+r.IntN(3*stripW), 1+r.IntN(40), 1+r.IntN(40), 1+r.IntN(40)
 		in := noiseRGBA(inW, inH, uint64(r.IntN(256)))
 		ks, b, k := coeffs(inW, 0, float32(inW), w)
-		if got, want := passH(in, w, inH, 0, filter{ks, b, k}), oldPassH(in, w, inH, 0, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
+		got := makePicture(r, passH(pixels(in), w, inH, 0, filter{ks, b, k}))
+		if want := oldPassH(in, w, inH, 0, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("passH %dx%d to %d columns: pixels differ", inW, inH, w)
 		}
 		ks, b, k = coeffs(inH, 0, float32(inH), h)
-		if got, want := passV(in, h, filter{ks, b, k}), oldPassV(in, inW, h, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
+		got = makePicture(r, passV(pixels(in), h, filter{ks, b, k}))
+		if want := oldPassV(in, inW, h, ks, b, k); !bytes.Equal(got.Pix, want.Pix) {
 			t.Fatalf("columns of %dx%d to %d rows: pixels differ", inW, inH, h)
 		}
 	}
@@ -136,16 +159,27 @@ func TestCoeffsReuseIsExact(t *testing.T) {
 }
 
 // TestTallSourceNeedsLittleMemory checks that the rings of the workers do not
-// grow with the width of the source.
+// grow with the width of the source, and that a YCbCr source is not copied whole.
 func TestTallSourceNeedsLittleMemory(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(8))
-	in := noiseRGBA(600, 4000, 255)
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	resize(in, 100, 50, [4]float32{0, 0, 600, 4000})
-	runtime.ReadMemStats(&after)
-	if grew := after.TotalAlloc - before.TotalAlloc; grew > 8<<20 {
-		t.Errorf("a resize of 600x4000 to 100x50 needs %d bytes, want 8 MiB at most", grew)
+	for _, c := range []struct {
+		in    image.Image
+		limit uint64
+	}{
+		{noiseRGBA(600, 4000, 255), 8 << 20},
+		{image.NewYCbCr(image.Rect(0, 0, 2000, 1500), image.YCbCrSubsampleRatio420), 3 << 20},
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		p, err := fitAny(c.in, 0, 100, 50, int(FitStretch))
+		if err != nil {
+			t.Fatal(err)
+		}
+		finish(p)
+		runtime.ReadMemStats(&after)
+		if grew := after.TotalAlloc - before.TotalAlloc; grew > c.limit {
+			t.Errorf("a resize of %T %v to 100x50 needs %d bytes, want %d at most", c.in, c.in.Bounds(), grew, c.limit)
+		}
 	}
 }
 

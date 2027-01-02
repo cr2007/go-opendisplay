@@ -7,9 +7,6 @@ import (
 )
 
 func snapScan(pix []byte, p Palette) []uint16 {
-	if !slices.ContainsFunc(p.entries, paletteEntry.isInk) {
-		return nil
-	}
 	mask := make([]uint16, len(pix)/3)
 	for i := range mask {
 		c := [3]uint8{pix[3*i], pix[3*i+1], pix[3*i+2]}
@@ -57,7 +54,9 @@ func FuzzSnapMaskMatchesScan(f *testing.F) {
 			}
 			copy(pix[3*i:], c[:])
 		}
-		if got, want := snapMask(pix, p), snapScan(pix, p); !slices.Equal(got, want) || (got == nil) != (want == nil) {
+		got, want := make([]uint16, 512), snapScan(pix, p)
+		lostInk := !snapMask(got, pix, p) && slices.Max(want) > 0
+		if lostInk || !slices.Equal(got, want) {
 			t.Fatalf("%d entries, %d inks: snapMask differs from the scan of every ink", len(entries), len(inks))
 		}
 	})

@@ -71,6 +71,22 @@
     - **The link ends too.** BlueZ 5.86 keeps a link when its client leaves the bus, and takes a `Disconnect` from any client (`device_request_disconnect`, src/device.c). When a call fails with no answer of BlueZ (`refused` is false), `link` and `hangUp` send a `Disconnect` on a connection of its own. A refused `Disconnect` is not sent again, because it could end a later link. Tests: `TestBusThatClosesInTheLinkEndsTheLink`, `TestBusThatClosesInTheSetupEndsTheLink`.
     - **No dead link.** When the bus closes at the end of the setup, `watch` closes the link that can send nothing. It does the same when it cannot watch. Test: `TestWatchClosesALinkOfAClosedBus`.
     - **A limit for the new connection.** `cancelConnect` opens its connection inside its time limit (`disconnectGrace`). A D-Bus service that gives no answer thus cannot hold a cancelled connect. Test: `TestCancelEndsAConnectOnAHungBus`.
+39. **Where the time of a connect goes, measured and not changed (2027-01-02).** 20 connects to one display, each in its own process: find, connect, open the key, read the config, close. The HCI events of the kernel ran beside them. Ten ran one after the other, and ten after a pause of 55 s, which is the case of a single command.
+
+    | Median (smallest to largest), seconds | One after the other | After a pause |
+    |---|---|---|
+    | Scan, to the first advert | 0.5 (0.1 to 1.2) | 1.3 (0.2 to 4.5) |
+    | Passive scan of the kernel, to the next advert | 1.0 (1.0 to 3.0) | 1.5 (1.0 to 2.8) |
+    | Create Connection, to the next advert | 1.0 (1.0 to 5.0) | 2.5 (1.0 to 5.0) |
+    | Services and subscribe | 0.8 (0.8 to 1.6) | 1.6 (1.6 to 1.9) |
+    | Key and config | 0.3 | 0.3 |
+    | Close | 2.2 (1.8 to 2.8) | 2.7 (1.8 to 2.7) |
+    | All | 6.8 (6.0 to 10.0) | 10.0 (6.0 to 14.0) |
+
+    - The waits before the link are whole seconds, because the display sends one advert each second. The long tail is missed adverts: after a pause, Create Connection missed 14 of 24. The kernel scanned all the time (window equal to interval, 1M PHY).
+    - The cause of the missed adverts is not known. The Wi-Fi used the 5 GHz band. The traffic of another Bluetooth device did not differ around heard and missed adverts (p 0.72). A link of that device with no traffic was not tested.
+    - After the pause, BlueZ has dropped the device object and reads all attributes again. That costs 0.8 s.
+    - The close takes 25 % to 33 % of all. A process could end right after it asks for the Disconnect, if the next process waits for a link that is about to end. Not built.
 
 ## Consequences
 
