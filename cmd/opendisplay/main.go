@@ -289,6 +289,7 @@ func (c *command) parse(args []string, open opener) (func(context.Context) error
 	var d *devFlags
 	if c.link && open == nil {
 		d = deviceFlags(fs)
+		d.again = c.name == "buzz"
 	}
 	body := c.flags(fs)
 	err := fs.Parse(args)
@@ -573,6 +574,7 @@ type devFlags struct {
 	key             []byte
 	claiming        bool
 	strict          bool
+	again           bool
 }
 
 // deviceFlags adds -d, -device and -key-file to fs and gives the values they set.
@@ -735,9 +737,15 @@ func (d *devFlags) open(ctx, life context.Context, f ble.Found) (*link, error) {
 
 // connect finds the display and opens it. The end of ctx closes the link.
 func (d *devFlags) connect(ctx context.Context) (*link, error) {
+	used, _ := os.Stat(devicelock.Path())
 	f, err := d.find(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return d.open(ctx, ctx, f)
+	l, err := d.open(ctx, ctx, f)
+	if again := d.again && used != nil && time.Since(used.ModTime()) < 500*time.Millisecond && err == nil; again {
+		l.dev.Close()
+		return d.open(ctx, ctx, f)
+	}
+	return l, err
 }
