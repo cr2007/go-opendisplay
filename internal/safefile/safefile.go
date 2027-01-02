@@ -91,12 +91,13 @@ func put(path string, b []byte, place func(temp, path string) error) error {
 		return fail(err)
 	}
 	defer os.Remove(f.Name())
+	defer f.Close()
 	_, err = f.Write(b)
 	if err == nil {
 		err = fsync(f)
 	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
+	if err == nil {
+		_, err = f.Stat()
 	}
 	// Step 2: give it its name and sync the folder
 	if err == nil {
