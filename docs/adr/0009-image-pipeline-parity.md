@@ -213,6 +213,20 @@ The image pipeline must give the same panel bytes as py-opendisplay. Its referen
 27. **Rules for assembly (2027-01-01).** Each assembly function has a plain Go twin that gives the same bytes. The build tag `purego` and each other CPU use the twin, so the 386, ARM and RISC-V jobs of CI test it. Go checks the lengths before each call, because assembly has no bounds checks. This includes each source row that the caller gives (`TestFastPassMatchesPlain` step 5). AVX2 code looks at the CPU at run time (golang.org/x/sys/cpu, which was an indirect module before).
    - The Go assembler takes the AVX-512 form of an instruction without a warning when no AVX2 form exists. An example is VPSLLD with a value in memory. A CPU with AVX-512 runs it, and each other CPU stops with an illegal instruction.
    - `idctAVX2` had four such lines. No test on a computer with AVX-512 could see them, and an independent review missed them. CI found them, because some of its computers have no AVX-512. `TestAssemblyNeedsNoAVX512` reads the code bytes, so it fails on each computer.
+28. **The whole path (2027-01-02).** The time from a picture file to the compressed bytes, for six PNG and six JPEG photos of 1600x1200 to 800x480, black and white, Burkes. Each number is the median of six photos. Each photo has 12 runs of 15 calls for each version, old and new in turn, and each p is below 0.001. A second program, written by a reviewer that did not know the numbers, gave 9.8 and 8.5 times for four threads.
+
+   | | v0.17.4 | v0.17.5 | Items 8w, 8x, 10g, 12d, 25b, 25c, 26b | Against v0.17.4 | CPU time against v0.17.4 |
+   |---|---|---|---|---|---|
+   | PNG, 4 threads | 100.5 ms | 27.1 ms | 10.2 ms | 9.8 times | 115.2 to 26.1 ms |
+   | JPEG, 4 threads | 55.1 ms | 18.2 ms | 6.6 ms | 8.3 times | 68.6 to 17.3 ms |
+   | PNG, 1 thread | 114.7 ms | 29.4 ms | 21.9 ms | 5.2 times | 116.0 to 22.0 ms |
+   | JPEG, 1 thread | 70.5 ms | 19.9 ms | 13.2 ms | 5.3 times | 71.0 to 13.4 ms |
+
+   - v0.17.5 ran in a second set, with the new code in turn: 27.1 to 10.4 ms and 18.2 to 7.0 ms with four threads.
+   - The first call of a process, as in a command: 8.4 and 9.2 times for two PNG photos, 6.1 and 7.5 times for two JPEG photos (against v0.17.4, four threads, n 40).
+   - Small pictures (120x72) take 46 % less time than in v0.17.5 with four threads, and 38 % less with one. Eight other palettes and kernels take 22 % to 61 % less time with four threads. Their CPU time changes by -5 % to +12 %.
+   - Memory of one call with four threads: a PNG photo 16.4 to 15.6 MB, a JPEG photo 16.5 to 7.2 MB. The PNG reader alone takes 14 % to 24 % more.
+   - Not done: read the file and dither at the same time. Each command connects or waits for a key between the two steps, so only a benchmark would gain.
 ## Consequences
 
 - A change to float code needs the arm64 FMA check and the golden tests.
