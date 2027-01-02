@@ -42,6 +42,7 @@ jobs:
           scripts/ci-rerun_test.sh
           scripts/fuzz_test.sh
           scripts/release-check_test.sh
+          scripts/try-program_test.sh
       # An incompatible change to the exported API since the last version tag
       # needs a breaking release, else it ships as a patch (ADR 15 item 16).
       - name: API against the last tag

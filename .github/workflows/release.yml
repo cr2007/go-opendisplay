@@ -14,11 +14,13 @@ on:
 permissions:
   contents: read
 
+# The whole run, because a newer run replaces the draft that this one still tries.
+concurrency:
+  group: release
+  queue: max
+
 jobs:
-  release:
-    concurrency:
-      group: release
-      cancel-in-progress: false
+  build:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -29,9 +31,8 @@ jobs:
     permissions:
       actions: read # the runs of test.yml
       contents: write
-      id-token: write
-      attestations: write
-      artifact-metadata: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       GH_TOKEN: ${{ github.token }}
@@ -92,21 +93,84 @@ jobs:
           V: ${{ steps.version.outputs.version }}
         run: scripts/release-check.sh
 
-      - uses: actions/attest@v4
+      - uses: actions/upload-artifact@v7
         if: steps.version.outputs.skip != 'true'
+        with:
+          name: dist
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+          if-no-files-found: error
+          overwrite: true
+
+  # Each program starts on its own system, with no right to write. The build job starts darwin/arm64.
+  try:
+    needs: build
+    if: needs.build.outputs.version != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, file: linux_amd64.tar.gz }
+          - { runner: ubuntu-24.04-arm, file: linux_arm64.tar.gz }
+          - { runner: windows-latest, file: windows_amd64.zip }
+          - { runner: windows-11-arm, file: windows_arm64.zip }
+          - { runner: macos-15-intel, file: darwin_amd64.tar.gz }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      V: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - shell: bash
+        run: scripts/try-program.sh "dist/opendisplay_${V#v}_${{ matrix.file }}" "$V"
+
+  publish:
+    needs: [build, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      # A run that starts again can find the draft of a newer commit.
+      - name: the draft still holds the files that were tried
+        run: scripts/release-check.sh
+
+      - uses: actions/attest@v4
         with:
           subject-checksums: dist/checksums.txt
 
       - name: publish the release
-        if: steps.version.outputs.skip != 'true'
-        env:
-          V: ${{ steps.version.outputs.version }}
         run: gh release edit "$V" --draft=false --latest
 
       - name: ask the Go proxy for the new version
-        if: steps.version.outputs.skip != 'true'
-        env:
-          V: ${{ steps.version.outputs.version }}
         run: |
           for i in 1 2 3 4 5 6; do
             curl -fsS "https://proxy.golang.org/github.com/cr2007/go-opendisplay/@v/$V.info" && exit 0
