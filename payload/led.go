@@ -12,7 +12,7 @@ import "fmt"
 const LedFlashLength = 12
 
 // LedRepeatForever as GroupRepeats loops the pattern until stopped.
-const LedRepeatForever = -1
+const LedRepeatForever int = -1
 
 // LedFlashStep is one step of LED mode 1.
 type LedFlashStep struct {
