@@ -1,0 +1,13 @@
+diff --git a/transport/ble/scan_other.go b/transport/ble/scan_other.go
+index 5cc74cc..1ada365 100644
+--- a/transport/ble/scan_other.go
++++ b/transport/ble/scan_other.go
+@@ -19,7 +19,7 @@ func isOpenDisplay(r bluetooth.ScanResult) ([]byte, bool) {
+ 			return m.Data, true
+ 		}
+ 	}
+-	return nil, r.HasServiceUUID(serviceID)
++	return nil, false
+ }
+ 
+ // scanOnce scans until ctx ends and calls fn for each OpenDisplay advert. The

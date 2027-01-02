@@ -1,0 +1,14 @@
+diff --git a/protocol/protocol.go b/protocol/protocol.go
+index 0dc29df..e5b2bda 100644
+--- a/protocol/protocol.go
++++ b/protocol/protocol.go
+@@ -331,9 +331,6 @@ func (r *ConfigReader) Add(frame []byte) (done bool, err error) {
+ 	if err := r.keep(chunk, total, data); err != nil {
+ 		return false, err
+ 	}
+-	if _, ok := r.chunks[0]; !ok {
+-		return false, nil
+-	}
+ 	// Step 4: count the bytes with no gap.
+ 	n, run := 0, 0
+ 	for ; ; run++ {

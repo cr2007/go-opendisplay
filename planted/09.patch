@@ -1,0 +1,13 @@
+diff --git a/sec2.go b/sec2.go
+index f962dfe..1ef3a9c 100644
+--- a/sec2.go
++++ b/sec2.go
+@@ -114,7 +114,7 @@ func (s *sec2Session) open(raw []byte) ([]byte, error) {
+ 		}
+ 		return nil, errDiscard
+ 	}
+-	s.recv, s.failures = ctr, 0
++	s.recv = ctr
+ 	return pt, nil
+ }
+ 

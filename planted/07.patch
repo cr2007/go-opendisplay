@@ -1,0 +1,19 @@
+diff --git a/transport/ble/scan_linux.go b/transport/ble/scan_linux.go
+index 45d347a..2eda27a 100644
+--- a/transport/ble/scan_linux.go
++++ b/transport/ble/scan_linux.go
+@@ -37,12 +37,13 @@ func (st *scanState) start(objs map[dbus.ObjectPath]map[string]map[string]dbus.V
+ 		if !ok || !strings.HasPrefix(string(p), string(adapterPath)+"/") {
+ 			continue
+ 		}
+-		st.devices[p] = props
+ 		if up, _ := props["Connected"].Value().(bool); up {
+ 			if f, ok := foundFrom(props, true); ok {
+ 				out = append(out, f)
+ 			}
++			continue
+ 		}
++		st.devices[p] = props
+ 	}
+ 	return out
+ }

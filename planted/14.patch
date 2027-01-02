@@ -1,0 +1,13 @@
+diff --git a/imaging/pack_amd64.go b/imaging/pack_amd64.go
+index b8f3dac..51aab6d 100644
+--- a/imaging/pack_amd64.go
++++ b/imaging/pack_amd64.go
+@@ -4,7 +4,7 @@ package imaging
+ 
+ import "golang.org/x/sys/cpu"
+ 
+-var hasBMI2 = cpu.X86.HasAVX && cpu.X86.HasBMI2
++var hasBMI2 = cpu.X86.HasAVX
+ 
+ //go:noescape
+ func packBMI2(dst, src *byte, order, codes *[16]byte, mask uint64, bpp, blocks int) uint64

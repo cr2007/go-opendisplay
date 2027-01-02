@@ -88,3 +88,28 @@ jobs:
         with:
           name: inputs-${{ matrix.tag }}-${{ matrix.part }}
           path: "old/**/testdata/fuzz/**"
+
+  # The tests of today against 20 planted faults. A green job is a fault that they miss.
+  planted:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        fault: ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - if: matrix.fault != '00'
+        run: git apply planted/${{ matrix.fault }}.patch
+      - uses: ./.github/actions/go
+      - if: runner.os == 'Linux'
+        run: scripts/ci-tools.sh
+      - id: plain
+        shell: bash
+        run: go vet ./... && scripts/test-strict.sh ./...
+      - if: runner.os == 'Linux'
+        run: GOARCH=386 scripts/test-strict.sh -short ./...
+      - if: runner.os == 'Linux'
+        run: scripts/test-strict.sh -race -short -skip 'Preview|TestMatcherAllColors' ./...

@@ -1,0 +1,14 @@
+diff --git a/internal/fastpng/png.go b/internal/fastpng/png.go
+index a390484..f4f5ed5 100644
+--- a/internal/fastpng/png.go
++++ b/internal/fastpng/png.go
+@@ -195,6 +195,9 @@ func (h *header) add(name, last string, data []byte) bool {
+ 		extra := h.kind != paletted || h.palette != nil
+ 		return !extra && h.setPalette(data)
+ 	case "tRNS":
++		if h.kind != paletted {
++			return true
++		}
+ 		extra := h.palette == nil || h.alpha || len(h.idat) > 0
+ 		return !extra && h.setAlpha(data)
+ 	}

@@ -1,0 +1,14 @@
+diff --git a/cmd/opendisplay/main.go b/cmd/opendisplay/main.go
+index 9c306bd..a288b87 100644
+--- a/cmd/opendisplay/main.go
++++ b/cmd/opendisplay/main.go
+@@ -110,9 +110,6 @@ func main() { exit(run(stopContext(), os.Args[1:])) }
+ // stopSignals gives the signals that end each command: SIGTERM, and SIGHUP
+ // when the parent did not ignore it (nohup).
+ func stopSignals() []os.Signal {
+-	if signal.Ignored(syscall.SIGHUP) {
+-		return []os.Signal{syscall.SIGTERM}
+-	}
+ 	return []os.Signal{syscall.SIGTERM, syscall.SIGHUP}
+ }
+ 

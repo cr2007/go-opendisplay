@@ -1,0 +1,17 @@
+diff --git a/internal/fastjpeg/jpeg.go b/internal/fastjpeg/jpeg.go
+index 812f737..222a2fd 100644
+--- a/internal/fastjpeg/jpeg.go
++++ b/internal/fastjpeg/jpeg.go
+@@ -136,11 +136,11 @@ func (d *decoder) frame(body []byte) bool {
+ // this package does not read.
+ func (d *decoder) layout() bool {
+ 	y := &d.comps[0]
++	y.h, y.v = int(y.hv>>4), int(y.hv&15)
+ 	usualLuma := y.hv == 0x11 || y.hv == 0x21 || y.hv == 0x22
+ 	if !usualLuma || len(d.comps) == 1 {
+ 		return usualLuma
+ 	}
+-	y.h, y.v = int(y.hv>>4), int(y.hv&15)
+ 	cb, cr := &d.comps[1], &d.comps[2]
+ 	if cb.hv != 0x11 || cr.hv != 0x11 {
+ 		return false

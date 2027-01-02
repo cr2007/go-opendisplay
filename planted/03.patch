@@ -1,0 +1,16 @@
+diff --git a/cmd/opendisplay/preview.go b/cmd/opendisplay/preview.go
+index 4aff927..ec91f8f 100644
+--- a/cmd/opendisplay/preview.go
++++ b/cmd/opendisplay/preview.go
+@@ -624,10 +624,10 @@ func (m *previewModel) adoptVolume(v float64) {
+ 		m.ctrls = append(m.ctrls, c)
+ 	default:
+ 		c := m.ctrl("volume")
++		c.def = v
+ 		if !c.changed() {
+ 			c.v = v
+ 		}
+-		c.def = v
+ 	}
+ }
+ 

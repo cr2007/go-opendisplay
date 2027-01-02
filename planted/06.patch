@@ -1,0 +1,15 @@
+diff --git a/transport/ble/ble.go b/transport/ble/ble.go
+index 2efe23c..1442bd9 100644
+--- a/transport/ble/ble.go
++++ b/transport/ble/ble.go
+@@ -550,9 +550,7 @@ func connect(ctx context.Context, f Found) (*Conn, error) {
+ 			if serr != nil {
+ 				return nil, serr
+ 			}
+-			if !f.Rebooted() {
+-				f = again
+-			}
++			f = again
+ 		}
+ 		return c, err
+ 	})

@@ -1,0 +1,14 @@
+diff --git a/dither/bands.go b/dither/bands.go
+index e3ebca8..b8ac1c7 100644
+--- a/dither/bands.go
++++ b/dither/bands.go
+@@ -103,9 +103,6 @@ func (b *bander) space(n int) *band {
+ 	var c *band
+ 	select {
+ 	case c = <-b.free:
+-		if c.marks {
+-			clear(c.snap)
+-		}
+ 	default:
+ 		c = &band{pix: make([]byte, 3*b.most), snap: make([]uint16, b.most)}
+ 		if b.change {

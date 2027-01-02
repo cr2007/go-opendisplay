@@ -1,0 +1,13 @@
+diff --git a/advert/sensor.go b/advert/sensor.go
+index 4681dea..d718867 100644
+--- a/advert/sensor.go
++++ b/advert/sensor.go
+@@ -41,7 +41,7 @@ func DecodeSHT40(raw []byte, startByte int) (SHT40Reading, bool, error) {
+ 	}
+ 	return SHT40Reading{
+ 		StartByte:       startByte,
+-		TemperatureC:    float64(int(t)-400) / 10.0,
++		TemperatureC:    float64(t-400) / 10.0,
+ 		HumidityPercent: float64(rh) / 10.0,
+ 		Raw:             bytes.Clone(raw),
+ 	}, true, nil

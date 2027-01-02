@@ -1,0 +1,16 @@
+diff --git a/cmd/opendisplay/misc.go b/cmd/opendisplay/misc.go
+index abe460b..1beee68 100644
+--- a/cmd/opendisplay/misc.go
++++ b/cmd/opendisplay/misc.go
+@@ -82,10 +82,8 @@ var rawCmd = &command{
+ 			if err != nil {
+ 				return err
+ 			}
+-			dev := l.dev
+ 			st.stage("Waiting for the reply")
+-			l.cfg = nil
+-			resp, err := dev.Raw(frame, *wait)
++			resp, err := l.dev.Raw(frame, *wait)
+ 			if err != nil {
+ 				return err
+ 			}

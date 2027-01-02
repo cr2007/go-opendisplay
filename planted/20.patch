@@ -1,0 +1,21 @@
+diff --git a/screen/fallback.go b/screen/fallback.go
+index 8f3ccf1..64832fd 100644
+--- a/screen/fallback.go
++++ b/screen/fallback.go
+@@ -165,14 +165,10 @@ func (st Style) glyphStyles(buf *sfnt.Buffer, rs []rune) []uint8 {
+ 		for j < len(rs) && (unicode.Is(unicode.M, rs[j]) || ignorable(rs[j])) {
+ 			j++
+ 		}
+-		s, ok := st.fontFor(buf, rs[i:j])
++		s, _ := st.fontFor(buf, rs[i:j])
+ 		for k := i; k < j; k++ {
+-			switch {
+-			case ignorable(rs[k]):
+-			case ok:
++			if !ignorable(rs[k]) {
+ 				out[k] = s
+-			default:
+-				out[k], _ = st.fontFor(buf, rs[k:k+1])
+ 			}
+ 		}
+ 		i = j

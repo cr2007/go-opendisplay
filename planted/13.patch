@@ -1,0 +1,20 @@
+diff --git a/imaging/partial.go b/imaging/partial.go
+index 062ce68..9e7bc46 100644
+--- a/imaging/partial.go
++++ b/imaging/partial.go
+@@ -266,12 +266,12 @@ func (s *PartialState) UnmarshalBinary(data []byte) error {
+ 		return fmt.Errorf("imaging: partial state version %d unsupported", data[4])
+ 	}
+ 	u := func(off int) uint32 { return binary.BigEndian.Uint32(data[off:]) }
+-	n := u(partialHeaderSize)
+-	if uint64(len(data)) < uint64(partialHeaderSize+4)+uint64(n) {
++	n := int(u(partialHeaderSize))
++	end := partialHeaderSize + 4 + n
++	if len(data) < end {
+ 		return errors.New("imaging: partial state image truncated")
+ 	}
+ 	*s = PartialState{Etag: u(5), width: u(9), height: u(13), bytesPerPixel: u(17)}
+-	end := partialHeaderSize + 4 + int(n)
+ 	if n > 0 {
+ 		s.lastImage = append([]byte(nil), data[partialHeaderSize+4:end]...)
+ 	}

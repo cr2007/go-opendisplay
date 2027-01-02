@@ -1,0 +1,21 @@
+diff --git a/cmd/opendisplay/localfiles.go b/cmd/opendisplay/localfiles.go
+index d6f5828..9e3d2f4 100644
+--- a/cmd/opendisplay/localfiles.go
++++ b/cmd/opendisplay/localfiles.go
+@@ -1,7 +1,6 @@
+ package main
+ 
+ import (
+-	"cmp"
+ 	"context"
+ 	"errors"
+ 	"flag"
+@@ -99,7 +98,7 @@ func withLocalFiles(ctx context.Context, args []string, run func([]string) error
+ 	}
+ 	// Step 4: write the preview
+ 	if ownPreview {
+-		return cmp.Or(unlessDone(ctx, func() error { return copyPreview(preview, temp("preview.png")) }), err)
++		return unlessDone(ctx, func() error { return copyPreview(preview, temp("preview.png")) })
+ 	}
+ 	return err
+ }

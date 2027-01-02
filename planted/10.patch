@@ -1,0 +1,13 @@
+diff --git a/upload.go b/upload.go
+index 7d931bb..5e344c3 100644
+--- a/upload.go
++++ b/upload.go
+@@ -290,7 +290,7 @@ func (d *Device) negotiatePipe(compressed bool, total int, o UploadOptions, part
+ 		// Step 1: Send START; silence turns the pipe off when it never worked.
+ 		resp, err := d.pipeStart(compressed, uint16(maxFrame), total, o, partial)
+ 		if errors.Is(err, ErrTimeout) {
+-			d.noPipe = !d.pipeOK
++			d.noPipe = true
+ 			return nil, false, nil
+ 		}
+ 		if err != nil {

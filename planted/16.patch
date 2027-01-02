@@ -1,0 +1,13 @@
+diff --git a/dither/dither.go b/dither/dither.go
+index 61f2fd2..9e49460 100644
+--- a/dither/dither.go
++++ b/dither/dither.go
+@@ -229,7 +229,7 @@ func opaqueRow(dst, src []byte) bool {
+ // pixels before the match.
+ func needsPreprocess(o Options) bool {
+ 	return math.Abs(o.Exposure-1) > 1e-9 || math.Abs(o.Saturation-1) > 1e-9 ||
+-		o.Shadows > 0 || o.Highlights > 0 || o.Tone > 0 || o.Gamut > 0
++		o.Shadows > 0 || o.Highlights > 0 || o.Tone > 0
+ }
+ 
+ // inkBits sets bit i%64 of the word for each channel and value that the ink i has.
