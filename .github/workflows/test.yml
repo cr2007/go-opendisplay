@@ -21,10 +21,13 @@ env:
   # Runs each package that came from the cache again. Remove it after 20 pushes with no wrong result.
   TEST_SHADOW: ${{ github.event_name == 'pull_request' && '1' || '' }}
 
+# Each job has a time limit, else a hung one blocks the next push for 6 hours. Go ends a hung package
+# and prints its stack after 10 minutes (-timeout), so the limit of a test job is longer than that.
 jobs:
   # What needs no test run: format, complexity, API, the next version, and a build for each target.
   static:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,6 +66,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       # The golden files are compared byte for byte; keep line endings as committed.
       - run: git config --global core.autocrlf false
@@ -106,6 +110,7 @@ jobs:
   # name leave no test of the CLI out.
   race:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -139,6 +144,7 @@ jobs:
   int32:
     name: 32-bit (linux/386)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -157,6 +163,7 @@ jobs:
   new-tests:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -170,6 +177,7 @@ jobs:
   # Random cases against py-opendisplay, at the version that uv.lock holds.
   oracle:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -246,6 +254,7 @@ jobs:
     if: always()
     needs: [static, test, race, int32, new-tests, oracle, proofs, emulated]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: each job passed, and only the expected one was skipped
         env:
