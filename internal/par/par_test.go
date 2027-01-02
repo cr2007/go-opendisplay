@@ -102,3 +102,9 @@ func TestAheadKeepsTheOrder(t *testing.T) {
 		}
 	})
 }
+
+func TestThreadsOfASmallPicture(t *testing.T) {
+	if n := Threads(100); n != 1 {
+		t.Fatalf("%d threads for 100 pixels, want 1", n)
+	}
+}
