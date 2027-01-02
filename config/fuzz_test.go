@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -23,24 +26,27 @@ func seedFiles(f *testing.F, pattern string, add func([]byte)) {
 	}
 }
 
-func kept(c *Config) bool {
-	return len(c.Displays) <= maxInstances && len(c.LEDs) <= maxInstances &&
-		len(c.Sensors) <= maxInstances && len(c.DataBuses) <= maxInstances &&
-		len(c.BinaryInputs) <= maxInstances && len(c.TouchControllers) <= maxInstances &&
-		len(c.Buzzers) <= maxInstances && len(c.NFC) <= maxInstances && len(c.Flash) <= maxInstances
-}
-
+// checkRoundTrip compares c with Parse of Serialize, after it drops the packets above the limit of
+// Serialize. The only good reason for an error is a config above the size limit.
 func checkRoundTrip(t *testing.T, c *Config, requireDisplay bool) {
 	t.Helper()
 	out, err := Serialize(c)
 	if err != nil {
+		if !strings.Contains(err.Error(), "exceeds maximum") {
+			t.Fatalf("Serialize: %v", err)
+		}
 		return
+	}
+	for _, typ := range serialOrder {
+		if fv := c.packetField(typ); fv.Kind() == reflect.Slice && fv.Len() > maxInstances {
+			fv.Set(fv.Slice(0, maxInstances))
+		}
 	}
 	again, err := Parse(out, requireDisplay)
 	if err != nil {
 		t.Fatalf("Parse of Serialize output: %v", err)
 	}
-	if kept(c) && !reflect.DeepEqual(c, again) {
+	if !reflect.DeepEqual(c, again) {
 		t.Fatalf("round trip differs:\n got %+v\nwant %+v", again, c)
 	}
 	out2, err := Serialize(again)
@@ -91,19 +97,81 @@ func FuzzParseTLV(f *testing.F) {
 			return
 		}
 		touch(t, c)
+		raw := append(append([]byte{0, 0, version}, data...), 0, 0)
+		if same, err := Parse(raw, requireDisplay); err != nil || !reflect.DeepEqual(same, c) {
+			t.Fatalf("Parse gives %+v, %v\nParseTLV gives %+v", same, err, c)
+		}
 	})
 }
 
+// checkValues compares each number and text of the JSON file data with the field of c that holds it.
+// A lowByte field keeps the low 8 bits. A text ends at the first NUL.
+func checkValues(t *testing.T, data []byte, c *Config) {
+	t.Helper()
+	top, _ := decodeAny(data).(map[string]any)
+	packets, _ := top["packets"].([]any)
+	seen := map[int64]int{}
+	// Step 1: Go back from the last packet, because it replaces an earlier one of its type.
+	for _, item := range slices.Backward(packets) {
+		pkt := item.(map[string]any)
+		id, _ := pyIntID(pkt["id"])
+		if id != int64(byte(id)) {
+			continue
+		}
+		seen[id]++
+		got := c.packetsOf(byte(id))
+		if len(got) < seen[id] {
+			continue
+		}
+		// Step 2: Compare the fields.
+		fields, _ := pkt["fields"].(map[string]any)
+		for _, f := range packetSpecs[id].fields {
+			v, inFile := fields[f.key]
+			if !inFile || f.field == "" {
+				continue
+			}
+			has := f.text(got[len(got)-seen[id]])
+			switch f.kind &^ (lowByte | fitBits) {
+			case asText:
+				s, _ := pyStr(v)
+				if s, _, _ = strings.Cut(s, "\x00"); s != has {
+					t.Fatalf("packet %d: %s is %q, want %q", id, f.key, has, s)
+				}
+			case asHex, asHex2, asDec:
+				want, _ := pyInt(v)
+				if f.kind&lowByte != 0 {
+					want &= 0xff
+				}
+				if n, _ := pyInt(has); n != want {
+					t.Fatalf("packet %d: %s is %s, want %d", id, f.key, has, want)
+				}
+			}
+		}
+	}
+}
+
+// FuzzImportJSON checks the values of an accepted file, and that Serialize and Parse keep them. It
+// starts with all packets twice, and with a number above 32 bits in each place. Parse can read an
+// unparsed_tail as packets.
 func FuzzImportJSON(f *testing.F) {
 	for _, pattern := range []string{"testdata/*.import.json", "testdata/*.export.json"} {
 		seedFiles(f, pattern, func(b []byte) { f.Add(b) })
 	}
+	seedFiles(f, "testdata/full.export.json", func(b []byte) {
+		f.Add(slices.Concat(b[:bytes.LastIndexByte(b, ']')], []byte(","), b[bytes.IndexByte(b, '[')+1:]))
+		for _, at := range regexp.MustCompile(`"(0x[0-9a-f]+|[0-9]+)"`).FindAllIndex(b, -1) {
+			f.Add(slices.Concat(b[:at[0]], []byte(`"0x100000001"`), b[at[1]:]))
+		}
+	})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		c, err := ImportJSON(data)
 		if err != nil {
 			return
 		}
 		touch(t, c)
-		Serialize(c)
+		checkValues(t, data, c)
+		if len(c.UnparsedTail) == 0 {
+			checkRoundTrip(t, c, true)
+		}
 	})
 }
