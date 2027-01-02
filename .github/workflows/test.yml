@@ -40,6 +40,7 @@ jobs:
           scripts/apidiff_test.sh
           scripts/ci-alert_test.sh
           scripts/ci-rerun_test.sh
+          scripts/release-check_test.sh
       # An incompatible change to the exported API since the last version tag
       # needs a breaking release, else it ships as a patch (ADR 15 item 16).
       - name: API against the last tag
@@ -87,12 +88,13 @@ jobs:
       - name: test, and fail on a skip that is not in scripts/test-skips.txt
         shell: bash
         run: scripts/test-strict.sh ./...
-      # The release job runs it on macOS, so test it there too (bash 3.2, BSD tools).
-      - name: release version script
+      # The release job runs them on macOS, so test them there too (bash 3.2, BSD tools).
+      - name: release scripts
         if: runner.os == 'macOS'
         run: |
           go install github.com/caarlos0/svu/v3@v3.4.4
           SVU="$(go env GOPATH)/bin/svu" scripts/release-version_test.sh
+          scripts/release-check_test.sh
       # macOS needs cgo for CoreBluetooth; the other targets build static binaries.
       - name: build CLI
         shell: bash
