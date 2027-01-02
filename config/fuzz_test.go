@@ -2,6 +2,8 @@ package config
 
 import (
 	"bytes"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -150,20 +152,32 @@ func checkValues(t *testing.T, data []byte, c *Config) {
 	}
 }
 
-// FuzzImportJSON checks the values of an accepted file, and that Serialize and Parse keep them. It
-// starts with all packets twice, and with a number above 32 bits in each place. Parse can read an
-// unparsed_tail as packets.
+// FuzzImportJSON checks the values of an accepted file, and that Serialize and Parse keep them. A seed
+// above 0 puts a random number in one place of the full file. It starts with all packets twice, and
+// with a number above 32 bits in each place. Parse can read an unparsed_tail as packets.
 func FuzzImportJSON(f *testing.F) {
 	for _, pattern := range []string{"testdata/*.import.json", "testdata/*.export.json"} {
-		seedFiles(f, pattern, func(b []byte) { f.Add(b) })
+		seedFiles(f, pattern, func(b []byte) { f.Add(b, uint64(0)) })
 	}
-	seedFiles(f, "testdata/full.export.json", func(b []byte) {
-		f.Add(slices.Concat(b[:bytes.LastIndexByte(b, ']')], []byte(","), b[bytes.IndexByte(b, '[')+1:]))
-		for _, at := range regexp.MustCompile(`"(0x[0-9a-f]+|[0-9]+)"`).FindAllIndex(b, -1) {
-			f.Add(slices.Concat(b[:at[0]], []byte(`"0x100000001"`), b[at[1]:]))
+	full, err := os.ReadFile("testdata/full.export.json")
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(slices.Concat(full[:bytes.LastIndexByte(full, ']')], []byte(","), full[bytes.IndexByte(full, '[')+1:]), uint64(0))
+	places := regexp.MustCompile(`"(0x[0-9a-f]+|[0-9]+)"`).FindAllIndex(full, -1)
+	with := func(n int, number string) []byte {
+		return slices.Concat(full[:places[n][0]], []byte(number), full[places[n][1]:])
+	}
+	for n := range places {
+		f.Add(with(n, `"0x100000001"`), uint64(0))
+	}
+	f.Add(full, uint64(1))
+	f.Fuzz(func(t *testing.T, data []byte, seed uint64) {
+		if seed > 0 {
+			r := rand.New(rand.NewPCG(seed, 0))
+			form := []string{`%d`, `"%d"`, `"%#x"`, `-%d`}[r.IntN(4)]
+			data = with(r.IntN(len(places)), fmt.Sprintf(form, r.Uint64()>>r.IntN(64)))
 		}
-	})
-	f.Fuzz(func(t *testing.T, data []byte) {
 		c, err := ImportJSON(data)
 		if err != nil {
 			return
