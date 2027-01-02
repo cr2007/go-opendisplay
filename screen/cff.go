@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
-	"sync"
 
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
@@ -16,7 +15,6 @@ const maxGlyphBytes = 1 << 18
 var errReads = errors.New("a CFF table or glyph reads too many bytes")
 
 type cffMeter struct {
-	mu      sync.Mutex
 	font    *opentype.Font
 	header  []byte
 	data    []byte
@@ -110,8 +108,6 @@ func (m *cffMeter) check() error {
 
 // LoadGlyph is sfnt.Font.LoadGlyph with an error for a glyph that reads more than maxGlyphBytes.
 func (m *cffMeter) LoadGlyph(buf *sfnt.Buffer, g sfnt.GlyphIndex, ppem fixed.Int26_6, opts *sfnt.LoadGlyphOptions) (sfnt.Segments, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.left = maxGlyphBytes
 	return m.font.LoadGlyph(buf, g, ppem, opts)
 }
