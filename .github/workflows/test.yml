@@ -21,10 +21,13 @@ env:
   # Runs each package that came from the cache again. Remove it after 20 pushes with no wrong result.
   TEST_SHADOW: ${{ github.event_name == 'pull_request' && '1' || '' }}
 
+# Each job has a time limit, else a hung one blocks the next push for 6 hours. Go ends a hung package
+# and prints its stack after 10 minutes (-timeout), so the limit of a test job is longer than that.
 jobs:
   # What needs no test run: format, complexity, API, the next version, and a build for each target.
   static:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,6 +40,7 @@ jobs:
           scripts/apidiff_test.sh
           scripts/ci-alert_test.sh
           scripts/ci-rerun_test.sh
+          scripts/release-check_test.sh
       # An incompatible change to the exported API since the last version tag
       # needs a breaking release, else it ships as a patch (ADR 15 item 16).
       - name: API against the last tag
@@ -63,6 +67,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       # The golden files are compared byte for byte; keep line endings as committed.
       - run: git config --global core.autocrlf false
@@ -83,12 +88,13 @@ jobs:
       - name: test, and fail on a skip that is not in scripts/test-skips.txt
         shell: bash
         run: scripts/test-strict.sh ./...
-      # The release job runs it on macOS, so test it there too (bash 3.2, BSD tools).
-      - name: release version script
+      # The release job runs them on macOS, so test them there too (bash 3.2, BSD tools).
+      - name: release scripts
         if: runner.os == 'macOS'
         run: |
           go install github.com/caarlos0/svu/v3@v3.4.4
           SVU="$(go env GOPATH)/bin/svu" scripts/release-version_test.sh
+          scripts/release-check_test.sh
       # macOS needs cgo for CoreBluetooth; the other targets build static binaries.
       - name: build CLI
         shell: bash
@@ -106,6 +112,7 @@ jobs:
   # name leave no test of the CLI out.
   race:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -116,7 +123,7 @@ jobs:
         id: go
         with:
           cache: race-${{ matrix.part }}
-      - run: scripts/ci-tools.sh
+      - run: scripts/ci-tools.sh short
       # TestMatcherAllColors checks 2^24 colours and takes about 230 s
       # under the race detector. The test job runs it without -race.
       - name: test ${{ matrix.part }}
@@ -139,13 +146,14 @@ jobs:
   int32:
     name: 32-bit (linux/386)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
         id: go
         with:
           cache: int32
-      - run: scripts/ci-tools.sh
+      - run: scripts/ci-tools.sh short
       - run: GOARCH=386 scripts/test-strict.sh -short ./...
       - uses: ./.github/actions/save-go
         if: github.ref == 'refs/heads/main'
@@ -157,6 +165,7 @@ jobs:
   new-tests:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -170,6 +179,7 @@ jobs:
   # Random cases against py-opendisplay, at the version that uv.lock holds.
   oracle:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -230,22 +240,31 @@ jobs:
       fail-fast: false
       matrix:
         target: [linux/arm/7, linux/riscv64]
+        part: [preview, cli, libraries] # as in race
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
       - uses: docker/setup-qemu-action@v4
-      - name: test ${{ matrix.target }} under QEMU
+      - run: scripts/ci-tools.sh short
+      - name: test ${{ matrix.part }} for ${{ matrix.target }} under QEMU
+        shell: bash # with pipefail, as in race
         run: |
           IFS=/ read -r GOOS GOARCH GOARM <<< "${{ matrix.target }}"
           export GOOS GOARCH GOARM CGO_ENABLED=0
-          scripts/ci-tools.sh
-          scripts/test-strict.sh -short -timeout 40m ./...
+          case ${{ matrix.part }} in
+            preview) scripts/test-strict.sh -short -timeout 40m -run Preview ./cmd/opendisplay ;;
+            cli) scripts/test-strict.sh -short -timeout 40m -skip Preview ./cmd/opendisplay ;;
+            libraries)
+              packages=$(go list ./... | grep -v '/cmd/opendisplay$')
+              scripts/test-strict.sh -short -timeout 40m "$packages" ;;
+          esac
 
   # GitHub counts a skipped job as a pass, and release.yml sees only the result of the whole run.
   gate:
     if: always()
     needs: [static, test, race, int32, new-tests, oracle, proofs, emulated]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: each job passed, and only the expected one was skipped
         env:

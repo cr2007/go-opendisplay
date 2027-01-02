@@ -20,6 +20,7 @@ jobs:
       (github.event.workflow_run.conclusion == 'cancelled' ||
        github.event.workflow_run.conclusion == 'failure')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - run: scripts/ci-rerun.sh
@@ -31,14 +32,14 @@ jobs:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
 
   # A failed run on main stops the release, and nobody waits for it as for a pull request.
+  # A job that reaches its time limit makes the run cancelled. ci-alert.sh leaves out a job with no runner.
   alert:
     if: >-
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      (github.event.workflow_run.conclusion == 'success' ||
-       github.event.workflow_run.conclusion == 'failure' ||
-       (github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.run_attempt >= 3))
+      contains(fromJSON('["success", "failure", "cancelled", "timed_out"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read

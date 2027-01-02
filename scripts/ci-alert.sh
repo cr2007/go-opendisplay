@@ -40,7 +40,7 @@ body=$(mktemp)
 		fi
 		printf '\n### %s\n\n```text\n' "$job"
 		gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$id/logs" | sed -E $'s/^[^ ]+Z //; s/\x1b\\[[0-9;]*m//g; s/```/~~~/g; /^Post job cleanup/,$d' |
-			grep -E -A 6 '^ *--- FAIL|^FAIL|^panic:|DATA RACE|^FAIL |^Skipped, and|##\[error\]' | cut -c1-300 | sed 60q || true
+			grep -E -A 6 '^ *--- FAIL|^FAIL|^panic:|DATA RACE|^FAIL |^Skipped, and|^go test says ok|##\[error\]' | cut -c1-300 | sed 60q || true
 		echo '```'
 	done <<< "$jobs"
 	printf '\nA push that fails makes no release. Find the cause first. Do not delete, skip or repeat a test to get a pass (AGENTS.md).\n'

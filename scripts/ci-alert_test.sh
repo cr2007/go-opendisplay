@@ -41,6 +41,7 @@ expect "the failed job" "test (windows-latest)"
 expect "the failed test, with no time stamp" $'\n--- FAIL: TestX (0.10s)'
 expect "the message of the test" "x_test.go:5: got 1"
 expect "no line that passed" "issue create" "m/a"
+FAKE_LOG=$'2026-12-31T19:09:17.95Z go test says ok, but a test failed or the package gave no test result:\n2026-12-31T19:09:17.95Z m/quiet' expect "a package with no result" $'\nm/quiet'
 expect "a log cannot end the code block" "issue create" 'got 1```'
 expect "the last good and the first bad commit" "Last commit that passed: aaaaaaa. First commit after it: ccccccc."
 FAKE_OPEN=5 expect "a comment on the open issue" "issue comment 5"
