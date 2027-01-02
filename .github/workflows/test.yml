@@ -121,7 +121,7 @@ jobs:
         id: go
         with:
           cache: race-${{ matrix.part }}
-      - run: scripts/ci-tools.sh
+      - run: scripts/ci-tools.sh short
       # TestMatcherAllColors checks 2^24 colours and takes about 230 s
       # under the race detector. The test job runs it without -race.
       - name: test ${{ matrix.part }}
@@ -151,7 +151,7 @@ jobs:
         id: go
         with:
           cache: int32
-      - run: scripts/ci-tools.sh
+      - run: scripts/ci-tools.sh short
       - run: GOARCH=386 scripts/test-strict.sh -short ./...
       - uses: ./.github/actions/save-go
         if: github.ref == 'refs/heads/main'
@@ -238,16 +238,24 @@ jobs:
       fail-fast: false
       matrix:
         target: [linux/arm/7, linux/riscv64]
+        part: [preview, cli, libraries] # as in race
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
       - uses: docker/setup-qemu-action@v4
-      - name: test ${{ matrix.target }} under QEMU
+      - run: scripts/ci-tools.sh short
+      - name: test ${{ matrix.part }} for ${{ matrix.target }} under QEMU
+        shell: bash # with pipefail, as in race
         run: |
           IFS=/ read -r GOOS GOARCH GOARM <<< "${{ matrix.target }}"
           export GOOS GOARCH GOARM CGO_ENABLED=0
-          scripts/ci-tools.sh
-          scripts/test-strict.sh -short -timeout 40m ./...
+          case ${{ matrix.part }} in
+            preview) scripts/test-strict.sh -short -timeout 40m -run Preview ./cmd/opendisplay ;;
+            cli) scripts/test-strict.sh -short -timeout 40m -skip Preview ./cmd/opendisplay ;;
+            libraries)
+              packages=$(go list ./... | grep -v '/cmd/opendisplay$')
+              scripts/test-strict.sh -short -timeout 40m "$packages" ;;
+          esac
 
   # GitHub counts a skipped job as a pass, and release.yml sees only the result of the whole run.
   gate:
