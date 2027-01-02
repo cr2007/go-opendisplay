@@ -18,7 +18,7 @@ func tryLock(path string) (func(), error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		if errors.Is(err, syscall.Errno(11)) {
 			return nil, ErrBusy
 		}
 		return nil, err
