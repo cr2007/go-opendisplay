@@ -85,7 +85,8 @@ func (m *previewModel) inkStyle() lipgloss.Style {
 	if m.cur != nil {
 		for _, c := range m.cur.idx.Palette {
 			r, g, b, _ := c.RGBA()
-			if max(r, g, b)-min(r, g, b) > 60 {
+			lo, hi := min(r, g, b), max(r, g, b)
+			if uint8(255*float64(hi-lo)/float64(hi)) > 150 {
 				return bold.Foreground(c)
 			}
 		}
