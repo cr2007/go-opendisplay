@@ -4,7 +4,7 @@
 set -euo pipefail
 # The gate only repeats the others. A cancelled job with steps reached its time limit.
 queued=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '[.jobs[] | select(.name != "gate")] |
-	if any(.[]; .conclusion == "failure" or .conclusion == "timed_out" or (.conclusion == "cancelled" and (.steps | length) > 0))
+	if any(.[]; .conclusion == "failure" or (.conclusion == "cancelled" and (.steps | length) > 0))
 	then 0 else map(select(.conclusion == "cancelled")) | length end')
 tip=$(gh api "repos/$REPO/branches/$BRANCH" --jq .commit.sha 2> /dev/null || true)
 if [ "$queued" -gt 0 ] && [ "$tip" = "$SHA" ]; then
