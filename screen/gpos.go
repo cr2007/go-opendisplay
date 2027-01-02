@@ -87,7 +87,7 @@ func (d fontBytes) pairCopies(sub int) int64 {
 		}
 		size += int64(2*n + last + 4*d.u16(sub+last))
 	case 2:
-		size += int64(d.u16(sub+12)) * int64(d.u16(sub+14)) * 2
+		size += int64(int(float64(d.u16(sub+12)) * float64(d.u16(sub+14)) * 2))
 		size += d.listSize(sub+d.u16(sub+8), 4) + d.listSize(sub+d.u16(sub+10), 4)
 	}
 	return size
