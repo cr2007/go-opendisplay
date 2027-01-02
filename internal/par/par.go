@@ -11,7 +11,7 @@ import (
 // goroutine. Callers use it only for work where each output value is computed in the same
 // order as in a serial loop, so the result does not depend on the thread count.
 func For(n int, f func(lo, hi int)) {
-	workers := min(runtime.GOMAXPROCS(0), n)
+	workers := min( runtime.GOMAXPROCS(0), n)
 	if workers <= 1 {
 		f(0, n)
 		return
