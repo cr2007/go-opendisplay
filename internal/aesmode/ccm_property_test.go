@@ -77,5 +77,10 @@ func FuzzCCMMatchesRFC3610(f *testing.F) {
 		if back, err := c.Open(nonce, got, aad); err != nil || !bytes.Equal(back, pt) {
 			t.Fatalf("Open of Seal: %v", err)
 		}
+		at := int(al) % len(got)
+		got[at] ^= 1 << (nl % 8)
+		if back, err := c.Open(nonce, got, aad); err == nil || back != nil {
+			t.Fatalf("Open takes %d bytes with a wrong bit in byte %d: %v, %v", len(got), at, back, err)
+		}
 	})
 }
