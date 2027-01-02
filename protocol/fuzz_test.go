@@ -64,10 +64,14 @@ func FuzzParseAuth(f *testing.F) {
 			}
 		}
 		proof, err := ParseAuthSuccess(frame)
-		if err == nil && len(proof) != authSuccessLen-3 {
-			t.Fatalf("success: proof of %d bytes", len(proof))
+		wrongProof := err == nil && (len(frame) != authSuccessLen || !bytes.Equal(proof, frame[3:]))
+		if wrongProof {
+			t.Fatalf("success % x: proof % x", frame, proof)
 		}
-		IsAuthChallenge(frame)
+		isChallenge := len(frame) == authChallengeLen && nonce != nil
+		if IsAuthChallenge(frame) != isChallenge {
+			t.Fatalf("% x: IsAuthChallenge gives %v", frame, !isChallenge)
+		}
 	})
 }
 
@@ -80,14 +84,28 @@ func FuzzParsePipe(f *testing.F) {
 	f.Add([]byte{0x00, 0x80, 1, 8, 4, 0x00, 0x01})
 	f.Fuzz(func(t *testing.T, frame []byte) {
 		frame = slices.Clip(frame)
-		ParsePipeStart(frame)
+		// Step 1: Make the START reply again from the limits.
+		if l, ok, _, err := ParsePipeStart(frame); ok {
+			again := append(le16(l.MaxFrame), l.Flags)
+			again = append([]byte{0x00, 0x80, l.Version, l.MaxWindow, l.MaxACKEvery}, again...)
+			if err != nil || !bytes.Equal(again, frame[:8]) {
+				t.Fatalf("START reply % x gives %+v, %v", frame, l, err)
+			}
+		}
+		// Step 2: Make the ACK or NACK again.
+		var again []byte
 		switch ClassifyPipe(frame) {
 		case PipeACK:
 			h, m := ParsePipeACK(frame)
+			again = append([]byte{0x00, 0x81, h}, le32(m)...)
 			AckedIndexes(h, m, 0, func(int) {})
 		case PipeNACK:
-			_, h, m := ParsePipeNACK(frame)
+			code, h, m := ParsePipeNACK(frame)
+			again = append([]byte{0xFF, 0x81, code, h}, le32(m)...)
 			AckedIndexes(h, m, 300, func(int) {})
+		}
+		if !bytes.HasPrefix(frame, again) {
+			t.Fatalf("% x is read as % x", frame, again)
 		}
 	})
 }
