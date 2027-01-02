@@ -1,6 +1,8 @@
 package payload
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"regexp"
 	"strings"
@@ -18,30 +20,50 @@ func seedHex(f *testing.F, inputs ...string) {
 	}
 }
 
+// FuzzParseFirmwareVersion makes the reply again from the fields. A reply with no patch byte is patch 0.
 func FuzzParseFirmwareVersion(f *testing.F) {
 	for _, c := range loadGolden(f).FirmwareVersion {
 		seedHex(f, c.Input)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		v, err := ParseFirmwareVersion(data)
-		if err == nil && len(v.SHA) != int(data[4]) {
-			t.Fatalf("bad SHA %q for %x", v.SHA, data)
+		if err != nil {
+			return
+		}
+		again := append(append([]byte{byte(v.Major), byte(v.Minor), byte(len(v.SHA))}, v.SHA...), byte(v.Patch))
+		if !bytes.HasPrefix(append(bytes.Clone(data[2:]), 0), again) {
+			t.Fatalf("%x gives %+v", data, v)
 		}
 	})
 }
 
+// FuzzParseIdent makes the reply again from the fields.
 func FuzzParseIdent(f *testing.F) {
 	for _, c := range loadGolden(f).Ident {
 		seedHex(f, c.Input)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		d, err := ParseIdent(data)
-		if err == nil && len(d.Displays) != int(data[4]) {
-			t.Fatalf("%d displays for %x", len(d.Displays), data)
+		if err != nil {
+			return
+		}
+		le := binary.LittleEndian
+		again := []byte{byte(d.ProtoMinor), byte(d.FwTarget), byte(len(d.Displays))}
+		for _, p := range d.Displays {
+			again = le.AppendUint16(le.AppendUint16(le.AppendUint16(again, uint16(p.PanelICType)), uint16(p.PixelWidth)), uint16(p.PixelHeight))
+			again = append(again, byte(p.ColorScheme))
+		}
+		if d.HasTail {
+			again = le.AppendUint16(le.AppendUint16(append(again, byte(d.Flags)), uint16(d.MaxConfig)), uint16(d.MaxSeqSteps))
+			again = append(append(again, byte(d.Escapes)), d.Extra...)
+		}
+		if !bytes.Equal(again, data[2:]) {
+			t.Fatalf("%x gives %+v", data, d)
 		}
 	})
 }
 
+// FuzzParseLedFlash compares Bytes of the parsed payload with the input. Group byte 0xFF means the same as 0xFE.
 func FuzzParseLedFlash(f *testing.F) {
 	for _, c := range loadGolden(f).Led.Parse {
 		seedHex(f, c.Input)
@@ -51,13 +73,10 @@ func FuzzParseLedFlash(f *testing.F) {
 		if err != nil {
 			return
 		}
-		out, err := c.Bytes()
-		if err != nil {
-			return
-		}
-		again, err := ParseLedFlash(out)
-		if err != nil || again != c {
-			t.Fatalf("round trip: %+v, %+v, %v", c, again, err)
+		want := bytes.Clone(data)
+		want[10] = min(want[10], 0xfe)
+		if out, err := c.Bytes(); err != nil || !bytes.Equal(out, want) {
+			t.Fatalf("%x gives %+v, and that gives %x, %v", data, c, out, err)
 		}
 	})
 }
