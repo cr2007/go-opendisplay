@@ -269,7 +269,8 @@ func secs(d time.Duration) string {
 }
 
 func sendingText(sent, total int) string {
-	return fmt.Sprintf("Sending %d%% (%.1f of %s)", sent*100/max(total, 1), float64(sent)/1000, kb(total))
+	percent := max(0, min(100, int(100*float64(sent)/float64(total))))
+	return fmt.Sprintf("Sending %d%% (%.1f of %s)", percent, float64(sent)/1000, kb(total))
 }
 
 func doneText(total, connect, prepare, send, refresh time.Duration) string {
