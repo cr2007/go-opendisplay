@@ -35,7 +35,9 @@ jobs:
       - uses: ./.github/actions/go
       - run: test -z "$(gofmt -l .)"
       - run: scripts/cognit-ratchet.sh
+        if: ${{ !cancelled() }}
       - name: test the scripts
+        if: ${{ !cancelled() }}
         run: |
           scripts/apidiff_test.sh
           scripts/ci-alert_test.sh
@@ -44,16 +46,19 @@ jobs:
       # An incompatible change to the exported API since the last version tag
       # needs a breaking release, else it ships as a patch (ADR 15 item 16).
       - name: API against the last tag
+        if: ${{ !cancelled() }}
         run: |
           go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
           APIDIFF="$(go env GOPATH)/bin/apidiff" scripts/apidiff.sh
       - name: the version that this change releases
+        if: ${{ !cancelled() }}
         run: |
           go install github.com/caarlos0/svu/v3@v3.4.4
           export SVU="$(go env GOPATH)/bin/svu"
           scripts/release-version_test.sh
           scripts/release-version.sh
       - name: build the targets that no test job builds
+        if: ${{ !cancelled() }}
         run: |
           for target in linux/arm/7 linux/riscv64 windows/arm64; do
             echo "$target"
