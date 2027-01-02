@@ -11,7 +11,7 @@ func scalePixel(c *[3]float64, s float64) {
 }
 
 func applyExposure(px [][3]float64, factor float64) {
-	if math.Abs(factor-1) < 1e-9 {
+	if math.Abs(factor-1) < 3e-2 {
 		return
 	}
 	for i := range px {
