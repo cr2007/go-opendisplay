@@ -129,12 +129,13 @@ func TestPressTrackerRestartWithFlagStillSetIsMissed(t *testing.T) {
 	}
 }
 
-// FuzzPressTrackerReboot checks that each press counts once over restarts a minute
-// apart, connects and late flag adverts. It skips three limits of ADR 11 item 12:
-// byte 0 for a press, and a new report with the bytes of an older one.
+// FuzzPressTrackerReboot checks that each press counts once over restarts a minute apart, connects,
+// config saves and late flag adverts. It skips the limits of ADR 11 item 12: byte 0 for a press, a
+// new report with the bytes of an older one, and a save at count 0 or 1.
 func FuzzPressTrackerReboot(f *testing.F) {
 	f.Add(uint64(1), []byte{0x00, 0x09, 0x40, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x22})
 	f.Add(uint64(7), []byte{0x01, 0x01, 0x80, 0x02, 0x41, 0x81})
+	f.Add(uint64(7), []byte{0x03, 0x03, 0x40, 0x13, 0x02})
 	f.Fuzz(func(t *testing.T, seed uint64, plan []byte) {
 		synctest.Test(t, func(t *testing.T) {
 			r := rand.New(rand.NewPCG(seed, 0))
@@ -169,10 +170,10 @@ func FuzzPressTrackerReboot(f *testing.F) {
 				feed(a)
 				loop++
 			}
-			press := func(id int) {
+			press := func(id int, down byte) {
 				counts[id] = (counts[id] + 1) & 15
 				want++
-				b0 = byte(id) | byte(counts[id])<<3
+				b0 = byte(id) | byte(counts[id])<<3 | down
 				if b0 == 0 {
 					t.Skip("the 16th press of id 0 looks like a restart")
 				}
@@ -187,17 +188,25 @@ func FuzzPressTrackerReboot(f *testing.F) {
 				time.Sleep(time.Minute)
 				maps.Copy(before, plain)
 				counts, booted, loop, flag = [8]int{}, nil, 0, true
-				press(id)
+				press(id, 0)
+			}
+			save := func(id int) {
+				press(id, 0x80)
+				b0, flag = b0&0x7f, true
+				send()
 			}
 			restart(2)
 			for _, step := range plan {
+				id := int(step & 7)
 				switch {
 				case step&0x80 != 0:
-					restart(int(step & 7))
+					restart(id)
 				case step&0x40 != 0:
 					connect()
+				case step&0x10 != 0 && counts[id]%15 > 0:
+					save(id)
 				default:
-					press(int(step & 7))
+					press(id, 0)
 				}
 				if step&0x20 != 0 {
 					feed(booted[r.IntN(len(booted))])
