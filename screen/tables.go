@@ -58,6 +58,13 @@ func (t fontTables) table(tag string) []byte {
 	return t.data[r.start:][:r.size]
 }
 
+// loadsGlyphs reports whether the parser of x/image loads the glyphs of 'x' and 'H': it does for an
+// OS/2 version below 2.
+func (t fontTables) loadsGlyphs() bool {
+	os2 := t.table("OS/2")
+	return len(os2) < 2 || binary.BigEndian.Uint16(os2) < 2
+}
+
 // copies gives about how many bytes of the tables x/image copies when it parses the font. It stops
 // soon after the first value above limit.
 func (t fontTables) copies(limit int64) int64 {

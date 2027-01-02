@@ -22,6 +22,7 @@ type cffMeter struct {
 	data    []byte
 	left    int64
 	outline bool
+	most    int64
 }
 
 type cffTables struct{ cff, cmap tableRange }
@@ -30,7 +31,7 @@ type cffTables struct{ cff, cmap tableRange }
 // parser of x/image uses the cmap table to load glyphs only for an OS/2 version below 2.
 func (p *fontParser) meter(t fontTables) (*cffMeter, error) {
 	key := cffTables{cff: t.at["CFF "]}
-	if os2 := t.table("OS/2"); len(os2) < 2 || binary.BigEndian.Uint16(os2) < 2 {
+	if t.loadsGlyphs() {
 		key.cmap = t.at["cmap"]
 	}
 	if m := p.meters[key]; m != nil {
@@ -87,7 +88,7 @@ func (m *cffMeter) ReadAt(p []byte, off int64) (int, error) {
 }
 
 // check fails when a glyph that the parser of x/image can load reads too many bytes, and sets
-// outline when a glyph has an outline.
+// outline when a glyph has an outline, and most to the bytes that the larger one of them reads.
 func (m *cffMeter) check() error {
 	var buf sfnt.Buffer
 	for _, r := range "xH" {
@@ -96,6 +97,7 @@ func (m *cffMeter) check() error {
 		if _, err := m.font.LoadGlyph(&buf, g, fixed.I(16), nil); errors.Is(err, errReads) {
 			return err
 		}
+		m.most = max(m.most, maxGlyphBytes-m.left)
 	}
 	m.left = maxGlyphBytes
 	for g := 0; g < m.font.NumGlyphs() && !m.outline; g++ {

@@ -10,6 +10,7 @@ const (
 	maxGlyphDepth = 7
 	maxGlyphParts = 64
 	partSize      = 8
+	loadSize      = 16
 )
 
 var (
@@ -22,6 +23,7 @@ type glyfWalk struct {
 	cost   []int
 	levels []int
 	parts  int64
+	most   int64
 	ink    bool
 }
 
@@ -53,12 +55,14 @@ func (t fontTables) glyphs() *glyfWalk {
 }
 
 // check fails when a glyph of the font expands above the limits, and reports whether a glyph has
-// points.
+// points. It sets most to the cost of the largest glyph.
 func (w *glyfWalk) check() (bool, error) {
 	for g := range w.glyphs {
-		if _, err := w.expand(g, 0); err != nil {
+		n, err := w.expand(g, 0)
+		if err != nil {
 			return false, err
 		}
+		w.most = max(w.most, int64(n))
 	}
 	return w.ink, nil
 }

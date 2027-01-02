@@ -202,6 +202,7 @@ func FuzzNewFonts(f *testing.F) {
 		kernFont(d, 1, 0, 1, cutPairs()), kernFont(d, 0, 1, 1, cutPairs()), kernFont(d, 0, 0, 1, cutPairs()),
 		kernFont(d, 0, 0, 1, classPairs(200)), kernFont(d, 0, 0, 1, wrapClasses()), sharedParts(f, 100), kernFont(d, 0, 0, 4000, classPairs(10000)),
 		callFont(f, 'x', 12, 6), callFont(f, 'A', 12, 6), callFont(f, 'A', 2, 1),
+		collection(oldOS2(compoundFont(f, 2, 1, maxGlyphCost/2-1), 1), 256), collection(callFontOldOS2(f, 12, 3), 256),
 	} {
 		f.Add(data)
 	}
@@ -410,6 +411,11 @@ func TestNewFontsBoundsTableCopies(t *testing.T) {
 		{"a part list 60000 times", sharedParts(t, 60000), "too many times"},
 		{"a part list 5000 times in each of 9 fonts", collection(sharedParts(t, 5000), 9), "too many times"},
 		{"class counts whose product wraps in 32 bits", kernFont(d, 0, 0, 1, wrapClasses()), "too many times"},
+		{"a large x", oldOS2(compoundFont(t, 2, 1, maxGlyphCost/2-1), 1), ""},
+		{"a large x in each of 256 fonts", collection(oldOS2(compoundFont(t, 2, 1, maxGlyphCost/2-1), 1), 256), "too many times"},
+		{"a large CFF x", callFontOldOS2(t, 12, 3), ""},
+		{"a large CFF x in each of 256 fonts", collection(callFontOldOS2(t, 12, 3), 256), "too many times"},
+		{"a usual font with an old OS/2 table 256 times", collection(oldOS2(d, 1), 256), ""},
 	} {
 		var err error
 		n := allocated(func() { _, err = NewFonts(c.data) })
@@ -457,6 +463,13 @@ func callFont(t testing.TB, r rune, fan, depth int) []byte {
 	m["hmtx"] = u16s(600, 0)
 	m["post"] = append([]byte{0, 3, 0, 0}, make([]byte, 28)...)
 	binary.BigEndian.PutUint16(m["hhea"][34:], 1)
+	return sfntBuild([]byte("OTTO"), m)
+}
+
+// callFontOldOS2 is callFont for 'x' with an OS/2 table of version 0, for which x/image loads 'x'.
+func callFontOldOS2(t testing.TB, fan, depth int) []byte {
+	m := sfntTables(callFont(t, 'x', fan, depth))
+	m["OS/2"] = make([]byte, 78)
 	return sfntBuild([]byte("OTTO"), m)
 }
 

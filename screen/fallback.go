@@ -69,7 +69,7 @@ type fontParser struct {
 }
 
 // font parses font i. It fails for a font with no glyph outlines, with a glyph above the limits, or
-// with more than left bytes of table copies, and lowers left.
+// with more than left bytes of table copies and glyph loads, and lowers left.
 func (p *fontParser) font(i int) (*Font, error) {
 	// Step 1: check the copies and the glyphs, because the parser can load some glyphs.
 	t, err := readTables(p.data, i)
@@ -81,18 +81,23 @@ func (p *fontParser) font(i int) (*Font, error) {
 	}
 	var outline bool
 	var meter *cffMeter
+	var most int64
 	if t.cff {
 		if meter, err = p.meter(t); err == nil {
-			outline = meter.outline
+			outline, most = meter.outline, meter.most
 		}
 	} else {
 		w := t.glyphs()
 		if outline, err = w.check(); err == nil {
 			p.left -= partSize * w.parts
+			most = w.most
 		}
 	}
 	if err != nil {
 		return nil, err
+	}
+	if t.loadsGlyphs() {
+		p.left -= loadSize * most
 	}
 	if p.left < 0 {
 		return nil, errCopies
