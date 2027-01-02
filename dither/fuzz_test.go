@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// FuzzLoadPalette dithers a picture with each accepted palette file. A pixel with the nominal colour
+// of the last ink gets an ink of that colour in each mode.
 func FuzzLoadPalette(f *testing.F) {
 	names, err := filepath.Glob("testdata/palettes/*.json")
 	if err != nil || len(names) == 0 {
@@ -24,7 +26,6 @@ func FuzzLoadPalette(f *testing.F) {
 	for i := range img.Pix {
 		img.Pix[i] = byte(i * 37)
 	}
-	img.Set(1, 1, color.RGBA{0xff, 0xff, 0xff, 0xff})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		p, err := LoadPalette(data)
 		if err != nil {
@@ -35,12 +36,18 @@ func FuzzLoadPalette(f *testing.F) {
 		if badSize {
 			t.Fatalf("palette of %d entries, preview of %d", p.Len(), n)
 		}
+		ink := p.entries[n-1].nominal
+		img.Set(1, 1, color.RGBA{ink[0], ink[1], ink[2], 0xff})
 		o := DefaultOptions()
 		o.DBS = &DBSParams{ViewingDistanceCM: 40, PPI: 127, MaxPasses: 2}
 		for m := range modeNames {
 			o.Mode = Mode(m)
-			if _, err := Dither(img, p, o); err != nil {
+			out, err := Dither(img, p, o)
+			if err != nil {
 				t.Fatalf("mode %v: %v", o.Mode, err)
+			}
+			if got := p.entries[out.ColorIndexAt(1, 1)]; p.entries[n-1].name != "" && got.nominal != ink {
+				t.Fatalf("mode %v: a pixel of colour %v gets %+v", o.Mode, ink, got)
 			}
 		}
 	})
