@@ -2,7 +2,6 @@ package par
 
 import (
 	"math/rand/v2"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -12,11 +11,10 @@ import (
 )
 
 func TestForSplitsTheRangeIntoChunks(t *testing.T) {
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(3))
 	for n := range 11 {
 		var mu sync.Mutex
 		var chunks [][2]int
-		For(n, func(lo, hi int) {
+		For(n, 3, func(lo, hi int) {
 			mu.Lock()
 			defer mu.Unlock()
 			chunks = append(chunks, [2]int{lo, hi})

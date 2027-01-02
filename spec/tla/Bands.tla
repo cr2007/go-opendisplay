@@ -3,7 +3,7 @@
 
    Code: internal/par par.go (Ahead) and dither bands.go (maker, space, user). A thread
    takes the next bands with one step on a counter: 2 the first time, and then 4. It
-   writes each band into a buffer and closes the channel ready of the band. The caller
+   writes each band into a buffer and sends on the channel ready of the band. The caller
    uses the bands in order. While the next one is not ready, it makes one band itself.
    When no band is left to take, it waits. It gives a used buffer back to the list free.
    At the end, also after a panic in a use, it sets the counter to the end and waits for
@@ -15,12 +15,12 @@ EXTENDS Naturals, Sequences, FiniteSets, TLC
 CONSTANTS T,      \* the other threads, all equal
           N,      \* bands
           Many,   \* bands that a thread takes after its first time
-          After,  \* a thread closes ready after it wrote the band, not before
+          After,  \* a thread sends on ready after it wrote the band, not before
           Wait    \* the caller waits for all threads before it returns
 
 VARIABLES panic,              \* a use had a panic
           next,               \* the counter: the next band that nobody has
-          ready,              \* bands with a closed channel
+          ready,              \* bands whose channel got its value
           pc, at, last, take, \* of each thread: its step, its band, the end of its group, its next count
           buf,                \* of each thread: the buffer that it writes
           of,                 \* of each band: its buffer

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"image"
 	"sync/atomic"
+
+	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
 const (
@@ -80,7 +82,7 @@ func (d *decoder) scan(file []byte) (image.Image, bool) {
 	if threads > 1 && codesCanAgree {
 		return img, s.together(threads, count, d.partBlocks/len(s.slots)*len(s.slots))
 	}
-	onThreads(min(threads, len(ends)), s.apart)
+	par.For(len(ends), threads, func(_, _ int) { s.apart() })
 	return img, !s.fault.Load()
 }
 
@@ -176,7 +178,8 @@ func (p *part) interval(i int) bool {
 	p.load(from, p.scan.ends[i], p.scan.ends[i])
 	end := min(p.total, (i+1)*p.every)
 	at := p.follow(mark{unit: i * p.every}, end)
-	return at.unit == end && p.atEnd(at)
+	endsInLastByte := (at.bit+7)/8 == p.size
+	return at.unit == end && endsInLastByte
 }
 
 // load puts the data between two bytes of the file in the buffer, then the start of the
@@ -189,11 +192,6 @@ func (p *part) load(from, to, last int) {
 	p.size = len(buf)
 	buf = unstuff(buf, p.data[to:min(last, to+2*padding)])
 	p.buf = append(buf, make([]byte, padding)...)
-}
-
-// atEnd reports whether the bits before at end in the last byte of the part.
-func (p *part) atEnd(at mark) bool {
-	return (at.bit+7)/8 == p.size
 }
 
 // start goes to the unit at.

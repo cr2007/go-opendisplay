@@ -20,7 +20,7 @@ func clip8(ss int32) uint8 {
 
 func oldPassH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	par.For(h, func(y0, y1 int) {
+	par.For(h, runtime.GOMAXPROCS(0), func(y0, y1 int) {
 		for yy := y0; yy < y1; yy++ {
 			line := in.Pix[(yy+offset)*in.Stride:]
 			dst := out.Pix[yy*out.Stride:][:4*w]
@@ -45,7 +45,7 @@ func oldPassH(in *image.RGBA, w, h, offset, ksize int, bounds []int, kk []int32)
 
 func oldPassV(in *image.RGBA, w, h, ksize int, bounds []int, kk []int32) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	par.For(h, func(y0, y1 int) {
+	par.For(h, runtime.GOMAXPROCS(0), func(y0, y1 int) {
 		acc := make([]int32, 3*w)
 		for yy := y0; yy < y1; yy++ {
 			ymin, ymax := bounds[yy*2], bounds[yy*2+1]
@@ -211,8 +211,6 @@ func TestLaneSumsStayInRange(t *testing.T) {
 		}
 	}
 }
-
-var _ = par.For
 
 // TestCoeffsSizeIsLinear pins the accepted cost of a long source side (ADR 9 item 22).
 func TestCoeffsSizeIsLinear(t *testing.T) {

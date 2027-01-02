@@ -144,6 +144,38 @@ GLOBL lanePixel<>(SB), RODATA|NOPTR, $32
 	VFMADD213PD at(R13), Y12, Y10       \
 	VFMADD213PD Y10, Y11, v
 
+// The values of the next column.
+#define COLUMN \
+	MOVQ R8, DX                 \
+	SUBQ R14, DX                \
+	NEXT(Y0, 0)                 \
+	NEXT(Y1, 32)                \
+	NEXT(Y2, 64)                \
+	NEXT(Y3, 96)                \
+	NEXT(Y4, 128)               \
+	NEXT(Y5, 160)               \
+	ADDQ R14, R8                \
+	ADDQ R14, R13
+
+// The errors of a column.
+#define ERRORS \
+	ERROR(Y0, Y7)               \
+	ERROR(Y1, Y7)               \
+	ERROR(Y2, Y7)               \
+	ERROR(Y3, Y8)               \
+	ERROR(Y4, Y8)               \
+	ERROR(Y5, Y8)
+
+// Store the errors, and go to the next winners.
+#define KEEP \
+	VMOVUPD Y0, 0(R8)           \
+	VMOVUPD Y1, 32(R8)          \
+	VMOVUPD Y2, 64(R8)          \
+	VMOVUPD Y3, 96(R8)          \
+	VMOVUPD Y4, 128(R8)         \
+	VMOVUPD Y5, 160(R8)         \
+	ADDQ    laneArgs_win(BX), DI
+
 #define START \
 	MOVQ         a+0(FP), BX             \
 	MOVQ         laneArgs_cur(BX), R8    \
@@ -183,33 +215,13 @@ loop:
 	BYTES
 	MATCH
 	PIXEL
-	ERROR(Y0, Y7)
-	ERROR(Y1, Y7)
-	ERROR(Y2, Y7)
-	ERROR(Y3, Y8)
-	ERROR(Y4, Y8)
-	ERROR(Y5, Y8)
-	VMOVUPD Y0, 0(R8)
-	VMOVUPD Y1, 32(R8)
-	VMOVUPD Y2, 64(R8)
-	VMOVUPD Y3, 96(R8)
-	VMOVUPD Y4, 128(R8)
-	VMOVUPD Y5, 160(R8)
-	ADDQ    laneArgs_win(BX), DI
+	ERRORS
+	KEEP
 	DECQ    laneArgs_n(BX)
 	JEQ     done
 
 next:
-	MOVQ R8, DX
-	SUBQ R14, DX
-	NEXT(Y0, 0)
-	NEXT(Y1, 32)
-	NEXT(Y2, 64)
-	NEXT(Y3, 96)
-	NEXT(Y4, 128)
-	NEXT(Y5, 160)
-	ADDQ R14, R8
-	ADDQ R14, R13
+	COLUMN
 	JMP  loop
 
 done:
@@ -235,12 +247,7 @@ loop:
 	VPSHUFD $0xFA, 224(R8), Y8
 
 won:
-	ERROR(Y0, Y7)
-	ERROR(Y1, Y7)
-	ERROR(Y2, Y7)
-	ERROR(Y3, Y8)
-	ERROR(Y4, Y8)
-	ERROR(Y5, Y8)
+	ERRORS
 
 	// Stop after two pixels with the same errors as before.
 	VPXOR   X15, X15, X15
@@ -255,27 +262,12 @@ won:
 	CMOVQNE SI, R9
 	CMPQ    R9, $2
 	JEQ     done
-	VMOVUPD Y0, 0(R8)
-	VMOVUPD Y1, 32(R8)
-	VMOVUPD Y2, 64(R8)
-	VMOVUPD Y3, 96(R8)
-	VMOVUPD Y4, 128(R8)
-	VMOVUPD Y5, 160(R8)
-	ADDQ    laneArgs_win(BX), DI
+	KEEP
 	DECQ    R15
 	JEQ     done
 
 next:
-	MOVQ R8, DX
-	SUBQ R14, DX
-	NEXT(Y0, 0)
-	NEXT(Y1, 32)
-	NEXT(Y2, 64)
-	NEXT(Y3, 96)
-	NEXT(Y4, 128)
-	NEXT(Y5, 160)
-	ADDQ R14, R8
-	ADDQ R14, R13
+	COLUMN
 	JMP  loop
 
 other:

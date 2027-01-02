@@ -18,6 +18,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"runtime"
 	"slices"
 
 	"github.com/cr2007/go-opendisplay/internal/par"
@@ -311,7 +312,7 @@ var codeAbove = func() (t [255]float64) {
 // ToSRGB converts img in place from the profile to sRGB. Alpha stays as it is.
 func (p *Profile) ToSRGB(img *image.RGBA) {
 	r := img.Rect
-	par.For(r.Dy(), func(lo, hi int) {
+	par.For(r.Dy(), runtime.GOMAXPROCS(0), func(lo, hi int) {
 		for y := r.Min.Y + lo; y < r.Min.Y+hi; y++ {
 			row := img.Pix[img.PixOffset(r.Min.X, y):][:4*r.Dx()]
 			for i := 0; i < len(row); i += 4 {

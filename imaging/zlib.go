@@ -1,11 +1,14 @@
 package imaging
 
 import (
+	"bytes"
 	"encoding/binary"
 	"hash/adler32"
 	"math/bits"
 	"runtime"
 	"slices"
+
+	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
 // FirmwareWindowBits is the largest DEFLATE window the firmware accepts.
@@ -37,7 +40,7 @@ func Compress(data []byte) []byte {
 	// Step 1: Write each block to its own writer, and the first one after the header.
 	blocks := make([]block, max(1, (len(toks)+blockToks-1)/blockToks))
 	blocks[0].out = []byte{cmf, flg}
-	share(len(blocks), parts, func(lo, hi int) {
+	par.For(len(blocks), parts, func(lo, hi int) {
 		for b := lo; b < hi; b++ {
 			part := toks[b*blockToks : min((b+1)*blockToks, len(toks))]
 			blocks[b].write(part, b == len(blocks)-1)
@@ -180,13 +183,9 @@ type part struct {
 // number of parts at the same time. The tokens do not change with that number.
 func lz77(data []byte, parts int) []token {
 	m, all := newMatcher(data), make([]part, parts)
-	share(len(data), parts, func(lo, hi int) { m.link(margin+lo, margin+hi) })
+	par.For(len(data), parts, func(lo, hi int) { m.link(margin+lo, margin+hi) })
 	// Step 1: Find the tokens of each part, as if a token starts at its first byte.
-	share(parts, parts, func(lo, hi int) {
-		for k := lo; k < hi; k++ {
-			m.read(&all[k], k, parts)
-		}
-	})
+	par.For(parts, parts, func(k, _ int) { m.read(&all[k], k, parts) })
 	// Step 2: Join the parts.
 	toks, i := all[0].toks, all[0].end
 	for k := 1; k < parts; k++ {
@@ -442,26 +441,11 @@ func canonical(lengths []uint8) []uint64 {
 	return codes
 }
 
-var fixedLit, fixedDist = func() ([]uint8, []uint8) {
-	l := make([]uint8, 288)
-	for i := range l {
-		switch {
-		case i < 144:
-			l[i] = 8
-		case i < 256:
-			l[i] = 9
-		case i < 280:
-			l[i] = 7
-		default:
-			l[i] = 8
-		}
-	}
-	d := make([]uint8, 30)
-	for i := range d {
-		d[i] = 5
-	}
-	return l, d
-}()
+var (
+	fixedLit = slices.Concat(bytes.Repeat([]byte{8}, 144), bytes.Repeat([]byte{9}, 112),
+		bytes.Repeat([]byte{7}, 24), bytes.Repeat([]byte{8}, 8))
+	fixedDist = bytes.Repeat([]byte{5}, 30)
+)
 
 // clTokens gives lengths as run-length symbols (0 to 18) and their extra-bit values.
 func clTokens(lengths []uint8) (syms []uint8, extra []uint8) {

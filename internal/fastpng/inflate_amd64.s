@@ -51,60 +51,113 @@
 	ADDQ CX, to                             \
 	TAKE
 
+// The literals, three entries with no refill between them, then a length and its distance.
+#define LITERALS \
+	LEAQ reader_in(R12), SI                 \
+	MOVQ reader_inLim(R12), R9              \
+	ADDQ SI, R9                             \
+	ADDQ reader_pos(R12), SI                \
+	MOVQ reader_bits(R12), BX               \
+	MOVQ reader_nb(R12), DX                 \
+	REFILL                                  \
+	ENTRY(reader_lit, const_litWidth)       \
+loop:                                       \
+	CMPQ SI, R9                             \
+	JHI  full                               \
+	CMPQ DI, R10                            \
+	JHI  full                               \
+	TESTB $const_literals, AX               \
+	JZ    long                              \
+	PUT                                     \
+	ENTRY(reader_lit, const_litWidth)       \
+	TESTB $const_literals, AX               \
+	JZ    long                              \
+	PUT                                     \
+	ENTRY(reader_lit, const_litWidth)       \
+	TESTB $const_literals, AX               \
+	JZ    long                              \
+literal:                                    \
+	PUT                                     \
+	ENTRY(reader_lit, const_litWidth)       \
+	REFILL                                  \
+	JMP loop                                \
+long:                                       \
+	TESTL $(const_link|const_end|const_bad), AX \
+	JNZ   rare                              \
+length:                                     \
+	VALUE(R8)                               \
+	ENTRY(reader_dist, const_distWidth)     \
+	REFILL                                  \
+	TESTL $(const_link|const_end|const_bad), AX \
+	JNZ   far                               \
+distance:                                   \
+	VALUE(R14)
+
+// The codes with a second table, the end and the faults. AX gets the result.
+#define RARE \
+rare:                                       \
+	TESTL AX, AX                            \
+	JNS   stop                              \
+	SECOND(reader_lit, const_litWidth, const_litSize) \
+	TESTB $const_literals, AX               \
+	JNZ   literal                           \
+	CMPL  AX, $const_bad                    \
+	JB    length                            \
+stop:                                       \
+	TAKE                                    \
+	ANDL $(const_end|const_bad), AX         \
+	JMP  done                               \
+far:                                        \
+	TESTL AX, AX                            \
+	JNS   fault                             \
+	SECOND(reader_dist, const_distWidth, const_distSize) \
+	CMPL  AX, $const_bad                    \
+	JB    distance                          \
+fault:                                      \
+	MOVL $const_bad, AX                     \
+	JMP  done                               \
+full:                                       \
+	XORL AX, AX                             \
+done:                                       \
+	LEAQ reader_in(R12), CX                 \
+	SUBQ CX, SI                             \
+	MOVQ SI, reader_pos(R12)                \
+	MOVQ BX, reader_bits(R12)               \
+	ANDL $63, DX                            \
+	MOVQ DX, reader_nb(R12)
+
+// A match from R13 to DI, up to R8. Bytes that repeat are copied until the two places
+// are 8 bytes apart.
+#define COPY \
+near:                                       \
+	MOVQ (R13), CX                          \
+	MOVQ CX, (DI)                           \
+	ADDQ R14, DI                            \
+	ADDQ R14, R14                           \
+	CMPQ R14, $8                            \
+	JB   near                               \
+copy:                                       \
+	MOVQ (R13), CX                          \
+	MOVQ CX, (DI)                           \
+	MOVQ 8(R13), CX                         \
+	MOVQ CX, 8(DI)                          \
+	MOVQ 16(R13), CX                        \
+	MOVQ CX, 16(DI)                         \
+	ADDQ $24, R13                           \
+	ADDQ $24, DI                            \
+	CMPQ DI, R8                             \
+	JB   copy                               \
+	MOVQ R8, DI
+
 // func symbolsBMI2(r *reader, out *byte, w, outLim uint) (stop uint32, to uint)
 TEXT ·symbolsBMI2(SB), NOSPLIT, $0-48
 	MOVQ r+0(FP), R12
 	MOVQ out+8(FP), R11
-	LEAQ reader_in(R12), SI
-	MOVQ reader_inLim(R12), R9
-	ADDQ SI, R9
-	ADDQ reader_pos(R12), SI
 	MOVQ outLim+24(FP), R10
 	ADDQ R11, R10
 	MOVQ w+16(FP), DI
 	ADDQ R11, DI
-	MOVQ reader_bits(R12), BX
-	MOVQ reader_nb(R12), DX
-	REFILL
-	ENTRY(reader_lit, const_litWidth)
-
-loop:
-	CMPQ SI, R9
-	JHI  full
-	CMPQ DI, R10
-	JHI  full
-
-	// up to three entries of literals
-	TESTB $const_literals, AX
-	JZ    long
-	PUT
-	ENTRY(reader_lit, const_litWidth)
-	TESTB $const_literals, AX
-	JZ    long
-	PUT
-	ENTRY(reader_lit, const_litWidth)
-	TESTB $const_literals, AX
-	JZ    long
-
-literal:
-	PUT
-	ENTRY(reader_lit, const_litWidth)
-	REFILL
-	JMP loop
-
-long:
-	TESTL $(const_link|const_end|const_bad), AX
-	JNZ   rare
-
-length:
-	VALUE(R8)
-	ENTRY(reader_dist, const_distWidth)
-	REFILL
-	TESTL $(const_link|const_end|const_bad), AX
-	JNZ   far
-
-distance:
-	VALUE(R14)
+	LITERALS
 	MOVQ DI, R13
 	SUBQ R14, R13
 	CMPQ R13, R11
@@ -113,70 +166,14 @@ distance:
 	REFILL
 	ADDQ DI, R8
 	CMPQ R14, $8
-	JB   near
-
-copy:
-	MOVQ (R13), CX
-	MOVQ CX, (DI)
-	MOVQ 8(R13), CX
-	MOVQ CX, 8(DI)
-	MOVQ 16(R13), CX
-	MOVQ CX, 16(DI)
-	ADDQ $24, R13
-	ADDQ $24, DI
-	CMPQ DI, R8
-	JB   copy
-	MOVQ R8, DI
+	JAE  copy
+	COPY
 	JMP  loop
 
-	// the bytes repeat: copy them until the two places are 8 bytes apart
-near:
-	MOVQ (R13), CX
-	MOVQ CX, (DI)
-	ADDQ R14, DI
-	ADDQ R14, R14
-	CMPQ R14, $8
-	JB   near
-	JMP  copy
-
-rare:
-	TESTL AX, AX
-	JNS   stop
-	SECOND(reader_lit, const_litWidth, const_litSize)
-	TESTB $const_literals, AX
-	JNZ   literal
-	CMPL  AX, $const_bad
-	JB    length
-
-stop:
-	TAKE
-	ANDL $(const_end|const_bad), AX
-	JMP  done
-
-far:
-	TESTL AX, AX
-	JNS   fault
-	SECOND(reader_dist, const_distWidth, const_distSize)
-	CMPL  AX, $const_bad
-	JB    distance
-
-fault:
-	MOVL $const_bad, AX
-	JMP  done
-
-full:
-	XORL AX, AX
-
-done:
+	RARE
 	MOVL AX, stop+32(FP)
-	LEAQ reader_in(R12), CX
-	SUBQ CX, SI
-	MOVQ SI, reader_pos(R12)
 	SUBQ R11, DI
 	MOVQ DI, to+40(FP)
-	MOVQ BX, reader_bits(R12)
-	ANDL $63, DX
-	MOVQ DX, reader_nb(R12)
 	RET
 
 // func listBMI2(r *reader, b *block) uint32
@@ -189,53 +186,9 @@ TEXT ·listBMI2(SB), NOSPLIT, $0-20
 	MOVQ block_run(R13), R11
 	ADDQ CX, R11
 	MOVQ block_matches(R13), R10
-	ADDQ CX, R10
-	LEAQ reader_in(R12), SI
-	MOVQ reader_inLim(R12), R9
-	ADDQ SI, R9
-	ADDQ reader_pos(R12), SI
-	MOVQ reader_bits(R12), BX
-	MOVQ reader_nb(R12), DX
-	REFILL
-	ENTRY(reader_lit, const_litWidth)
-
-loop:
-	CMPQ SI, R9
-	JHI  full
-	LEAQ const_listPad(DI), CX
-	CMPQ CX, R10
-	JHI  full
-
-	TESTB $const_literals, AX
-	JZ    long
-	PUT
-	ENTRY(reader_lit, const_litWidth)
-	TESTB $const_literals, AX
-	JZ    long
-	PUT
-	ENTRY(reader_lit, const_litWidth)
-	TESTB $const_literals, AX
-	JZ    long
-
-literal:
-	PUT
-	ENTRY(reader_lit, const_litWidth)
-	REFILL
-	JMP loop
-
-long:
-	TESTL $(const_link|const_end|const_bad), AX
-	JNZ   rare
-
-length:
-	VALUE(R8)
-	ENTRY(reader_dist, const_distWidth)
-	REFILL
-	TESTL $(const_link|const_end|const_bad), AX
-	JNZ   far
-
-distance:
-	VALUE(R14)
+	// R10 is listPad bytes before the matches: the limit that LITERALS needs for DI.
+	LEAQ -const_listPad(R10)(CX*1), R10
+	LITERALS
 	ENTRY(reader_lit, const_litWidth)
 	REFILL
 	MOVQ DI, R13
@@ -251,53 +204,19 @@ emit:
 	ORL  R14, R13
 	ORL  R8, R13
 	SUBQ $4, R10
-	MOVL R13, (R10)
+	MOVL R13, const_listPad(R10)
 	JMP  loop
 
 manyrun:
 	SUBQ $4, R10
-	MOVL $(const_maxRun<<24), (R10)
+	MOVL $(const_maxRun<<24), const_listPad(R10)
 	SUBQ $const_maxRun, R13
 	CMPQ R13, $const_maxRun
 	JA   manyrun
 	JMP  emit
 
-rare:
-	TESTL AX, AX
-	JNS   stop
-	SECOND(reader_lit, const_litWidth, const_litSize)
-	TESTB $const_literals, AX
-	JNZ   literal
-	CMPL  AX, $const_bad
-	JB    length
-
-stop:
-	TAKE
-	ANDL $(const_end|const_bad), AX
-	JMP  done
-
-far:
-	TESTL AX, AX
-	JNS   fault
-	SECOND(reader_dist, const_distWidth, const_distSize)
-	CMPL  AX, $const_bad
-	JB    distance
-
-fault:
-	MOVL $const_bad, AX
-	JMP  done
-
-full:
-	XORL AX, AX
-
-done:
+	RARE
 	MOVL AX, ret+16(FP)
-	LEAQ reader_in(R12), CX
-	SUBQ CX, SI
-	MOVQ SI, reader_pos(R12)
-	MOVQ BX, reader_bits(R12)
-	ANDL $63, DX
-	MOVQ DX, reader_nb(R12)
 	MOVQ b+8(FP), R13
 	MOVQ block_list(R13), CX
 	SUBQ CX, DI
@@ -305,6 +224,7 @@ done:
 	SUBQ CX, R11
 	MOVQ R11, block_run(R13)
 	SUBQ CX, R10
+	ADDQ $const_listPad, R10
 	MOVQ R10, block_matches(R13)
 	RET
 
@@ -347,20 +267,10 @@ run:
 	JB   fault
 	LEAQ 3(DI)(R8*1), R8
 	CMPQ R14, $8
-	JB   near
-
-copy:
-	MOVQ (R13), CX
-	MOVQ CX, (DI)
-	MOVQ 8(R13), CX
-	MOVQ CX, 8(DI)
-	MOVQ 16(R13), CX
-	MOVQ CX, 16(DI)
-	ADDQ $24, R13
-	ADDQ $24, DI
-	CMPQ DI, R8
-	JB   copy
-	MOVQ R8, DI
+	JAE  copy
+	TESTL R14, R14
+	JZ    next
+	COPY
 
 next:
 	CMPQ R10, R9
@@ -392,16 +302,3 @@ more:
 	CMPQ R14, CX
 	JB   more
 	JMP  run
-
-near:
-	TESTL R14, R14
-	JZ    next
-
-nearer:
-	MOVQ (R13), CX
-	MOVQ CX, (DI)
-	ADDQ R14, DI
-	ADDQ R14, R14
-	CMPQ R14, $8
-	JB   nearer
-	JMP  copy
