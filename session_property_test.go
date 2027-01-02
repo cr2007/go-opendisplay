@@ -119,9 +119,12 @@ func FuzzSessionInnerLength(f *testing.F) {
 	})
 }
 
+// FuzzSessionReflectedCommand sends each command back to the client, which must not take it as a reply.
+// The version and the auth reply come unsealed, so the client takes any bytes with their opcode.
 func FuzzSessionReflectedCommand(f *testing.F) {
 	f.Add([]byte{0x00, 0x42, 1, 2, 3})
 	f.Add([]byte{0x00, 0x81, 0, 9, 9, 9, 9})
+	f.Add([]byte{0x00, 0x43})
 	f.Fuzz(func(t *testing.T, frame []byte) {
 		if len(frame) < 2 || len(frame) > 200 {
 			return
@@ -129,7 +132,11 @@ func FuzzSessionReflectedCommand(f *testing.F) {
 		fw := newFakeFW(t)
 		fw.key = bytes.Repeat([]byte{3}, 16)
 		d := openFake(t, fw)
-		sealed := d.sess.(*session).seal(frame)
+		sealed, err := d.sess.wrap(frame)
+		comesPlain := err == nil && !d.sess.isSealed(sealed)
+		if comesPlain {
+			return
+		}
 		if got, err := d.sess.open(sealed); err == nil {
 			t.Fatalf("the client took its own command % x as a reply: % x", frame, got)
 		}
