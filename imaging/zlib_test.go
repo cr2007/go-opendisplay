@@ -83,6 +83,14 @@ func FuzzFind(f *testing.F) {
 				t.Fatalf("%d parts of %d bytes give %d tokens, not the %d of one part", parts, len(data), len(got), len(want))
 			}
 		}
+		// Step 4: Inflate the stream with compress/zlib.
+		zr, err := zlib.NewReader(bytes.NewReader(Compress(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back, err := io.ReadAll(zr); err != nil || !bytes.Equal(back, data) {
+			t.Fatalf("the stream of %d bytes gives other data: %v", len(data), err)
+		}
 	})
 }
 
