@@ -13,7 +13,7 @@ while read -r pkg name; do
 	count=$((count + 1))
 	for run in "$(go env GOARCH) $3" "386 $4"; do
 		echo "== $pkg $name $run"
-		GOARCH=${run% *} go test -run '^$' -fuzz "^$name\$" -fuzztime "${run#* }" "$pkg" < /dev/null 2>&1 | tee "$log" || failed="$failed $name(${run% *})"
+		GOARCH=${run% *} go test -run '^$' -fuzz "^$name\$" -fuzztime "${run#* }" -fuzzminimizetime 10x "$pkg" < /dev/null 2>&1 | tee "$log" || failed="$failed $name(${run% *})"
 		# A target that skips itself also passes.
 		grep -qE 'execs: [1-9]|^(--- )?FAIL' "$log" || failed="$failed $name(${run% *}, no input ran)"
 	done
