@@ -57,11 +57,18 @@ func rare(t testing.TB) [][]byte {
 	return [][]byte{slices.Insert(slices.Clone(file), 2, adobe...), names, codes}
 }
 
-// compare reports whether Decode takes file. It fails when the picture is not equal
-// to the picture of image/jpeg, and when threads with small parts change the result.
+// compare reports whether Decode takes file. It fails when the picture is not equal to the picture
+// of image/jpeg, when threads with small parts change the result, and when Decode allocates more
+// than its doc says.
 func compare(t *testing.T, file []byte) bool {
 	t.Helper()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	got, ok := Decode(file)
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 2<<20+280*uint64(len(file)) {
+		t.Fatalf("a file of %d bytes: %d bytes allocated\n%x", len(file), n, file)
+	}
 	for _, blocks := range []int{1, 12, 50} {
 		if same, taken := decode(file, 3, blocks); taken != ok {
 			t.Fatalf("parts of %d blocks: took the file %v, and one thread %v\n%x", blocks, taken, ok, file)
@@ -82,11 +89,51 @@ func compare(t *testing.T, file []byte) bool {
 	return true
 }
 
+// FuzzDecode reads file, or for a seed above 0 a random file with 3 wrong bytes at most. Decode must
+// take a random file with no wrong byte. It starts with usual and rare files, and a small file with
+// the size of a large picture.
 func FuzzDecode(f *testing.F) {
-	for _, file := range append(usual(f), rare(f)...) {
-		f.Add(file)
+	large := usual(f)[2]
+	copy(large[bytes.Index(large, []byte{0xff, sof0})+5:], []byte{0x10, 0, 0x10, 0})
+	for _, file := range append(append(usual(f), rare(f)...), large) {
+		f.Add(file, uint64(0), uint8(0))
 	}
-	f.Fuzz(func(t *testing.T, file []byte) { compare(t, file) })
+	f.Add([]byte(nil), uint64(1), uint8(0))
+	f.Fuzz(func(t *testing.T, file []byte, seed uint64, wrong uint8) {
+		if seed > 0 {
+			r := rand.New(rand.NewPCG(seed, 0))
+			file = anyFile(r)
+			for range wrong % 4 {
+				file[r.IntN(len(file))] = byte(r.IntN(256))
+			}
+		}
+		taken, right := compare(t, file), seed > 0 && wrong%4 == 0
+		if right && !taken {
+			t.Fatalf("refused a right file\n%x", file)
+		}
+	})
+}
+
+// anyFile makes a small file with the writer, or with the encoder of image/jpeg.
+func anyFile(r *rand.Rand) []byte {
+	if r.IntN(4) > 0 {
+		return randomFile(r, anyLayout(r))
+	}
+	m, noise := image.NewRGBA(image.Rect(0, 0, 1+r.IntN(90), 1+r.IntN(60))), 1+r.IntN(256)
+	for i := range m.Pix {
+		m.Pix[i] = uint8(i*i>>7 + r.IntN(noise))
+	}
+	var b bytes.Buffer
+	jpeg.Encode(&b, m, &jpeg.Options{Quality: 1 + r.IntN(100)})
+	return b.Bytes()
+}
+
+// anyLayout gives the layout of a small file.
+func anyLayout(r *rand.Rand) layout {
+	return layout{
+		w: 1 + r.IntN(90), h: 1 + r.IntN(60), luma: []byte{0x11, 0x21, 0x22}[r.IntN(3)], grey: r.IntN(4) == 0,
+		restart: max(0, r.IntN(40)-20), most: 1 + r.Int32N(1<<r.IntN(11)), quant: 1 + r.IntN(255),
+	}
 }
 
 // TestDecodeTakesUsualFiles reads random pictures of each layout and size. The large
@@ -103,10 +150,7 @@ func TestDecodeTakesUsualFiles(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(3, 4))
 	for range 400 {
-		l := layout{
-			w: 1 + r.IntN(90), h: 1 + r.IntN(60), luma: []byte{0x11, 0x21, 0x22}[r.IntN(3)], grey: r.IntN(4) == 0,
-			restart: max(0, r.IntN(40)-20), most: 1 + r.Int32N(1<<r.IntN(11)), quant: 1 + r.IntN(255),
-		}
+		l := anyLayout(r)
 		if !compare(t, randomFile(r, l)) {
 			t.Errorf("refused the layout %+v", l)
 		}
