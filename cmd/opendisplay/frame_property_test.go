@@ -131,14 +131,14 @@ func FuzzPreviewUploadSameFrame(f *testing.F) {
 		p := panel{int(scheme) % 8, 8 + int(w)%73, 8 + int(h)%73}
 		caps, err := p.config().Capabilities()
 		if err != nil {
-			return
+			t.Fatal(err)
 		}
 		src := image.NewGray(image.Rect(0, 0, 16, 8))
 		for i := range src.Pix {
 			src.Pix[i] = uint8(i%16*13 + i/16*9)
 		}
 		if _, _, err := opendisplay.Prepare(src, opendisplay.TargetFor(caps), opendisplay.PrepareOptions{Dither: dither.DefaultOptions()}); err != nil {
-			return
+			t.Fatal(err)
 		}
 		partial %= 3
 		o, r, fi := 1+int(orient)%8, int(rot)%4, int(fit)%4
