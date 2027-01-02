@@ -176,15 +176,21 @@ func wrap(deflate []byte, kind byte, width, edge int) []byte {
 }
 
 // sameAsPNG fails when Decode takes file and gives another image than
-// image/png, or when two threads and small parts change the result. It tells if
-// Decode and image/png take the file.
+// image/png, when two threads and small parts change the result, or when it allocates
+// more than the data can fill. It tells if Decode and image/png take the file.
 func sameAsPNG(t *testing.T, file []byte) (fast, std bool) {
 	t.Helper()
 	c, err := png.DecodeConfig(bytes.NewReader(file))
 	if err == nil && c.Width*c.Height > 1<<24 {
 		return false, false
 	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	got, ok := Decode(file)
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 8<<20+maxRatio*4/3*uint64(len(file)) {
+		t.Fatalf("a file of %d bytes: %d bytes allocated", len(file), n)
+	}
 	want, err := png.Decode(bytes.NewReader(file))
 	if ok && !reflect.DeepEqual(got, want) {
 		t.Fatalf("the image is not the one of image/png (its error: %v)", err)
@@ -222,30 +228,34 @@ func rawRows(r *rand.Rand, size, h int, filter byte) []byte {
 	return raw
 }
 
-// FuzzDecode compares Decode with image/png for a file and for a deflate stream
-// in a right file, and the fast ways to undo a filter with the plain ones. With bytes
-// after the stream, image/png takes some files, and Decode none.
+// FuzzDecode compares Decode with image/png for a file, and for a deflate stream or compressed rows
+// in a right file. It compares the fast ways to undo a filter with the plain ones. With bytes after
+// the stream, image/png takes some files, and Decode none.
 func FuzzDecode(f *testing.F) {
 	r := rand.New(rand.NewPCG(1, 2))
 	blocks := map[byte]bool{}
 	for i, kind := range kinds {
 		channels := (&header{kind: kind}).channels()
 		for filter := range byte(6) {
+			sizes := [][2]int{{1, 1}, {2, 4}, {3, 5}, {40, 30}}
+			if filter > 3 {
+				sizes = append(sizes, [2]int{150, 380})
+			}
 			for _, level := range []int{0, flate.HuffmanOnly, 6} {
-				for _, size := range [][2]int{{1, 1}, {2, 4}, {3, 5}, {150, 380}} {
+				for _, size := range sizes {
 					stream := deflated(rawRows(r, 1+size[0]*channels, size[1], filter), level)
 					blocks[stream[0]>>1&3] = true
-					f.Add(stream, byte(i), byte(size[0]))
+					f.Add(stream, byte(i), byte(size[0]), byte(0))
 				}
 			}
 		}
 	}
 	far := bitString("1 10 00110000 00110000", strings.Repeat("11000101 00000", 200),
 		strings.Repeat("11000101 11101 1111111111111", 439), "0000000")
-	f.Add([]byte(far), byte(0), byte(255))
+	f.Add([]byte(far), byte(0), byte(255), byte(0))
 	fixed := deflated(make([]byte, 300), 6)
 	blocks[fixed[0]>>1&3] = true
-	f.Add(fixed, byte(0), byte(0))
+	f.Add(fixed, byte(0), byte(0), byte(0))
 	var parts bytes.Buffer
 	w, _ := flate.NewWriter(&parts, 6)
 	for i := range 3 {
@@ -254,20 +264,28 @@ func FuzzDecode(f *testing.F) {
 	}
 	w.Write(rawRows(r, 1000, 1, 5))
 	w.Close()
-	f.Add(bytes.Repeat([]byte{255}, 2*adlerBlock), byte(0), byte(0))
+	f.Add(bytes.Repeat([]byte{255}, 2*adlerBlock), byte(0), byte(0), byte(0))
 	for edge := range 64 {
-		f.Add(parts.Bytes(), byte(4*edge), byte(0))
+		f.Add(parts.Bytes(), byte(4*edge), byte(0), byte(0))
 	}
 	for _, n := range []int{5, 700, 1300, 5000} {
-		f.Add(dynamicBlocks(rawRows(r, 100, 150, 5), n), byte(0), byte(99))
+		f.Add(dynamicBlocks(rawRows(r, 100, 150, 5), n), byte(0), byte(99), byte(0))
 	}
 	tail := binary.BigEndian.AppendUint32(deflated(make([]byte, 11), 6), adler32.Checksum(make([]byte, 11)))
-	f.Add(append(tail, 1, 2, 3), byte(0), byte(0))
+	f.Add(append(tail, 1, 2, 3), byte(0), byte(0), byte(0))
+	f.Add(pngFile(rgba, 2000, 2000, zlibStream([]byte("\x03\x00"), nil), 100), byte(0), byte(0), byte(0))
 	if len(blocks) != 3 {
 		f.Fatal("the seeds do not have each kind of block")
 	}
-	f.Fuzz(func(t *testing.T, data []byte, kind, width byte) {
-		sameAsPNG(t, data)
+	f.Add(rawRows(r, 64, 40, 5), byte(0), byte(21), byte(200))
+	f.Add(rawRows(r, 64, 4, 5), byte(0), byte(21), byte(80))
+	f.Fuzz(func(t *testing.T, data []byte, kind, width, level byte) {
+		if level == 0 {
+			sameAsPNG(t, data)
+		} else {
+			kind %= byte(len(kinds))
+			data = compressed(data, kinds[kind], int(width), int(level))
+		}
 		file := func(stream []byte) []byte {
 			return wrap(stream, kinds[int(kind)%len(kinds)], int(width), int(kind)/len(kinds))
 		}
@@ -287,6 +305,30 @@ func FuzzDecode(f *testing.F) {
 			sameRows(t, data, w, 4, 0)
 		}
 	})
+}
+
+// compressed gives the deflate stream of whole rows from raw, with a right filter for each row. A
+// level below 128 selects one of compress/flate and repeats a short raw, for long matches. A level
+// above it gives blocks of level-127 symbols.
+func compressed(raw []byte, kind byte, width, level int) []byte {
+	times := 1
+	if level < 128 && len(raw) < 1<<12 {
+		times += level / 12
+	}
+	raw = bytes.Repeat(raw, times)
+	channels := (&header{kind: kind}).channels()
+	if width == 0 {
+		width = max(1, (len(raw)-1)/channels)
+	}
+	size := 1 + width*channels
+	raw = append(raw, make([]byte, size)...)[:max(1, len(raw)/size)*size]
+	for i := 0; i < len(raw); i += size {
+		raw[i] %= 5
+	}
+	if level >= 128 {
+		return dynamicBlocks(raw, level-127)
+	}
+	return deflated(raw, level%12-2)
 }
 
 // sameRows cuts data into the row above and four rows of w pixels. It compares
