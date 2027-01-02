@@ -94,6 +94,7 @@ type shell struct {
 	served  bool
 	held    ble.Found
 	planned bool
+	ended   bool
 	stop    func() bool
 }
 
@@ -140,6 +141,7 @@ func (s *shell) run(in io.Reader) error {
 		for sc.Scan() {
 			lines <- sc.Text()
 		}
+		s.ended = true
 		readErr <- sc.Err()
 		close(lines)
 	}()
@@ -199,7 +201,9 @@ func endOnSignal(ctx context.Context, stop func(), ends, sigs chan os.Signal) {
 // next shows the prompt and gives the next line. end is true at the end of
 // the input. Ctrl-C at the prompt gives an empty line.
 func (s *shell) next(lines <-chan string, readErr <-chan error, sigs <-chan os.Signal) (line string, end bool, err error) {
-	fmt.Fprint(stderr, s.prompt)
+	if !s.ended {
+		fmt.Fprint(stderr, s.prompt)
+	}
 	select {
 	case l, ok := <-lines:
 		if !ok {
