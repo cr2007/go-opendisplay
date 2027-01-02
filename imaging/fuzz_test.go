@@ -3,9 +3,42 @@ package imaging
 import (
 	"bytes"
 	"image"
+	"reflect"
 	"testing"
 )
 
+// checkRegion compares the result of ComputePartialRegion for now with last: a full frame for no last
+// frame of the same size, else a box of whole bytes that holds each changed pixel.
+func checkRegion(t *testing.T, now, last *image.Paletted, r image.Rectangle, result PartialResult) {
+	t.Helper()
+	if last == nil || last.Rect != now.Rect {
+		if result != PartialFallbackFull {
+			t.Fatalf("result %d for a last frame of another size", result)
+		}
+		return
+	}
+	changed := 0
+	for i := range now.Pix {
+		if now.Pix[i] == last.Pix[i] {
+			continue
+		}
+		changed++
+		if at := image.Pt(i%now.Stride, i/now.Stride); !at.In(r) {
+			t.Fatalf("the changed pixel %v is not in the region %v", at, r)
+		}
+	}
+	want := PartialRegion
+	if changed == 0 {
+		want = PartialNoChange
+	}
+	wrongRegion := result != want || !r.In(now.Rect) || r.Min.X%8 != 0 || r.Max.X%8 != 0
+	if wrongRegion {
+		t.Fatalf("result %d, region %v for %d changed pixels", result, r, changed)
+	}
+}
+
+// FuzzPartialStateUnmarshal reads a state file: a refused file leaves an empty state, and another one
+// gives the same bytes again and the right partial region.
 func FuzzPartialStateUnmarshal(f *testing.F) {
 	var s PartialState
 	s.Commit(0xDEADBEEF, paletted(16, 2, make([]byte, 32)))
@@ -19,16 +52,24 @@ func FuzzPartialStateUnmarshal(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var s PartialState
-		if err := s.UnmarshalBinary(data); err != nil {
+		err := s.UnmarshalBinary(data)
+		empty := reflect.DeepEqual(s, PartialState{})
+		if err != nil && !empty {
+			t.Fatalf("%v, but the state holds %+v", err, s)
+		}
+		driveFrame := err == nil && data[4] == partialKeyVersion && empty
+		if err != nil || driveFrame {
 			return
 		}
-		ComputePartialRegion(paletted(16, 2, nil), &s, PartialRegions, SchemeMono)
-		ComputePartialRegion(paletted(16, 2, nil), &s, PartialFullFrame, SchemeMono)
+		last, now := s.Last(), paletted(16, 2, nil)
+		if s.Etag == 0 {
+			last = nil
+		}
+		for _, support := range []PartialUpdateSupport{PartialRegions, PartialFullFrame} {
+			r, result := ComputePartialRegion(now, &s, support, SchemeMono)
+			checkRegion(t, now, last, r, result)
+		}
 		out, err := s.MarshalBinary()
-		driveFrame := data[4] == partialKeyVersion && s.Last() == nil
-		if driveFrame {
-			return
-		}
 		data = bytes.Clone(data)
 		data[4] = partialVersion
 		if err != nil || !bytes.Equal(out, data[:len(out)]) {
