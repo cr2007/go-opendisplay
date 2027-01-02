@@ -393,7 +393,7 @@ type previewModel struct {
 	nextID    int
 	sentIDs   [255]bool
 	animating bool
-	spin      int64
+	spin      uint
 	lastFrame time.Time
 }
 
@@ -926,7 +926,7 @@ func (m *previewModel) animate() tea.Cmd {
 		moving = true
 	}
 	if m.spinning() || m.waiting() {
-		m.spin = now.UnixMilli() / 80
+		m.spin = uint(float64(now.UnixMilli()) / 80)
 		moving = moving || m.motion
 	}
 	if !moving || m.animating {

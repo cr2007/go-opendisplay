@@ -85,7 +85,6 @@ func (m *previewModel) inkStyle() lipgloss.Style {
 	if m.cur != nil {
 		for _, c := range m.cur.idx.Palette {
 			r, g, b, _ := c.RGBA()
-			r, g, b = r>>8, g>>8, b>>8
 			if max(r, g, b)-min(r, g, b) > 60 {
 				return bold.Foreground(c)
 			}
@@ -221,7 +220,7 @@ func (m *previewModel) spinner() string {
 		return "..."
 	}
 	frames := spinner.MiniDot.Frames
-	return frames[m.spin%int64(len(frames))]
+	return frames[m.spin%uint(len(frames))]
 }
 
 func bar(frac float64, w int, fill lipgloss.Style) string {
