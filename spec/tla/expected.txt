@@ -1,6 +1,10 @@
 Ahead pass 371370
 AheadAnyStart InOrder
 AheadLost Ends
+Bands pass 543656
+BandsEarly InOrder
+BandsLeave NoneLeft
+BandsThree pass 71663
 Buzz pass 42674
 BuzzCap NoCapCut
 BuzzClose SilentAfterStop

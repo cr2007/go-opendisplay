@@ -54,6 +54,9 @@ Models of the protocol rules that tests alone check poorly. The header of each m
 | `Ahead.tla`: the PNG reader with four threads, and the blocks that they read before their turn (`internal/fastpng`) | `Ahead.cfg` | Passes: the blocks go to the output in order, a wrong guess never gives a wrong block, a list has one reader at most, no send waits, and each call ends with no goroutine left. |
 | | `AheadAnyStart.cfg` | Fails on purpose: when the caller does not compare the start of a list with its own place, a wrong block goes to the output. |
 | | `AheadLost.cfg` | Fails on purpose: when a list that the caller does not take is lost, the caller waits with no end. |
+| `Bands.tla`: the shrink and the dither at the same time, with bands of rows that other threads make (`internal/par`, `dither`) | `Bands.cfg` (two other threads, seven bands) and `BandsThree.cfg` (three, five) | Pass: the caller uses each band one time, in order and complete, a buffer has one writer at most, the list of used buffers never needs more room, and no thread stays after the call, also after a panic. |
+| | `BandsEarly.cfg` | Fails on purpose: when a thread says that a band is ready before it wrote it, the caller uses a wrong band. |
+| | `BandsLeave.cfg` | Fails on purpose: when the caller does not wait for the other threads, a thread stays after the call. |
 | `Parts.tla`: the PNG reader with two threads, and the buffers that go round between them (`internal/fastpng`) | `Parts.cfg` | Passes: the rows come in order, the caller never writes to a buffer that the second goroutine still needs, a fault in the file or in a filter gives `false`, and each call ends with no goroutine left. |
 | | `PartsOne.cfg` | Fails on purpose: with one buffer, the copy of the window reads the buffer that it writes. |
 | | `PartsStop.cfg` | Fails on purpose: when the second goroutine ends at a fault, the caller waits with no end. |
