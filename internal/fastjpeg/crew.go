@@ -1,6 +1,10 @@
 package fastjpeg
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/cr2007/go-opendisplay/internal/par"
+)
 
 type state int
 
@@ -21,19 +25,6 @@ type crew struct {
 	at         mark
 }
 
-// onThreads runs f on n threads and waits for them.
-func onThreads(n int, f func()) {
-	if n == 1 {
-		f()
-		return
-	}
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(f)
-	}
-	wg.Wait()
-}
-
 // together reads one interval in count parts. Each thread reads a part from a guess of its
 // first unit, because the codes soon agree with the true ones. Then the parts join in
 // their order, and the threads store the samples.
@@ -43,7 +34,7 @@ func (s *scan) together(threads, count, room int) bool {
 	for range threads + 1 {
 		c.parts = append(c.parts, s.newPart(room))
 	}
-	onThreads(threads, c.work)
+	par.For(threads, threads, func(_, _ int) { c.work() })
 	return c.at.unit == s.total && -8 < c.at.bit && c.at.bit <= 0
 }
 

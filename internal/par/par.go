@@ -7,11 +7,11 @@ import (
 	"sync/atomic"
 )
 
-// For splits [0, n) into contiguous chunks and runs f on each chunk in its own
-// goroutine. Callers use it only for work where each output value is computed in the same
-// order as in a serial loop, so the result does not depend on the thread count.
-func For(n int, f func(lo, hi int)) {
-	workers := min(runtime.GOMAXPROCS(0), n)
+// For splits [0, n) into contiguous chunks, as many as threads at most, and runs f on
+// each chunk in its own goroutine. Callers use it only for work where each output value is
+// computed in the same order as in a serial loop.
+func For(n, threads int, f func(lo, hi int)) {
+	workers := min(threads, n)
 	if workers <= 1 {
 		f(0, n)
 		return

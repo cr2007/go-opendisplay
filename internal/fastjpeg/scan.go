@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"image"
 	"sync/atomic"
+
+	"github.com/cr2007/go-opendisplay/internal/par"
 )
 
 const (
@@ -80,7 +82,7 @@ func (d *decoder) scan(file []byte) (image.Image, bool) {
 	if threads > 1 && codesCanAgree {
 		return img, s.together(threads, count, d.partBlocks/len(s.slots)*len(s.slots))
 	}
-	onThreads(min(threads, len(ends)), s.apart)
+	par.For(len(ends), threads, func(_, _ int) { s.apart() })
 	return img, !s.fault.Load()
 }
 

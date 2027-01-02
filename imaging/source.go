@@ -103,7 +103,7 @@ func Rotate(img *image.RGBA, r Rotation) (*image.RGBA, error) {
 	}
 	// Step 3: Copy the pixels in strips of 8 rows.
 	const strip = 8
-	spread(out, pixels(img), (size.Max.Y+strip-1)/strip, func(lo, hi int) {
+	par.For((size.Max.Y+strip-1)/strip, threads(size, pixels(img)), func(lo, hi int) {
 		for y0 := lo * strip; y0 < min(hi*strip, size.Max.Y); y0 += strip {
 			for x := range size.Max.X {
 				from, to := first+x*dx+y0*dy, y0*out.Stride+4*x
@@ -163,7 +163,7 @@ func finish(p *onepass.Picture) *image.RGBA {
 		return p.RGBA
 	}
 	out := image.NewRGBA(p.Rect)
-	share(p.Rect.Dy(), p.Threads, func(y0, y1 int) {
+	par.For(p.Rect.Dy(), p.Threads, func(y0, y1 int) {
 		p.Rows()(out.SubImage(image.Rect(0, y0, p.Rect.Dx(), y1)).(*image.RGBA), y0, y1)
 	})
 	return out
@@ -499,18 +499,6 @@ func vRow(p, q []byte, acc []uint64, kk []int32, rows [][]uint64) {
 	}
 }
 
-// spread runs f on parts of 0 to n, on 4 threads at most. It makes out from in, and
-// stays on one thread when both are small.
-func spread(out *image.RGBA, in picture, n int, f func(lo, hi int)) {
-	share(n, threads(out.Rect, in), f)
-}
-
-// share runs f on 0 to n, in the given number of parts at most.
-func share(n, parts int, f func(lo, hi int)) {
-	parts = max(1, min(n, parts))
-	par.For(parts, func(lo, hi int) { f(lo*n/parts, hi*n/parts) })
-}
-
 // passH filters h rows of in, from the row offset on, to w pixels.
 func passH(in picture, w, h, offset int, f filter) *onepass.Picture {
 	if rows := fastPass(in, w, offset, f, filter{}); rows != nil {
@@ -555,7 +543,7 @@ func passV(in picture, h int, f filter) *onepass.Picture {
 		return later(w, h, in, rows)
 	}
 	out, src := image.NewRGBA(image.Rect(0, 0, w, h)), in.whole()
-	spread(out, in, (w+stripW-1)/stripW, func(s0, s1 int) {
+	par.For((w+stripW-1)/stripW, threads(out.Rect, in), func(s0, s1 int) {
 		for x := s0 * stripW; x < min(s1*stripW, w); x += stripW {
 			strip := image.Rect(x, 0, min(x+stripW, w), max(h, in.h))
 			part := pixels(src.SubImage(strip).(*image.RGBA))

@@ -2,6 +2,7 @@ package dither
 
 import (
 	"math"
+	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -75,7 +76,7 @@ func eyeSigmaPx(alpha float64, d DBSParams) float64 {
 func correlate(e []float64, w, h int, c *kernel2D) []float64 {
 	r := c.radius
 	out := make([]float64, len(e))
-	par.For(h, func(y0, y1 int) {
+	par.For(h, runtime.GOMAXPROCS(0), func(y0, y1 int) {
 		for y := y0; y < y1; y++ {
 			for x := range w {
 				s := 0.0

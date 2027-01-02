@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"math/rand/v2"
+	"runtime"
 	"testing"
 
 	"github.com/cr2007/go-opendisplay/internal/par"
@@ -59,7 +60,7 @@ func TestSpanMatchesInRounded(t *testing.T) {
 	for i := range cases {
 		cases[i] = rounded{randRect(r, 70, 70), r.IntN(50) - 5}
 	}
-	par.For(len(cases), func(lo, hi int) {
+	par.For(len(cases), runtime.GOMAXPROCS(0), func(lo, hi int) {
 		for i, c := range cases[lo:hi] {
 			for y := c.rect.Min.Y - 2; y < c.rect.Max.Y+2; y++ {
 				x0, x1 := span(c.rect, c.radius, y)
