@@ -28,11 +28,8 @@ var validFracs = map[int]bool{1: true, 2: true, 4: true, 8: true, 16: true, 32: 
 // HzToIndex converts Hz to the firmware quarter-tone index, the inverse of
 // Freq(idx) = 13.75 * 2^(idx/24). Zero or negative Hz gives 0 (silence).
 func HzToIndex(hz int) int {
-	if hz <= 0 {
-		return 0
-	}
 	idx := int(math.RoundToEven(stepsPerOctave * math.Log2(float64(hz)/anchorHz)))
-	return max(1, min(255, idx))
+	return max(0, min(1, hz), min(255, idx))
 }
 
 // MsToUnits converts milliseconds to 5 ms duration units, clamped to 1-255.
