@@ -5,9 +5,13 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/jpeg"
+	"image/png"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -85,11 +89,75 @@ func TestMirror(t *testing.T) {
 	}
 }
 
+// FuzzOrientation reads data as upload reads a file, or for a kind above 0 a right file of w x h
+// pixels. A file gives an error, or a picture of the size in its header, and memory for its pixels
+// only. It leaves out a picture above 4 Mi pixels.
 func FuzzOrientation(f *testing.F) {
-	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 8, 0, 0, 0})
-	f.Add([]byte{0xFF, 0xD8})
-	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 0xFE, 0xFF, 0xFF, 0x7F})
-	f.Fuzz(func(t *testing.T, b []byte) { _ = orientation(b) })
+	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 8, 0, 0, 0}, uint8(0), uint8(0), uint8(0))
+	f.Add([]byte{0xFF, 0xD8}, uint8(0), uint8(0), uint8(0))
+	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 0xFE, 0xFF, 0xFF, 0x7F}, uint8(0), uint8(0), uint8(0))
+	tiff := []byte{'M', 'M', 0, '*', 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0}
+	for kind := range uint8(4) {
+		f.Add(tiff, kind, uint8(6), uint8(3))
+	}
+	f.Fuzz(func(t *testing.T, data []byte, kind, w, h uint8) {
+		b := data
+		if kind %= 4; kind > 0 {
+			data = data[:min(len(data), 1<<15)]
+			b = fuzzImage(t, data, kind, 1+int(w), 1+int(h))
+		}
+		if got, want := orientation(b), tiffOrientation(data); kind == 2 && got != want {
+			t.Fatalf("orientation %d, want %d", got, want)
+		}
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+		pixels := int64(cfg.Width) * int64(cfg.Height)
+		if err == nil && pixels > 4<<20 {
+			return
+		}
+		stderr = io.Discard
+		defer func() { stderr = os.Stderr }()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		img, err := decodeFrom(bytes.NewReader(b), b, "file")
+		runtime.ReadMemStats(&after)
+		if n := int64(after.TotalAlloc - before.TotalAlloc); n > 128<<20+64*pixels {
+			t.Fatalf("a %d byte file of %dx%d pixels: %d bytes allocated", len(b), cfg.Width, cfg.Height, n)
+		}
+		if err != nil && kind > 0 {
+			t.Fatalf("a right file of kind %d: %v", kind, err)
+		}
+		if err == nil && img.Bounds().Size() != image.Pt(cfg.Width, cfg.Height) {
+			t.Fatalf("the picture is %v, and the header says %dx%d", img.Bounds(), cfg.Width, cfg.Height)
+		}
+	})
+}
+
+// fuzzImage gives a GIF (1), JPEG (2) or PNG (3) file of w x h pixels from data. The GIF has a larger
+// screen, and the JPEG has data as its EXIF data.
+func fuzzImage(t *testing.T, data []byte, kind uint8, w, h int) []byte {
+	m := image.NewPaletted(image.Rect(1, 1, 1+w, 1+h), color.Palette{color.Black, color.Transparent, color.White})
+	for i := range min(len(data), len(m.Pix)) {
+		m.Pix[i] = data[i] % 3
+	}
+	var b bytes.Buffer
+	var err error
+	switch kind {
+	case 1:
+		err = gif.EncodeAll(&b, &gif.GIF{Image: []*image.Paletted{m}, Delay: []int{0}, Config: image.Config{Width: w + 3, Height: h + 2}})
+	case 2:
+		err = jpeg.Encode(&b, m, nil)
+	case 3:
+		err = png.Encode(&b, m)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind != 2 {
+		return b.Bytes()
+	}
+	exif := binary.BigEndian.AppendUint16([]byte{0xFF, 0xD8, 0xFF, 0xE1}, uint16(8+len(data)))
+	exif = append(append(exif, "Exif\x00\x00"...), data...)
+	return append(exif, b.Bytes()[2:]...)
 }
 
 func TestCutExifGivesNoOrientation(t *testing.T) {
