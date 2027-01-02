@@ -39,7 +39,7 @@ func Threads(pixels int64) int {
 func Ahead(n, threads int, maker, user func() func(i int)) {
 	ready := make([]chan struct{}, n)
 	for i := range ready {
-		ready[i] = make(chan struct{})
+		ready[i] = make(chan struct{}, 1)
 	}
 	var next atomic.Int64
 	var wg sync.WaitGroup
@@ -49,7 +49,7 @@ func Ahead(n, threads int, maker, user func() func(i int)) {
 		end := int(next.Add(int64(count)))
 		for i := end - count; i < min(end, n); i++ {
 			make(i)
-			close(ready[i])
+			ready[i] <- struct{}{}
 		}
 		return end < n
 	}
@@ -63,19 +63,9 @@ func Ahead(n, threads int, maker, user func() func(i int)) {
 	// Step 2: Use the pieces in order. Make another one when the next is not ready.
 	make, use := maker(), user()
 	for i := range n {
-		for !closed(ready[i]) && take(make, 1) {
+		for len(ready[i]) == 0 && take(make, 1) {
 		}
 		<-ready[i]
 		use(i)
-	}
-}
-
-// closed reports whether c is closed.
-func closed(c chan struct{}) bool {
-	select {
-	case <-c:
-		return true
-	default:
-		return false
 	}
 }
