@@ -12,6 +12,7 @@ func FuzzCleanLeavesNoTerminalControl(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
+		// Step 1: Look for a rune that a terminal can act on.
 		got := Clean(s)
 		bad := strings.IndexFunc(got, func(r rune) bool {
 			return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029'
@@ -19,9 +20,13 @@ func FuzzCleanLeavesNoTerminalControl(f *testing.F) {
 		if bad >= 0 || !utf8.ValidString(got) {
 			t.Fatalf("Clean(%q) = %q, which a terminal can act on", s, got)
 		}
-		nothingToReplace := utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return Clean(string(r)) != string(r) }) < 0
-		if nothingToReplace && got != s {
-			t.Fatalf("Clean(%q) = %q, want the text as it is", s, got)
+		// Step 2: Look for a rune that changed but that a terminal only shows.
+		out := []rune(got)
+		for i, r := range []rune(s) {
+			lost := i >= len(out) || out[i] != r && unicode.IsPrint(r) && r != utf8.RuneError
+			if lost {
+				t.Fatalf("Clean(%q) = %q, want rune %d as it is", s, got, i)
+			}
 		}
 	})
 }
