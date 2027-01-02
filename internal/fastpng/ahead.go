@@ -33,7 +33,6 @@ type block struct {
 }
 
 type crew struct {
-	room   uint
 	free   chan *block
 	queue  chan *block
 	mu     sync.Mutex
@@ -48,10 +47,10 @@ type crew struct {
 
 // start makes n empty blocks. A list has the given room.
 func (c *crew) start(n int, room uint) {
-	c.room, c.score = room, trust
+	c.score = trust
 	c.free, c.queue = make(chan *block, n), make(chan *block, n)
 	for range n {
-		c.free <- nil
+		c.free <- &block{list: make([]byte, room), done: make(chan *block, 1)}
 	}
 }
 
@@ -74,9 +73,6 @@ func help[T any](c *crew, r *reader, ch <-chan T) T {
 
 // step reads the next block into b. Only the search for its end is under the lock.
 func (c *crew) step(r *reader, b *block) {
-	if b == nil {
-		b = &block{list: make([]byte, c.room), done: make(chan *block, 1)}
-	}
 	c.mu.Lock()
 	b.turn = c.turn
 	b.found = c.going && c.claim(r, b)
