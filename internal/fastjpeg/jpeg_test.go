@@ -2,6 +2,7 @@ package fastjpeg
 
 import (
 	"bytes"
+	"hash/crc32"
 	"image"
 	"image/jpeg"
 	"math/rand/v2"
@@ -89,9 +90,9 @@ func compare(t *testing.T, file []byte) bool {
 	return true
 }
 
-// FuzzDecode reads file, or for a seed above 0 a random file with 3 wrong bytes at most. Decode must
-// take a random file with no wrong byte. It starts with usual and rare files, and a small file with
-// the size of a large picture.
+// FuzzDecode reads file. For a seed above 0, seed and file select a random file with 3 wrong bytes at
+// most, and Decode must take it when no byte is wrong. It starts with usual and rare files, and a
+// small file with the size of a large picture.
 func FuzzDecode(f *testing.F) {
 	large := usual(f)[2]
 	copy(large[bytes.Index(large, []byte{0xff, sof0})+5:], []byte{0x10, 0, 0x10, 0})
@@ -101,7 +102,7 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(nil), uint64(1), uint8(0))
 	f.Fuzz(func(t *testing.T, file []byte, seed uint64, wrong uint8) {
 		if seed > 0 {
-			r := rand.New(rand.NewPCG(seed, 0))
+			r := rand.New(rand.NewPCG(seed, uint64(crc32.ChecksumIEEE(file))))
 			file = anyFile(r)
 			for range wrong % 4 {
 				file[r.IntN(len(file))] = byte(r.IntN(256))

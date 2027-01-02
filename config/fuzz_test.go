@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"hash/crc32"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -152,9 +153,9 @@ func checkValues(t *testing.T, data []byte, c *Config) {
 	}
 }
 
-// FuzzImportJSON checks the values of an accepted file, and that Serialize and Parse keep them. A seed
-// above 0 puts a random number in one place of the full file. It starts with all packets twice, and
-// with a number above 32 bits in each place. Parse can read an unparsed_tail as packets.
+// FuzzImportJSON checks the values of an accepted file, and that Serialize and Parse keep them. For a
+// seed above 0, seed and data select a random number for one place of the full file. It starts with
+// all packets twice, and with a number above 32 bits in each place.
 func FuzzImportJSON(f *testing.F) {
 	for _, pattern := range []string{"testdata/*.import.json", "testdata/*.export.json"} {
 		seedFiles(f, pattern, func(b []byte) { f.Add(b, uint64(0)) })
@@ -173,8 +174,9 @@ func FuzzImportJSON(f *testing.F) {
 	}
 	f.Add(full, uint64(1))
 	f.Fuzz(func(t *testing.T, data []byte, seed uint64) {
+		// Step 1: Make the file.
 		if seed > 0 {
-			r := rand.New(rand.NewPCG(seed, 0))
+			r := rand.New(rand.NewPCG(seed, uint64(crc32.ChecksumIEEE(data))))
 			form := []string{`%d`, `"%d"`, `"%#x"`, `-%d`}[r.IntN(4)]
 			data = with(r.IntN(len(places)), fmt.Sprintf(form, r.Uint64()>>r.IntN(64)))
 		}
@@ -183,6 +185,7 @@ func FuzzImportJSON(f *testing.F) {
 			return
 		}
 		touch(t, c)
+		// Step 2: Compare the values, then the round trip. Parse can read an unparsed tail as packets.
 		checkValues(t, data, c)
 		if len(c.UnparsedTail) == 0 {
 			checkRoundTrip(t, c, true)
